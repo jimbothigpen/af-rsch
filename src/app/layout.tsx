@@ -30,6 +30,7 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  await configManager.hydrateFromDatabase();
   const auth = await getAuthContext();
   const setupComplete = configManager.isSetupComplete();
   const configSections = configManager.getUIConfigSections();

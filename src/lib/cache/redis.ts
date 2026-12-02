@@ -48,7 +48,7 @@ export function buildRedisOptions(
     connectTimeout: 4000,
     commandTimeout: 3000,
     maxRetriesPerRequest: 1,
-    enableReadyCheck: true,
+    enableReadyCheck: false,
     lazyConnect: false,
     retryStrategy(times) {
       return Math.min(times * 250, 5000);

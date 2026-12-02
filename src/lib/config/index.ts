@@ -3,7 +3,7 @@ import fs from 'fs';
 import { Config, ConfigModelProvider, UIConfigSections } from './types';
 import { hashObj } from '../utils/hash';
 import { getModelProvidersUIConfigSection } from '../models/providers';
-import { getEnvOrFile } from './env';
+import { getEnvBool, getEnvOrFile } from './env';
 import {
   isRedactedSecret,
   mergeRedactedConfig,
@@ -480,6 +480,9 @@ class ConfigManager {
   }
 
   public isSetupComplete() {
+    if (getEnvBool('VANE_SKIP_SETUP_WIZARD', false)) {
+      return true;
+    }
     return this.currentConfig.setupComplete;
   }
 
@@ -510,6 +513,12 @@ class ConfigManager {
   }
 }
 
-const configManager = new ConfigManager();
+const globalForConfig = globalThis as unknown as {
+  __vaneConfigManager?: ConfigManager;
+};
+
+const configManager =
+  globalForConfig.__vaneConfigManager ??
+  (globalForConfig.__vaneConfigManager = new ConfigManager());
 
 export default configManager;
