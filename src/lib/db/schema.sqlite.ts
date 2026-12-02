@@ -65,3 +65,36 @@ export const uploadChunks = sqliteTable('upload_chunks', {
   embedding: text('embedding', { mode: 'json' }).$type<number[]>().notNull(),
   createdAt: text('createdAt').notNull(),
 });
+
+export const users = sqliteTable('users', {
+  id: text('id').primaryKey(),
+  oidcSub: text('oidcSub').notNull(),
+  issuer: text('issuer').notNull(),
+  username: text('username').notNull(),
+  email: text('email'),
+  name: text('name'),
+  groups: text('groups', { mode: 'json' })
+    .$type<string[]>()
+    .notNull()
+    .default(sql`'[]'`),
+  role: text('role', { enum: ['admin', 'user'] })
+    .notNull()
+    .default('user'),
+  preferences: text('preferences', { mode: 'json' })
+    .$type<Record<string, any>>()
+    .notNull()
+    .default(sql`'{}'`),
+  personalization: text('personalization', { mode: 'json' })
+    .$type<Record<string, any>>()
+    .notNull()
+    .default(sql`'{}'`),
+  createdAt: text('createdAt').notNull(),
+  lastLoginAt: text('lastLoginAt').notNull(),
+});
+
+export const userSessions = sqliteTable('user_sessions', {
+  id: text('id').primaryKey(),
+  userId: text('userId').notNull(),
+  expiresAt: text('expiresAt').notNull(),
+  createdAt: text('createdAt').notNull(),
+});

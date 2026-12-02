@@ -1,9 +1,13 @@
 import SessionManager from '@/lib/session';
+import { requireAuth } from '@/lib/auth/session';
 
 export const POST = async (
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) => {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const { id } = await params;
 

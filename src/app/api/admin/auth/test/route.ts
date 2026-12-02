@@ -1,0 +1,42 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { requireAdmin } from '@/lib/auth/session';
+import { fetchOidcDiscovery } from '@/lib/auth/oidc';
+
+export const dynamic = 'force-dynamic';
+
+export const POST = async (req: NextRequest) => {
+  const auth = await requireAdmin(req);
+  if (!auth.ok) return auth.response;
+
+  const start = Date.now();
+  try {
+    const body = (await req.json()) as { issuer?: string };
+    if (!body.issuer) {
+      return NextResponse.json(
+        { ok: false, error: 'Issuer URL is required.' },
+        { status: 400 },
+      );
+    }
+
+    const doc = await fetchOidcDiscovery(body.issuer, true);
+    return NextResponse.json(
+      {
+        ok: true,
+        latencyMs: Date.now() - start,
+        issuer: doc.issuer,
+        authorizationEndpoint: doc.authorization_endpoint,
+        tokenEndpoint: doc.token_endpoint,
+      },
+      { status: 200 },
+    );
+  } catch (err) {
+    return NextResponse.json(
+      {
+        ok: false,
+        latencyMs: Date.now() - start,
+        error: err instanceof Error ? err.message : String(err),
+      },
+      { status: 200 },
+    );
+  }
+};

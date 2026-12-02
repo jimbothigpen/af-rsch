@@ -6,6 +6,7 @@ import SessionManager from '@/lib/session';
 import { ChatTurnMessage } from '@/lib/types';
 import { SearchSources } from '@/lib/agents/search/types';
 import { dbRepo } from '@/lib/db';
+import { requireAuth } from '@/lib/auth/session';
 import UploadManager from '@/lib/uploads/manager';
 
 export const runtime = 'nodejs';
@@ -68,6 +69,7 @@ const safeValidateBody = (data: unknown) => {
 
 const ensureChatExists = async (input: {
   id: string;
+  userId?: string | null;
   sources: SearchSources[];
   query: string;
   fileIds: string[];
@@ -81,6 +83,7 @@ const ensureChatExists = async (input: {
     );
     await dbRepo.ensureChatExists({
       id: input.id,
+      userId: input.userId ?? null,
       createdAt: new Date().toISOString(),
       sources: input.sources,
       title: input.query,
@@ -92,6 +95,9 @@ const ensureChatExists = async (input: {
 };
 
 export const POST = async (req: Request) => {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const reqBody = (await req.json()) as Body;
 
@@ -201,8 +207,16 @@ export const POST = async (req: Request) => {
       }
     });
 
+    if (auth.user?.id) {
+      const existingChat = await dbRepo.findChatById(body.message.chatId);
+      if (existingChat && existingChat.userId && existingChat.userId !== auth.user.id) {
+        return Response.json({ error: 'forbidden' }, { status: 403 });
+      }
+    }
+
     await ensureChatExists({
       id: body.message.chatId,
+      userId: auth.user?.id ?? null,
       sources: body.sources as SearchSources[],
       fileIds: body.files,
       query: body.message.content,

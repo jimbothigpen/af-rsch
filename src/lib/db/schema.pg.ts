@@ -68,3 +68,36 @@ export const uploadChunksPg = pgTable('upload_chunks', {
   embeddingJson: jsonb('embedding_json').$type<number[]>().notNull(),
   createdAt: text('created_at').notNull(),
 });
+
+export const usersPg = pgTable('users', {
+  id: text('id').primaryKey(),
+  oidcSub: text('oidc_sub').notNull(),
+  issuer: text('issuer').notNull(),
+  username: text('username').notNull(),
+  email: text('email'),
+  name: text('name'),
+  groups: jsonb('groups')
+    .$type<string[]>()
+    .notNull()
+    .default(sql`'[]'::jsonb`),
+  role: text('role', { enum: ['admin', 'user'] })
+    .notNull()
+    .default('user'),
+  preferences: jsonb('preferences')
+    .$type<Record<string, any>>()
+    .notNull()
+    .default(sql`'{}'::jsonb`),
+  personalization: jsonb('personalization')
+    .$type<Record<string, any>>()
+    .notNull()
+    .default(sql`'{}'::jsonb`),
+  createdAt: text('created_at').notNull(),
+  lastLoginAt: text('last_login_at').notNull(),
+});
+
+export const userSessionsPg = pgTable('user_sessions', {
+  id: text('id').primaryKey(),
+  userId: text('user_id').notNull(),
+  expiresAt: text('expires_at').notNull(),
+  createdAt: text('created_at').notNull(),
+});

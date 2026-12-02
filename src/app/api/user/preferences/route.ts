@@ -1,0 +1,56 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { requireAuth } from '@/lib/auth/session';
+import { dbRepo } from '@/lib/db/repository';
+
+export const dynamic = 'force-dynamic';
+
+export const GET = async (req: NextRequest) => {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+  if (!auth.user) {
+    return NextResponse.json(
+      { preferences: {}, personalization: {} },
+      { status: 200 },
+    );
+  }
+  return NextResponse.json(
+    {
+      preferences: auth.user.preferences,
+      personalization: auth.user.personalization,
+    },
+    { status: 200 },
+  );
+};
+
+export const POST = async (req: NextRequest) => {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+  if (!auth.user) {
+    return NextResponse.json({ ok: true }, { status: 200 });
+  }
+
+  try {
+    const body = await req.json();
+    const updated = await dbRepo.updateUserSettings(auth.user.id, {
+      ...(body.preferences && typeof body.preferences === 'object'
+        ? { preferences: body.preferences }
+        : {}),
+      ...(body.personalization && typeof body.personalization === 'object'
+        ? { personalization: body.personalization }
+        : {}),
+    });
+    return NextResponse.json(
+      {
+        preferences: updated?.preferences || {},
+        personalization: updated?.personalization || {},
+      },
+      { status: 200 },
+    );
+  } catch (err) {
+    console.error('Error updating user preferences:', err);
+    return NextResponse.json(
+      { error: 'failed_to_save_preferences' },
+      { status: 500 },
+    );
+  }
+};

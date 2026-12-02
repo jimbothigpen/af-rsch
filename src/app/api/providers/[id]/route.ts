@@ -1,11 +1,15 @@
 import ModelRegistry from '@/lib/models/registry';
 import configManager from '@/lib/config';
 import { NextRequest } from 'next/server';
+import { requireAdmin } from '@/lib/auth/session';
 
 export const DELETE = async (
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) => {
+  const auth = await requireAdmin(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const { id } = await params;
 
@@ -48,6 +52,9 @@ export const PATCH = async (
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) => {
+  const auth = await requireAdmin(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const body = await req.json();
     const { name, config } = body;

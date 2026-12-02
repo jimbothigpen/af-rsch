@@ -337,6 +337,26 @@ function runSqliteMigrations() {
       embedding TEXT NOT NULL,
       createdAt TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      oidcSub TEXT NOT NULL,
+      issuer TEXT NOT NULL,
+      username TEXT NOT NULL,
+      email TEXT,
+      name TEXT,
+      groups TEXT NOT NULL DEFAULT '[]',
+      role TEXT NOT NULL DEFAULT 'user',
+      preferences TEXT NOT NULL DEFAULT '{}',
+      personalization TEXT NOT NULL DEFAULT '{}',
+      createdAt TEXT NOT NULL,
+      lastLoginAt TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS user_sessions (
+      id TEXT PRIMARY KEY,
+      userId TEXT NOT NULL,
+      expiresAt TEXT NOT NULL,
+      createdAt TEXT NOT NULL
+    );
   `);
 
   const chatCols = db.prepare('PRAGMA table_info(chats)').all() as {
@@ -353,6 +373,8 @@ function runSqliteMigrations() {
     CREATE INDEX IF NOT EXISTS idx_messages_chat_msg ON messages(chatId, messageId);
     CREATE INDEX IF NOT EXISTS idx_upload_files_user_id ON upload_files(userId);
     CREATE INDEX IF NOT EXISTS idx_upload_chunks_file_id ON upload_chunks(fileId);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_users_issuer_sub ON users(issuer, oidcSub);
+    CREATE INDEX IF NOT EXISTS idx_user_sessions_user_id ON user_sessions(userId);
   `);
 }
 
@@ -427,6 +449,29 @@ async function runPostgresMigrations() {
         created_at TEXT NOT NULL
       );
 
+      CREATE TABLE IF NOT EXISTS users (
+        id TEXT PRIMARY KEY,
+        oidc_sub TEXT NOT NULL,
+        issuer TEXT NOT NULL,
+        username TEXT NOT NULL,
+        email TEXT,
+        name TEXT,
+        groups JSONB NOT NULL DEFAULT '[]'::jsonb,
+        role TEXT NOT NULL DEFAULT 'user',
+        preferences JSONB NOT NULL DEFAULT '{}'::jsonb,
+        personalization JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at TEXT NOT NULL,
+        last_login_at TEXT NOT NULL,
+        UNIQUE (issuer, oidc_sub)
+      );
+
+      CREATE TABLE IF NOT EXISTS user_sessions (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        expires_at TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
       CREATE INDEX IF NOT EXISTS idx_chats_user_id ON chats(user_id);
       CREATE INDEX IF NOT EXISTS idx_chats_created_at ON chats(created_at DESC);
       CREATE INDEX IF NOT EXISTS idx_messages_chat_id ON messages(chat_id);
@@ -434,6 +479,7 @@ async function runPostgresMigrations() {
       CREATE INDEX IF NOT EXISTS idx_upload_files_user_id ON upload_files(user_id);
       CREATE INDEX IF NOT EXISTS idx_upload_chunks_file_id ON upload_chunks(file_id);
       CREATE INDEX IF NOT EXISTS idx_upload_chunks_tsv ON upload_chunks USING GIN (tsv);
+      CREATE INDEX IF NOT EXISTS idx_user_sessions_user_id ON user_sessions(user_id);
     `);
 
     // Add pgvector halfvec(2560) column + HNSW cosine index if vector extension is installed

@@ -1,8 +1,12 @@
 import ModelRegistry from '@/lib/models/registry';
 import configManager from '@/lib/config';
 import { NextRequest } from 'next/server';
+import { requireAdmin, requireAuth } from '@/lib/auth/session';
 
 export const GET = async (req: Request) => {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const registry = new ModelRegistry();
 
@@ -34,6 +38,9 @@ export const GET = async (req: Request) => {
 };
 
 export const POST = async (req: NextRequest) => {
+  const auth = await requireAdmin(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const body = await req.json();
     const { type, name, config } = body;

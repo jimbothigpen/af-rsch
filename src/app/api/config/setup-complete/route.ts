@@ -1,7 +1,11 @@
 import configManager from '@/lib/config';
 import { NextRequest } from 'next/server';
+import { requireAdmin } from '@/lib/auth/session';
 
 export const POST = async (req: NextRequest) => {
+  const auth = await requireAdmin(req);
+  if (!auth.ok) return auth.response;
+
   try {
     configManager.markSetupComplete();
 

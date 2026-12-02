@@ -8,10 +8,14 @@ import {
 import { dbRepo } from '@/lib/db';
 import { checkRedisHealth } from '@/lib/cache';
 import { getBlobStorage } from '@/lib/storage';
+import { requireAdmin } from '@/lib/auth/session';
 
 export const dynamic = 'force-dynamic';
 
-export const GET = async () => {
+export const GET = async (req: NextRequest) => {
+  const auth = await requireAdmin(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const config = getRedactedBootstrapConfig();
     const [database, redis, storage] = await Promise.all([
@@ -41,6 +45,9 @@ export const GET = async () => {
 };
 
 export const POST = async (req: NextRequest) => {
+  const auth = await requireAdmin(req);
+  if (!auth.ok) return auth.response;
+
   try {
     if (isInfraConfigLocked()) {
       return NextResponse.json(

@@ -2,6 +2,7 @@ import configManager from '@/lib/config';
 import ModelRegistry from '@/lib/models/registry';
 import { NextRequest, NextResponse } from 'next/server';
 import { ConfigModelProvider } from '@/lib/config/types';
+import { requireAdmin, requireAuth } from '@/lib/auth/session';
 
 type SaveConfigBody = {
   key: string;
@@ -9,7 +10,11 @@ type SaveConfigBody = {
 };
 
 export const GET = async (req: NextRequest) => {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   try {
+    const isAdmin = !auth.oidcEnabled || auth.user?.role === 'admin';
     const values = configManager.getRedactedConfig();
     const fields = configManager.getUIConfigSections();
 
@@ -22,6 +27,7 @@ export const GET = async (req: NextRequest) => {
 
         return {
           ...mp,
+          ...(isAdmin ? {} : { config: {} }),
           chatModels: activeProvider?.chatModels ?? mp.chatModels,
           embeddingModels:
             activeProvider?.embeddingModels ?? mp.embeddingModels,
@@ -29,9 +35,15 @@ export const GET = async (req: NextRequest) => {
       },
     );
 
+    if (!isAdmin) {
+      values.search = {};
+    }
+
     return NextResponse.json({
       values,
       fields,
+      role: auth.user?.role ?? 'admin',
+      oidcEnabled: auth.oidcEnabled,
     });
   } catch (err) {
     console.error('Error in getting config: ', err);
@@ -43,6 +55,9 @@ export const GET = async (req: NextRequest) => {
 };
 
 export const POST = async (req: NextRequest) => {
+  const auth = await requireAdmin(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const body: SaveConfigBody = await req.json();
 

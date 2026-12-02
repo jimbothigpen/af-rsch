@@ -6,6 +6,7 @@ import {
   Database,
   ExternalLink,
   Search,
+  Shield,
   Sliders,
   ToggleRight,
 } from 'lucide-react';
@@ -18,6 +19,7 @@ import { cn } from '@/lib/utils';
 import Models from './Sections/Models/Section';
 import SearchSection from './Sections/Search';
 import Infrastructure from './Sections/Infrastructure';
+import Authentication from './Sections/Authentication';
 import Select from '@/components/ui/Select';
 import Personalization from './Sections/Personalization';
 
@@ -29,6 +31,7 @@ const sections = [
     icon: Sliders,
     component: Preferences,
     dataAdd: 'preferences',
+    adminOnly: false,
   },
   {
     key: 'personalization',
@@ -37,6 +40,7 @@ const sections = [
     icon: ToggleRight,
     component: Personalization,
     dataAdd: 'personalization',
+    adminOnly: false,
   },
   {
     key: 'models',
@@ -45,6 +49,7 @@ const sections = [
     icon: BrainCog,
     component: Models,
     dataAdd: 'modelProviders',
+    adminOnly: true,
   },
   {
     key: 'search',
@@ -53,6 +58,7 @@ const sections = [
     icon: Search,
     component: SearchSection,
     dataAdd: 'search',
+    adminOnly: true,
   },
   {
     key: 'infrastructure',
@@ -61,6 +67,16 @@ const sections = [
     icon: Database,
     component: Infrastructure,
     dataAdd: 'infrastructure',
+    adminOnly: true,
+  },
+  {
+    key: 'authentication',
+    name: 'Authentication',
+    description: 'Configure OIDC single sign-on and role-based access control.',
+    icon: Shield,
+    component: Authentication,
+    dataAdd: 'authentication',
+    adminOnly: true,
   },
 ];
 
@@ -76,9 +92,15 @@ const SettingsDialogue = ({
   const [activeSection, setActiveSection] = useState<string>(sections[0].key);
   const [selectedSection, setSelectedSection] = useState(sections[0]);
 
+  const isAdmin = !config?.oidcEnabled || config?.role === 'admin';
+  const visibleSections = sections.filter((s) => !s.adminOnly || isAdmin);
+
   useEffect(() => {
-    setSelectedSection(sections.find((s) => s.key === activeSection)!);
-  }, [activeSection]);
+    setSelectedSection(
+      visibleSections.find((s) => s.key === activeSection) ||
+        visibleSections[0],
+    );
+  }, [activeSection, isAdmin]);
 
   useEffect(() => {
     if (isOpen) {
@@ -142,7 +164,7 @@ const SettingsDialogue = ({
                   </button>
 
                   <div className="flex flex-col items-start space-y-1 mt-8">
-                    {sections.map((section) => (
+                    {visibleSections.map((section) => (
                       <button
                         key={section.dataAdd}
                         className={cn(
@@ -186,7 +208,7 @@ const SettingsDialogue = ({
                     />
                   </button>
                   <Select
-                    options={sections.map((section) => {
+                    options={visibleSections.map((section) => {
                       return {
                         value: section.key,
                         key: section.key,

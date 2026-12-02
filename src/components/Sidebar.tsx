@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils';
 import {
   BookOpenText,
   Home,
+  LogOut,
   Search,
   SquarePen,
   Settings,
@@ -12,7 +13,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useSelectedLayoutSegments } from 'next/navigation';
-import React, { useState, type ReactNode } from 'react';
+import React, { useEffect, useState, type ReactNode } from 'react';
 import Layout from './Layout';
 import {
   Description,
@@ -29,6 +30,22 @@ const VerticalIconContainer = ({ children }: { children: ReactNode }) => {
 const Sidebar = ({ children }: { children: React.ReactNode }) => {
   const segments = useSelectedLayoutSegments();
   const [isOpen, setIsOpen] = useState<boolean>(true);
+  const [authUser, setAuthUser] = useState<{
+    username: string;
+    name: string | null;
+    role: string;
+  } | null>(null);
+
+  useEffect(() => {
+    fetch('/api/auth/me')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.oidcEnabled && data?.authenticated && data?.user) {
+          setAuthUser(data.user);
+        }
+      })
+      .catch(() => undefined);
+  }, []);
 
   const navLinks = [
     {
@@ -101,7 +118,26 @@ const Sidebar = ({ children }: { children: React.ReactNode }) => {
             ))}
           </VerticalIconContainer>
 
-          <SettingsButton />
+          <div className="flex flex-col items-center space-y-3">
+            {authUser && (
+              <div className="flex flex-col items-center space-y-2">
+                <div
+                  title={`${authUser.name || authUser.username} (${authUser.role})`}
+                  className="h-8 w-8 rounded-full bg-sky-500/20 text-sky-600 dark:text-sky-300 flex items-center justify-center text-xs font-semibold uppercase select-none"
+                >
+                  {(authUser.name || authUser.username).slice(0, 2)}
+                </div>
+                <a
+                  href="/api/auth/logout"
+                  title="Sign out"
+                  className="p-1.5 rounded-lg text-black/60 dark:text-white/60 hover:bg-light-200 hover:dark:bg-dark-200 transition"
+                >
+                  <LogOut size={16} />
+                </a>
+              </div>
+            )}
+            <SettingsButton />
+          </div>
         </div>
       </div>
 

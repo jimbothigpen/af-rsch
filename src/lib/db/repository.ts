@@ -16,6 +16,8 @@ import {
   messages,
   uploadChunks,
   uploadFiles,
+  users,
+  userSessions,
 } from './schema.sqlite';
 import {
   appConfigPg,
@@ -23,6 +25,8 @@ import {
   messagesPg,
   uploadChunksPg,
   uploadFilesPg,
+  usersPg,
+  userSessionsPg,
 } from './schema.pg';
 
 export interface ChatRecord {
@@ -62,6 +66,28 @@ export interface UploadChunkRecord {
   chunkIndex: number;
   content: string;
   embedding: number[];
+}
+
+export interface UserRecord {
+  id: string;
+  oidcSub: string;
+  issuer: string;
+  username: string;
+  email?: string | null;
+  name?: string | null;
+  groups: string[];
+  role: 'admin' | 'user';
+  preferences: Record<string, any>;
+  personalization: Record<string, any>;
+  createdAt: string;
+  lastLoginAt: string;
+}
+
+export interface UserSessionRecord {
+  id: string;
+  userId: string;
+  expiresAt: string;
+  createdAt: string;
 }
 
 export interface DbHealthInfo {
@@ -476,23 +502,32 @@ export const dbRepo = {
       .onConflictDoNothing({ target: uploadFiles.id });
   },
 
-  async getUploadFile(id: string): Promise<UploadFileRecord | null> {
+  async getUploadFile(
+    id: string,
+    userId?: string | null,
+  ): Promise<UploadFileRecord | null> {
     if (getDbBackend() === 'postgres') {
       const db = getPgReadDb();
+      const whereClause = userId
+        ? and(eq(uploadFilesPg.id, id), eq(uploadFilesPg.userId, userId))
+        : eq(uploadFilesPg.id, id);
       const rows = await db
         .select()
         .from(uploadFilesPg)
-        .where(eq(uploadFilesPg.id, id))
+        .where(whereClause)
         .limit(1);
       const r = rows[0];
       return r ?? null;
     }
 
     const db = getSqliteDb();
+    const whereClause = userId
+      ? and(eq(uploadFiles.id, id), eq(uploadFiles.userId, userId))
+      : eq(uploadFiles.id, id);
     const rows = await db
       .select()
       .from(uploadFiles)
-      .where(eq(uploadFiles.id, id))
+      .where(whereClause)
       .limit(1);
     const r = rows[0];
     return r ?? null;
@@ -624,6 +659,253 @@ export const dbRepo = {
       );
       return null;
     }
+  },
+
+  async countUsers(): Promise<number> {
+    if (getDbBackend() === 'postgres') {
+      const pool = getPgPool();
+      const res = await pool.query('SELECT COUNT(*)::int AS cnt FROM users');
+      return Number(res.rows[0]?.cnt ?? 0);
+    }
+    const sqlite = getSqliteInstance();
+    const row = sqlite.prepare('SELECT COUNT(*) AS cnt FROM users').get() as {
+      cnt?: number;
+    };
+    return Number(row?.cnt ?? 0);
+  },
+
+  async upsertOidcUser(input: {
+    oidcSub: string;
+    issuer: string;
+    username: string;
+    email?: string | null;
+    name?: string | null;
+    groups: string[];
+    role: 'admin' | 'user';
+  }): Promise<UserRecord> {
+    const now = new Date().toISOString();
+
+    if (getDbBackend() === 'postgres') {
+      const db = getPgDb();
+      const existing = await db
+        .select()
+        .from(usersPg)
+        .where(
+          and(
+            eq(usersPg.issuer, input.issuer),
+            eq(usersPg.oidcSub, input.oidcSub),
+          ),
+        )
+        .limit(1);
+
+      if (existing[0]) {
+        const updated = await db
+          .update(usersPg)
+          .set({
+            username: input.username,
+            email: input.email ?? null,
+            name: input.name ?? null,
+            groups: input.groups,
+            role: input.role,
+            lastLoginAt: now,
+          })
+          .where(eq(usersPg.id, existing[0].id))
+          .returning();
+        const r = updated[0];
+        return {
+          ...r,
+          groups: r.groups || [],
+          preferences: r.preferences || {},
+          personalization: r.personalization || {},
+        };
+      }
+
+      const id = crypto.randomUUID();
+      const inserted = await db
+        .insert(usersPg)
+        .values({
+          id,
+          oidcSub: input.oidcSub,
+          issuer: input.issuer,
+          username: input.username,
+          email: input.email ?? null,
+          name: input.name ?? null,
+          groups: input.groups,
+          role: input.role,
+          preferences: {},
+          personalization: {},
+          createdAt: now,
+          lastLoginAt: now,
+        })
+        .returning();
+      const r = inserted[0];
+      return {
+        ...r,
+        groups: r.groups || [],
+        preferences: r.preferences || {},
+        personalization: r.personalization || {},
+      };
+    }
+
+    const db = getSqliteDb();
+    const existing = await db
+      .select()
+      .from(users)
+      .where(
+        and(eq(users.issuer, input.issuer), eq(users.oidcSub, input.oidcSub)),
+      )
+      .limit(1);
+
+    if (existing[0]) {
+      await db
+        .update(users)
+        .set({
+          username: input.username,
+          email: input.email ?? null,
+          name: input.name ?? null,
+          groups: input.groups,
+          role: input.role,
+          lastLoginAt: now,
+        })
+        .where(eq(users.id, existing[0].id))
+        .execute();
+      return (await this.findUserById(existing[0].id))!;
+    }
+
+    const id = crypto.randomUUID();
+    await db
+      .insert(users)
+      .values({
+        id,
+        oidcSub: input.oidcSub,
+        issuer: input.issuer,
+        username: input.username,
+        email: input.email ?? null,
+        name: input.name ?? null,
+        groups: input.groups,
+        role: input.role,
+        preferences: {},
+        personalization: {},
+        createdAt: now,
+        lastLoginAt: now,
+      })
+      .execute();
+
+    return (await this.findUserById(id))!;
+  },
+
+  async findUserById(id: string): Promise<UserRecord | null> {
+    if (getDbBackend() === 'postgres') {
+      const db = getPgReadDb();
+      const rows = await db
+        .select()
+        .from(usersPg)
+        .where(eq(usersPg.id, id))
+        .limit(1);
+      const r = rows[0];
+      if (!r) return null;
+      return {
+        ...r,
+        groups: r.groups || [],
+        preferences: r.preferences || {},
+        personalization: r.personalization || {},
+      };
+    }
+
+    const db = getSqliteDb();
+    const rows = await db
+      .select()
+      .from(users)
+      .where(eq(users.id, id))
+      .limit(1);
+    const r = rows[0];
+    if (!r) return null;
+    return {
+      ...r,
+      groups: r.groups || [],
+      preferences: r.preferences || {},
+      personalization: r.personalization || {},
+    };
+  },
+
+  async updateUserSettings(
+    userId: string,
+    patch: {
+      preferences?: Record<string, any>;
+      personalization?: Record<string, any>;
+    },
+  ): Promise<UserRecord | null> {
+    const existing = await this.findUserById(userId);
+    if (!existing) return null;
+
+    const nextPreferences = patch.preferences
+      ? { ...existing.preferences, ...patch.preferences }
+      : existing.preferences;
+    const nextPersonalization = patch.personalization
+      ? { ...existing.personalization, ...patch.personalization }
+      : existing.personalization;
+
+    if (getDbBackend() === 'postgres') {
+      const db = getPgDb();
+      await db
+        .update(usersPg)
+        .set({
+          preferences: nextPreferences,
+          personalization: nextPersonalization,
+        })
+        .where(eq(usersPg.id, userId));
+    } else {
+      const db = getSqliteDb();
+      await db
+        .update(users)
+        .set({
+          preferences: nextPreferences,
+          personalization: nextPersonalization,
+        })
+        .where(eq(users.id, userId))
+        .execute();
+    }
+
+    return this.findUserById(userId);
+  },
+
+  async createUserSession(session: UserSessionRecord): Promise<void> {
+    if (getDbBackend() === 'postgres') {
+      const db = getPgDb();
+      await db.insert(userSessionsPg).values(session);
+      return;
+    }
+    const db = getSqliteDb();
+    await db.insert(userSessions).values(session).execute();
+  },
+
+  async getUserSession(id: string): Promise<UserSessionRecord | null> {
+    if (getDbBackend() === 'postgres') {
+      const db = getPgReadDb();
+      const rows = await db
+        .select()
+        .from(userSessionsPg)
+        .where(eq(userSessionsPg.id, id))
+        .limit(1);
+      return rows[0] ?? null;
+    }
+    const db = getSqliteDb();
+    const rows = await db
+      .select()
+      .from(userSessions)
+      .where(eq(userSessions.id, id))
+      .limit(1);
+    return rows[0] ?? null;
+  },
+
+  async deleteUserSession(id: string): Promise<void> {
+    if (getDbBackend() === 'postgres') {
+      const db = getPgDb();
+      await db.delete(userSessionsPg).where(eq(userSessionsPg.id, id));
+      return;
+    }
+    const db = getSqliteDb();
+    await db.delete(userSessions).where(eq(userSessions.id, id)).execute();
   },
 
   async healthCheck(): Promise<DbHealthInfo> {

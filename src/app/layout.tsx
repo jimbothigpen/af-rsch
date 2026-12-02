@@ -10,6 +10,8 @@ import ThemeProvider from '@/components/theme/Provider';
 import configManager from '@/lib/config';
 import SetupWizard from '@/components/Setup/SetupWizard';
 import { ChatProvider } from '@/lib/hooks/useChat';
+import { getAuthContext } from '@/lib/auth/session';
+import LoginScreen from '@/components/Auth/LoginScreen';
 
 const montserrat = Montserrat({
   weight: ['300', '400', '500', '700'],
@@ -23,19 +25,24 @@ export const metadata: Metadata = {
   description: 'Vane is an AI powered answering engine.',
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const auth = await getAuthContext();
   const setupComplete = configManager.isSetupComplete();
   const configSections = configManager.getUIConfigSections();
+
+  const needsLogin = auth.oidcEnabled && !auth.authenticated;
 
   return (
     <html className="h-full" lang="en" suppressHydrationWarning>
       <body className={cn('h-full antialiased', montserrat.className)}>
         <ThemeProvider>
-          {setupComplete ? (
+          {needsLogin ? (
+            <LoginScreen />
+          ) : setupComplete ? (
             <ChatProvider>
               <Sidebar>{children}</Sidebar>
               <Toaster

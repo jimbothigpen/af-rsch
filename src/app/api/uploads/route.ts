@@ -1,8 +1,12 @@
 import { NextResponse } from 'next/server';
 import ModelRegistry from '@/lib/models/registry';
 import UploadManager from '@/lib/uploads/manager';
+import { requireAuth } from '@/lib/auth/session';
 
 export async function POST(req: Request) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const formData = await req.formData();
 
@@ -23,7 +27,9 @@ export async function POST(req: Request) {
     
     const uploadManager = new UploadManager({
       embeddingModel: model,
-    })
+      embeddingModelKey: embeddingModel,
+      userId: auth.user?.id ?? null,
+    });
 
     const processedFiles = await uploadManager.processFiles(files);
 
