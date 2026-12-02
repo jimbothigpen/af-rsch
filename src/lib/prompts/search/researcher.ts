@@ -323,10 +323,11 @@ export const getResearcherPrompt = (
   i: number,
   maxIteration: number,
   fileIds: string[],
+  preloadedFilesData?: { fileName: string; initialContent: string }[],
 ) => {
   let prompt = '';
 
-  const filesData = UploadStore.getFileData(fileIds);
+  const filesData = preloadedFilesData ?? UploadStore.getFileData(fileIds);
 
   const fileDesc = filesData
     .map(

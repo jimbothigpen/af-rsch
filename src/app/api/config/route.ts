@@ -5,12 +5,12 @@ import { ConfigModelProvider } from '@/lib/config/types';
 
 type SaveConfigBody = {
   key: string;
-  value: string;
+  value: unknown;
 };
 
 export const GET = async (req: NextRequest) => {
   try {
-    const values = configManager.getCurrentConfig();
+    const values = configManager.getRedactedConfig();
     const fields = configManager.getUIConfigSections();
 
     const modelRegistry = new ModelRegistry();
@@ -46,7 +46,7 @@ export const POST = async (req: NextRequest) => {
   try {
     const body: SaveConfigBody = await req.json();
 
-    if (!body.key || !body.value) {
+    if (!body.key || body.value === undefined) {
       return Response.json(
         {
           message: 'Key and value are required.',

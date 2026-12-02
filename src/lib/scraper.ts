@@ -1,6 +1,7 @@
 import { JSDOM } from 'jsdom';
 import { Readability } from '@mozilla/readability';
 import { Mutex } from 'async-mutex';
+import { validateScrapeUrl } from './utils/urlSecurity';
 
 class Scraper {
   private static browser: any | undefined;
@@ -49,6 +50,14 @@ class Scraper {
   static async scrape(
     url: string,
   ): Promise<{ content: string; title: string }> {
+    const urlCheck = await validateScrapeUrl(url);
+    if (!urlCheck.allowed) {
+      return {
+        title: 'Blocked URL',
+        content: `# ${url}\n\nBlocked: ${urlCheck.reason ?? 'Destination not allowed.'}`,
+      };
+    }
+
     await this.initBrowser();
 
     if (!this.browser) throw new Error('Browser not initialized');

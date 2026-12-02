@@ -1,12 +1,23 @@
-import { drizzle } from 'drizzle-orm/better-sqlite3';
-import Database from 'better-sqlite3';
-import * as schema from './schema';
-import path from 'path';
+import { getSqliteDb } from './client';
+export { dbRepo } from './repository';
+export {
+  getDbBackend,
+  getPgDb,
+  getPgPool,
+  getPgReadDb,
+  getPgReadPool,
+  getSqliteDb,
+  getSqliteInstance,
+  closeDbConnections,
+} from './client';
 
-const DATA_DIR = process.env.DATA_DIR || process.cwd();
-const sqlite = new Database(path.join(DATA_DIR, './data/db.sqlite'));
-const db = drizzle(sqlite, {
-  schema: schema,
+// Lazy Proxy preserving legacy `import db from '@/lib/db'` compatibility for SQLite callers
+const legacyDbProxy = new Proxy({} as ReturnType<typeof getSqliteDb>, {
+  get(_target, prop) {
+    const db = getSqliteDb() as any;
+    const val = db[prop];
+    return typeof val === 'function' ? val.bind(db) : val;
+  },
 });
 
-export default db;
+export default legacyDbProxy;

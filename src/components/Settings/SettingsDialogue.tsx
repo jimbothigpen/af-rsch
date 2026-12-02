@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   BrainCog,
   ChevronLeft,
+  Database,
   ExternalLink,
   Search,
   Sliders,
@@ -16,6 +17,7 @@ import Loader from '../ui/Loader';
 import { cn } from '@/lib/utils';
 import Models from './Sections/Models/Section';
 import SearchSection from './Sections/Search';
+import Infrastructure from './Sections/Infrastructure';
 import Select from '@/components/ui/Select';
 import Personalization from './Sections/Personalization';
 
@@ -51,6 +53,14 @@ const sections = [
     icon: Search,
     component: SearchSection,
     dataAdd: 'search',
+  },
+  {
+    key: 'infrastructure',
+    name: 'Infrastructure',
+    description: 'Configure PostgreSQL, Redis Sentinel, and S3 object storage.',
+    icon: Database,
+    component: Infrastructure,
+    dataAdd: 'infrastructure',
   },
 ];
 

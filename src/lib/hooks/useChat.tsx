@@ -329,10 +329,30 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
         .filter((b) => b.type === 'widget')
         .map((b) => b.data) as Widget[];
 
+      const escapeRawHtmlOutsideCode = (input: string): string => {
+        // Split on fenced code blocks and inline code so code samples stay intact
+        const parts = input.split(/(```[\s\S]*?```|`[^`\n]+`)/g);
+        return parts
+          .map((part, idx) => {
+            if (idx % 2 === 1) return part;
+            // Escape all HTML tags except <think> and </think>
+            return part.replace(/<(?!\/?think\b)([^>]+)>/gi, '&lt;$1&gt;');
+          })
+          .join('');
+      };
+
+      const escapeHtmlAttr = (val: string): string =>
+        val
+          .replace(/&/g, '&amp;')
+          .replace(/"/g, '&quot;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;');
+
       msg.responseBlocks.forEach((block) => {
         if (block.type === 'text') {
-          let processedText = block.data;
-          const citationRegex = /\[([^\]]+)\]/g;
+          let processedText = escapeRawHtmlOutsideCode(block.data);
+          // Match pure numeric citations like [1] or [1, 2] without clobbering [text](url)
+          const numericCitationRegex = /\[(\d+(?:\s*,\s*\d+)*)\](?!\()/g;
           const regex = /\[(\d+)\]/g;
 
           if (processedText.includes('<think>')) {
@@ -341,7 +361,7 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
               processedText.match(/<\/think>/g)?.length || 0;
 
             if (openThinkTag && !closeThinkTag) {
-              processedText += '</think> <a> </a>';
+              processedText += '</think>';
             }
           }
 
@@ -351,7 +371,7 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
 
           if (sources.length > 0) {
             processedText = processedText.replace(
-              citationRegex,
+              numericCitationRegex,
               (_, capturedContent: string) => {
                 const numbers = capturedContent
                   .split(',')
@@ -359,19 +379,19 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
 
                 const linksHtml = numbers
                   .map((numStr) => {
-                    const number = parseInt(numStr);
+                    const number = parseInt(numStr, 10);
 
-                    if (isNaN(number) || number <= 0) {
-                      return `[${numStr}]`;
+                    if (isNaN(number) || number <= 0 || number > sources.length) {
+                      return '';
                     }
 
                     const source = sources[number - 1];
                     const url = source?.metadata?.url;
 
                     if (url) {
-                      return `<citation href="${url}">${numStr}</citation>`;
+                      return `<citation href="${escapeHtmlAttr(url)}">${numStr}</citation>`;
                     } else {
-                      return ``;
+                      return '';
                     }
                   })
                   .join('');
@@ -381,7 +401,7 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
             );
             speechMessage += block.data.replace(regex, '');
           } else {
-            processedText = processedText.replace(regex, '');
+            processedText = processedText.replace(numericCitationRegex, '');
             speechMessage += block.data.replace(regex, '');
           }
 

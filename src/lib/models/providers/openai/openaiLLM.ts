@@ -24,7 +24,32 @@ type OpenAIConfig = {
   apiKey: string;
   model: string;
   baseURL?: string;
+  defaultHeaders?: Record<string, string>;
   options?: GenerateOptions;
+};
+
+const safeParseToolArgs = (raw: string | undefined): Record<string, any> => {
+  if (!raw || raw.trim() === '') return {};
+  try {
+    return JSON.parse(raw);
+  } catch {
+    try {
+      const repaired = repairJson(raw);
+      if (typeof repaired === 'string') {
+        return JSON.parse(repaired);
+      }
+      if (repaired && typeof repaired === 'object') {
+        return repaired as Record<string, any>;
+      }
+      return {};
+    } catch {
+      try {
+        return parse(raw) ?? {};
+      } catch {
+        return {};
+      }
+    }
+  }
 };
 
 class OpenAILLM extends BaseLLM<OpenAIConfig> {
@@ -36,6 +61,9 @@ class OpenAILLM extends BaseLLM<OpenAIConfig> {
     this.openAIClient = new OpenAI({
       apiKey: this.config.apiKey,
       baseURL: this.config.baseURL || 'https://api.openai.com/v1',
+      ...(this.config.defaultHeaders && {
+        defaultHeaders: this.config.defaultHeaders,
+      }),
     });
   }
 
@@ -110,7 +138,7 @@ class OpenAILLM extends BaseLLM<OpenAIConfig> {
                 return {
                   name: tc.function.name,
                   id: tc.id,
-                  arguments: JSON.parse(tc.function.arguments),
+                  arguments: safeParseToolArgs(tc.function.arguments),
                 };
               }
             })
@@ -158,8 +186,10 @@ class OpenAILLM extends BaseLLM<OpenAIConfig> {
       stream: true,
     });
 
-    let recievedToolCalls: { name: string; id: string; arguments: string }[] =
-      [];
+    const recievedToolCalls: Record<
+      number,
+      { name: string; id: string; arguments: string }
+    > = {};
 
     for await (const chunk of stream) {
       if (chunk.choices && chunk.choices.length > 0) {
@@ -168,20 +198,25 @@ class OpenAILLM extends BaseLLM<OpenAIConfig> {
           contentChunk: chunk.choices[0].delta.content || '',
           toolCallChunk:
             toolCalls?.map((tc) => {
-              if (!recievedToolCalls[tc.index]) {
+              const existingCall = recievedToolCalls[tc.index];
+              if (!existingCall) {
                 const call = {
-                  name: tc.function?.name!,
-                  id: tc.id!,
+                  name: tc.function?.name || '',
+                  id: tc.id || '',
                   arguments: tc.function?.arguments || '',
                 };
-                recievedToolCalls.push(call);
-                return { ...call, arguments: parse(call.arguments || '{}') };
+                recievedToolCalls[tc.index] = call;
+                return {
+                  ...call,
+                  arguments: safeParseToolArgs(call.arguments),
+                };
               } else {
-                const existingCall = recievedToolCalls[tc.index];
+                if (tc.function?.name) existingCall.name ||= tc.function.name;
+                if (tc.id) existingCall.id ||= tc.id;
                 existingCall.arguments += tc.function?.arguments || '';
                 return {
                   ...existingCall,
-                  arguments: parse(existingCall.arguments),
+                  arguments: safeParseToolArgs(existingCall.arguments),
                 };
               }
             }) || [],

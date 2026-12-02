@@ -7,7 +7,7 @@ export const POST = async (
   try {
     const { id } = await params;
 
-    const session = SessionManager.getSession(id);
+    const session = await SessionManager.getSessionAsync(id);
 
     if (!session) {
       return Response.json({ message: 'Session not found' }, { status: 404 });

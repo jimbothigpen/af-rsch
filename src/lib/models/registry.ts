@@ -4,6 +4,10 @@ import { getConfiguredModelProviders } from '../config/serverRegistry';
 import { providers } from './providers';
 import { MinimalProvider, ModelList } from './types';
 import configManager from '../config';
+import { cacheDel, cacheGetOrSet } from '../cache';
+
+const PROVIDERS_CACHE_KEY = 'providers:active';
+const PROVIDERS_CACHE_TTL_SECONDS = 120;
 
 class ModelRegistry {
   activeProviders: (ConfigModelProvider & {
@@ -28,47 +32,53 @@ class ModelRegistry {
         });
       } catch (err) {
         console.error(
-          `Failed to initialize provider. Type: ${p.type}, ID: ${p.id}, Config: ${JSON.stringify(p.config)}, Error: ${err}`,
+          `Failed to initialize provider. Type: ${p.type}, ID: ${p.id}, Error: ${err}`,
         );
       }
     });
   }
 
   async getActiveProviders() {
-    const providers: MinimalProvider[] = [];
+    return cacheGetOrSet<MinimalProvider[]>(
+      PROVIDERS_CACHE_KEY,
+      PROVIDERS_CACHE_TTL_SECONDS,
+      async () => {
+        const active: MinimalProvider[] = [];
 
-    await Promise.all(
-      this.activeProviders.map(async (p) => {
-        let m: ModelList = { chat: [], embedding: [] };
+        await Promise.all(
+          this.activeProviders.map(async (p) => {
+            let m: ModelList = { chat: [], embedding: [] };
 
-        try {
-          m = await p.provider.getModelList();
-        } catch (err: any) {
-          console.error(
-            `Failed to get model list. Type: ${p.type}, ID: ${p.id}, Error: ${err.message}`,
-          );
+            try {
+              m = await p.provider.getModelList();
+            } catch (err: any) {
+              console.error(
+                `Failed to get model list. Type: ${p.type}, ID: ${p.id}, Error: ${err.message}`,
+              );
 
-          m = {
-            chat: [
-              {
-                key: 'error',
-                name: err.message,
-              },
-            ],
-            embedding: [],
-          };
-        }
+              m = {
+                chat: [
+                  {
+                    key: 'error',
+                    name: err.message,
+                  },
+                ],
+                embedding: [],
+              };
+            }
 
-        providers.push({
-          id: p.id,
-          name: p.name,
-          chatModels: m.chat,
-          embeddingModels: m.embedding,
-        });
-      }),
+            active.push({
+              id: p.id,
+              name: p.name,
+              chatModels: m.chat,
+              embeddingModels: m.embedding,
+            });
+          }),
+        );
+
+        return active;
+      },
     );
-
-    return providers;
   }
 
   async loadChatModel(providerId: string, modelName: string) {
@@ -132,6 +142,7 @@ class ModelRegistry {
       ...newProvider,
       provider: instance,
     });
+    await cacheDel(PROVIDERS_CACHE_KEY);
 
     return {
       ...newProvider,
@@ -145,6 +156,7 @@ class ModelRegistry {
     this.activeProviders = this.activeProviders.filter(
       (p) => p.id !== providerId,
     );
+    await cacheDel(PROVIDERS_CACHE_KEY);
 
     return;
   }
@@ -163,7 +175,7 @@ class ModelRegistry {
       providers[updated.type],
       providerId,
       name,
-      config,
+      updated.config,
     );
 
     let m: ModelList = { chat: [], embedding: [] };
@@ -186,10 +198,19 @@ class ModelRegistry {
       };
     }
 
-    this.activeProviders.push({
+    const existingIdx = this.activeProviders.findIndex(
+      (p) => p.id === providerId,
+    );
+    const updatedEntry = {
       ...updated,
       provider: instance,
-    });
+    };
+    if (existingIdx >= 0) {
+      this.activeProviders[existingIdx] = updatedEntry;
+    } else {
+      this.activeProviders.push(updatedEntry);
+    }
+    await cacheDel(PROVIDERS_CACHE_KEY);
 
     return {
       ...updated,
@@ -205,6 +226,7 @@ class ModelRegistry {
     model: any,
   ): Promise<any> {
     const addedModel = configManager.addProviderModel(providerId, type, model);
+    await cacheDel(PROVIDERS_CACHE_KEY);
     return addedModel;
   }
 
@@ -214,6 +236,7 @@ class ModelRegistry {
     modelKey: string,
   ): Promise<void> {
     configManager.removeProviderModel(providerId, type, modelKey);
+    await cacheDel(PROVIDERS_CACHE_KEY);
     return;
   }
 }

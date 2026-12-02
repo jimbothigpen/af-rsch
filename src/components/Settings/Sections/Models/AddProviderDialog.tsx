@@ -4,7 +4,7 @@ import {
   DialogPanel,
   DialogTitle,
 } from '@headlessui/react';
-import { Loader2, Plus } from 'lucide-react';
+import { Eye, EyeOff, Loader2, Plus } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -30,6 +30,9 @@ const AddProvider = ({
   const [config, setConfig] = useState<Record<string, any>>({});
   const [name, setName] = useState('');
   const [loading, setLoading] = useState(false);
+  const [visiblePasswords, setVisiblePasswords] = useState<
+    Record<string, boolean>
+  >({});
 
   const providerConfigMap = useMemo(() => {
     const map: Record<string, { name: string; fields: UIConfigField[] }> = {};
@@ -170,21 +173,54 @@ const AddProvider = ({
                             {field.name}
                             {field.required && '*'}
                           </label>
-                          <input
-                            value={config[field.key] ?? field.default ?? ''}
-                            onChange={(event) =>
-                              setConfig((prev) => ({
-                                ...prev,
-                                [field.key]: event.target.value,
-                              }))
-                            }
-                            className="w-full rounded-lg border border-light-200 dark:border-dark-200 bg-light-primary dark:bg-dark-primary px-4 py-3 pr-10 text-[13px] text-black/80 dark:text-white/80 placeholder:text-black/40 dark:placeholder:text-white/40 focus-visible:outline-none focus-visible:border-light-300 dark:focus-visible:border-dark-300 transition-colors disabled:cursor-not-allowed disabled:opacity-60"
-                            placeholder={
-                              (field as StringUIConfigField).placeholder
-                            }
-                            type="text"
-                            required={field.required}
-                          />
+                          <div className="relative w-full">
+                            <input
+                              value={config[field.key] ?? field.default ?? ''}
+                              onChange={(event) =>
+                                setConfig((prev) => ({
+                                  ...prev,
+                                  [field.key]: event.target.value,
+                                }))
+                              }
+                              className="w-full rounded-lg border border-light-200 dark:border-dark-200 bg-light-primary dark:bg-dark-primary px-4 py-3 pr-10 text-[13px] text-black/80 dark:text-white/80 placeholder:text-black/40 dark:placeholder:text-white/40 focus-visible:outline-none focus-visible:border-light-300 dark:focus-visible:border-dark-300 transition-colors disabled:cursor-not-allowed disabled:opacity-60"
+                              placeholder={
+                                (field as StringUIConfigField).placeholder
+                              }
+                              type={
+                                field.type === 'password' &&
+                                !visiblePasswords[field.key]
+                                  ? 'password'
+                                  : 'text'
+                              }
+                              autoComplete={
+                                field.type === 'password' ? 'off' : undefined
+                              }
+                              required={field.required}
+                            />
+                            {field.type === 'password' && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setVisiblePasswords((prev) => ({
+                                    ...prev,
+                                    [field.key]: !prev[field.key],
+                                  }))
+                                }
+                                aria-label={
+                                  visiblePasswords[field.key]
+                                    ? 'Hide secret'
+                                    : 'Show secret'
+                                }
+                                className="absolute right-3 top-1/2 -translate-y-1/2 text-black/40 dark:text-white/40 hover:text-black/70 dark:hover:text-white/70 transition-colors"
+                              >
+                                {visiblePasswords[field.key] ? (
+                                  <EyeOff className="h-4 w-4" />
+                                ) : (
+                                  <Eye className="h-4 w-4" />
+                                )}
+                              </button>
+                            )}
+                          </div>
                         </div>
                       ))}
                     </div>

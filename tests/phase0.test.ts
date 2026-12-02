@@ -1,0 +1,135 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import { getEnvBool, getEnvInt, getEnvOrFile } from '../src/lib/config/env';
+import {
+  REDACTED_SECRET,
+  mergeRedactedConfig,
+  redactConfigObject,
+} from '../src/lib/config/secrets';
+import {
+  isPrivateOrReservedIp,
+  isSafeHrefProtocol,
+  normalizeUrl,
+  validateScrapeUrl,
+} from '../src/lib/utils/urlSecurity';
+import { splitText } from '../src/lib/utils/splitText';
+
+test('getEnvOrFile reads *_FILE secret with precedence over direct env', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vane-env-test-'));
+  const secretPath = path.join(tmpDir, 'my_secret');
+  fs.writeFileSync(secretPath, 'super-secret-value\n', 'utf8');
+
+  process.env.TEST_VANE_SECRET = 'direct-value';
+  process.env.TEST_VANE_SECRET_FILE = secretPath;
+
+  try {
+    assert.equal(getEnvOrFile('TEST_VANE_SECRET'), 'super-secret-value');
+    delete process.env.TEST_VANE_SECRET_FILE;
+    assert.equal(getEnvOrFile('TEST_VANE_SECRET'), 'direct-value');
+    delete process.env.TEST_VANE_SECRET;
+    assert.equal(getEnvOrFile('TEST_VANE_SECRET', 'fallback'), 'fallback');
+  } finally {
+    delete process.env.TEST_VANE_SECRET;
+    delete process.env.TEST_VANE_SECRET_FILE;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('getEnvBool and getEnvInt parse values cleanly', () => {
+  process.env.TEST_BOOL = 'true';
+  process.env.TEST_INT = '42';
+  try {
+    assert.equal(getEnvBool('TEST_BOOL', false), true);
+    assert.equal(getEnvInt('TEST_INT', 10), 42);
+    assert.equal(getEnvBool('NON_EXISTENT_BOOL', false), false);
+    assert.equal(getEnvInt('NON_EXISTENT_INT', 7), 7);
+  } finally {
+    delete process.env.TEST_BOOL;
+    delete process.env.TEST_INT;
+  }
+});
+
+test('redactConfigObject masks password/secret fields and mergeRedactedConfig preserves untouched secrets', () => {
+  const fields: any[] = [
+    { key: 'apiKey', type: 'password' },
+    { key: 'baseURL', type: 'string' },
+  ];
+  const raw = { apiKey: 'sk-real-key-123', baseURL: 'https://example.com/v1' };
+  const redacted = redactConfigObject(raw, fields);
+
+  assert.equal(redacted.apiKey, REDACTED_SECRET);
+  assert.equal(redacted.baseURL, 'https://example.com/v1');
+
+  // Untouched sentinel preserves original secret
+  const mergedSame = mergeRedactedConfig(
+    raw,
+    { apiKey: REDACTED_SECRET, baseURL: 'https://new.example.com/v1' },
+    fields,
+  );
+  assert.equal(mergedSame.apiKey, 'sk-real-key-123');
+  assert.equal(mergedSame.baseURL, 'https://new.example.com/v1');
+
+  // Explicit new secret replaces original
+  const mergedNew = mergeRedactedConfig(
+    raw,
+    { apiKey: 'sk-updated-key-456', baseURL: 'https://new.example.com/v1' },
+    fields,
+  );
+  assert.equal(mergedNew.apiKey, 'sk-updated-key-456');
+});
+
+test('SSRF validator blocks private IPs, localhost, metadata, and non-http protocols', async () => {
+  assert.equal(isPrivateOrReservedIp('127.0.0.1'), true);
+  assert.equal(isPrivateOrReservedIp('10.0.0.5'), true);
+  assert.equal(isPrivateOrReservedIp('169.254.169.254'), true);
+  assert.equal(isPrivateOrReservedIp('172.16.0.1'), true);
+  assert.equal(isPrivateOrReservedIp('192.168.1.10'), true);
+  assert.equal(isPrivateOrReservedIp('::1'), true);
+  assert.equal(isPrivateOrReservedIp('::ffff:127.0.0.1'), true);
+  assert.equal(isPrivateOrReservedIp('93.184.216.34'), false);
+
+  assert.equal((await validateScrapeUrl('file:///etc/passwd')).allowed, false);
+  assert.equal((await validateScrapeUrl('javascript:alert(1)')).allowed, false);
+  assert.equal((await validateScrapeUrl('http://127.0.0.1:8080')).allowed, false);
+  assert.equal(
+    (await validateScrapeUrl('http://169.254.169.254/latest/meta-data')).allowed,
+    false,
+  );
+  assert.equal((await validateScrapeUrl('http://localhost:3000')).allowed, false);
+  assert.equal((await validateScrapeUrl('https://93.184.216.34/docs')).allowed, true);
+
+  // Explicit allowlist permits internal host when configured
+  process.env.SCRAPER_ALLOWED_INTERNAL_HOSTS = 'internal.example.local';
+  try {
+    assert.equal(
+      (await validateScrapeUrl('https://internal.example.local/page')).allowed,
+      true,
+    );
+  } finally {
+    delete process.env.SCRAPER_ALLOWED_INTERNAL_HOSTS;
+  }
+});
+
+test('normalizeUrl strips hashes, tracking params, default ports, and trailing slashes', () => {
+  assert.equal(
+    normalizeUrl('HTTPS://Example.COM:443/docs/intro/?utm_source=x&b=2&a=1#top'),
+    'https://example.com/docs/intro?a=1&b=2',
+  );
+  assert.equal(isSafeHrefProtocol('https://example.com'), true);
+  assert.equal(isSafeHrefProtocol('file_id://abc123'), true);
+  assert.equal(isSafeHrefProtocol('javascript:alert(1)'), false);
+});
+
+test('splitText handles oversized segments without infinite looping', () => {
+  const giantTokenRun = 'supercalifragilisticexpialidocious'.repeat(120);
+  const chunks = splitText(giantTokenRun, 64, 8);
+  assert.ok(chunks.length > 1, 'Expected multiple chunks for oversized segment');
+  assert.ok(
+    chunks.every((c) => c.length > 0),
+    'All chunks should be non-empty',
+  );
+});

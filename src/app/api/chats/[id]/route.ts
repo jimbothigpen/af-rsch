@@ -1,6 +1,4 @@
-import db from '@/lib/db';
-import { chats, messages } from '@/lib/db/schema';
-import { eq } from 'drizzle-orm';
+import { dbRepo } from '@/lib/db';
 
 export const GET = async (
   req: Request,
@@ -9,17 +7,13 @@ export const GET = async (
   try {
     const { id } = await params;
 
-    const chatExists = await db.query.chats.findFirst({
-      where: eq(chats.id, id),
-    });
+    const chatExists = await dbRepo.findChatById(id);
 
     if (!chatExists) {
       return Response.json({ message: 'Chat not found' }, { status: 404 });
     }
 
-    const chatMessages = await db.query.messages.findMany({
-      where: eq(messages.chatId, id),
-    });
+    const chatMessages = await dbRepo.listMessagesByChatId(id);
 
     return Response.json(
       {
@@ -44,16 +38,11 @@ export const DELETE = async (
   try {
     const { id } = await params;
 
-    const chatExists = await db.query.chats.findFirst({
-      where: eq(chats.id, id),
-    });
+    const deleted = await dbRepo.deleteChatWithMessages(id);
 
-    if (!chatExists) {
+    if (!deleted) {
       return Response.json({ message: 'Chat not found' }, { status: 404 });
     }
-
-    await db.delete(chats).where(eq(chats.id, id)).execute();
-    await db.delete(messages).where(eq(messages.chatId, id)).execute();
 
     return Response.json(
       { message: 'Chat deleted successfully' },

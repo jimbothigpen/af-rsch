@@ -1,0 +1,243 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import {
+  decryptSecretsInObject,
+  decryptString,
+  encryptSecretsInObject,
+  encryptString,
+  isEncryptedValue,
+} from '../src/lib/config/crypto';
+import {
+  buildPostgresConnectionString,
+  getBootstrapConfig,
+  getRedactedBootstrapConfig,
+  saveBootstrapConfig,
+} from '../src/lib/config/bootstrap';
+import { REDACTED_SECRET } from '../src/lib/config/secrets';
+import { parseSentinelHosts } from '../src/lib/cache/redis';
+import {
+  acquireDistributedLock,
+  cacheGetOrSet,
+  checkRateLimit,
+} from '../src/lib/cache';
+import { LocalStorageProvider } from '../src/lib/storage';
+import { closeDbConnections } from '../src/lib/db/client';
+import { resetMigrationsState, runMigrations } from '../src/lib/db/migrate';
+import { dbRepo } from '../src/lib/db/repository';
+
+test('AES-256-GCM crypto encrypts/decrypts strings and nested secret objects', () => {
+  const key = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+  const enc = encryptString('my-super-secret', key);
+  assert.ok(isEncryptedValue(enc));
+  assert.notEqual(enc, 'my-super-secret');
+  assert.equal(decryptString(enc, key), 'my-super-secret');
+
+  const cfg = {
+    search: { searxngURL: 'https://searx.example.com' },
+    modelProviders: [
+      { id: '1', config: { apiKey: 'sk-test-123', baseURL: 'https://api.example.com/v1' } },
+    ],
+  };
+  const encryptedObj = encryptSecretsInObject(cfg, key);
+  assert.ok(isEncryptedValue(encryptedObj.modelProviders[0].config.apiKey));
+  assert.equal(encryptedObj.search.searxngURL, 'https://searx.example.com');
+
+  const decryptedObj = decryptSecretsInObject(encryptedObj, key);
+  assert.equal(decryptedObj.modelProviders[0].config.apiKey, 'sk-test-123');
+});
+
+test('bootstrap config seeds from env, redacts secrets, and preserves secrets on save', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vane-bootstrap-test-'));
+  const prevDataDir = process.env.DATA_DIR;
+  process.env.DATA_DIR = tmpDir;
+  process.env.DB_BACKEND = 'sqlite';
+  process.env.DATABASE_PASSWORD = 'pg-secret-password';
+
+  try {
+    const cfg = getBootstrapConfig(true);
+    assert.equal(cfg.dbBackend, 'sqlite');
+    assert.equal(cfg.postgres.password, 'pg-secret-password');
+
+    const redacted = getRedactedBootstrapConfig();
+    assert.equal(redacted.postgres.password, REDACTED_SECRET);
+
+    // Save with untouched redacted password — original password must remain intact
+    const saved = saveBootstrapConfig({
+      postgres: {
+        ...redacted.postgres,
+        host: 'postgres.example.com',
+        port: 5000,
+      },
+    });
+    assert.equal(saved.postgres.host, 'postgres.example.com');
+    assert.equal(saved.postgres.port, 5000);
+    assert.equal(saved.postgres.password, 'pg-secret-password');
+
+    const connStr = buildPostgresConnectionString(saved.postgres);
+    assert.ok(
+      connStr.includes('postgres.example.com:5000/vane'),
+      `Unexpected conn string: ${connStr}`,
+    );
+  } finally {
+    if (prevDataDir === undefined) delete process.env.DATA_DIR;
+    else process.env.DATA_DIR = prevDataDir;
+    delete process.env.DB_BACKEND;
+    delete process.env.DATABASE_PASSWORD;
+    getBootstrapConfig(true);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('parseSentinelHosts parses host:port pairs cleanly', () => {
+  const parsed = parseSentinelHosts(
+    'redis0.example.com:26379, redis1.example.com:26380, redis2.example.com',
+  );
+  assert.deepEqual(parsed, [
+    { host: 'redis0.example.com', port: 26379 },
+    { host: 'redis1.example.com', port: 26380 },
+    { host: 'redis2.example.com', port: 26379 },
+  ]);
+});
+
+test('fail-open cache, rate limit, and distributed lock work when Redis is disabled (memory mode)', async () => {
+  process.env.REDIS_BACKEND = 'memory';
+  getBootstrapConfig(true);
+  try {
+    let calls = 0;
+    const val = await cacheGetOrSet('test-key', 60, async () => {
+      calls++;
+      return { ok: true };
+    });
+    assert.deepEqual(val, { ok: true });
+    assert.equal(calls, 1);
+
+    const rl = await checkRateLimit('user-1', 10, 60);
+    assert.equal(rl.allowed, true);
+
+    const unlock = await acquireDistributedLock('test-lock', 5000);
+    assert.ok(unlock !== null);
+    await unlock!();
+  } finally {
+    delete process.env.REDIS_BACKEND;
+    getBootstrapConfig(true);
+  }
+});
+
+test('LocalStorageProvider stores, reads, deletes, and passes health check', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vane-blob-test-'));
+  try {
+    const store = new LocalStorageProvider(tmpDir);
+    await store.putObject('uploads/u1/doc.txt', Buffer.from('hello vane'));
+    const read = await store.getObject('uploads/u1/doc.txt');
+    assert.equal(read?.toString('utf8'), 'hello vane');
+
+    const health = await store.healthCheck();
+    assert.equal(health.ok, true);
+    assert.equal(health.backend, 'local');
+
+    await store.deleteObject('uploads/u1/doc.txt');
+    assert.equal(await store.getObject('uploads/u1/doc.txt'), null);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('dbRepo SQLite migrations, chats/messages ordering, appConfig, and uploads work end-to-end', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vane-db-test-'));
+  const prevDataDir = process.env.DATA_DIR;
+  process.env.DATA_DIR = tmpDir;
+  process.env.DB_BACKEND = 'sqlite';
+  getBootstrapConfig(true);
+  resetMigrationsState();
+  await closeDbConnections();
+
+  try {
+    await runMigrations();
+
+    await dbRepo.ensureChatExists({
+      id: 'chat-1',
+      title: 'First chat',
+      createdAt: '2026-12-01T10:00:00.000Z',
+      sources: ['web'],
+      files: [],
+    });
+    await dbRepo.ensureChatExists({
+      id: 'chat-2',
+      title: 'Second chat',
+      createdAt: '2026-12-02T10:00:00.000Z',
+      sources: ['web'],
+      files: [],
+    });
+
+    const chatList = await dbRepo.listChats();
+    assert.equal(chatList.length, 2);
+    assert.equal(chatList[0].id, 'chat-2');
+    assert.equal(chatList[1].id, 'chat-1');
+
+    await dbRepo.upsertMessageAnswering({
+      chatId: 'chat-1',
+      messageId: 'm1',
+      backendId: 'b1',
+      query: 'first question',
+    });
+    await dbRepo.upsertMessageAnswering({
+      chatId: 'chat-1',
+      messageId: 'm2',
+      backendId: 'b2',
+      query: 'second question',
+    });
+    await dbRepo.updateMessageResult({
+      chatId: 'chat-1',
+      messageId: 'm1',
+      status: 'completed',
+      responseBlocks: [{ id: 'blk-1', type: 'text', data: 'answer 1' }],
+    });
+
+    const msgs = await dbRepo.listMessagesByChatId('chat-1');
+    assert.equal(msgs.length, 2);
+    assert.equal(msgs[0].messageId, 'm1');
+    assert.equal(msgs[0].status, 'completed');
+    assert.equal(msgs[1].messageId, 'm2');
+
+    // appConfig persistence
+    await dbRepo.setAppConfig('runtime_config', { version: 1, setupComplete: true });
+    const storedCfg = await dbRepo.getAppConfig('runtime_config');
+    assert.equal(storedCfg?.value.setupComplete, true);
+
+    // uploads persistence
+    await dbRepo.createUploadFile({
+      id: 'file-1',
+      name: 'spec.txt',
+      mimeType: 'text/plain',
+      sizeBytes: 100,
+      s3Key: 'uploads/default/file-1.txt',
+      createdAt: new Date().toISOString(),
+    });
+    await dbRepo.insertUploadChunks([
+      { fileId: 'file-1', chunkIndex: 0, content: 'chunk zero', embedding: [0.1, 0.2, 0.3] },
+    ]);
+    const chunks = await dbRepo.getUploadChunksByFileIds(['file-1']);
+    assert.equal(chunks.length, 1);
+    assert.equal(chunks[0].content, 'chunk zero');
+
+    const health = await dbRepo.healthCheck();
+    assert.equal(health.ok, true);
+    assert.equal(health.backend, 'sqlite');
+
+    const deleted = await dbRepo.deleteChatWithMessages('chat-1');
+    assert.equal(deleted, true);
+    assert.equal((await dbRepo.listMessagesByChatId('chat-1')).length, 0);
+  } finally {
+    await closeDbConnections();
+    if (prevDataDir === undefined) delete process.env.DATA_DIR;
+    else process.env.DATA_DIR = prevDataDir;
+    delete process.env.DB_BACKEND;
+    getBootstrapConfig(true);
+    resetMigrationsState();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

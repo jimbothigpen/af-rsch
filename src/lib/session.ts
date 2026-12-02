@@ -1,11 +1,26 @@
 import { EventEmitter } from 'stream';
 import { applyPatch } from 'rfc6902';
 import { Block } from './types';
+import {
+  getRedisClient,
+  getRedisKeyPrefix,
+  isRedisEnabled,
+  publishChannel,
+  subscribeChannel,
+} from './cache';
 
 const sessions =
   (global as any)._sessionManagerSessions || new Map<string, SessionManager>();
-if (process.env.NODE_ENV !== 'production') {
-  (global as any)._sessionManagerSessions = sessions;
+(global as any)._sessionManagerSessions = sessions;
+
+const SESSION_TTL_SECONDS = 30 * 60;
+const SESSION_TTL_MS = SESSION_TTL_SECONDS * 1000;
+const MAX_REPLAY_EVENTS = 2000;
+
+interface SessionEventEnvelope {
+  seq: number;
+  event: string;
+  data: any;
 }
 
 class SessionManager {
@@ -13,19 +28,59 @@ class SessionManager {
   readonly id: string;
   private blocks = new Map<string, Block>();
   private events: { event: string; data: any }[] = [];
+  private seq = 0;
   private emitter = new EventEmitter();
-  private TTL_MS = 30 * 60 * 1000;
+  private readonly remoteOnly: boolean;
 
-  constructor(id?: string) {
+  constructor(id?: string, remoteOnly = false) {
     this.id = id ?? crypto.randomUUID();
+    this.remoteOnly = remoteOnly;
 
-    setTimeout(() => {
-      SessionManager.sessions.delete(this.id);
-    }, this.TTL_MS);
+    if (!remoteOnly) {
+      const timer = setTimeout(() => {
+        SessionManager.sessions.delete(this.id);
+      }, SESSION_TTL_MS);
+      timer.unref?.();
+    }
+  }
+
+  private static eventsRedisKey(id: string): string {
+    return `${getRedisKeyPrefix()}session:${id}:events`;
+  }
+
+  private static pubsubChannel(id: string): string {
+    return `session:${id}:pub`;
   }
 
   static getSession(id: string): SessionManager | undefined {
     return this.sessions.get(id);
+  }
+
+  /**
+   * Multi-replica aware session lookup: returns local session if present,
+   * otherwise checks Redis for an active/recent session started on another replica.
+   */
+  static async getSessionAsync(id: string): Promise<SessionManager | undefined> {
+    const local = this.sessions.get(id);
+    if (local) return local;
+
+    if (!isRedisEnabled()) return undefined;
+    const client = getRedisClient();
+    if (!client) return undefined;
+
+    try {
+      const exists = await client.exists(SessionManager.eventsRedisKey(id));
+      if (exists > 0) {
+        return new SessionManager(id, true);
+      }
+    } catch (err) {
+      console.warn(
+        `SessionManager.getSessionAsync Redis fail-open for "${id}":`,
+        err instanceof Error ? err.message : err,
+      );
+    }
+
+    return undefined;
   }
 
   static getAllSessions(): SessionManager[] {
@@ -45,6 +100,39 @@ class SessionManager {
   emit(event: string, data: any) {
     this.emitter.emit(event, data);
     this.events.push({ event, data });
+    if (this.events.length > MAX_REPLAY_EVENTS) {
+      this.events.shift();
+    }
+
+    const envelope: SessionEventEnvelope = {
+      seq: ++this.seq,
+      event,
+      data,
+    };
+
+    // Fail-open Redis fan-out for cross-replica /api/reconnect/[id]
+    if (isRedisEnabled()) {
+      const client = getRedisClient();
+      if (client) {
+        const key = SessionManager.eventsRedisKey(this.id);
+        const serialized = JSON.stringify(envelope);
+        client
+          .pipeline()
+          .rpush(key, serialized)
+          .ltrim(key, -MAX_REPLAY_EVENTS, -1)
+          .expire(key, SESSION_TTL_SECONDS)
+          .exec()
+          .catch((err) => {
+            console.warn(
+              `SessionManager Redis replay write fail-open (${this.id}):`,
+              err instanceof Error ? err.message : err,
+            );
+          });
+        publishChannel(SessionManager.pubsubChannel(this.id), envelope).catch(
+          () => undefined,
+        );
+      }
+    }
   }
 
   emitBlock(block: Block) {
@@ -78,6 +166,10 @@ class SessionManager {
   }
 
   subscribe(listener: (event: string, data: any) => void): () => void {
+    if (this.remoteOnly) {
+      return this.subscribeRemote(listener);
+    }
+
     const currentEventsLength = this.events.length;
 
     const handler = (event: string) => (data: any) => listener(event, data);
@@ -98,6 +190,70 @@ class SessionManager {
       this.emitter.off('data', dataHandler);
       this.emitter.off('end', endHandler);
       this.emitter.off('error', errorHandler);
+    };
+  }
+
+  private subscribeRemote(
+    listener: (event: string, data: any) => void,
+  ): () => void {
+    let closed = false;
+    let lastDeliveredSeq = 0;
+    let replayed = false;
+    const bufferedLive: SessionEventEnvelope[] = [];
+
+    const deliver = (env: SessionEventEnvelope) => {
+      if (closed) return;
+      if (env.seq <= lastDeliveredSeq) return;
+      lastDeliveredSeq = env.seq;
+      listener(env.event, env.data);
+    };
+
+    const unsubscribe = subscribeChannel(
+      SessionManager.pubsubChannel(this.id),
+      (env: SessionEventEnvelope) => {
+        if (!env || typeof env !== 'object' || !env.event) return;
+        if (!replayed) {
+          bufferedLive.push(env);
+        } else {
+          deliver(env);
+        }
+      },
+    );
+
+    const client = getRedisClient();
+    if (client) {
+      client
+        .lrange(SessionManager.eventsRedisKey(this.id), 0, -1)
+        .then((rawItems) => {
+          if (closed) return;
+          for (const raw of rawItems) {
+            try {
+              const env = JSON.parse(raw) as SessionEventEnvelope;
+              deliver(env);
+            } catch {
+              // ignore malformed event
+            }
+          }
+          replayed = true;
+          for (const env of bufferedLive) {
+            deliver(env);
+          }
+          bufferedLive.length = 0;
+        })
+        .catch((err) => {
+          console.warn(
+            `SessionManager remote replay fail-open (${this.id}):`,
+            err instanceof Error ? err.message : err,
+          );
+          replayed = true;
+        });
+    } else {
+      replayed = true;
+    }
+
+    return () => {
+      closed = true;
+      unsubscribe();
     };
   }
 }

@@ -5,6 +5,8 @@ import SessionManager from '@/lib/session';
 import { Message, ReasoningResearchBlock } from '@/lib/types';
 import formatChatHistoryAsString from '@/lib/utils/formatHistory';
 import { ToolCall } from '@/lib/models/types';
+import { normalizeUrl } from '@/lib/utils/urlSecurity';
+import UploadStore from '@/lib/uploads/store';
 
 class Researcher {
   async research(
@@ -56,6 +58,11 @@ class Researcher {
       },
     ];
 
+    const preloadedFilesData =
+      input.config.fileIds.length > 0
+        ? await UploadStore.getFileDataAsync(input.config.fileIds)
+        : [];
+
     for (let i = 0; i < maxIteration; i++) {
       const researcherPrompt = getResearcherPrompt(
         availableActionsDescription,
@@ -63,6 +70,7 @@ class Researcher {
         i,
         maxIteration,
         input.config.fileIds,
+        preloadedFilesData,
       );
 
       const actionStream = input.config.llm.streamText({
@@ -187,25 +195,27 @@ class Researcher {
       .flatMap((a) => a.results);
 
     const seenUrls = new Map<string, number>();
+    const filteredSearchResults: typeof searchResults = [];
 
-    const filteredSearchResults = searchResults
-      .map((result, index) => {
-        if (result.metadata.url && !seenUrls.has(result.metadata.url)) {
-          seenUrls.set(result.metadata.url, index);
-          return result;
-        } else if (result.metadata.url && seenUrls.has(result.metadata.url)) {
-          const existingIndex = seenUrls.get(result.metadata.url)!;
+    for (const result of searchResults) {
+      const normalized = result.metadata.url
+        ? normalizeUrl(result.metadata.url)
+        : '';
 
-          const existingResult = searchResults[existingIndex];
-
-          existingResult.content += `\n\n${result.content}`;
-
-          return undefined;
+      if (normalized && seenUrls.has(normalized)) {
+        const existingIndex = seenUrls.get(normalized)!;
+        const existingResult = filteredSearchResults[existingIndex];
+        filteredSearchResults[existingIndex] = {
+          ...existingResult,
+          content: `${existingResult.content}\n\n${result.content}`,
+        };
+      } else {
+        if (normalized) {
+          seenUrls.set(normalized, filteredSearchResults.length);
         }
-
-        return result;
-      })
-      .filter((r) => r !== undefined);
+        filteredSearchResults.push({ ...result });
+      }
+    }
 
     session.emitBlock({
       id: crypto.randomUUID(),

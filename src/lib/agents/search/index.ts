@@ -4,53 +4,19 @@ import { classify } from './classifier';
 import Researcher from './researcher';
 import { getWriterPrompt } from '@/lib/prompts/search/writer';
 import { WidgetExecutor } from './widgets';
-import db from '@/lib/db';
-import { messages } from '@/lib/db/schema';
-import { and, eq, gt } from 'drizzle-orm';
+import { dbRepo } from '@/lib/db';
 import { TextBlock } from '@/lib/types';
 import { getTokenCount } from '@/lib/utils/splitText';
 
 class SearchAgent {
   async searchAsync(session: SessionManager, input: SearchAgentInput) {
-    const exists = await db.query.messages.findFirst({
-      where: and(
-        eq(messages.chatId, input.chatId),
-        eq(messages.messageId, input.messageId),
-      ),
-    });
-
-    if (!exists) {
-      await db.insert(messages).values({
+    try {
+      await dbRepo.upsertMessageAnswering({
         chatId: input.chatId,
         messageId: input.messageId,
         backendId: session.id,
         query: input.followUp,
-        createdAt: new Date().toISOString(),
-        status: 'answering',
-        responseBlocks: [],
       });
-    } else {
-      await db
-        .delete(messages)
-        .where(
-          and(eq(messages.chatId, input.chatId), gt(messages.id, exists.id)),
-        )
-        .execute();
-      await db
-        .update(messages)
-        .set({
-          status: 'answering',
-          backendId: session.id,
-          responseBlocks: [],
-        })
-        .where(
-          and(
-            eq(messages.chatId, input.chatId),
-            eq(messages.messageId, input.messageId),
-          ),
-        )
-        .execute();
-    }
 
     const classification = await classify({
       chatHistory: input.chatHistory,
@@ -173,19 +139,35 @@ class SearchAgent {
 
     session.emit('end', {});
 
-    await db
-      .update(messages)
-      .set({
+      await dbRepo.updateMessageResult({
+        chatId: input.chatId,
+        messageId: input.messageId,
         status: 'completed',
         responseBlocks: session.getAllBlocks(),
-      })
-      .where(
-        and(
-          eq(messages.chatId, input.chatId),
-          eq(messages.messageId, input.messageId),
-        ),
-      )
-      .execute();
+      });
+    } catch (err: any) {
+      const errMessage =
+        err instanceof Error ? err.message : 'An unexpected error occurred.';
+      console.error('Error in SearchAgent.searchAsync:', err);
+
+      try {
+        session.emit('error', { data: errMessage });
+        session.emit('end', {});
+      } catch (emitErr) {
+        console.error('Error emitting failure to session:', emitErr);
+      }
+
+      try {
+        await dbRepo.updateMessageResult({
+          chatId: input.chatId,
+          messageId: input.messageId,
+          status: 'error',
+          responseBlocks: session.getAllBlocks(),
+        });
+      } catch (dbErr) {
+        console.error('Failed to mark message status as error:', dbErr);
+      }
+    }
   }
 }
 

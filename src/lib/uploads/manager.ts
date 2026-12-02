@@ -1,218 +1,262 @@
-import path from "path";
-import BaseEmbedding from "../models/base/embedding"
-import crypto from "crypto"
-import fs from 'fs';
-import { splitText } from "../utils/splitText";
+import path from 'node:path';
+import os from 'node:os';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import { Mutex } from 'async-mutex';
+import BaseEmbedding from '../models/base/embedding';
+import { splitText } from '../utils/splitText';
 import { PDFParse } from 'pdf-parse';
 import { CanvasFactory } from 'pdf-parse/worker';
-import officeParser from 'officeparser'
+import officeParser from 'officeparser';
+import { dbRepo } from '../db/repository';
+import { getBlobStorage } from '../storage';
 
-const supportedMimeTypes = ['application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'text/plain'] as const
+const supportedMimeTypes = [
+  'application/pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'text/plain',
+] as const;
 
-type SupportedMimeType = typeof supportedMimeTypes[number];
+type SupportedMimeType = (typeof supportedMimeTypes)[number];
 
 type UploadManagerParams = {
-    embeddingModel: BaseEmbedding<any>;
-}
+  embeddingModel: BaseEmbedding<any>;
+  embeddingModelKey?: string;
+  userId?: string | null;
+};
 
-type RecordedFile = {
-    id: string;
-    name: string;
-    filePath: string;
-    contentPath: string;
-    uploadedAt: string;
-}
+export type RecordedFile = {
+  id: string;
+  name: string;
+  filePath?: string | null;
+  contentPath?: string | null;
+  s3Key?: string | null;
+  uploadedAt: string;
+};
 
 type FileRes = {
-    fileName: string;
-    fileExtension: string;
-    fileId: string;
-}
+  fileName: string;
+  fileExtension: string;
+  fileId: string;
+};
 
 class UploadManager {
-    private embeddingModel: BaseEmbedding<any>;
-    static uploadsDir = path.join(process.cwd(), 'data', 'uploads');
-    static uploadedFilesRecordPath = path.join(this.uploadsDir, 'uploaded_files.json');
+  private embeddingModel: BaseEmbedding<any>;
+  private embeddingModelKey?: string;
+  private userId?: string | null;
+  private static recordMutex = new Mutex();
+  static uploadsDir = path.join(
+    process.env.DATA_DIR || process.cwd(),
+    'data',
+    'uploads',
+  );
+  static uploadedFilesRecordPath = path.join(
+    this.uploadsDir,
+    'uploaded_files.json',
+  );
 
-    constructor(private params: UploadManagerParams) {
-        this.embeddingModel = params.embeddingModel;
+  constructor(private params: UploadManagerParams) {
+    this.embeddingModel = params.embeddingModel;
+    this.embeddingModelKey = params.embeddingModelKey;
+    this.userId = params.userId;
+  }
 
-        if (!fs.existsSync(UploadManager.uploadsDir)) {
-            fs.mkdirSync(UploadManager.uploadsDir, { recursive: true });
+  private static getLegacyRecordedFiles(): RecordedFile[] {
+    if (!fs.existsSync(UploadManager.uploadedFilesRecordPath)) {
+      return [];
+    }
+    try {
+      const data = fs.readFileSync(
+        UploadManager.uploadedFilesRecordPath,
+        'utf-8',
+      );
+      return JSON.parse(data).files || [];
+    } catch {
+      return [];
+    }
+  }
+
+  static getFile(fileId: string): RecordedFile | null {
+    const recordedFiles = this.getLegacyRecordedFiles();
+    return recordedFiles.find((f) => f.id === fileId) || null;
+  }
+
+  static async getFileAsync(fileId: string): Promise<RecordedFile | null> {
+    try {
+      const row = await dbRepo.getUploadFile(fileId);
+      if (row) {
+        return {
+          id: row.id,
+          name: row.name,
+          filePath: row.localPath,
+          s3Key: row.s3Key,
+          uploadedAt: row.createdAt,
+        };
+      }
+    } catch (err) {
+      console.warn(
+        'UploadManager.getFileAsync DB lookup failed, falling back to legacy JSON:',
+        err instanceof Error ? err.message : err,
+      );
+    }
+    return this.getFile(fileId);
+  }
+
+  static getFileChunks(
+    fileId: string,
+  ): { content: string; embedding: number[] }[] {
+    try {
+      const recordedFile = this.getFile(fileId);
+      if (!recordedFile?.contentPath) return [];
+      const contentData = JSON.parse(
+        fs.readFileSync(recordedFile.contentPath, 'utf-8'),
+      );
+      return contentData.chunks || [];
+    } catch (err) {
+      console.log('Error getting legacy file chunks:', err);
+      return [];
+    }
+  }
+
+  static async getFileChunksAsync(
+    fileId: string,
+  ): Promise<{ content: string; embedding: number[] }[]> {
+    try {
+      const dbChunks = await dbRepo.getUploadChunksByFileIds([fileId]);
+      if (dbChunks.length > 0) {
+        return dbChunks.map((c) => ({
+          content: c.content,
+          embedding: c.embedding,
+        }));
+      }
+    } catch (err) {
+      console.warn(
+        'UploadManager.getFileChunksAsync DB lookup failed, falling back to legacy JSON:',
+        err instanceof Error ? err.message : err,
+      );
+    }
+    return this.getFileChunks(fileId);
+  }
+
+  private async extractChunksAndEmbed(
+    buffer: Buffer,
+    fileType: SupportedMimeType,
+    fileExtension: string,
+  ): Promise<{ content: string; embedding: number[] }[]> {
+    let text = '';
+
+    if (fileType === 'text/plain') {
+      text = buffer.toString('utf-8');
+    } else if (fileType === 'application/pdf') {
+      const pdf = new PDFParse({
+        data: buffer,
+        CanvasFactory,
+      });
+      const parsed = await pdf.getText();
+      text = parsed.text || '';
+    } else if (
+      fileType ===
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    ) {
+      const tmpFile = path.join(
+        os.tmpdir(),
+        `vane-docx-${crypto.randomBytes(8).toString('hex')}.${fileExtension || 'docx'}`,
+      );
+      fs.writeFileSync(tmpFile, buffer);
+      try {
+        const parsed = await officeParser.parseOffice(tmpFile);
+        text = parsed.toText();
+      } finally {
+        fs.rmSync(tmpFile, { force: true });
+      }
+    } else {
+      throw new Error(`Unsupported file type: ${fileType}`);
+    }
+
+    const chunks = splitText(text, 512, 128);
+    if (chunks.length === 0) return [];
+    const embeddings = await this.embeddingModel.embedText(chunks);
+
+    return chunks.map((content, idx) => ({
+      content,
+      embedding: embeddings[idx] || [],
+    }));
+  }
+
+  async processFiles(files: File[]): Promise<FileRes[]> {
+    const processedFiles: FileRes[] = [];
+    const storage = getBlobStorage();
+
+    await Promise.all(
+      files.map(async (file) => {
+        if (!(supportedMimeTypes as unknown as string[]).includes(file.type)) {
+          throw new Error(`File type ${file.type} not supported`);
         }
 
-        if (!fs.existsSync(UploadManager.uploadedFilesRecordPath)) {
-            const data = {
-                files: []
-            }
+        const fileId = crypto.randomBytes(16).toString('hex');
+        const fileExtension = file.name.split('.').pop() || 'bin';
+        const buffer = Buffer.from(await file.arrayBuffer());
+        const objectKey = `uploads/${this.userId || 'default'}/${fileId}.${fileExtension}`;
 
-            fs.writeFileSync(UploadManager.uploadedFilesRecordPath, JSON.stringify(data, null, 2));
-        }
-    }
-
-    private static getRecordedFiles(): RecordedFile[] {
-        const data = fs.readFileSync(UploadManager.uploadedFilesRecordPath, 'utf-8');
-        return JSON.parse(data).files;
-    }
-
-    private static addNewRecordedFile(fileRecord: RecordedFile) {
-        const currentData = this.getRecordedFiles()
-
-        currentData.push(fileRecord);
-
-        fs.writeFileSync(UploadManager.uploadedFilesRecordPath, JSON.stringify({ files: currentData }, null, 2));
-    }
-
-    static getFile(fileId: string): RecordedFile | null {
-        const recordedFiles = this.getRecordedFiles();
-
-        return recordedFiles.find(f => f.id === fileId) || null;
-    }
-
-    static getFileChunks(fileId: string): { content: string; embedding: number[] }[] {
+        // Fail-open raw blob archival (S3 or local blob dir)
+        let s3Key: string | null = null;
+        let localPath: string | null = null;
         try {
-            const recordedFile = this.getFile(fileId);
-
-            if (!recordedFile) {
-                throw new Error(`File with ID ${fileId} not found`);
-            }
-
-            const contentData = JSON.parse(fs.readFileSync(recordedFile.contentPath, 'utf-8'))
-
-            return contentData.chunks;
+          const storedKey = await storage.putObject(
+            objectKey,
+            buffer,
+            file.type || 'application/octet-stream',
+          );
+          if (storage.backend === 's3') {
+            s3Key = storedKey;
+          } else {
+            localPath = storedKey;
+          }
         } catch (err) {
-            console.log('Error getting file chunks:', err);
-            return [];
+          console.warn(
+            `Blob archival fail-open for "${file.name}" (${storage.backend}):`,
+            err instanceof Error ? err.message : err,
+          );
         }
-    }
 
-    private async extractContentAndEmbed(filePath: string, fileType: SupportedMimeType): Promise<string> {
-        switch (fileType) {
-            case 'text/plain':
-                const content = fs.readFileSync(filePath, 'utf-8');
+        const embeddedChunks = await this.extractChunksAndEmbed(
+          buffer,
+          file.type as SupportedMimeType,
+          fileExtension,
+        );
 
-                const splittedText = splitText(content, 512, 128)
-                const embeddings = await this.embeddingModel.embedText(splittedText)
+        const now = new Date().toISOString();
+        await dbRepo.createUploadFile({
+          id: fileId,
+          userId: this.userId ?? null,
+          name: file.name,
+          mimeType: file.type,
+          sizeBytes: buffer.length,
+          s3Key,
+          localPath,
+          embeddingModel: this.embeddingModelKey ?? null,
+          createdAt: now,
+        });
 
-                if (embeddings.length !== splittedText.length) {
-                    throw new Error('Embeddings and text chunks length mismatch');
-                }
+        await dbRepo.insertUploadChunks(
+          embeddedChunks.map((c, idx) => ({
+            fileId,
+            chunkIndex: idx,
+            content: c.content,
+            embedding: c.embedding,
+          })),
+        );
 
-                const contentPath = filePath.split('.').slice(0, -1).join('.') + '.content.json';
+        processedFiles.push({
+          fileExtension,
+          fileId,
+          fileName: file.name,
+        });
+      }),
+    );
 
-                const data = {
-                    chunks: splittedText.map((text, i) => {
-                        return {
-                            content: text,
-                            embedding: embeddings[i],
-                        }
-                    })
-                }
-
-                fs.writeFileSync(contentPath, JSON.stringify(data, null, 2));
-
-                return contentPath;
-            case 'application/pdf':
-                const pdfBuffer = fs.readFileSync(filePath);
-
-                const parser = new PDFParse({
-                    data: pdfBuffer,
-                    CanvasFactory
-                })
-
-                const pdfText = await parser.getText().then(res => res.text)
-
-                const pdfSplittedText = splitText(pdfText, 512, 128)
-                const pdfEmbeddings = await this.embeddingModel.embedText(pdfSplittedText)
-
-                if (pdfEmbeddings.length !== pdfSplittedText.length) {
-                    throw new Error('Embeddings and text chunks length mismatch');
-                }
-
-                const pdfContentPath = filePath.split('.').slice(0, -1).join('.') + '.content.json';
-
-                const pdfData = {
-                    chunks: pdfSplittedText.map((text, i) => {
-                        return {
-                            content: text,
-                            embedding: pdfEmbeddings[i],
-                        }
-                    })
-                }
-
-                fs.writeFileSync(pdfContentPath, JSON.stringify(pdfData, null, 2));
-
-                return pdfContentPath;
-            case 'application/vnd.openxmlformats-officedocument.wordprocessingml.document':
-                const docBuffer = fs.readFileSync(filePath);
-
-                const docText = (await officeParser.parseOffice(docBuffer)).toText()
-
-                const docSplittedText = splitText(docText, 512, 128)
-                const docEmbeddings = await this.embeddingModel.embedText(docSplittedText)
-
-                if (docEmbeddings.length !== docSplittedText.length) {
-                    throw new Error('Embeddings and text chunks length mismatch');
-                }
-
-                const docContentPath = filePath.split('.').slice(0, -1).join('.') + '.content.json';
-
-                const docData = {
-                    chunks: docSplittedText.map((text, i) => {
-                        return {
-                            content: text,
-                            embedding: docEmbeddings[i],
-                        }
-                    })
-                }
-
-                fs.writeFileSync(docContentPath, JSON.stringify(docData, null, 2));
-
-                return docContentPath;
-            default:
-                throw new Error(`Unsupported file type: ${fileType}`);
-        }
-    }
-
-    async processFiles(files: File[]): Promise<FileRes[]> {
-        const processedFiles: FileRes[] = [];
-
-        await Promise.all(files.map(async (file) => {
-            if (!(supportedMimeTypes as unknown as string[]).includes(file.type)) {
-                throw new Error(`File type ${file.type} not supported`);
-            }
-
-            const fileId = crypto.randomBytes(16).toString('hex');
-
-            const fileExtension = file.name.split('.').pop();
-            const fileName = `${crypto.randomBytes(16).toString('hex')}.${fileExtension}`;
-            const filePath = path.join(UploadManager.uploadsDir, fileName);
-
-            const buffer = Buffer.from(await file.arrayBuffer())
-
-            fs.writeFileSync(filePath, buffer);
-
-            const contentFilePath = await this.extractContentAndEmbed(filePath, file.type as SupportedMimeType);
-
-            const fileRecord: RecordedFile = {
-                id: fileId,
-                name: file.name,
-                filePath: filePath,
-                contentPath: contentFilePath,
-                uploadedAt: new Date().toISOString(),
-            }
-
-            UploadManager.addNewRecordedFile(fileRecord);
-
-            processedFiles.push({
-                fileExtension: fileExtension || '',
-                fileId,
-                fileName: file.name
-            });
-        }))
-
-        return processedFiles;
-    }
+    return processedFiles;
+  }
 }
 
 export default UploadManager;

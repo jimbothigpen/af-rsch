@@ -1,4 +1,5 @@
 import { searchSearxng } from '@/lib/searxng';
+import { cacheGetOrSet } from '@/lib/cache';
 
 const websitesForTopic = {
   tech: {
@@ -33,48 +34,52 @@ export const GET = async (req: Request) => {
       (params.get('mode') as 'normal' | 'preview') || 'normal';
     const topic: Topic = (params.get('topic') as Topic) || 'tech';
 
-    const selectedTopic = websitesForTopic[topic];
+    const selectedTopic = websitesForTopic[topic] ?? websitesForTopic.tech;
 
-    let data = [];
+    const data = await cacheGetOrSet(
+      `discover:${topic}:${mode}`,
+      600,
+      async () => {
+        if (mode === 'normal') {
+          const seenUrls = new Set();
 
-    if (mode === 'normal') {
-      const seenUrls = new Set();
+          return (
+            await Promise.all(
+              selectedTopic.links.flatMap((link) =>
+                selectedTopic.query.map(async (query) => {
+                  return (
+                    await searchSearxng(`site:${link} ${query}`, {
+                      engines: ['bing news'],
+                      pageno: 1,
+                      language: 'en',
+                    })
+                  ).results;
+                }),
+              ),
+            )
+          )
+            .flat()
+            .filter((item) => {
+              const url = item.url?.toLowerCase().trim();
+              if (seenUrls.has(url)) return false;
+              seenUrls.add(url);
+              return true;
+            })
+            .sort(() => Math.random() - 0.5);
+        }
 
-      data = (
-        await Promise.all(
-          selectedTopic.links.flatMap((link) =>
-            selectedTopic.query.map(async (query) => {
-              return (
-                await searchSearxng(`site:${link} ${query}`, {
-                  engines: ['bing news'],
-                  pageno: 1,
-                  language: 'en',
-                })
-              ).results;
-            }),
-          ),
-        )
-      )
-        .flat()
-        .filter((item) => {
-          const url = item.url?.toLowerCase().trim();
-          if (seenUrls.has(url)) return false;
-          seenUrls.add(url);
-          return true;
-        })
-        .sort(() => Math.random() - 0.5);
-    } else {
-      data = (
-        await searchSearxng(
-          `site:${selectedTopic.links[Math.floor(Math.random() * selectedTopic.links.length)]} ${selectedTopic.query[Math.floor(Math.random() * selectedTopic.query.length)]}`,
-          {
-            engines: ['bing news'],
-            pageno: 1,
-            language: 'en',
-          },
-        )
-      ).results;
-    }
+        return (
+          await searchSearxng(
+            `site:${selectedTopic.links[Math.floor(Math.random() * selectedTopic.links.length)]} ${selectedTopic.query[Math.floor(Math.random() * selectedTopic.query.length)]}`,
+            {
+              engines: ['bing news'],
+              pageno: 1,
+              language: 'en',
+            },
+          )
+        ).results;
+      },
+    );
 
     return Response.json(
       {

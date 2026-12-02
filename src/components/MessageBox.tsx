@@ -100,6 +100,11 @@ const MessageBox = ({
       citation: {
         component: Citation,
       },
+      script: { component: () => null },
+      iframe: { component: () => null },
+      object: { component: () => null },
+      embed: { component: () => null },
+      style: { component: () => null },
     },
   };
 

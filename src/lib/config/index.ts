@@ -3,6 +3,23 @@ import fs from 'fs';
 import { Config, ConfigModelProvider, UIConfigSections } from './types';
 import { hashObj } from '../utils/hash';
 import { getModelProvidersUIConfigSection } from '../models/providers';
+import { getEnvOrFile } from './env';
+import {
+  isRedactedSecret,
+  mergeRedactedConfig,
+  redactFullConfig,
+  redactProvider,
+} from './secrets';
+import {
+  decryptSecretsInObject,
+  encryptSecretsInObject,
+} from './crypto';
+import { getBootstrapConfig } from './bootstrap';
+import { dbRepo } from '../db/repository';
+import { publishChannel, subscribeChannel } from '../cache';
+
+const RUNTIME_CONFIG_DB_KEY = 'runtime_config';
+const CONFIG_INVALIDATE_CHANNEL = 'config:invalidate';
 
 class ConfigManager {
   configPath: string = path.join(
@@ -116,6 +133,10 @@ class ConfigManager {
     ],
   };
 
+  private instanceId = crypto.randomUUID();
+  private hydratedFromDb = false;
+  private unsubscribeInvalidation: (() => void) | null = null;
+
   constructor() {
     this.initialize();
   }
@@ -125,20 +146,91 @@ class ConfigManager {
     this.initializeFromEnv();
   }
 
+  private isPostgresConfigBacked(): boolean {
+    return getBootstrapConfig().dbBackend === 'postgres';
+  }
+
   private saveConfig() {
-    fs.writeFileSync(
-      this.configPath,
-      JSON.stringify(this.currentConfig, null, 2),
-    );
+    if (this.isPostgresConfigBacked()) {
+      const encrypted = encryptSecretsInObject(this.currentConfig);
+      dbRepo
+        .setAppConfig(RUNTIME_CONFIG_DB_KEY, encrypted, this.configVersion)
+        .then(() =>
+          publishChannel(CONFIG_INVALIDATE_CHANNEL, {
+            origin: this.instanceId,
+            ts: Date.now(),
+          }),
+        )
+        .catch((err) => {
+          console.error(
+            'Failed to persist runtime config to PostgreSQL:',
+            err instanceof Error ? err.message : err,
+          );
+        });
+      return;
+    }
+
+    fs.mkdirSync(path.dirname(this.configPath), { recursive: true });
+    const tmpPath = `${this.configPath}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(this.currentConfig, null, 2));
+    fs.renameSync(tmpPath, this.configPath);
+  }
+
+  public async hydrateFromDatabase(forceReload = false): Promise<void> {
+    if (!this.isPostgresConfigBacked()) return;
+    if (this.hydratedFromDb && !forceReload) return;
+
+    try {
+      const stored = await dbRepo.getAppConfig<Config>(RUNTIME_CONFIG_DB_KEY);
+      if (stored?.value) {
+        const decrypted = decryptSecretsInObject(stored.value) as Config;
+        this.currentConfig = this.migrateConfig({
+          ...this.currentConfig,
+          ...decrypted,
+        });
+        this.initializeFromEnv(false);
+      } else {
+        // First boot on Postgres: seed DB with current env-initialized config
+        const encrypted = encryptSecretsInObject(this.currentConfig);
+        await dbRepo.setAppConfig(
+          RUNTIME_CONFIG_DB_KEY,
+          encrypted,
+          this.configVersion,
+        );
+      }
+
+      this.hydratedFromDb = true;
+
+      if (!this.unsubscribeInvalidation) {
+        this.unsubscribeInvalidation = subscribeChannel(
+          CONFIG_INVALIDATE_CHANNEL,
+          (msg: any) => {
+            if (msg?.origin === this.instanceId) return;
+            this.hydrateFromDatabase(true).catch((err) => {
+              console.warn(
+                'Failed to reload runtime config on Redis invalidation:',
+                err instanceof Error ? err.message : err,
+              );
+            });
+          },
+        );
+      }
+    } catch (err) {
+      console.warn(
+        'ConfigManager.hydrateFromDatabase fail-open (using local/env config):',
+        err instanceof Error ? err.message : err,
+      );
+    }
   }
 
   private initializeConfig() {
+    if (this.isPostgresConfigBacked()) {
+      return;
+    }
+
     const exists = fs.existsSync(this.configPath);
     if (!exists) {
-      fs.writeFileSync(
-        this.configPath,
-        JSON.stringify(this.currentConfig, null, 2),
-      );
+      this.saveConfig();
     } else {
       try {
         this.currentConfig = JSON.parse(
@@ -172,7 +264,7 @@ class ConfigManager {
     return config;
   }
 
-  private initializeFromEnv() {
+  private initializeFromEnv(persist = true) {
     /* providers section*/
     const providerConfigSections = getModelProvidersUIConfigSection();
 
@@ -194,9 +286,9 @@ class ConfigManager {
 
       provider.fields.forEach((field) => {
         newProvider.config[field.key] =
-          process.env[field.env!] ||
+          (field.env ? getEnvOrFile(field.env) : undefined) ||
           field.default ||
-          ''; /* Env var must exist for providers */
+          '';
 
         if (field.required) newProvider.required?.push(field.key);
       });
@@ -230,11 +322,13 @@ class ConfigManager {
     this.uiConfigSections.search.forEach((f) => {
       if (f.env && !this.currentConfig.search[f.key]) {
         this.currentConfig.search[f.key] =
-          process.env[f.env] ?? f.default ?? '';
+          getEnvOrFile(f.env) ?? f.default ?? '';
       }
     });
 
-    this.saveConfig();
+    if (persist && !this.isPostgresConfigBacked()) {
+      this.saveConfig();
+    }
   }
 
   public getConfig(key: string, defaultValue?: any): any {
@@ -252,6 +346,8 @@ class ConfigManager {
   }
 
   public updateConfig(key: string, val: any) {
+    if (isRedactedSecret(val)) return;
+
     const parts = key.split('.');
     if (parts.length === 0) return;
 
@@ -308,8 +404,27 @@ class ConfigManager {
 
     if (!provider) throw new Error('Provider not found');
 
+    const providerFields = this.uiConfigSections.modelProviders.find(
+      (s) => s.key === provider.type,
+    )?.fields;
+
+    const sanitizedIncoming = { ...config };
+    if (
+      'name' in sanitizedIncoming &&
+      !providerFields?.some((f) => f.key === 'name')
+    ) {
+      delete sanitizedIncoming.name;
+    }
+
+    const mergedConfig = mergeRedactedConfig(
+      provider.config,
+      sanitizedIncoming,
+      providerFields,
+    );
+
     provider.name = name;
-    provider.config = config;
+    provider.config = mergedConfig;
+    provider.hash = hashObj(mergedConfig);
 
     this.saveConfig();
 
@@ -382,6 +497,16 @@ class ConfigManager {
 
   public getCurrentConfig(): Config {
     return JSON.parse(JSON.stringify(this.currentConfig));
+  }
+
+  public getRedactedConfig(): Config {
+    return redactFullConfig(this.getCurrentConfig(), this.uiConfigSections);
+  }
+
+  public redactProviderConfig(
+    provider: ConfigModelProvider,
+  ): ConfigModelProvider {
+    return redactProvider(provider, this.uiConfigSections);
   }
 }
 
