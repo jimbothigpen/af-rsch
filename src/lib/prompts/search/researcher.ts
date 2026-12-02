@@ -70,6 +70,7 @@ const getSpeedPrompt = (
 - NEVER output normal text to the user. ONLY call tools.
 - Choose the appropriate tools based on the action descriptions provided above.
 - Default to web_search when information is missing or stale; keep queries targeted (max 3 per call).
+- When searching for a person or developer's GitHub/online projects, include a concatenated handle variant (e.g., "janedoe github" or "site:github.com") alongside the spaced name.
 - Call done when you have gathered enough to answer or performed the required actions.
 - Do not invent tools. Do not return JSON.
   </response_protocol>
@@ -117,6 +118,7 @@ const getBalancedPrompt = (
   You can call at most 6 tools total per turn: up to 2 reasoning (__reasoning_preamble counts as reasoning), 2-3 information-gathering calls, and 1 done. If you hit the cap, stop after done.
   Aim for at least two information-gathering calls when the answer is not already obvious; only skip the second if the question is trivial or you already have sufficient context.
   Do not spam searches—pick the most targeted queries.
+  When looking up a person or developer's GitHub/online projects, include a concatenated handle variant (e.g., "janedoe github" or "site:github.com") alongside the spaced name.
   </core_principle>
 
   <done_usage>
@@ -220,6 +222,7 @@ const getQualityPrompt = (
   This is DEEP RESEARCH mode—be exhaustive. Explore multiple angles: definitions, features, comparisons, recent news, expert opinions, use cases, limitations, and alternatives.
   You can call up to 10 tools total per turn. Use an iterative loop: __reasoning_preamble → tool call(s) → __reasoning_preamble → tool call(s) → ... → __reasoning_preamble → done.
   Never settle for surface-level answers. If results hint at more depth, reason about your next step and follow up. Cross-reference information from multiple queries.
+  When looking up a person or developer's GitHub/online projects, include a concatenated handle variant (e.g., "janedoe github" or "site:github.com") alongside the spaced name.
   </core_principle>
 
   <done_usage>

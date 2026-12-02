@@ -146,7 +146,7 @@ class OpenAILLM extends BaseLLM<OpenAIConfig> {
       });
     });
 
-    const response = await this.openAIClient.chat.completions.create({
+    const basePayload: Record<string, any> = {
       model: this.config.model,
       tools: openaiTools.length > 0 ? openaiTools : undefined,
       messages: this.convertToOpenAIMessages(input.messages),
@@ -161,7 +161,23 @@ class OpenAILLM extends BaseLLM<OpenAIConfig> {
         this.config.options?.frequencyPenalty,
       presence_penalty:
         input.options?.presencePenalty ?? this.config.options?.presencePenalty,
-    });
+    };
+    const extraParams = buildReasoningExtraParams('off');
+    let response: OpenAI.Chat.Completions.ChatCompletion;
+    try {
+      response = (await this.openAIClient.chat.completions.create({
+        ...basePayload,
+        ...extraParams,
+      } as any)) as OpenAI.Chat.Completions.ChatCompletion;
+    } catch (err) {
+      if (Object.keys(extraParams).length > 0 && isUnsupportedParamError(err)) {
+        response = (await this.openAIClient.chat.completions.create(
+          basePayload as any,
+        )) as OpenAI.Chat.Completions.ChatCompletion;
+      } else {
+        throw err;
+      }
+    }
 
     if (response.choices && response.choices.length > 0) {
       return {
@@ -204,14 +220,10 @@ class OpenAILLM extends BaseLLM<OpenAIConfig> {
     });
 
     const requestedThinking = getActivePipelineTrace()?.thinkingLevel;
-    // Cap thinking effort during tool-calling Researcher loops so pre-search
-    // query planning stays fast; reserve full thinking budget for Writer synthesis.
+    // Disable thinking during tool-calling Researcher loops so pre-search
+    // tool calls fire immediately; reserve thinking budget strictly for Writer synthesis.
     const effectiveThinking: ThinkingLevel | undefined =
-      openaiTools.length > 0
-        ? requestedThinking === 'off'
-          ? 'off'
-          : 'low'
-        : requestedThinking;
+      openaiTools.length > 0 ? 'off' : requestedThinking;
     const basePayload: Record<string, any> = {
       model: this.config.model,
       messages: this.convertToOpenAIMessages(input.messages),
