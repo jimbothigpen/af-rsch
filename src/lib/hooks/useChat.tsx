@@ -28,7 +28,7 @@ export type Section = {
   suggestions?: string[];
 };
 
-export type ThinkingLevelValue = 'off' | 'low' | 'medium' | 'high';
+export type ThinkingLevelValue = 'auto' | 'off' | 'low' | 'medium' | 'high';
 
 type ChatContext = {
   messages: Message[];
@@ -260,7 +260,7 @@ export const chatContext = createContext<ChatContext>({
   notFound: false,
   optimizationMode: '',
   piiScrub: false,
-  thinkingLevel: 'medium',
+  thinkingLevel: 'auto',
   chatModelProvider: { key: '', providerId: '' },
   embeddingModelProvider: { key: '', providerId: '' },
   researchEnded: false,
@@ -301,7 +301,7 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
   const [optimizationMode, setOptimizationMode] = useState('speed');
   const [piiScrub, setPiiScrubState] = useState<boolean>(false);
   const [thinkingLevel, setThinkingLevelState] =
-    useState<ThinkingLevelValue>('medium');
+    useState<ThinkingLevelValue>('auto');
 
   useEffect(() => {
     try {
@@ -309,6 +309,7 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
       if (savedPii === 'true') setPiiScrubState(true);
       const savedThinking = localStorage.getItem('thinkingLevel');
       if (
+        savedThinking === 'auto' ||
         savedThinking === 'off' ||
         savedThinking === 'low' ||
         savedThinking === 'medium' ||

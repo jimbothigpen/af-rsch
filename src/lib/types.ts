@@ -135,6 +135,7 @@ export type PipelineTraceData = {
   scraperBackends: string[];
   sourceCount: number;
   outputTokensApprox: number;
+  thinkingLevel?: string;
 };
 
 export type TraceBlock = {

@@ -168,8 +168,9 @@ function sanitizeSpeechText(raw: string): string {
 
 /**
  * Synthesizes speech via the `tts` role (`/audio/speech`).
- * Automatically retries with `response_format: 'wav'` when an upstream TTS
- * backend (e.g. Qwen3-TTS / llama.cpp) rejects `'mp3'` with HTTP 400/422.
+ * Defaults to `response_format: 'wav'` (universally supported by OpenAI TTS,
+ * Qwen3-TTS, llama.cpp, Kokoro, Piper, and browser audio playback) with
+ * automatic retry to `'mp3'` if an upstream backend rejects `'wav'`.
  * Fails open (returns null) so callers fall back to browser Web Speech.
  */
 export async function synthesizeSpeech(
@@ -188,7 +189,7 @@ export async function synthesizeSpeech(
     if (!endpoint) continue;
 
     try {
-      const requestSpeech = (format: 'mp3' | 'wav') =>
+      const requestSpeech = (format: 'wav' | 'mp3') =>
         fetch(`${endpoint.baseURL}/audio/speech`, {
           method: 'POST',
           headers: {
@@ -204,13 +205,13 @@ export async function synthesizeSpeech(
           signal: AbortSignal.timeout(endpoint.timeoutMs),
         });
 
-      let format: 'mp3' | 'wav' = 'mp3';
+      let format: 'wav' | 'mp3' = 'wav';
       let res = await requestSpeech(format);
 
       if (!res.ok && (res.status === 400 || res.status === 422)) {
         const errBody = await res.text().catch(() => '');
-        if (/wav|pcm|response_format|format/i.test(errBody)) {
-          format = 'wav';
+        if (/mp3|mpeg|response_format|format/i.test(errBody)) {
+          format = 'mp3';
           res = await requestSpeech(format);
         } else {
           throw new Error(

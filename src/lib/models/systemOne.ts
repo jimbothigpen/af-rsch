@@ -63,6 +63,16 @@ const CLASSIFIER_SYSTEMONE_QUESTIONS = {
     instructions:
       'Is the user asking for a mathematical calculation or unit conversion?',
   },
+  needsThinking: {
+    type: 'noul',
+    instructions:
+      'Does answering this query well require multi-step reasoning, math, coding, or careful analytical synthesis rather than a simple direct factual answer?',
+  },
+  needsDeepThinking: {
+    type: 'noul',
+    instructions:
+      'Is this a complex, ambiguous, or deeply technical problem that benefits from extended high-effort reasoning?',
+  },
 } as const;
 
 function readProb(ans?: SystemOneNoulAnswer): number {
@@ -83,6 +93,17 @@ export function mapSystemOneAnswersToClassification(
     showStockWidget: readProb(answers.showStockWidget) >= 0.75,
     showCalculationWidget: readProb(answers.showCalculationWidget) >= 0.65,
   };
+}
+
+export function mapSystemOneThinkingLevel(
+  answers: Record<string, SystemOneNoulAnswer>,
+): 'off' | 'low' | 'medium' | 'high' {
+  const think = readProb(answers.needsThinking);
+  const deep = readProb(answers.needsDeepThinking);
+  if (deep >= 0.7 || (think >= 0.9 && deep >= 0.5)) return 'high';
+  if (think >= 0.45 || deep >= 0.45) return 'medium';
+  if (think >= 0.2) return 'low';
+  return 'off';
 }
 
 async function rewriteFollowUp(
@@ -185,6 +206,7 @@ export async function classifyWithSystemOne(input: {
 
       recordTargetSuccess(key);
       const classification = mapSystemOneAnswersToClassification(data.answers);
+      const recommendedThinkingLevel = mapSystemOneThinkingLevel(data.answers);
       const standaloneFollowUp = await rewriteFollowUp(
         input.query,
         input.chatHistory,
@@ -194,6 +216,7 @@ export async function classifyWithSystemOne(input: {
       return {
         classification,
         standaloneFollowUp,
+        recommendedThinkingLevel,
       };
     } catch (err) {
       recordTargetFailure(key);

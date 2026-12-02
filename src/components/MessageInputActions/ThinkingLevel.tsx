@@ -7,6 +7,11 @@ import { ThinkingLevelValue, useChat } from '@/lib/hooks/useChat';
 import { cn } from '@/lib/utils';
 
 const LEVELS: { value: ThinkingLevelValue; label: string; hint: string }[] = [
+  {
+    value: 'auto',
+    label: 'Auto',
+    hint: 'Decision model picks Off / Low / Med / High per query',
+  },
   { value: 'off', label: 'Off', hint: 'Minimal / no thinking tokens (fastest)' },
   { value: 'low', label: 'Low', hint: 'Brief reasoning effort' },
   { value: 'medium', label: 'Med', hint: 'Balanced reasoning effort' },
@@ -32,7 +37,9 @@ const ThinkingLevel = () => {
               'flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs transition duration-200 active:scale-95 focus:outline-none',
               thinkingLevel === 'off'
                 ? 'text-black/45 dark:text-white/45 hover:bg-light-200 hover:dark:bg-dark-200'
-                : 'text-sky-600 dark:text-sky-400 hover:bg-light-200 hover:dark:bg-dark-200',
+                : thinkingLevel === 'auto'
+                  ? 'text-emerald-600 dark:text-emerald-400 hover:bg-light-200 hover:dark:bg-dark-200'
+                  : 'text-sky-600 dark:text-sky-400 hover:bg-light-200 hover:dark:bg-dark-200',
             )}
           >
             <Brain size={15} />

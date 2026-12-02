@@ -55,6 +55,16 @@ class SearchAgent {
           }),
       );
 
+      if (
+        !input.config.thinkingLevel ||
+        input.config.thinkingLevel === 'auto'
+      ) {
+        const autoLevel =
+          classification.recommendedThinkingLevel ??
+          (classification.classification.skipSearch ? 'off' : 'low');
+        trace.setResolvedThinkingLevel(autoLevel);
+      }
+
       if (input.config.enableStockWidget === false) {
         classification.classification.showStockWidget = false;
       }

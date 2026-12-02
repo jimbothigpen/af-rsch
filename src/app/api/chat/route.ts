@@ -47,9 +47,9 @@ const bodySchema = z.object({
   systemInstructions: z.string().nullable().optional().default(''),
   piiScrub: z.boolean().optional().default(false),
   thinkingLevel: z
-    .enum(['off', 'low', 'medium', 'high'])
+    .enum(['auto', 'off', 'low', 'medium', 'high'])
     .optional()
-    .default('medium'),
+    .default('auto'),
   enableStockWidget: z.boolean().optional().default(false),
   enableWeatherWidget: z.boolean().optional().default(true),
 });

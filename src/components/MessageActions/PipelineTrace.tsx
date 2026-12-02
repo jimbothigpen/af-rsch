@@ -56,6 +56,14 @@ const PipelineTrace = ({ section }: { section: Section }) => {
             <span>
               Mode: <strong className="text-black dark:text-white">{trace.mode}</strong>
             </span>
+            {trace.thinkingLevel && (
+              <span>
+                Thinking:{' '}
+                <strong className="text-black dark:text-white">
+                  {trace.thinkingLevel}
+                </strong>
+              </span>
+            )}
             <span>
               Sources:{' '}
               <strong className="text-black dark:text-white">

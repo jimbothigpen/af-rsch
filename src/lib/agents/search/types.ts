@@ -22,7 +22,7 @@ export type SearchAgentConfig = {
   ragActor?: RagActor;
   ragCollection?: string;
   piiScrub?: boolean;
-  thinkingLevel?: 'off' | 'low' | 'medium' | 'high';
+  thinkingLevel?: 'auto' | 'off' | 'low' | 'medium' | 'high';
   enableStockWidget?: boolean;
   enableWeatherWidget?: boolean;
 };
@@ -73,6 +73,7 @@ export type ClassifierOutput = {
     showCalculationWidget: boolean;
   };
   standaloneFollowUp: string;
+  recommendedThinkingLevel?: 'off' | 'low' | 'medium' | 'high';
 };
 
 export type AdditionalConfig = {
