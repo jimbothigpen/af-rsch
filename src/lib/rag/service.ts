@@ -1,0 +1,1049 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { PDFParse } from 'pdf-parse';
+import { CanvasFactory } from 'pdf-parse/worker';
+import officeParser from 'officeparser';
+import BaseEmbedding from '../models/base/embedding';
+import { rerankItems } from '../models/reranker';
+import { extractTextWithOcr, transcribeAudio } from '../models/specialists';
+import Scraper from '../scraper';
+import { getBlobStorage } from '../storage';
+import computeSimilarity from '../utils/computeSimilarity';
+import { validateScrapeUrl } from '../utils/urlSecurity';
+import type { ResearchCitation } from '../db/schema.sqlite';
+import {
+  canonicalizeUrl,
+  chunkMarkdown,
+  hashContent,
+  slugifyCollectionName,
+} from './chunker';
+import { embedTextsForRag } from './embeddings';
+import { DenseOrLexicalChunkHit, ragRepo } from './repository';
+import type {
+  CollectionVisibility,
+  RagActor,
+  RagSearchHit,
+  ResearchCollectionRecord,
+  ResearchDocumentRecord,
+} from './types';
+
+export const SYSTEM_ADMIN_ACTOR: RagActor = {
+  userId: null,
+  groups: [],
+  role: 'admin',
+  oidcEnabled: false,
+};
+
+export function actorFromAuth(auth: {
+  user: { id: string; groups: string[]; role: 'admin' | 'user' } | null;
+  oidcEnabled: boolean;
+}): RagActor {
+  if (!auth.oidcEnabled || !auth.user) {
+    return {
+      userId: auth.user?.id ?? null,
+      groups: auth.user?.groups ?? [],
+      role: auth.oidcEnabled ? 'user' : 'admin',
+      oidcEnabled: auth.oidcEnabled,
+    };
+  }
+  return {
+    userId: auth.user.id,
+    groups: auth.user.groups || [],
+    role: auth.user.role,
+    oidcEnabled: true,
+  };
+}
+
+export function canReadCollection(
+  col: ResearchCollectionRecord,
+  actor: RagActor,
+): boolean {
+  if (!actor.oidcEnabled || actor.role === 'admin') return true;
+  if (col.visibility === 'shared') return true;
+  if (col.ownerUserId && actor.userId && col.ownerUserId === actor.userId) {
+    return true;
+  }
+  if (col.visibility === 'group') {
+    const allowed = new Set(col.allowedGroups || []);
+    return (actor.groups || []).some((g) => allowed.has(g));
+  }
+  return false;
+}
+
+export function canWriteCollection(
+  col: ResearchCollectionRecord,
+  actor: RagActor,
+): boolean {
+  if (!actor.oidcEnabled || actor.role === 'admin') return true;
+  if (col.ownerUserId && actor.userId && col.ownerUserId === actor.userId) {
+    return true;
+  }
+  if (col.visibility === 'shared') return true;
+  if (col.visibility === 'group') {
+    const allowed = new Set(col.allowedGroups || []);
+    return (actor.groups || []).some((g) => allowed.has(g));
+  }
+  return false;
+}
+
+export function canManageCollection(
+  col: ResearchCollectionRecord,
+  actor: RagActor,
+): boolean {
+  if (!actor.oidcEnabled || actor.role === 'admin') return true;
+  return Boolean(col.ownerUserId && actor.userId && col.ownerUserId === actor.userId);
+}
+
+function computeNextCrawlAt(
+  refreshIntervalHours: number | null | undefined,
+  fromDate = new Date(),
+): string | null {
+  if (!refreshIntervalHours || refreshIntervalHours <= 0) return null;
+  const clamped = Math.max(1, Math.min(24 * 365, Math.round(refreshIntervalHours)));
+  return new Date(fromDate.getTime() + clamped * 3600 * 1000).toISOString();
+}
+
+function normalizeTags(tags?: string[] | string): string[] {
+  const arr = Array.isArray(tags)
+    ? tags
+    : typeof tags === 'string'
+      ? tags.split(',')
+      : [];
+  const cleaned = arr
+    .map((t) => String(t).trim().toLowerCase())
+    .filter(Boolean);
+  return Array.from(new Set(cleaned)).slice(0, 30);
+}
+
+async function archiveBlobFailOpen(
+  key: string,
+  body: Buffer,
+  contentType: string,
+): Promise<string | null> {
+  try {
+    const storage = getBlobStorage();
+    return await storage.putObject(key, body, contentType);
+  } catch (err) {
+    console.warn(
+      `RAG blob archival fail-open for "${key}":`,
+      err instanceof Error ? err.message : err,
+    );
+    return null;
+  }
+}
+
+async function deleteBlobFailOpen(key: string | null | undefined): Promise<void> {
+  if (!key) return;
+  try {
+    const storage = getBlobStorage();
+    await storage.deleteObject(key);
+  } catch {
+    // ignore fail-open
+  }
+}
+
+export async function ensureDefaultCollection(
+  actor: RagActor,
+): Promise<ResearchCollectionRecord> {
+  const existing = await ragRepo.getCollectionBySlug('general');
+  if (existing && canReadCollection(existing, actor)) {
+    return existing;
+  }
+
+  const all = await ragRepo.listCollections();
+  const accessible = all.find((c) => canWriteCollection(c, actor));
+  if (accessible) return accessible;
+
+  const now = new Date().toISOString();
+  const created: ResearchCollectionRecord = {
+    id: crypto.randomUUID(),
+    slug: existing ? `personal-${crypto.randomBytes(3).toString('hex')}` : 'general',
+    name: existing ? 'My Research' : 'General Research',
+    description: 'Default research knowledge base collection.',
+    ownerUserId: actor.userId,
+    visibility: existing ? 'private' : 'shared',
+    allowedGroups: [],
+    createdAt: now,
+    updatedAt: now,
+  };
+  await ragRepo.createCollection(created);
+  return created;
+}
+
+export async function resolveCollectionForWrite(
+  collectionIdOrSlug: string | undefined | null,
+  actor: RagActor,
+): Promise<ResearchCollectionRecord> {
+  if (!collectionIdOrSlug || !collectionIdOrSlug.trim()) {
+    return ensureDefaultCollection(actor);
+  }
+  const key = collectionIdOrSlug.trim();
+  const col =
+    (await ragRepo.getCollectionById(key)) ||
+    (await ragRepo.getCollectionBySlug(key));
+  if (!col) {
+    throw new Error(`Collection not found: ${key}`);
+  }
+  if (!canWriteCollection(col, actor)) {
+    throw new Error('Forbidden: no write access to this collection');
+  }
+  return col;
+}
+
+export async function listAccessibleCollections(
+  actor: RagActor,
+): Promise<ResearchCollectionRecord[]> {
+  const all = await ragRepo.listCollections();
+  return all.filter((c) => canReadCollection(c, actor));
+}
+
+export async function createCollection(
+  input: {
+    name: string;
+    slug?: string;
+    description?: string;
+    visibility?: CollectionVisibility;
+    allowedGroups?: string[];
+  },
+  actor: RagActor,
+): Promise<ResearchCollectionRecord> {
+  const name = (input.name || '').trim();
+  if (!name) throw new Error('Collection name is required');
+
+  let slug = slugifyCollectionName(input.slug || name);
+  const existing = await ragRepo.getCollectionBySlug(slug);
+  if (existing) {
+    slug = `${slug}-${crypto.randomBytes(2).toString('hex')}`;
+  }
+
+  const visibility: CollectionVisibility =
+    input.visibility === 'shared' ||
+    input.visibility === 'group' ||
+    input.visibility === 'private'
+      ? input.visibility
+      : 'private';
+
+  const now = new Date().toISOString();
+  const record: ResearchCollectionRecord = {
+    id: crypto.randomUUID(),
+    slug,
+    name,
+    description: (input.description || '').trim(),
+    ownerUserId: actor.userId,
+    visibility,
+    allowedGroups:
+      visibility === 'group'
+        ? Array.from(
+            new Set(
+              (input.allowedGroups || [])
+                .map((g) => g.trim())
+                .filter(Boolean),
+            ),
+          )
+        : [],
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  return ragRepo.createCollection(record);
+}
+
+export async function updateCollection(
+  id: string,
+  patch: {
+    name?: string;
+    description?: string;
+    visibility?: CollectionVisibility;
+    allowedGroups?: string[];
+  },
+  actor: RagActor,
+): Promise<ResearchCollectionRecord> {
+  const col = await ragRepo.getCollectionById(id);
+  if (!col) throw new Error('Collection not found');
+  if (!canManageCollection(col, actor)) {
+    throw new Error('Forbidden: only the owner or an admin can edit this collection');
+  }
+
+  const nextVisibility = patch.visibility ?? col.visibility;
+  const next: Partial<ResearchCollectionRecord> = {
+    name: patch.name?.trim() || col.name,
+    description:
+      patch.description !== undefined ? patch.description.trim() : col.description,
+    visibility: nextVisibility,
+    allowedGroups:
+      nextVisibility === 'group'
+        ? (patch.allowedGroups ?? col.allowedGroups)
+            .map((g) => g.trim())
+            .filter(Boolean)
+        : [],
+    updatedAt: new Date().toISOString(),
+  };
+
+  await ragRepo.updateCollection(id, next);
+  return { ...col, ...next };
+}
+
+export async function deleteCollection(
+  id: string,
+  actor: RagActor,
+): Promise<void> {
+  const col = await ragRepo.getCollectionById(id);
+  if (!col) throw new Error('Collection not found');
+  if (!canManageCollection(col, actor)) {
+    throw new Error('Forbidden: only the owner or an admin can delete this collection');
+  }
+
+  const docs = await ragRepo.listDocumentsByCollectionIds([id], 5000);
+  await ragRepo.deleteCollection(id);
+
+  for (const d of docs) {
+    await deleteBlobFailOpen(d.s3RawKey);
+    await deleteBlobFailOpen(d.s3MarkdownKey);
+  }
+}
+
+export async function listAccessibleDocuments(
+  opts: {
+    collectionId?: string | null;
+    kind?: string | null;
+    tag?: string | null;
+    limit?: number;
+  },
+  actor: RagActor,
+): Promise<ResearchDocumentRecord[]> {
+  const cols = await listAccessibleCollections(actor);
+  let targetIds = cols.map((c) => c.id);
+
+  if (opts.collectionId) {
+    const matched = cols.find(
+      (c) => c.id === opts.collectionId || c.slug === opts.collectionId,
+    );
+    if (!matched) return [];
+    targetIds = [matched.id];
+  }
+
+  const docs = await ragRepo.listDocumentsByCollectionIds(
+    targetIds,
+    opts.limit ?? 200,
+  );
+
+  return docs.filter((d) => {
+    if (opts.kind && d.kind !== opts.kind) return false;
+    if (opts.tag && !d.tags.includes(opts.tag.toLowerCase())) return false;
+    return true;
+  });
+}
+
+export async function getAccessibleDocument(
+  id: string,
+  actor: RagActor,
+): Promise<{
+  document: ResearchDocumentRecord;
+  collection: ResearchCollectionRecord;
+} | null> {
+  const doc = await ragRepo.getDocumentById(id);
+  if (!doc) return null;
+  const col = await ragRepo.getCollectionById(doc.collectionId);
+  if (!col || !canReadCollection(col, actor)) return null;
+  return { document: doc, collection: col };
+}
+
+export async function deleteAccessibleDocument(
+  id: string,
+  actor: RagActor,
+): Promise<void> {
+  const doc = await ragRepo.getDocumentById(id);
+  if (!doc) throw new Error('Document not found');
+  const col = await ragRepo.getCollectionById(doc.collectionId);
+  if (!col) throw new Error('Collection not found');
+
+  const isDocOwner =
+    Boolean(doc.ownerUserId && actor.userId && doc.ownerUserId === actor.userId);
+  if (!isDocOwner && !canManageCollection(col, actor)) {
+    throw new Error('Forbidden: cannot delete this document');
+  }
+
+  await ragRepo.deleteDocument(id);
+  await deleteBlobFailOpen(doc.s3RawKey);
+  await deleteBlobFailOpen(doc.s3MarkdownKey);
+}
+
+async function indexDocumentMarkdown(
+  doc: ResearchDocumentRecord,
+  overrideEmbedding?: BaseEmbedding<any>,
+): Promise<ResearchDocumentRecord> {
+  const chunks = chunkMarkdown(doc.markdown);
+  const { vectors, modelName } = await embedTextsForRag(
+    chunks.map((c) =>
+      c.headingPath ? `${c.headingPath}\n\n${c.content}` : c.content,
+    ),
+    overrideEmbedding,
+  );
+
+  const mdKey = await archiveBlobFailOpen(
+    `rag/${doc.collectionId}/${doc.id}/content.md`,
+    Buffer.from(doc.markdown, 'utf8'),
+    'text/markdown; charset=utf-8',
+  );
+
+  const finalDoc: ResearchDocumentRecord = {
+    ...doc,
+    s3MarkdownKey: mdKey ?? doc.s3MarkdownKey,
+    embeddingModel: modelName ?? doc.embeddingModel,
+    chunkCount: chunks.length,
+    updatedAt: new Date().toISOString(),
+  };
+
+  await ragRepo.upsertDocument(finalDoc);
+  await ragRepo.replaceDocumentChunks(
+    finalDoc.id,
+    finalDoc.collectionId,
+    chunks.map((c, idx) => ({
+      documentId: finalDoc.id,
+      collectionId: finalDoc.collectionId,
+      chunkIndex: c.chunkIndex,
+      headingPath: c.headingPath,
+      content: c.content,
+      embedding: vectors[idx] || [],
+    })),
+  );
+
+  return finalDoc;
+}
+
+export async function ingestReport(
+  input: {
+    collectionId?: string | null;
+    title: string;
+    query?: string;
+    markdown: string;
+    citations?: ResearchCitation[];
+    tags?: string[] | string;
+    summary?: string | null;
+  },
+  actor: RagActor,
+): Promise<{ document: ResearchDocumentRecord; deduplicated: boolean }> {
+  const col = await resolveCollectionForWrite(input.collectionId, actor);
+  const title = (input.title || input.query || 'Saved Research Report').trim();
+  const body = (input.markdown || '').trim();
+  if (!body) throw new Error('Report markdown content is required');
+
+  const citations = (input.citations || [])
+    .filter((c) => c && typeof c.url === 'string')
+    .map((c) => ({
+      title: (c.title || c.url).trim(),
+      url: c.url.trim(),
+    }));
+
+  const fullMarkdown = [
+    `# ${title}`,
+    input.query && input.query.trim() !== title ? `> Query: ${input.query.trim()}` : '',
+    body,
+    citations.length > 0
+      ? `## Sources\n${citations.map((c, i) => `${i + 1}. [${c.title}](${c.url})`).join('\n')}`
+      : '',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  const contentHash = hashContent(fullMarkdown);
+  const dup = await ragRepo.findDocumentByContentHash(col.id, contentHash);
+  if (dup) {
+    return { document: dup, deduplicated: true };
+  }
+
+  const now = new Date().toISOString();
+  const docId = crypto.randomUUID();
+  const rawKey = await archiveBlobFailOpen(
+    `rag/${col.id}/${docId}/report.json`,
+    Buffer.from(
+      JSON.stringify(
+        { title, query: input.query, citations, savedAt: now },
+        null,
+        2,
+      ),
+      'utf8',
+    ),
+    'application/json',
+  );
+
+  const doc = await indexDocumentMarkdown({
+    id: docId,
+    collectionId: col.id,
+    ownerUserId: actor.userId,
+    kind: 'report',
+    title,
+    sourceUrl: null,
+    canonicalUrl: null,
+    contentHash,
+    markdown: fullMarkdown,
+    summary: input.summary?.trim() || body.slice(0, 280),
+    tags: normalizeTags(input.tags),
+    citations,
+    s3RawKey: rawKey,
+    s3MarkdownKey: null,
+    mimeType: 'text/markdown',
+    embeddingModel: null,
+    chunkCount: 0,
+    refreshIntervalHours: null,
+    lastCrawledAt: null,
+    nextCrawlAt: null,
+    crawlStatus: 'idle',
+    crawlError: null,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  return { document: doc, deduplicated: false };
+}
+
+export async function ingestUrl(
+  input: {
+    collectionId?: string | null;
+    url: string;
+    title?: string;
+    tags?: string[] | string;
+    refreshIntervalHours?: number | null;
+    bypassCache?: boolean;
+  },
+  actor: RagActor,
+): Promise<{
+  document: ResearchDocumentRecord;
+  deduplicated: boolean;
+  unchanged: boolean;
+}> {
+  const col = await resolveCollectionForWrite(input.collectionId, actor);
+  const rawUrl = (input.url || '').trim();
+  const check = await validateScrapeUrl(rawUrl);
+  if (!check.allowed) {
+    throw new Error(check.reason || 'URL blocked by SSRF policy');
+  }
+
+  const normalizedUrl = check.normalizedUrl || rawUrl;
+  const canonicalUrl = canonicalizeUrl(normalizedUrl);
+  const scraped = await Scraper.scrapeRich(normalizedUrl, {
+    bypassCache: input.bypassCache,
+  });
+
+  if (scraped.backend === 'blocked' || scraped.backend === 'error') {
+    throw new Error(
+      scraped.metadata.fallbackReason || scraped.markdown || 'Failed to crawl URL',
+    );
+  }
+
+  const markdown = (scraped.markdown || scraped.text || '').trim();
+  if (!markdown) throw new Error('Scraped page contained no text');
+
+  const contentHash = hashContent(markdown);
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const refreshHours =
+    input.refreshIntervalHours && input.refreshIntervalHours > 0
+      ? Math.round(input.refreshIntervalHours)
+      : null;
+
+  const existing = await ragRepo.findDocumentByCanonicalUrl(col.id, canonicalUrl);
+  if (existing && existing.contentHash === contentHash) {
+    const nextInterval = refreshHours ?? existing.refreshIntervalHours;
+    const updated: ResearchDocumentRecord = {
+      ...existing,
+      title: input.title?.trim() || existing.title,
+      tags:
+        input.tags !== undefined
+          ? normalizeTags([...existing.tags, ...normalizeTags(input.tags)])
+          : existing.tags,
+      refreshIntervalHours: nextInterval,
+      lastCrawledAt: nowIso,
+      nextCrawlAt: computeNextCrawlAt(nextInterval, now),
+      crawlStatus: 'unchanged',
+      crawlError: null,
+      updatedAt: nowIso,
+    };
+    await ragRepo.upsertDocument(updated);
+    return { document: updated, deduplicated: true, unchanged: true };
+  }
+
+  const docId = existing?.id || crypto.randomUUID();
+  let s3RawKey = existing?.s3RawKey ?? null;
+  if (scraped.pdfBuffer) {
+    s3RawKey =
+      (await archiveBlobFailOpen(
+        `rag/${col.id}/${docId}/source.pdf`,
+        scraped.pdfBuffer,
+        'application/pdf',
+      )) ?? s3RawKey;
+  } else if (scraped.rawHtml) {
+    s3RawKey =
+      (await archiveBlobFailOpen(
+        `rag/${col.id}/${docId}/snapshot.html`,
+        Buffer.from(scraped.rawHtml, 'utf8'),
+        'text/html; charset=utf-8',
+      )) ?? s3RawKey;
+  }
+
+  const nextInterval = refreshHours ?? existing?.refreshIntervalHours ?? null;
+  const doc = await indexDocumentMarkdown({
+    id: docId,
+    collectionId: col.id,
+    ownerUserId: existing?.ownerUserId ?? actor.userId,
+    kind: 'url',
+    title: input.title?.trim() || scraped.title || canonicalUrl,
+    sourceUrl: normalizedUrl,
+    canonicalUrl,
+    contentHash,
+    markdown,
+    summary: markdown.replace(/^#+\s+/gm, '').slice(0, 280),
+    tags:
+      input.tags !== undefined
+        ? normalizeTags(input.tags)
+        : existing?.tags ?? [],
+    citations: [{ title: scraped.title || canonicalUrl, url: normalizedUrl }],
+    s3RawKey,
+    s3MarkdownKey: existing?.s3MarkdownKey ?? null,
+    mimeType: scraped.metadata.contentType || 'text/markdown',
+    embeddingModel: existing?.embeddingModel ?? null,
+    chunkCount: 0,
+    refreshIntervalHours: nextInterval,
+    lastCrawledAt: nowIso,
+    nextCrawlAt: computeNextCrawlAt(nextInterval, now),
+    crawlStatus: 'ok',
+    crawlError: null,
+    createdAt: existing?.createdAt || nowIso,
+    updatedAt: nowIso,
+  });
+
+  return { document: doc, deduplicated: Boolean(existing), unchanged: false };
+}
+
+export async function recrawlDocument(
+  documentId: string,
+  actor: RagActor,
+): Promise<{
+  document: ResearchDocumentRecord;
+  unchanged: boolean;
+}> {
+  const existing = await ragRepo.getDocumentById(documentId);
+  if (!existing) throw new Error('Document not found');
+  const col = await ragRepo.getCollectionById(existing.collectionId);
+  if (!col || !canWriteCollection(col, actor)) {
+    throw new Error('Forbidden: cannot recrawl this document');
+  }
+  if (!existing.sourceUrl) {
+    throw new Error('Document has no source URL to recrawl');
+  }
+
+  const now = new Date();
+  const nowIso = now.toISOString();
+  try {
+    const res = await ingestUrl(
+      {
+        collectionId: existing.collectionId,
+        url: existing.sourceUrl,
+        title: existing.title,
+        tags: existing.tags,
+        refreshIntervalHours: existing.refreshIntervalHours,
+        bypassCache: true,
+      },
+      actor,
+    );
+    return { document: res.document, unchanged: res.unchanged };
+  } catch (err: any) {
+    const failed: ResearchDocumentRecord = {
+      ...existing,
+      lastCrawledAt: nowIso,
+      nextCrawlAt: computeNextCrawlAt(existing.refreshIntervalHours, now),
+      crawlStatus: 'error',
+      crawlError: err?.message || String(err),
+      updatedAt: nowIso,
+    };
+    await ragRepo.upsertDocument(failed);
+    throw err;
+  }
+}
+
+async function extractTextFromFileBuffer(
+  buffer: Buffer,
+  fileName: string,
+  mimeType: string,
+): Promise<string> {
+  const lowerMime = (mimeType || '').toLowerCase();
+  const ext = (fileName.split('.').pop() || '').toLowerCase();
+
+  if (
+    lowerMime === 'text/markdown' ||
+    lowerMime === 'text/plain' ||
+    ext === 'md' ||
+    ext === 'txt'
+  ) {
+    return buffer.toString('utf8');
+  }
+
+  if (lowerMime === 'application/pdf' || ext === 'pdf') {
+    const pdf = new PDFParse({ data: buffer, CanvasFactory });
+    const parsed = await pdf.getText();
+    let text = (parsed.text || '').trim();
+    if (text.length < 20) {
+      const ocr = await extractTextWithOcr(buffer, 'application/pdf');
+      if (ocr) text = ocr.trim();
+    }
+    return text;
+  }
+
+  if (
+    lowerMime ===
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
+    ext === 'docx'
+  ) {
+    const tmpFile = path.join(
+      os.tmpdir(),
+      `vane-rag-${crypto.randomBytes(8).toString('hex')}.docx`,
+    );
+    fs.writeFileSync(tmpFile, buffer);
+    try {
+      const parsed = await officeParser.parseOffice(tmpFile);
+      return parsed.toText();
+    } finally {
+      fs.rmSync(tmpFile, { force: true });
+    }
+  }
+
+  if (lowerMime.startsWith('image/')) {
+    const ocr = await extractTextWithOcr(buffer, lowerMime);
+    return ocr || `[Image: ${fileName}. OCR unavailable or returned no text.]`;
+  }
+
+  if (lowerMime.startsWith('audio/')) {
+    const stt = await transcribeAudio(buffer, fileName, lowerMime);
+    return (
+      stt?.text || `[Audio: ${fileName}. STT unavailable or returned no text.]`
+    );
+  }
+
+  throw new Error(`Unsupported file type: ${mimeType || ext}`);
+}
+
+export async function ingestFile(
+  input: {
+    collectionId?: string | null;
+    fileName: string;
+    mimeType: string;
+    buffer: Buffer;
+    title?: string;
+    tags?: string[] | string;
+  },
+  actor: RagActor,
+): Promise<{ document: ResearchDocumentRecord; deduplicated: boolean }> {
+  const col = await resolveCollectionForWrite(input.collectionId, actor);
+  const extracted = (
+    await extractTextFromFileBuffer(input.buffer, input.fileName, input.mimeType)
+  ).trim();
+  if (!extracted) {
+    throw new Error(`No text could be extracted from "${input.fileName}"`);
+  }
+
+  const contentHash = hashContent(extracted);
+  const dup = await ragRepo.findDocumentByContentHash(col.id, contentHash);
+  if (dup) {
+    return { document: dup, deduplicated: true };
+  }
+
+  const docId = crypto.randomUUID();
+  const ext = (input.fileName.split('.').pop() || 'bin').toLowerCase();
+  const rawKey = await archiveBlobFailOpen(
+    `rag/${col.id}/${docId}/raw.${ext}`,
+    input.buffer,
+    input.mimeType || 'application/octet-stream',
+  );
+
+  const now = new Date().toISOString();
+  const doc = await indexDocumentMarkdown({
+    id: docId,
+    collectionId: col.id,
+    ownerUserId: actor.userId,
+    kind: 'file',
+    title: input.title?.trim() || input.fileName,
+    sourceUrl: null,
+    canonicalUrl: null,
+    contentHash,
+    markdown: extracted,
+    summary: extracted.replace(/^#+\s+/gm, '').slice(0, 280),
+    tags: normalizeTags(input.tags),
+    citations: [],
+    s3RawKey: rawKey,
+    s3MarkdownKey: null,
+    mimeType: input.mimeType || 'application/octet-stream',
+    embeddingModel: null,
+    chunkCount: 0,
+    refreshIntervalHours: null,
+    lastCrawledAt: null,
+    nextCrawlAt: null,
+    crawlStatus: 'idle',
+    crawlError: null,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  return { document: doc, deduplicated: false };
+}
+
+export async function upsertNote(
+  input: {
+    id?: string;
+    collectionId?: string | null;
+    title: string;
+    markdown: string;
+    sourceUrl?: string | null;
+    tags?: string[] | string;
+    summary?: string | null;
+  },
+  actor: RagActor,
+): Promise<{ document: ResearchDocumentRecord; deduplicated: boolean }> {
+  const col = await resolveCollectionForWrite(input.collectionId, actor);
+  const title = (input.title || '').trim();
+  const markdown = (input.markdown || '').trim();
+  if (!title) throw new Error('Note title is required');
+  if (!markdown) throw new Error('Note markdown is required');
+
+  const canonicalUrl = input.sourceUrl ? canonicalizeUrl(input.sourceUrl) : null;
+  const contentHash = hashContent(markdown);
+
+  let existing: ResearchDocumentRecord | null = null;
+  if (input.id) {
+    existing = await ragRepo.getDocumentById(input.id);
+    if (existing && existing.collectionId !== col.id) {
+      const existingCol = await ragRepo.getCollectionById(existing.collectionId);
+      if (!existingCol || !canWriteCollection(existingCol, actor)) {
+        throw new Error('Forbidden');
+      }
+    }
+  } else if (canonicalUrl) {
+    existing = await ragRepo.findDocumentByCanonicalUrl(col.id, canonicalUrl);
+  }
+
+  if (!existing) {
+    const dup = await ragRepo.findDocumentByContentHash(col.id, contentHash);
+    if (dup) {
+      return { document: dup, deduplicated: true };
+    }
+  }
+
+  const now = new Date().toISOString();
+  const doc = await indexDocumentMarkdown({
+    id: existing?.id || crypto.randomUUID(),
+    collectionId: col.id,
+    ownerUserId: existing?.ownerUserId ?? actor.userId,
+    kind: 'note',
+    title,
+    sourceUrl: input.sourceUrl?.trim() || existing?.sourceUrl || null,
+    canonicalUrl,
+    contentHash,
+    markdown,
+    summary: input.summary?.trim() || markdown.replace(/^#+\s+/gm, '').slice(0, 280),
+    tags:
+      input.tags !== undefined
+        ? normalizeTags(input.tags)
+        : existing?.tags ?? [],
+    citations: input.sourceUrl
+      ? [{ title, url: input.sourceUrl.trim() }]
+      : existing?.citations ?? [],
+    s3RawKey: existing?.s3RawKey ?? null,
+    s3MarkdownKey: existing?.s3MarkdownKey ?? null,
+    mimeType: 'text/markdown',
+    embeddingModel: existing?.embeddingModel ?? null,
+    chunkCount: 0,
+    refreshIntervalHours: null,
+    lastCrawledAt: null,
+    nextCrawlAt: null,
+    crawlStatus: 'idle',
+    crawlError: null,
+    createdAt: existing?.createdAt || now,
+    updatedAt: now,
+  });
+
+  return { document: doc, deduplicated: Boolean(existing) };
+}
+
+function lexicalScoreInMemory(query: string, text: string): number {
+  const tokens = query
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((t) => t.length >= 2);
+  if (tokens.length === 0) return 0;
+
+  const hay = text.toLowerCase();
+  let matched = 0;
+  let freq = 0;
+  for (const tok of tokens) {
+    if (hay.includes(tok)) {
+      matched++;
+      const occurrences = hay.split(tok).length - 1;
+      freq += Math.min(occurrences, 5);
+    }
+  }
+  if (matched === 0) return 0;
+  const coverage = matched / tokens.length;
+  return coverage * 0.7 + Math.min(1, freq / (tokens.length * 3)) * 0.3;
+}
+
+export async function searchRag(
+  input: {
+    query: string;
+    collectionId?: string | null;
+    collectionSlug?: string | null;
+    tags?: string[];
+    topK?: number;
+    overrideEmbedding?: BaseEmbedding<any>;
+  },
+  actor: RagActor,
+): Promise<{ hits: RagSearchHit[]; reranked: boolean }> {
+  const query = (input.query || '').trim();
+  if (!query) return { hits: [], reranked: false };
+
+  const topK = Math.max(1, Math.min(30, input.topK ?? 8));
+  const accessibleCols = await listAccessibleCollections(actor);
+  const colMap = new Map(accessibleCols.map((c) => [c.id, c]));
+
+  let targetCols = accessibleCols;
+  if (input.collectionId || input.collectionSlug) {
+    const key = (input.collectionId || input.collectionSlug || '').trim();
+    targetCols = accessibleCols.filter((c) => c.id === key || c.slug === key);
+  }
+  const collectionIds = targetCols.map((c) => c.id);
+  if (collectionIds.length === 0) return { hits: [], reranked: false };
+
+  // Compute query embedding (fail-open to lexical-only if unavailable)
+  const { vectors } = await embedTextsForRag([query], input.overrideEmbedding);
+  const queryVec = vectors[0] || [];
+
+  const [pgDense, pgLexical] = await Promise.all([
+    queryVec.length > 0
+      ? ragRepo.searchChunksPgVector(collectionIds, queryVec, 40)
+      : Promise.resolve(null),
+    ragRepo.searchChunksPgLexical(collectionIds, query, 40),
+  ]);
+
+  let denseHits: DenseOrLexicalChunkHit[] = pgDense ?? [];
+  let lexicalHits: DenseOrLexicalChunkHit[] = pgLexical ?? [];
+
+  // Fallback in-memory search for SQLite or non-2560 embeddings
+  if (pgDense === null || pgLexical === null) {
+    const allChunks = await ragRepo.getChunksByCollectionIds(collectionIds);
+
+    if (pgDense === null && queryVec.length > 0) {
+      denseHits = allChunks
+        .filter((c) => c.embedding.length === queryVec.length)
+        .map((c) => ({
+          chunkId: c.id ?? c.chunkIndex,
+          documentId: c.documentId,
+          collectionId: c.collectionId,
+          chunkIndex: c.chunkIndex,
+          headingPath: c.headingPath,
+          content: c.content,
+          score: computeSimilarity(queryVec, c.embedding),
+        }))
+        .filter((h) => h.score >= 0.35)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 40);
+    }
+
+    if (pgLexical === null) {
+      lexicalHits = allChunks
+        .map((c) => ({
+          chunkId: c.id ?? c.chunkIndex,
+          documentId: c.documentId,
+          collectionId: c.collectionId,
+          chunkIndex: c.chunkIndex,
+          headingPath: c.headingPath,
+          content: c.content,
+          score: lexicalScoreInMemory(
+            query,
+            `${c.headingPath} ${c.content}`,
+          ),
+        }))
+        .filter((h) => h.score > 0)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 40);
+    }
+  }
+
+  // Reciprocal Rank Fusion (top 40 candidates)
+  const rrfK = 60;
+  const fused = new Map<
+    string,
+    { hit: DenseOrLexicalChunkHit; rrfScore: number }
+  >();
+
+  const addList = (list: DenseOrLexicalChunkHit[]) => {
+    list.forEach((hit, rank) => {
+      const key = `${hit.documentId}:${hit.chunkIndex}`;
+      const inc = 1 / (rrfK + rank + 1);
+      const prev = fused.get(key);
+      if (prev) {
+        prev.rrfScore += inc;
+      } else {
+        fused.set(key, { hit, rrfScore: inc });
+      }
+    });
+  };
+
+  addList(denseHits);
+  addList(lexicalHits);
+
+  const candidates = Array.from(fused.values())
+    .sort((a, b) => b.rrfScore - a.rrfScore)
+    .slice(0, 40);
+
+  if (candidates.length === 0) {
+    return { hits: [], reranked: false };
+  }
+
+  const docIds = Array.from(new Set(candidates.map((c) => c.hit.documentId)));
+  const docMap = await ragRepo.getDocumentsByIds(docIds);
+  const requiredTags = normalizeTags(input.tags);
+
+  const enriched: RagSearchHit[] = [];
+  for (const { hit, rrfScore } of candidates) {
+    const doc = docMap.get(hit.documentId);
+    const col = colMap.get(hit.collectionId);
+    if (!doc || !col) continue;
+    if (
+      requiredTags.length > 0 &&
+      !requiredTags.every((t) => doc.tags.includes(t))
+    ) {
+      continue;
+    }
+
+    enriched.push({
+      documentId: doc.id,
+      collectionId: col.id,
+      collectionSlug: col.slug,
+      collectionName: col.name,
+      title: doc.title,
+      kind: doc.kind,
+      headingPath: hit.headingPath,
+      sourceUrl: doc.sourceUrl,
+      content: hit.content,
+      tags: doc.tags,
+      score: rrfScore,
+      updatedAt: doc.updatedAt,
+    });
+  }
+
+  if (enriched.length === 0) {
+    return { hits: [], reranked: false };
+  }
+
+  const { items: finalHits, reranked } = await rerankItems(
+    query,
+    enriched,
+    (h) => `${h.title}${h.headingPath ? ` — ${h.headingPath}` : ''}\n${h.content}`,
+    topK,
+  );
+
+  return {
+    hits: finalHits.slice(0, topK),
+    reranked,
+  };
+}

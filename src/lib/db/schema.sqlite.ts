@@ -98,3 +98,75 @@ export const userSessions = sqliteTable('user_sessions', {
   expiresAt: text('expiresAt').notNull(),
   createdAt: text('createdAt').notNull(),
 });
+
+export interface ResearchCitation {
+  title: string;
+  url: string;
+}
+
+export const researchCollections = sqliteTable('research_collections', {
+  id: text('id').primaryKey(),
+  slug: text('slug').notNull(),
+  name: text('name').notNull(),
+  description: text('description').notNull().default(''),
+  ownerUserId: text('ownerUserId'),
+  visibility: text('visibility', { enum: ['private', 'group', 'shared'] })
+    .notNull()
+    .default('private'),
+  allowedGroups: text('allowedGroups', { mode: 'json' })
+    .$type<string[]>()
+    .notNull()
+    .default(sql`'[]'`),
+  createdAt: text('createdAt').notNull(),
+  updatedAt: text('updatedAt').notNull(),
+});
+
+export const researchDocuments = sqliteTable('research_documents', {
+  id: text('id').primaryKey(),
+  collectionId: text('collectionId').notNull(),
+  ownerUserId: text('ownerUserId'),
+  kind: text('kind', { enum: ['report', 'url', 'file', 'note'] })
+    .notNull()
+    .default('note'),
+  title: text('title').notNull(),
+  sourceUrl: text('sourceUrl'),
+  canonicalUrl: text('canonicalUrl'),
+  contentHash: text('contentHash').notNull(),
+  markdown: text('markdown').notNull(),
+  summary: text('summary'),
+  tags: text('tags', { mode: 'json' })
+    .$type<string[]>()
+    .notNull()
+    .default(sql`'[]'`),
+  citations: text('citations', { mode: 'json' })
+    .$type<ResearchCitation[]>()
+    .notNull()
+    .default(sql`'[]'`),
+  s3RawKey: text('s3RawKey'),
+  s3MarkdownKey: text('s3MarkdownKey'),
+  mimeType: text('mimeType'),
+  embeddingModel: text('embeddingModel'),
+  chunkCount: integer('chunkCount').notNull().default(0),
+  refreshIntervalHours: integer('refreshIntervalHours'),
+  lastCrawledAt: text('lastCrawledAt'),
+  nextCrawlAt: text('nextCrawlAt'),
+  crawlStatus: text('crawlStatus', {
+    enum: ['idle', 'ok', 'unchanged', 'error'],
+  })
+    .notNull()
+    .default('idle'),
+  crawlError: text('crawlError'),
+  createdAt: text('createdAt').notNull(),
+  updatedAt: text('updatedAt').notNull(),
+});
+
+export const researchChunks = sqliteTable('research_chunks', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  documentId: text('documentId').notNull(),
+  collectionId: text('collectionId').notNull(),
+  chunkIndex: integer('chunkIndex').notNull(),
+  headingPath: text('headingPath').notNull().default(''),
+  content: text('content').notNull(),
+  embedding: text('embedding', { mode: 'json' }).$type<number[]>().notNull(),
+  createdAt: text('createdAt').notNull(),
+});

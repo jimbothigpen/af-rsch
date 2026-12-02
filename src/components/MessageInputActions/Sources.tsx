@@ -6,6 +6,7 @@ import {
   Switch,
 } from '@headlessui/react';
 import {
+  BooksIcon,
   GlobeIcon,
   GraduationCapIcon,
   NetworkIcon,
@@ -27,6 +28,11 @@ const sourcesList = [
     name: 'Social',
     key: 'discussions',
     icon: <NetworkIcon className="h-[16px] w-auto" />,
+  },
+  {
+    name: 'Research KB',
+    key: 'research_kb',
+    icon: <BooksIcon className="h-[16px] w-auto" />,
   },
 ];
 

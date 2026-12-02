@@ -1,0 +1,133 @@
+import { NextResponse } from 'next/server';
+import { requireAuth } from '@/lib/auth/session';
+import {
+  actorFromAuth,
+  ingestFile,
+  ingestReport,
+  ingestUrl,
+  listAccessibleDocuments,
+  upsertNote,
+} from '@/lib/rag/service';
+
+export async function GET(req: Request) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
+  const url = new URL(req.url);
+  const collectionId = url.searchParams.get('collectionId');
+  const kind = url.searchParams.get('kind');
+  const tag = url.searchParams.get('tag');
+  const limit = Number(url.searchParams.get('limit')) || 100;
+
+  const docs = await listAccessibleDocuments(
+    { collectionId, kind, tag, limit: Math.min(500, Math.max(1, limit)) },
+    actorFromAuth(auth),
+  );
+
+  // Return compact metadata list without full markdown payload unless requested
+  const includeContent = url.searchParams.get('includeContent') === 'true';
+  return NextResponse.json({
+    documents: docs.map((d) =>
+      includeContent
+        ? d
+        : {
+            ...d,
+            markdown: undefined,
+          },
+    ),
+  });
+}
+
+export async function POST(req: Request) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
+  const actor = actorFromAuth(auth);
+  const contentType = (req.headers.get('content-type') || '').toLowerCase();
+
+  try {
+    if (contentType.includes('multipart/form-data')) {
+      const formData = await req.formData();
+      const file = formData.get('file') as File | null;
+      if (!file) {
+        return NextResponse.json(
+          { error: 'Missing file in form data' },
+          { status: 400 },
+        );
+      }
+      const collectionId = (formData.get('collectionId') as string) || null;
+      const title = (formData.get('title') as string) || undefined;
+      const tags = (formData.get('tags') as string) || undefined;
+      const buffer = Buffer.from(await file.arrayBuffer());
+
+      const result = await ingestFile(
+        {
+          collectionId,
+          fileName: file.name,
+          mimeType: file.type || 'application/octet-stream',
+          buffer,
+          title,
+          tags,
+        },
+        actor,
+      );
+      return NextResponse.json(result, { status: 201 });
+    }
+
+    const body = await req.json();
+    const kind = body?.kind || (body?.url ? 'url' : 'note');
+
+    if (kind === 'url') {
+      const result = await ingestUrl(
+        {
+          collectionId: body?.collectionId,
+          url: body?.url,
+          title: body?.title,
+          tags: body?.tags,
+          refreshIntervalHours:
+            body?.refreshIntervalHours !== undefined &&
+            body?.refreshIntervalHours !== ''
+              ? Number(body.refreshIntervalHours)
+              : null,
+          bypassCache: Boolean(body?.bypassCache),
+        },
+        actor,
+      );
+      return NextResponse.json(result, { status: 201 });
+    }
+
+    if (kind === 'report') {
+      const result = await ingestReport(
+        {
+          collectionId: body?.collectionId,
+          title: body?.title,
+          query: body?.query,
+          markdown: body?.markdown,
+          citations: body?.citations,
+          tags: body?.tags,
+          summary: body?.summary,
+        },
+        actor,
+      );
+      return NextResponse.json(result, { status: 201 });
+    }
+
+    const result = await upsertNote(
+      {
+        id: body?.id,
+        collectionId: body?.collectionId,
+        title: body?.title,
+        markdown: body?.markdown,
+        sourceUrl: body?.sourceUrl,
+        tags: body?.tags,
+        summary: body?.summary,
+      },
+      actor,
+    );
+    return NextResponse.json(result, { status: 201 });
+  } catch (err: any) {
+    const msg = err?.message || 'Failed to ingest document';
+    const status = msg.startsWith('Forbidden') ? 403 : 400;
+    return NextResponse.json({ error: msg }, { status });
+  }
+}

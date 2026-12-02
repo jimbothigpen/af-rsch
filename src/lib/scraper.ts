@@ -1,124 +1,165 @@
-import { JSDOM } from 'jsdom';
-import { Readability } from '@mozilla/readability';
-import { Mutex } from 'async-mutex';
+import crypto from 'node:crypto';
+import { cacheGet, cacheSet } from './cache';
 import { validateScrapeUrl } from './utils/urlSecurity';
+import { getScrapingConfig } from './scraper/config';
+import { Crawl4AIScraper } from './scraper/crawl4ai';
+import { FetchScraper } from './scraper/fetchScraper';
+import { PlaywrightScraper } from './scraper/playwrightScraper';
+import {
+  ScrapeOptions,
+  ScraperBackend,
+  ScraperProvider,
+  ScrapeResult,
+} from './scraper/types';
+
+export type {
+  Crawl4AIMarkdownMode,
+  ScrapeOptions,
+  ScraperBackend,
+  ScraperProvider,
+  ScrapeResult,
+  ScrapingConfig,
+} from './scraper/types';
+export {
+  getRedactedScrapingConfig,
+  getScrapingConfig,
+  saveScrapingConfig,
+} from './scraper/config';
+export { Crawl4AIScraper, testCrawl4AIHealth } from './scraper/crawl4ai';
+export { FetchScraper } from './scraper/fetchScraper';
+export { PlaywrightScraper } from './scraper/playwrightScraper';
+
+const crawl4aiProvider = new Crawl4AIScraper();
+const playwrightProvider = new PlaywrightScraper();
+const fetchProvider = new FetchScraper();
+
+function getProviderOrder(
+  primary: ScraperBackend,
+  failOpen: boolean,
+): ScraperProvider[] {
+  if (!failOpen) {
+    if (primary === 'crawl4ai') return [crawl4aiProvider];
+    if (primary === 'playwright') return [playwrightProvider];
+    return [fetchProvider];
+  }
+
+  if (primary === 'crawl4ai') {
+    return [crawl4aiProvider, playwrightProvider, fetchProvider];
+  }
+  if (primary === 'playwright') {
+    return [playwrightProvider, fetchProvider];
+  }
+  return [fetchProvider];
+}
+
+function buildCacheKey(url: string, backend: ScraperBackend, mode: string): string {
+  const hash = crypto
+    .createHash('sha256')
+    .update(`${backend}:${mode}:${url}`)
+    .digest('hex')
+    .slice(0, 32);
+  return `scrape:v1:${hash}`;
+}
 
 class Scraper {
-  private static browser: any | undefined;
-  private static IDLE_KILL_TIMEOUT = 30000;
-  private static NAVIGATION_TIMEOUT = 20000;
-  private static idleTimeout: NodeJS.Timeout | undefined;
-  private static browserMutex = new Mutex();
-  private static userCount = 0;
-
-  private static async initBrowser() {
-    await this.browserMutex.runExclusive(async () => {
-      if (!this.browser) {
-        const { chromium } = await import('playwright');
-        this.browser = await chromium.launch({
-          headless: true,
-          channel: 'chromium-headless-shell',
-          args: [
-            '--no-sandbox',
-            '--disable-setuid-sandbox',
-            '--disable-dev-shm-usage',
-            '--disable-gpu',
-            '--disable-blink-features=AutomationControlled',
-          ],
-        });
-      }
-
-      if (this.idleTimeout) clearTimeout(this.idleTimeout);
-    });
-  }
-
-  private static scheduleIdleKill() {
-    if (this.idleTimeout) clearTimeout(this.idleTimeout);
-
-    this.idleTimeout = setTimeout(async () => {
-      await this.browserMutex.runExclusive(async () => {
-        if (this.browser && this.userCount === 0) {
-          {
-            await this.browser.close();
-            this.browser = undefined;
-          }
-        }
-      });
-    }, this.IDLE_KILL_TIMEOUT);
-  }
-
-  static async scrape(
+  static async scrapeRich(
     url: string,
-  ): Promise<{ content: string; title: string }> {
+    opts?: ScrapeOptions,
+  ): Promise<ScrapeResult> {
     const urlCheck = await validateScrapeUrl(url);
     if (!urlCheck.allowed) {
       return {
         title: 'Blocked URL',
+        markdown: `Blocked: ${urlCheck.reason ?? 'Destination not allowed.'}`,
+        text: `Blocked: ${urlCheck.reason ?? 'Destination not allowed.'}`,
         content: `# ${url}\n\nBlocked: ${urlCheck.reason ?? 'Destination not allowed.'}`,
+        backend: 'blocked',
+        metadata: {
+          url,
+        },
       };
     }
 
-    await this.initBrowser();
+    const normalizedUrl = urlCheck.normalizedUrl || url;
+    const cfg = getScrapingConfig();
+    const desiredBackend = opts?.backendOverride || cfg.backend;
+    const mode = opts?.markdownMode || cfg.markdownMode;
+    const cacheKey = buildCacheKey(normalizedUrl, desiredBackend, mode);
 
-    if (!this.browser) throw new Error('Browser not initialized');
-
-    const context = await this.browser.newContext({
-      userAgent:
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36',
-    });
-
-    await context.addInitScript(() => {
-      Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
-    });
-
-    const page = await context.newPage();
-
-    this.userCount++;
-
-    try {
-      await page.goto(url, {
-        waitUntil: 'domcontentloaded',
-        timeout: this.NAVIGATION_TIMEOUT,
-      });
-
-      await page
-        .waitForLoadState('load', { timeout: 5000 })
-        .catch(() => undefined);
-      await page.waitForTimeout(500);
-
-      const html = await page.content();
-
-      const dom = new JSDOM(html, {
-        url,
-      });
-
-      const content = new Readability(dom.window.document).parse();
-
-      const title = await page.title();
-
-      return {
-        content: `
-        # ${title ?? 'No title'} - ${url}
-        ${content?.textContent?.trim() ?? 'No content available'}
-        `,
-        title,
-      };
-    } catch (err) {
-      console.log(`Error scraping ${url}:`, err);
-
-      return {
-        title: 'Failed to scrape',
-        content: `# ${url}\n\nError scraping content.`,
-      };
-    } finally {
-      this.userCount--;
-
-      await context.close().catch(() => undefined);
-
-      if (this.userCount === 0) {
-        this.scheduleIdleKill();
+    if (!opts?.bypassCache && cfg.cacheTtlSeconds > 0) {
+      const cached = await cacheGet<ScrapeResult>(cacheKey);
+      if (cached && cached.content) {
+        return {
+          ...cached,
+          cached: true,
+        };
       }
     }
+
+    const providers = getProviderOrder(desiredBackend, cfg.failOpenFallback);
+    const errors: string[] = [];
+
+    for (let i = 0; i < providers.length; i++) {
+      const provider = providers[i];
+      if (provider.name === 'crawl4ai' && !cfg.crawl4aiUrl) {
+        errors.push('crawl4ai: CRAWL4AI_URL not configured');
+        continue;
+      }
+
+      try {
+        const result = await provider.scrape(normalizedUrl, {
+          ...opts,
+          markdownMode: mode,
+          timeoutMs: opts?.timeoutMs ?? cfg.timeoutMs,
+        });
+        if (i > 0 && errors.length > 0) {
+          result.metadata = {
+            ...result.metadata,
+            fallbackReason: errors.join('; '),
+          };
+        }
+
+        if (cfg.cacheTtlSeconds > 0 && !result.pdfBuffer) {
+          await cacheSet(
+            cacheKey,
+            {
+              ...result,
+              rawHtml: undefined,
+            },
+            cfg.cacheTtlSeconds,
+          );
+        }
+
+        return result;
+      } catch (err: any) {
+        const msg = `${provider.name}: ${err?.message || String(err)}`;
+        errors.push(msg);
+        console.warn(`Scraper provider "${provider.name}" failed for ${normalizedUrl}:`, msg);
+      }
+    }
+
+    return {
+      title: 'Failed to scrape',
+      markdown: `Error scraping content: ${errors.join('; ') || 'Unknown error'}`,
+      text: `Error scraping content: ${errors.join('; ') || 'Unknown error'}`,
+      content: `# ${normalizedUrl}\n\nError scraping content.`,
+      backend: 'error',
+      metadata: {
+        url: normalizedUrl,
+        fallbackReason: errors.join('; '),
+      },
+    };
+  }
+
+  static async scrape(
+    url: string,
+    opts?: ScrapeOptions,
+  ): Promise<{ content: string; title: string }> {
+    const res = await this.scrapeRich(url, opts);
+    return {
+      title: res.title,
+      content: res.content,
+    };
   }
 }
 

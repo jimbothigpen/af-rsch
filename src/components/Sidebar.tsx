@@ -2,6 +2,7 @@
 
 import { cn } from '@/lib/utils';
 import {
+  BookMarked,
   BookOpenText,
   Home,
   LogOut,
@@ -65,6 +66,12 @@ const Sidebar = ({ children }: { children: React.ReactNode }) => {
       href: '/library',
       active: segments.includes('library'),
       label: 'Library',
+    },
+    {
+      icon: BookMarked,
+      href: '/research',
+      active: segments.includes('research'),
+      label: 'Research',
     },
   ];
 

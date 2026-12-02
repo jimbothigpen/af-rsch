@@ -7,6 +7,7 @@ import { ChatTurnMessage } from '@/lib/types';
 import { SearchSources } from '@/lib/agents/search/types';
 import { dbRepo } from '@/lib/db';
 import { requireAuth } from '@/lib/auth/session';
+import { actorFromAuth } from '@/lib/rag/service';
 import UploadManager from '@/lib/uploads/manager';
 
 export const runtime = 'nodejs';
@@ -234,6 +235,7 @@ export const POST = async (req: Request) => {
         mode: body.optimizationMode,
         fileIds: body.files,
         systemInstructions: body.systemInstructions || 'None',
+        ragActor: actorFromAuth(auth),
       },
     });
 

@@ -1,0 +1,35 @@
+import { NextResponse } from 'next/server';
+import { requireAdmin } from '@/lib/auth/session';
+import {
+  getRedactedScrapingConfig,
+  saveScrapingConfig,
+} from '@/lib/scraper/config';
+import { redactConfigObject } from '@/lib/config/secrets';
+
+export async function GET(req: Request) {
+  const auth = await requireAdmin(req);
+  if (!auth.ok) return auth.response;
+
+  return NextResponse.json({
+    scraping: getRedactedScrapingConfig(),
+  });
+}
+
+export async function POST(req: Request) {
+  const auth = await requireAdmin(req);
+  if (!auth.ok) return auth.response;
+
+  try {
+    const body = await req.json();
+    const saved = saveScrapingConfig(body || {});
+    return NextResponse.json({
+      ok: true,
+      scraping: redactConfigObject(saved),
+    });
+  } catch (err: any) {
+    return NextResponse.json(
+      { error: err?.message || 'Failed to save scraping config' },
+      { status: 400 },
+    );
+  }
+}

@@ -8,7 +8,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import type { Block } from '../types';
 import type { SearchSources } from '../agents/search/types';
-import type { DBFile } from './schema.sqlite';
+import type { DBFile, ResearchCitation } from './schema.sqlite';
 
 export const messagesPg = pgTable('messages', {
   id: serial('id').primaryKey(),
@@ -99,5 +99,72 @@ export const userSessionsPg = pgTable('user_sessions', {
   id: text('id').primaryKey(),
   userId: text('user_id').notNull(),
   expiresAt: text('expires_at').notNull(),
+  createdAt: text('created_at').notNull(),
+});
+
+export const researchCollectionsPg = pgTable('research_collections', {
+  id: text('id').primaryKey(),
+  slug: text('slug').notNull(),
+  name: text('name').notNull(),
+  description: text('description').notNull().default(''),
+  ownerUserId: text('owner_user_id'),
+  visibility: text('visibility', { enum: ['private', 'group', 'shared'] })
+    .notNull()
+    .default('private'),
+  allowedGroups: jsonb('allowed_groups')
+    .$type<string[]>()
+    .notNull()
+    .default(sql`'[]'::jsonb`),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
+export const researchDocumentsPg = pgTable('research_documents', {
+  id: text('id').primaryKey(),
+  collectionId: text('collection_id').notNull(),
+  ownerUserId: text('owner_user_id'),
+  kind: text('kind', { enum: ['report', 'url', 'file', 'note'] })
+    .notNull()
+    .default('note'),
+  title: text('title').notNull(),
+  sourceUrl: text('source_url'),
+  canonicalUrl: text('canonical_url'),
+  contentHash: text('content_hash').notNull(),
+  markdown: text('markdown').notNull(),
+  summary: text('summary'),
+  tags: jsonb('tags')
+    .$type<string[]>()
+    .notNull()
+    .default(sql`'[]'::jsonb`),
+  citations: jsonb('citations')
+    .$type<ResearchCitation[]>()
+    .notNull()
+    .default(sql`'[]'::jsonb`),
+  s3RawKey: text('s3_raw_key'),
+  s3MarkdownKey: text('s3_markdown_key'),
+  mimeType: text('mime_type'),
+  embeddingModel: text('embedding_model'),
+  chunkCount: integer('chunk_count').notNull().default(0),
+  refreshIntervalHours: integer('refresh_interval_hours'),
+  lastCrawledAt: text('last_crawled_at'),
+  nextCrawlAt: text('next_crawl_at'),
+  crawlStatus: text('crawl_status', {
+    enum: ['idle', 'ok', 'unchanged', 'error'],
+  })
+    .notNull()
+    .default('idle'),
+  crawlError: text('crawl_error'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
+export const researchChunksPg = pgTable('research_chunks', {
+  id: serial('id').primaryKey(),
+  documentId: text('document_id').notNull(),
+  collectionId: text('collection_id').notNull(),
+  chunkIndex: integer('chunk_index').notNull(),
+  headingPath: text('heading_path').notNull().default(''),
+  content: text('content').notNull(),
+  embeddingJson: jsonb('embedding_json').$type<number[]>().notNull(),
   createdAt: text('created_at').notNull(),
 });

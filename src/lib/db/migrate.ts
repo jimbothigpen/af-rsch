@@ -3,7 +3,7 @@ import fs from 'fs';
 import { getDbBackend, getPgPool, getSqliteInstance } from './client';
 
 const PG_MIGRATION_ADVISORY_LOCK_ID = 88421001;
-const PGVECTOR_HALFVEC_DIMS = 2560;
+export const PGVECTOR_HALFVEC_DIMS = 2560;
 
 let migrationsPromise: Promise<void> | null = null;
 
@@ -357,6 +357,53 @@ function runSqliteMigrations() {
       expiresAt TEXT NOT NULL,
       createdAt TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS research_collections (
+      id TEXT PRIMARY KEY,
+      slug TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      ownerUserId TEXT,
+      visibility TEXT NOT NULL DEFAULT 'private',
+      allowedGroups TEXT NOT NULL DEFAULT '[]',
+      createdAt TEXT NOT NULL,
+      updatedAt TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS research_documents (
+      id TEXT PRIMARY KEY,
+      collectionId TEXT NOT NULL,
+      ownerUserId TEXT,
+      kind TEXT NOT NULL DEFAULT 'note',
+      title TEXT NOT NULL,
+      sourceUrl TEXT,
+      canonicalUrl TEXT,
+      contentHash TEXT NOT NULL,
+      markdown TEXT NOT NULL,
+      summary TEXT,
+      tags TEXT NOT NULL DEFAULT '[]',
+      citations TEXT NOT NULL DEFAULT '[]',
+      s3RawKey TEXT,
+      s3MarkdownKey TEXT,
+      mimeType TEXT,
+      embeddingModel TEXT,
+      chunkCount INTEGER NOT NULL DEFAULT 0,
+      refreshIntervalHours INTEGER,
+      lastCrawledAt TEXT,
+      nextCrawlAt TEXT,
+      crawlStatus TEXT NOT NULL DEFAULT 'idle',
+      crawlError TEXT,
+      createdAt TEXT NOT NULL,
+      updatedAt TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS research_chunks (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      documentId TEXT NOT NULL,
+      collectionId TEXT NOT NULL,
+      chunkIndex INTEGER NOT NULL,
+      headingPath TEXT NOT NULL DEFAULT '',
+      content TEXT NOT NULL,
+      embedding TEXT NOT NULL,
+      createdAt TEXT NOT NULL
+    );
   `);
 
   const chatCols = db.prepare('PRAGMA table_info(chats)').all() as {
@@ -375,6 +422,13 @@ function runSqliteMigrations() {
     CREATE INDEX IF NOT EXISTS idx_upload_chunks_file_id ON upload_chunks(fileId);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_users_issuer_sub ON users(issuer, oidcSub);
     CREATE INDEX IF NOT EXISTS idx_user_sessions_user_id ON user_sessions(userId);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_research_collections_slug ON research_collections(slug);
+    CREATE INDEX IF NOT EXISTS idx_research_collections_owner ON research_collections(ownerUserId);
+    CREATE INDEX IF NOT EXISTS idx_research_documents_collection ON research_documents(collectionId);
+    CREATE INDEX IF NOT EXISTS idx_research_documents_canonical ON research_documents(collectionId, canonicalUrl);
+    CREATE INDEX IF NOT EXISTS idx_research_documents_next_crawl ON research_documents(nextCrawlAt);
+    CREATE INDEX IF NOT EXISTS idx_research_chunks_doc ON research_chunks(documentId);
+    CREATE INDEX IF NOT EXISTS idx_research_chunks_collection ON research_chunks(collectionId);
   `);
 }
 
@@ -472,6 +526,59 @@ async function runPostgresMigrations() {
         created_at TEXT NOT NULL
       );
 
+      CREATE TABLE IF NOT EXISTS research_collections (
+        id TEXT PRIMARY KEY,
+        slug TEXT NOT NULL UNIQUE,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        owner_user_id TEXT,
+        visibility TEXT NOT NULL DEFAULT 'private',
+        allowed_groups JSONB NOT NULL DEFAULT '[]'::jsonb,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS research_documents (
+        id TEXT PRIMARY KEY,
+        collection_id TEXT NOT NULL REFERENCES research_collections(id) ON DELETE CASCADE,
+        owner_user_id TEXT,
+        kind TEXT NOT NULL DEFAULT 'note',
+        title TEXT NOT NULL,
+        source_url TEXT,
+        canonical_url TEXT,
+        content_hash TEXT NOT NULL,
+        markdown TEXT NOT NULL,
+        summary TEXT,
+        tags JSONB NOT NULL DEFAULT '[]'::jsonb,
+        citations JSONB NOT NULL DEFAULT '[]'::jsonb,
+        s3_raw_key TEXT,
+        s3_markdown_key TEXT,
+        mime_type TEXT,
+        embedding_model TEXT,
+        chunk_count INTEGER NOT NULL DEFAULT 0,
+        refresh_interval_hours INTEGER,
+        last_crawled_at TEXT,
+        next_crawl_at TEXT,
+        crawl_status TEXT NOT NULL DEFAULT 'idle',
+        crawl_error TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS research_chunks (
+        id SERIAL PRIMARY KEY,
+        document_id TEXT NOT NULL REFERENCES research_documents(id) ON DELETE CASCADE,
+        collection_id TEXT NOT NULL,
+        chunk_index INTEGER NOT NULL,
+        heading_path TEXT NOT NULL DEFAULT '',
+        content TEXT NOT NULL,
+        embedding_json JSONB NOT NULL,
+        tsv TSVECTOR GENERATED ALWAYS AS (
+          to_tsvector('english', coalesce(heading_path, '') || ' ' || content)
+        ) STORED,
+        created_at TEXT NOT NULL
+      );
+
       CREATE INDEX IF NOT EXISTS idx_chats_user_id ON chats(user_id);
       CREATE INDEX IF NOT EXISTS idx_chats_created_at ON chats(created_at DESC);
       CREATE INDEX IF NOT EXISTS idx_messages_chat_id ON messages(chat_id);
@@ -480,7 +587,32 @@ async function runPostgresMigrations() {
       CREATE INDEX IF NOT EXISTS idx_upload_chunks_file_id ON upload_chunks(file_id);
       CREATE INDEX IF NOT EXISTS idx_upload_chunks_tsv ON upload_chunks USING GIN (tsv);
       CREATE INDEX IF NOT EXISTS idx_user_sessions_user_id ON user_sessions(user_id);
+      CREATE INDEX IF NOT EXISTS idx_research_collections_owner ON research_collections(owner_user_id);
+      CREATE INDEX IF NOT EXISTS idx_research_documents_collection ON research_documents(collection_id);
+      CREATE INDEX IF NOT EXISTS idx_research_documents_canonical ON research_documents(collection_id, canonical_url);
+      CREATE INDEX IF NOT EXISTS idx_research_documents_next_crawl ON research_documents(next_crawl_at);
+      CREATE INDEX IF NOT EXISTS idx_research_chunks_doc ON research_chunks(document_id);
+      CREATE INDEX IF NOT EXISTS idx_research_chunks_collection ON research_chunks(collection_id);
+      CREATE INDEX IF NOT EXISTS idx_research_chunks_tsv ON research_chunks USING GIN (tsv);
     `);
+
+    // Add pg_trgm GIN index for fuzzy/substring lexical RAG search
+    try {
+      const trgmCheck = await client.query(
+        "SELECT 1 FROM pg_extension WHERE extname = 'pg_trgm' LIMIT 1",
+      );
+      if (trgmCheck.rowCount && trgmCheck.rowCount > 0) {
+        await client.query(`
+          CREATE INDEX IF NOT EXISTS idx_research_chunks_content_trgm
+          ON research_chunks USING GIN (content gin_trgm_ops);
+        `);
+      }
+    } catch (err) {
+      console.warn(
+        'pg_trgm index setup skipped:',
+        err instanceof Error ? err.message : err,
+      );
+    }
 
     // Add pgvector halfvec(2560) column + HNSW cosine index if vector extension is installed
     try {
@@ -495,6 +627,16 @@ async function runPostgresMigrations() {
         await client.query(`
           CREATE INDEX IF NOT EXISTS idx_upload_chunks_embedding_hnsw
           ON upload_chunks
+          USING hnsw (embedding halfvec_cosine_ops)
+          WITH (m = 16, ef_construction = 64);
+        `);
+        await client.query(`
+          ALTER TABLE research_chunks
+          ADD COLUMN IF NOT EXISTS embedding halfvec(${PGVECTOR_HALFVEC_DIMS});
+        `);
+        await client.query(`
+          CREATE INDEX IF NOT EXISTS idx_research_chunks_embedding_hnsw
+          ON research_chunks
           USING hnsw (embedding halfvec_cosine_ops)
           WITH (m = 16, ef_construction = 64);
         `);

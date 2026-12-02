@@ -6,6 +6,7 @@ import {
   Database,
   ExternalLink,
   GitBranch,
+  Globe,
   Search,
   Shield,
   Sliders,
@@ -20,6 +21,7 @@ import { cn } from '@/lib/utils';
 import Models from './Sections/Models/Section';
 import ModelRoles from './Sections/ModelRoles';
 import SearchSection from './Sections/Search';
+import Scraping from './Sections/Scraping';
 import Infrastructure from './Sections/Infrastructure';
 import Authentication from './Sections/Authentication';
 import Select from '@/components/ui/Select';
@@ -69,6 +71,15 @@ const sections = [
     icon: Search,
     component: SearchSection,
     dataAdd: 'search',
+    adminOnly: true,
+  },
+  {
+    key: 'scraping',
+    name: 'Scraping / Crawl4AI',
+    description: 'Configure Crawl4AI or fallback web scraping backends.',
+    icon: Globe,
+    component: Scraping,
+    dataAdd: 'scraping',
     adminOnly: true,
   },
   {

@@ -177,6 +177,8 @@ class Researcher {
         researchBlockId: researchBlockId,
         fileIds: input.config.fileIds,
         mode: input.config.mode,
+        ragActor: input.config.ragActor,
+        ragCollection: input.config.ragCollection,
       });
 
       actionOutput.push(...actionResults);

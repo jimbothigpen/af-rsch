@@ -100,8 +100,9 @@ export function redactFullConfig(
   config: Config,
   sections: UIConfigSections,
 ): Config {
+  const base = redactConfigObject(config as Record<string, any>) as Config;
   return {
-    ...config,
+    ...base,
     preferences: redactConfigObject(config.preferences, sections.preferences),
     personalization: redactConfigObject(
       config.personalization,

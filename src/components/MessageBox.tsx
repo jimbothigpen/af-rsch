@@ -15,6 +15,7 @@ import {
 import Markdown, { MarkdownToJSX, RuleType } from 'markdown-to-jsx';
 import Copy from './MessageActions/Copy';
 import Rewrite from './MessageActions/Rewrite';
+import SaveToResearchKB from './MessageActions/SaveToResearchKB';
 import MessageSources from './MessageSources';
 import SearchImages from './SearchImages';
 import SearchVideos from './SearchVideos';
@@ -201,6 +202,10 @@ const MessageBox = ({
                       />
                     </div>
                     <div className="flex flex-row items-center -mr-2">
+                      <SaveToResearchKB
+                        initialMessage={parsedMessage}
+                        section={section}
+                      />
                       <Copy initialMessage={parsedMessage} section={section} />
                       <button
                         onClick={() => {

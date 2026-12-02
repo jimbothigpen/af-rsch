@@ -3,8 +3,9 @@ import BaseLLM from '../../models/base/llm';
 import BaseEmbedding from '@/lib/models/base/embedding';
 import SessionManager from '@/lib/session';
 import { ChatTurnMessage, Chunk } from '@/lib/types';
+import type { RagActor } from '@/lib/rag/types';
 
-export type SearchSources = 'web' | 'discussions' | 'academic';
+export type SearchSources = 'web' | 'discussions' | 'academic' | 'research_kb';
 
 export type SearchAgentConfig = {
   sources: SearchSources[];
@@ -13,6 +14,8 @@ export type SearchAgentConfig = {
   embedding: BaseEmbedding<any>;
   mode: 'speed' | 'balanced' | 'quality';
   systemInstructions: string;
+  ragActor?: RagActor;
+  ragCollection?: string;
 };
 
 export type SearchAgentInput = {
@@ -66,6 +69,8 @@ export type AdditionalConfig = {
   llm: BaseLLM<any>;
   embedding: BaseEmbedding<any>;
   session: SessionManager;
+  ragActor?: RagActor;
+  ragCollection?: string;
 };
 
 export type ResearcherInput = {

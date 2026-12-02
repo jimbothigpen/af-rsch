@@ -1,0 +1,91 @@
+import { NextResponse } from 'next/server';
+import { requireAdmin } from '@/lib/auth/session';
+import Scraper, {
+  Crawl4AIScraper,
+  getScrapingConfig,
+  testCrawl4AIHealth,
+} from '@/lib/scraper';
+import { mergeRedactedConfig } from '@/lib/config/secrets';
+import { validateScrapeUrl } from '@/lib/utils/urlSecurity';
+
+export async function POST(req: Request) {
+  const auth = await requireAdmin(req);
+  if (!auth.ok) return auth.response;
+
+  try {
+    const body = await req.json();
+    const testUrl = typeof body?.testUrl === 'string' ? body.testUrl.trim() : '';
+    const existing = getScrapingConfig();
+    const effective = mergeRedactedConfig(existing, body?.config || {});
+
+    if (!testUrl) {
+      const health = await testCrawl4AIHealth(effective);
+      return NextResponse.json(health, { status: health.ok ? 200 : 502 });
+    }
+
+    const urlCheck = await validateScrapeUrl(testUrl);
+    if (!urlCheck.allowed) {
+      return NextResponse.json(
+        { ok: false, error: urlCheck.reason || 'URL blocked by SSRF policy' },
+        { status: 400 },
+      );
+    }
+
+    const started = Date.now();
+    if (effective.backend === 'crawl4ai' && effective.crawl4aiUrl) {
+      try {
+        const provider = new Crawl4AIScraper(effective);
+        const result = await provider.scrape(urlCheck.normalizedUrl || testUrl, {
+          markdownMode: effective.markdownMode,
+          timeoutMs: effective.timeoutMs,
+          bypassCache: true,
+        });
+        return NextResponse.json({
+          ok: true,
+          backend: result.backend,
+          title: result.title,
+          chars: result.markdown.length,
+          latencyMs: Date.now() - started,
+          preview: result.markdown.slice(0, 400),
+        });
+      } catch (err: any) {
+        return NextResponse.json(
+          {
+            ok: false,
+            backend: 'crawl4ai',
+            latencyMs: Date.now() - started,
+            error: err?.message || 'Crawl4AI scrape failed',
+          },
+          { status: 502 },
+        );
+      }
+    }
+
+    const result = await Scraper.scrapeRich(urlCheck.normalizedUrl || testUrl, {
+      backendOverride: effective.backend,
+      markdownMode: effective.markdownMode,
+      timeoutMs: effective.timeoutMs,
+      bypassCache: true,
+    });
+
+    const ok = result.backend !== 'error' && result.backend !== 'blocked';
+    return NextResponse.json(
+      {
+        ok,
+        backend: result.backend,
+        title: result.title,
+        chars: result.markdown.length,
+        latencyMs: Date.now() - started,
+        fallbackReason: result.metadata.fallbackReason,
+        preview: result.markdown.slice(0, 400),
+        error: ok ? undefined : result.metadata.fallbackReason || result.markdown,
+      },
+      { status: ok ? 200 : 502 },
+    );
+  } catch (err: any) {
+    return NextResponse.json(
+      { ok: false, error: err?.message || 'Scrape test failed' },
+      { status: 500 },
+    );
+  }
+}

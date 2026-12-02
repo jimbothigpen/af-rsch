@@ -15,5 +15,12 @@ export const register = async () => {
     } catch (error) {
       console.error('Failed to hydrate runtime config from database:', error);
     }
+
+    try {
+      const { startRagRefreshScheduler } = await import('./lib/rag/scheduler');
+      startRagRefreshScheduler();
+    } catch (error) {
+      console.error('Failed to start RAG refresh scheduler:', error);
+    }
   }
 };
