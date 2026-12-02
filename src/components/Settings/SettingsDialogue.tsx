@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   Database,
   ExternalLink,
+  GitBranch,
   Search,
   Shield,
   Sliders,
@@ -17,6 +18,7 @@ import { toast } from 'sonner';
 import Loader from '../ui/Loader';
 import { cn } from '@/lib/utils';
 import Models from './Sections/Models/Section';
+import ModelRoles from './Sections/ModelRoles';
 import SearchSection from './Sections/Search';
 import Infrastructure from './Sections/Infrastructure';
 import Authentication from './Sections/Authentication';
@@ -49,6 +51,15 @@ const sections = [
     icon: BrainCog,
     component: Models,
     dataAdd: 'modelProviders',
+    adminOnly: true,
+  },
+  {
+    key: 'modelRoles',
+    name: 'Model Roles',
+    description: 'Assign specialist models and ordered fallback chains per pipeline role.',
+    icon: GitBranch,
+    component: ModelRoles,
+    dataAdd: 'modelRoles',
     adminOnly: true,
   },
   {

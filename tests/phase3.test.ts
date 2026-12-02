@@ -1,0 +1,113 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import BaseLLM from '../src/lib/models/base/llm';
+import FallbackLLM from '../src/lib/models/fallbackLLM';
+import {
+  getModelRolesConfig,
+  parseRoleTargetsEnv,
+  resetCircuitBreakers,
+} from '../src/lib/models/roles';
+import { rerankItems } from '../src/lib/models/reranker';
+import { scrubPii } from '../src/lib/models/piiGuard';
+
+class MockLLM extends BaseLLM<{ id: string; shouldFail?: boolean }> {
+  async generateText() {
+    if (this.config.shouldFail) throw new Error(`${this.config.id} down`);
+    return { content: `ok:${this.config.id}`, toolCalls: [], additionalInfo: {} };
+  }
+  async *streamText() {
+    if (this.config.shouldFail) throw new Error(`${this.config.id} down`);
+    yield { contentChunk: `stream:${this.config.id}`, toolCallChunk: [], done: true, additionalInfo: {} };
+  }
+  async generateObject<T>() {
+    if (this.config.shouldFail) throw new Error(`${this.config.id} down`);
+    return { from: this.config.id } as unknown as T;
+  }
+  async *streamObject<T>() {
+    if (this.config.shouldFail) throw new Error(`${this.config.id} down`);
+    yield { from: this.config.id } as unknown as T;
+  }
+}
+
+test('parseRoleTargetsEnv parses comma-separated fallback chains with optional provider prefix', () => {
+  const targets = parseRoleTargetsEnv(
+    'large-local, prov-1::medium-local, fallback-group',
+  );
+  assert.deepEqual(targets, [
+    { modelKey: 'large-local' },
+    { providerId: 'prov-1', modelKey: 'medium-local' },
+    { modelKey: 'fallback-group' },
+  ]);
+});
+
+test('FallbackLLM fails over across targets and falls back to defaultLlm when all targets fail', async () => {
+  resetCircuitBreakers();
+
+  const failingPrimary = new MockLLM({ id: 'primary', shouldFail: true });
+  const healthySecondary = new MockLLM({ id: 'secondary' });
+  const defaultFallback = new MockLLM({ id: 'default' });
+
+  const router = new FallbackLLM({
+    role: 'writerQuality',
+    candidates: [
+      { key: 'c1', modelKey: 'primary', load: async () => failingPrimary },
+      { key: 'c2', modelKey: 'secondary', load: async () => healthySecondary },
+    ],
+    fallbackLlm: defaultFallback,
+  });
+
+  const res = await router.generateText({ messages: [] });
+  assert.equal(res.content, 'ok:secondary');
+
+  // When all candidates fail, falls back cleanly to defaultLlm
+  const allFailRouter = new FallbackLLM({
+    role: 'writerQuality',
+    candidates: [
+      { key: 'c3', modelKey: 'primary', load: async () => failingPrimary },
+    ],
+    fallbackLlm: defaultFallback,
+  });
+  const fallbackRes = await allFailRouter.generateText({ messages: [] });
+  assert.equal(fallbackRes.content, 'ok:default');
+});
+
+test('rerankItems fails open cleanly when reranker is disabled or unreachable', async () => {
+  delete process.env.VANE_ROLE_RERANKER;
+  const items = [
+    { id: 1, text: 'alpha' },
+    { id: 2, text: 'beta' },
+    { id: 3, text: 'gamma' },
+  ];
+  const res = await rerankItems('query', items, (i) => i.text, 2);
+  assert.equal(res.reranked, false);
+  assert.deepEqual(
+    res.items.map((i) => i.id),
+    [1, 2],
+  );
+});
+
+test('scrubPii fails open by default when piiGuard target is unreachable', async () => {
+  resetCircuitBreakers();
+  const prevRole = process.env.VANE_ROLE_PII_GUARD;
+  const prevUrl = process.env.OPENAI_BASE_URL;
+  process.env.VANE_ROLE_PII_GUARD = 'pii-tracer-local';
+  process.env.OPENAI_BASE_URL = 'http://127.0.0.1:1'; // unreachable port
+
+  try {
+    const roles = getModelRolesConfig();
+    assert.equal(roles.piiGuard.enabled, true);
+    assert.equal(roles.piiGuard.failOpen, true);
+
+    const out = await scrubPii('hello world');
+    assert.equal(out.text, 'hello world');
+    assert.equal(out.redacted, false);
+    assert.equal(out.degraded, true);
+  } finally {
+    if (prevRole === undefined) delete process.env.VANE_ROLE_PII_GUARD;
+    else process.env.VANE_ROLE_PII_GUARD = prevRole;
+    if (prevUrl === undefined) delete process.env.OPENAI_BASE_URL;
+    else process.env.OPENAI_BASE_URL = prevUrl;
+    resetCircuitBreakers();
+  }
+});

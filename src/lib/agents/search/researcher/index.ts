@@ -7,6 +7,7 @@ import formatChatHistoryAsString from '@/lib/utils/formatHistory';
 import { ToolCall } from '@/lib/models/types';
 import { normalizeUrl } from '@/lib/utils/urlSecurity';
 import UploadStore from '@/lib/uploads/store';
+import { rerankItems } from '@/lib/models/reranker';
 
 class Researcher {
   async research(
@@ -217,15 +218,21 @@ class Researcher {
       }
     }
 
+    const { items: finalSearchResults } = await rerankItems(
+      input.classification.standaloneFollowUp || input.followUp,
+      filteredSearchResults,
+      (r) => `${r.metadata.title || ''}\n${r.content || ''}`,
+    );
+
     session.emitBlock({
       id: crypto.randomUUID(),
       type: 'source',
-      data: filteredSearchResults,
+      data: finalSearchResults,
     });
 
     return {
       findings: actionOutput,
-      searchFindings: filteredSearchResults,
+      searchFindings: finalSearchResults,
     };
   }
 }

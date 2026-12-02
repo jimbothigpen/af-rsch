@@ -4,21 +4,36 @@ import { classify } from './classifier';
 import Researcher from './researcher';
 import { getWriterPrompt } from '@/lib/prompts/search/writer';
 import { WidgetExecutor } from './widgets';
+import {
+  getWriterRoleForMode,
+  resolveRoleLLM,
+} from '@/lib/models/roles';
 
 class APISearchAgent {
   async searchAsync(session: SessionManager, input: SearchAgentInput) {
+    const classifierLlm = resolveRoleLLM('classifier', input.config.llm);
+    const utilityLlm = resolveRoleLLM('utility', input.config.llm);
+    const researcherLlm = resolveRoleLLM(
+      input.config.mode === 'quality' ? 'writerQuality' : 'researcher',
+      input.config.llm,
+    );
+    const writerLlm = resolveRoleLLM(
+      getWriterRoleForMode(input.config.mode),
+      input.config.llm,
+    );
+
     const classification = await classify({
       chatHistory: input.chatHistory,
       enabledSources: input.config.sources,
       query: input.followUp,
-      llm: input.config.llm,
+      llm: classifierLlm,
     });
 
     const widgetPromise = WidgetExecutor.executeAll({
       classification,
       chatHistory: input.chatHistory,
       followUp: input.followUp,
-      llm: input.config.llm,
+      llm: utilityLlm,
     }).catch((err) => {
       console.error(`Error executing widgets: ${err}`);
       return [];
@@ -32,7 +47,10 @@ class APISearchAgent {
         chatHistory: input.chatHistory,
         followUp: input.followUp,
         classification: classification,
-        config: input.config,
+        config: {
+          ...input.config,
+          llm: researcherLlm,
+        },
       });
     }
 
@@ -74,7 +92,7 @@ class APISearchAgent {
       input.config.mode,
     );
 
-    const answerStream = input.config.llm.streamText({
+    const answerStream = writerLlm.streamText({
       messages: [
         {
           role: 'system',

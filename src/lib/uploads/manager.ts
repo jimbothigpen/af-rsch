@@ -10,11 +10,22 @@ import { CanvasFactory } from 'pdf-parse/worker';
 import officeParser from 'officeparser';
 import { dbRepo } from '../db/repository';
 import { getBlobStorage } from '../storage';
+import { extractTextWithOcr, transcribeAudio } from '../models/specialists';
 
 const supportedMimeTypes = [
   'application/pdf',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   'text/plain',
+  'text/markdown',
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'audio/mpeg',
+  'audio/wav',
+  'audio/mp4',
+  'audio/x-m4a',
+  'audio/ogg',
+  'audio/webm',
 ] as const;
 
 type SupportedMimeType = (typeof supportedMimeTypes)[number];
@@ -142,10 +153,11 @@ class UploadManager {
     buffer: Buffer,
     fileType: SupportedMimeType,
     fileExtension: string,
+    fileName = 'upload',
   ): Promise<{ content: string; embedding: number[] }[]> {
     let text = '';
 
-    if (fileType === 'text/plain') {
+    if (fileType === 'text/plain' || fileType === 'text/markdown') {
       text = buffer.toString('utf-8');
     } else if (fileType === 'application/pdf') {
       const pdf = new PDFParse({
@@ -154,6 +166,12 @@ class UploadManager {
       });
       const parsed = await pdf.getText();
       text = parsed.text || '';
+      if (text.trim().length < 20) {
+        const ocrFallback = await extractTextWithOcr(buffer, fileType);
+        if (ocrFallback) {
+          text = ocrFallback;
+        }
+      }
     } else if (
       fileType ===
       'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
@@ -169,6 +187,16 @@ class UploadManager {
       } finally {
         fs.rmSync(tmpFile, { force: true });
       }
+    } else if (fileType.startsWith('image/')) {
+      const ocrText = await extractTextWithOcr(buffer, fileType);
+      text =
+        ocrText ||
+        `[Image uploaded: ${fileName}. OCR model unavailable or returned no text.]`;
+    } else if (fileType.startsWith('audio/')) {
+      const transcript = await transcribeAudio(buffer, fileName, fileType);
+      text =
+        transcript?.text ||
+        `[Audio uploaded: ${fileName}. STT model unavailable or returned no transcript.]`;
     } else {
       throw new Error(`Unsupported file type: ${fileType}`);
     }
@@ -223,6 +251,7 @@ class UploadManager {
           buffer,
           file.type as SupportedMimeType,
           fileExtension,
+          file.name,
         );
 
         const now = new Date().toISOString();

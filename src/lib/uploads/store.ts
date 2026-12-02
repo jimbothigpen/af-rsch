@@ -4,6 +4,7 @@ import UploadManager from './manager';
 import computeSimilarity from '../utils/computeSimilarity';
 import { Chunk } from '../types';
 import { dbRepo } from '../db/repository';
+import { rerankItems } from '../models/reranker';
 
 type UploadStoreParams = {
   embeddingModel: BaseEmbedding<any>;
@@ -204,10 +205,19 @@ class UploadStore {
       }
     }
 
-    return Array.from(scoreMap.entries())
+    const candidates = Array.from(scoreMap.entries())
       .sort((a, b) => b[1] - a[1])
       .map(([chunkKey]) => chunkMap.get(chunkKey)!)
-      .slice(0, topK);
+      .slice(0, Math.max(topK * 4, 40));
+
+    const { items: reranked } = await rerankItems(
+      queries.join(' '),
+      candidates,
+      (c) => c.content,
+      topK,
+    );
+
+    return reranked;
   }
 
   static getFileData(

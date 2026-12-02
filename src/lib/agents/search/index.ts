@@ -7,6 +7,10 @@ import { WidgetExecutor } from './widgets';
 import { dbRepo } from '@/lib/db';
 import { TextBlock } from '@/lib/types';
 import { getTokenCount } from '@/lib/utils/splitText';
+import {
+  getWriterRoleForMode,
+  resolveRoleLLM,
+} from '@/lib/models/roles';
 
 class SearchAgent {
   async searchAsync(session: SessionManager, input: SearchAgentInput) {
@@ -18,43 +22,62 @@ class SearchAgent {
         query: input.followUp,
       });
 
-    const classification = await classify({
-      chatHistory: input.chatHistory,
-      enabledSources: input.config.sources,
-      query: input.followUp,
-      llm: input.config.llm,
-    });
+      const classifierLlm = resolveRoleLLM('classifier', input.config.llm);
+      const utilityLlm = resolveRoleLLM('utility', input.config.llm);
+      const researcherLlm = resolveRoleLLM(
+        input.config.mode === 'quality' ? 'writerQuality' : 'researcher',
+        input.config.llm,
+      );
+      const writerLlm = resolveRoleLLM(
+        getWriterRoleForMode(input.config.mode),
+        input.config.llm,
+      );
 
-    const widgetPromise = WidgetExecutor.executeAll({
-      classification,
-      chatHistory: input.chatHistory,
-      followUp: input.followUp,
-      llm: input.config.llm,
-    }).then((widgetOutputs) => {
-      widgetOutputs.forEach((o) => {
-        session.emitBlock({
-          id: crypto.randomUUID(),
-          type: 'widget',
-          data: {
-            widgetType: o.type,
-            params: o.data,
-          },
-        });
+      const classification = await classify({
+        chatHistory: input.chatHistory,
+        enabledSources: input.config.sources,
+        query: input.followUp,
+        llm: classifierLlm,
       });
-      return widgetOutputs;
-    });
 
-    let searchPromise: Promise<ResearcherOutput> | null = null;
-
-    if (!classification.classification.skipSearch) {
-      const researcher = new Researcher();
-      searchPromise = researcher.research(session, {
+      const widgetPromise = WidgetExecutor.executeAll({
+        classification,
         chatHistory: input.chatHistory,
         followUp: input.followUp,
-        classification: classification,
-        config: input.config,
-      });
-    }
+        llm: utilityLlm,
+      })
+        .then((widgetOutputs) => {
+          widgetOutputs.forEach((o) => {
+            session.emitBlock({
+              id: crypto.randomUUID(),
+              type: 'widget',
+              data: {
+                widgetType: o.type,
+                params: o.data,
+              },
+            });
+          });
+          return widgetOutputs;
+        })
+        .catch((err) => {
+          console.warn('Widget execution failed (fail-open):', err);
+          return [];
+        });
+
+      let searchPromise: Promise<ResearcherOutput> | null = null;
+
+      if (!classification.classification.skipSearch) {
+        const researcher = new Researcher();
+        searchPromise = researcher.research(session, {
+          chatHistory: input.chatHistory,
+          followUp: input.followUp,
+          classification: classification,
+          config: {
+            ...input.config,
+            llm: researcherLlm,
+          },
+        });
+      }
 
     const [widgetOutputs, searchResults] = await Promise.all([
       widgetPromise,
@@ -91,7 +114,7 @@ class SearchAgent {
       input.config.mode,
     );
 
-    const answerStream = input.config.llm.streamText({
+    const answerStream = writerLlm.streamText({
       messages: [
         {
           role: 'system',

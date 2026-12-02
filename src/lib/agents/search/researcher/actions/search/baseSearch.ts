@@ -7,6 +7,8 @@ import { SearchAgentConfig } from '../../../types';
 import computeSimilarity from '@/lib/utils/computeSimilarity';
 import z from 'zod';
 import Scraper from '@/lib/scraper';
+import { resolveRoleLLM } from '@/lib/models/roles';
+import { rerankItems } from '@/lib/models/reranker';
 import { splitText } from '@/lib/utils/splitText';
 
 export const executeSearch = async (input: {
@@ -166,9 +168,16 @@ export const executeSearch = async (input: {
 
         return uniqueResult;
       })
-      .slice(0, 20);
+      .slice(0, 30);
 
-    return uniqueSearchResults;
+    const { items: rerankedResults } = await rerankItems(
+      input.queries.join(' '),
+      uniqueSearchResults,
+      (r) => `${r.metadata.title || ''}\n${r.content || ''}`,
+      20,
+    );
+
+    return rerankedResults;
   } else if (input.mode === 'quality') {
     const searchResultsBlockId = crypto.randomUUID();
     let searchResultsEmitted = false;
@@ -269,7 +278,8 @@ export const executeSearch = async (input: {
         ),
     });
 
-    const pickerResponse = await input.llm.generateObject<typeof pickerSchema>({
+    const pickerLlm = resolveRoleLLM('classifier', input.llm);
+    const pickerResponse = await pickerLlm.generateObject<typeof pickerSchema>({
       schema: pickerSchema,
       messages: [
         {
@@ -374,12 +384,19 @@ export const executeSearch = async (input: {
           if (!scrapedData) return;
 
           let accumulatedContent = '';
-          const chunks = splitText(scrapedData.content, 4000, 500);
+          const rawChunks = splitText(scrapedData.content, 4000, 500);
+          const { items: chunks } = await rerankItems(
+            input.queries.join(' '),
+            rawChunks,
+            (c) => c,
+            6,
+          );
+          const extractorLlm = resolveRoleLLM('extractor', input.llm);
 
           await Promise.all(
             chunks.map(async (chunk) => {
               try {
-                const extractorOutput = await input.llm.generateObject<
+                const extractorOutput = await extractorLlm.generateObject<
                   typeof extractorSchema
                 >({
                   schema: extractorSchema,

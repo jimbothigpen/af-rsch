@@ -1,0 +1,413 @@
+import configManager from '../config';
+import { getEnvOrFile } from '../config/env';
+import { getConfiguredModelProviders } from '../config/serverRegistry';
+import { normalizeBaseURL, parseCustomHeaders } from './providers/openai';
+import BaseLLM from './base/llm';
+import OpenAILLM from './providers/openai/openaiLLM';
+import ModelRegistry from './registry';
+import FallbackLLM from './fallbackLLM';
+
+export type ModelRoleName =
+  | 'writerQuality'
+  | 'writerBalanced'
+  | 'writerSpeed'
+  | 'researcher'
+  | 'extractor'
+  | 'classifier'
+  | 'utility'
+  | 'embedding'
+  | 'reranker'
+  | 'ocr'
+  | 'stt'
+  | 'audioUnderstanding'
+  | 'tts'
+  | 'piiGuard';
+
+export type RoleCategory =
+  | 'core'
+  | 'retrieval'
+  | 'vision'
+  | 'audio'
+  | 'privacy';
+
+export interface RoleTarget {
+  providerId?: string;
+  modelKey: string;
+  timeoutMs?: number;
+}
+
+export interface RoleSlotConfig {
+  enabled: boolean;
+  targets: RoleTarget[];
+  failOpen: boolean;
+}
+
+export type ModelRolesConfig = Record<ModelRoleName, RoleSlotConfig>;
+
+export interface RoleDefinition {
+  key: ModelRoleName;
+  name: string;
+  category: RoleCategory;
+  env: string;
+  description: string;
+  defaultFailOpen: boolean;
+  placeholder: string;
+}
+
+export const ROLE_DEFINITIONS: RoleDefinition[] = [
+  {
+    key: 'writerQuality',
+    name: 'Writer (Quality Mode)',
+    category: 'core',
+    env: 'VANE_ROLE_WRITER_QUALITY',
+    description: 'Primary synthesis model for Quality mode and complex reasoning.',
+    defaultFailOpen: true,
+    placeholder: 'large-local, medium-local',
+  },
+  {
+    key: 'writerBalanced',
+    name: 'Writer (Balanced Mode)',
+    category: 'core',
+    env: 'VANE_ROLE_WRITER_BALANCED',
+    description: 'Primary synthesis model for Balanced mode.',
+    defaultFailOpen: true,
+    placeholder: 'medium-local, small-local',
+  },
+  {
+    key: 'writerSpeed',
+    name: 'Writer (Speed Mode)',
+    category: 'core',
+    env: 'VANE_ROLE_WRITER_SPEED',
+    description: 'Fast synthesis model for Speed mode.',
+    defaultFailOpen: true,
+    placeholder: 'small-local, tiny-local',
+  },
+  {
+    key: 'researcher',
+    name: 'Researcher Agent Planner',
+    category: 'core',
+    env: 'VANE_ROLE_RESEARCHER',
+    description: 'Tool-calling planner for multi-step research iterations.',
+    defaultFailOpen: true,
+    placeholder: 'medium-local, small-local',
+  },
+  {
+    key: 'extractor',
+    name: 'Chunk Fact Extractor',
+    category: 'core',
+    env: 'VANE_ROLE_EXTRACTOR',
+    description: 'Distills scraped web chunks in parallel.',
+    defaultFailOpen: true,
+    placeholder: 'small-local, tiny-local',
+  },
+  {
+    key: 'classifier',
+    name: 'Classifier & URL Picker (System-1)',
+    category: 'core',
+    env: 'VANE_ROLE_CLASSIFIER',
+    description: 'Structured intent classification and candidate URL selection.',
+    defaultFailOpen: true,
+    placeholder: 'decision-local, tiny-local',
+  },
+  {
+    key: 'utility',
+    name: 'Fast Utility Model',
+    category: 'core',
+    env: 'VANE_ROLE_UTILITY',
+    description: 'Follow-up suggestions, media search queries, and widget extraction.',
+    defaultFailOpen: true,
+    placeholder: 'tiny-local, small-local',
+  },
+  {
+    key: 'embedding',
+    name: 'Embedding Model',
+    category: 'retrieval',
+    env: 'VANE_ROLE_EMBEDDING',
+    description: 'Default vector embedding model for web snippets and RAG.',
+    defaultFailOpen: true,
+    placeholder: 'embedding-local',
+  },
+  {
+    key: 'reranker',
+    name: 'Cross-Encoder Reranker',
+    category: 'retrieval',
+    env: 'VANE_ROLE_RERANKER',
+    description: 'Reranks retrieved web snippets, chunks, and documents via /v1/rerank.',
+    defaultFailOpen: true,
+    placeholder: 'reranker-local',
+  },
+  {
+    key: 'ocr',
+    name: 'OCR / Document Vision',
+    category: 'vision',
+    env: 'VANE_ROLE_OCR',
+    description: 'Extracts text from uploaded images and scanned PDFs.',
+    defaultFailOpen: true,
+    placeholder: 'ocr-local, medium-local',
+  },
+  {
+    key: 'stt',
+    name: 'Speech-to-Text (STT)',
+    category: 'audio',
+    env: 'VANE_ROLE_STT',
+    description: 'Voice search input and audio upload transcription via /v1/audio/transcriptions.',
+    defaultFailOpen: true,
+    placeholder: 'stt-local',
+  },
+  {
+    key: 'audioUnderstanding',
+    name: 'Audio Understanding / STT Fallback',
+    category: 'audio',
+    env: 'VANE_ROLE_AUDIO',
+    description: 'Audio understanding and fallback transcription.',
+    defaultFailOpen: true,
+    placeholder: 'audio-local',
+  },
+  {
+    key: 'tts',
+    name: 'Text-to-Speech (TTS)',
+    category: 'audio',
+    env: 'VANE_ROLE_TTS',
+    description: 'Server-side neural TTS via /v1/audio/speech (falls back to browser speech).',
+    defaultFailOpen: true,
+    placeholder: 'tts-local',
+  },
+  {
+    key: 'piiGuard',
+    name: 'PII Privacy Firewall',
+    category: 'privacy',
+    env: 'VANE_ROLE_PII_GUARD',
+    description: 'Masks PII from outbound web search queries before calling SearXNG (fails open by default).',
+    defaultFailOpen: true,
+    placeholder: 'pii-tracer-local',
+  },
+];
+
+export function parseRoleTargetsEnv(raw?: string): RoleTarget[] {
+  if (!raw || raw.trim() === '') return [];
+  return raw
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .map((entry) => {
+      // Optional syntax: providerId::modelKey
+      const sep = entry.indexOf('::');
+      if (sep > 0) {
+        return {
+          providerId: entry.slice(0, sep).trim(),
+          modelKey: entry.slice(sep + 2).trim(),
+        };
+      }
+      return { modelKey: entry };
+    })
+    .filter((t) => t.modelKey.length > 0);
+}
+
+export function getModelRolesConfig(): ModelRolesConfig {
+  const saved = (configManager.getConfig('modelRoles', {}) || {}) as Partial<
+    Record<ModelRoleName, Partial<RoleSlotConfig>>
+  >;
+
+  const result = {} as ModelRolesConfig;
+
+  for (const def of ROLE_DEFINITIONS) {
+    const savedSlot = saved[def.key];
+    const envTargets = parseRoleTargetsEnv(getEnvOrFile(def.env));
+
+    const targets =
+      savedSlot?.targets && savedSlot.targets.length > 0
+        ? savedSlot.targets
+        : envTargets;
+
+    const enabled =
+      typeof savedSlot?.enabled === 'boolean'
+        ? savedSlot.enabled
+        : envTargets.length > 0;
+
+    const failOpen =
+      typeof savedSlot?.failOpen === 'boolean'
+        ? savedSlot.failOpen
+        : def.defaultFailOpen;
+
+    result[def.key] = {
+      enabled,
+      targets,
+      failOpen,
+    };
+  }
+
+  return result;
+}
+
+export function saveModelRolesConfig(
+  incoming: Partial<Record<ModelRoleName, Partial<RoleSlotConfig>>>,
+): ModelRolesConfig {
+  const current = getModelRolesConfig();
+  const next = { ...current };
+
+  for (const def of ROLE_DEFINITIONS) {
+    const patch = incoming[def.key];
+    if (!patch) continue;
+    next[def.key] = {
+      enabled:
+        typeof patch.enabled === 'boolean'
+          ? patch.enabled
+          : current[def.key].enabled,
+      targets: Array.isArray(patch.targets)
+        ? patch.targets.filter((t) => t && t.modelKey?.trim())
+        : current[def.key].targets,
+      failOpen:
+        typeof patch.failOpen === 'boolean'
+          ? patch.failOpen
+          : current[def.key].failOpen,
+    };
+  }
+
+  configManager.updateConfig('modelRoles', next);
+  return getModelRolesConfig();
+}
+
+// Simple per-target in-process circuit breaker (30s cooldown on repeated errors)
+const CIRCUIT_COOLDOWN_MS = 30_000;
+const circuitOpenUntil = new Map<string, number>();
+
+export function circuitKey(role: string, target: RoleTarget): string {
+  return `${role}:${target.providerId || 'default'}:${target.modelKey}`;
+}
+
+export function isCircuitOpen(key: string): boolean {
+  const until = circuitOpenUntil.get(key);
+  if (!until) return false;
+  if (Date.now() >= until) {
+    circuitOpenUntil.delete(key);
+    return false;
+  }
+  return true;
+}
+
+export function recordTargetFailure(key: string): void {
+  circuitOpenUntil.set(key, Date.now() + CIRCUIT_COOLDOWN_MS);
+}
+
+export function recordTargetSuccess(key: string): void {
+  circuitOpenUntil.delete(key);
+}
+
+export function resetCircuitBreakers(): void {
+  circuitOpenUntil.clear();
+}
+
+export interface ResolvedGatewayEndpoint {
+  baseURL: string;
+  apiKey: string;
+  headers: Record<string, string>;
+  modelKey: string;
+  timeoutMs: number;
+}
+
+/**
+ * Resolves OpenAI-compatible HTTP connection details for a role target:
+ * checks explicit providerId -> first configured openai provider -> OPENAI_BASE_URL env.
+ */
+export function resolveGatewayEndpoint(
+  target: RoleTarget,
+  defaultTimeoutMs = 15000,
+): ResolvedGatewayEndpoint | null {
+  const configured = getConfiguredModelProviders();
+  let match = target.providerId
+    ? configured.find((p) => p.id === target.providerId)
+    : configured.find((p) => p.type === 'openai');
+
+  if (!match && !target.providerId) {
+    match = configured.find((p) => Boolean(p.config?.baseURL));
+  }
+
+  const baseURL = normalizeBaseURL(
+    match?.config?.baseURL ||
+      getEnvOrFile('OPENAI_BASE_URL', '') ||
+      '',
+  );
+
+  if (!baseURL) return null;
+
+  const apiKey =
+    match?.config?.apiKey ||
+    getEnvOrFile('OPENAI_API_KEY', '') ||
+    'not-needed';
+
+  const customHeaders = parseCustomHeaders(
+    match?.config?.customHeaders || getEnvOrFile('OPENAI_CUSTOM_HEADERS'),
+  );
+
+  const headers: Record<string, string> = {
+    ...(customHeaders || {}),
+  };
+  if (apiKey && apiKey !== 'not-needed') {
+    headers['Authorization'] = `Bearer ${apiKey}`;
+  }
+
+  return {
+    baseURL,
+    apiKey,
+    headers,
+    modelKey: target.modelKey,
+    timeoutMs: target.timeoutMs || defaultTimeoutMs,
+  };
+}
+
+/**
+ * Resolves a BaseLLM for a given pipeline role, wrapping configured targets in a
+ * circuit-breaking FallbackLLM with `defaultLlm` as the final safety net.
+ */
+export function resolveRoleLLM(
+  role: ModelRoleName,
+  defaultLlm: BaseLLM<any>,
+  registry?: ModelRegistry,
+): BaseLLM<any> {
+  const slot = getModelRolesConfig()[role];
+  if (!slot.enabled || slot.targets.length === 0) {
+    return defaultLlm;
+  }
+
+  const candidates: { key: string; modelKey: string; load: () => Promise<BaseLLM<any>> }[] = [];
+
+  for (const target of slot.targets) {
+    const cKey = circuitKey(role, target);
+    candidates.push({
+      key: cKey,
+      modelKey: target.modelKey,
+      load: async () => {
+        if (target.providerId && registry) {
+          return registry.loadChatModel(target.providerId, target.modelKey);
+        }
+        const endpoint = resolveGatewayEndpoint(target);
+        if (!endpoint) {
+          throw new Error(`No gateway endpoint configured for role "${role}" target "${target.modelKey}"`);
+        }
+        return new OpenAILLM({
+          apiKey: endpoint.apiKey,
+          model: endpoint.modelKey,
+          baseURL: endpoint.baseURL,
+          defaultHeaders: parseCustomHeaders(
+            getConfiguredModelProviders().find((p) => p.type === 'openai')
+              ?.config?.customHeaders,
+          ),
+        });
+      },
+    });
+  }
+
+  return new FallbackLLM({
+    role,
+    candidates,
+    fallbackLlm: defaultLlm,
+  });
+}
+
+export function getWriterRoleForMode(
+  mode: 'speed' | 'balanced' | 'quality',
+): ModelRoleName {
+  if (mode === 'quality') return 'writerQuality';
+  if (mode === 'speed') return 'writerSpeed';
+  return 'writerBalanced';
+}

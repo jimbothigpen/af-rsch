@@ -1,0 +1,169 @@
+import z from 'zod';
+import BaseLLM from './base/llm';
+import {
+  GenerateObjectInput,
+  GenerateTextInput,
+  GenerateTextOutput,
+  StreamTextOutput,
+} from './types';
+import {
+  isCircuitOpen,
+  recordTargetFailure,
+  recordTargetSuccess,
+} from './roles';
+
+export interface FallbackCandidate {
+  key: string;
+  modelKey: string;
+  load: () => Promise<BaseLLM<any>>;
+}
+
+export interface FallbackLLMConfig {
+  role: string;
+  candidates: FallbackCandidate[];
+  fallbackLlm?: BaseLLM<any>;
+}
+
+class FallbackLLM extends BaseLLM<FallbackLLMConfig> {
+  private candidates: FallbackCandidate[];
+  private fallbackLlm?: BaseLLM<any>;
+  private role: string;
+
+  constructor(config: FallbackLLMConfig) {
+    super(config);
+    this.role = config.role;
+    this.candidates = config.candidates;
+    this.fallbackLlm = config.fallbackLlm;
+  }
+
+  private getOrderedCandidates(): FallbackCandidate[] {
+    const healthy = this.candidates.filter((c) => !isCircuitOpen(c.key));
+    return healthy.length > 0 ? healthy : this.candidates;
+  }
+
+  async generateText(input: GenerateTextInput): Promise<GenerateTextOutput> {
+    let lastError: unknown;
+    for (const candidate of this.getOrderedCandidates()) {
+      try {
+        const llm = await candidate.load();
+        const res = await llm.generateText(input);
+        recordTargetSuccess(candidate.key);
+        return res;
+      } catch (err) {
+        lastError = err;
+        recordTargetFailure(candidate.key);
+        console.warn(
+          `Role "${this.role}" target "${candidate.modelKey}" failed (generateText), trying fallback:`,
+          err instanceof Error ? err.message : err,
+        );
+      }
+    }
+
+    if (this.fallbackLlm) {
+      return this.fallbackLlm.generateText(input);
+    }
+    throw lastError instanceof Error
+      ? lastError
+      : new Error(`All targets failed for role "${this.role}"`);
+  }
+
+  async *streamText(
+    input: GenerateTextInput,
+  ): AsyncGenerator<StreamTextOutput> {
+    let lastError: unknown;
+    for (const candidate of this.getOrderedCandidates()) {
+      let emittedAny = false;
+      try {
+        const llm = await candidate.load();
+        for await (const chunk of llm.streamText(input)) {
+          emittedAny = true;
+          yield chunk;
+        }
+        recordTargetSuccess(candidate.key);
+        return;
+      } catch (err) {
+        lastError = err;
+        recordTargetFailure(candidate.key);
+        console.warn(
+          `Role "${this.role}" target "${candidate.modelKey}" failed (streamText), trying fallback:`,
+          err instanceof Error ? err.message : err,
+        );
+        if (emittedAny) {
+          throw err;
+        }
+      }
+    }
+
+    if (this.fallbackLlm) {
+      yield* this.fallbackLlm.streamText(input);
+      return;
+    }
+    throw lastError instanceof Error
+      ? lastError
+      : new Error(`All targets failed for role "${this.role}"`);
+  }
+
+  async generateObject<T>(input: GenerateObjectInput): Promise<z.infer<T>> {
+    let lastError: unknown;
+    for (const candidate of this.getOrderedCandidates()) {
+      try {
+        const llm = await candidate.load();
+        const res = await llm.generateObject<T>(input);
+        recordTargetSuccess(candidate.key);
+        return res;
+      } catch (err) {
+        lastError = err;
+        recordTargetFailure(candidate.key);
+        console.warn(
+          `Role "${this.role}" target "${candidate.modelKey}" failed (generateObject), trying fallback:`,
+          err instanceof Error ? err.message : err,
+        );
+      }
+    }
+
+    if (this.fallbackLlm) {
+      return this.fallbackLlm.generateObject<T>(input);
+    }
+    throw lastError instanceof Error
+      ? lastError
+      : new Error(`All targets failed for role "${this.role}"`);
+  }
+
+  async *streamObject<T>(
+    input: GenerateObjectInput,
+  ): AsyncGenerator<Partial<z.infer<T>>> {
+    let lastError: unknown;
+    for (const candidate of this.getOrderedCandidates()) {
+      let emittedAny = false;
+      try {
+        const llm = await candidate.load();
+        for await (const chunk of llm.streamObject<T>(input)) {
+          emittedAny = true;
+          yield chunk;
+        }
+        recordTargetSuccess(candidate.key);
+        return;
+      } catch (err) {
+        lastError = err;
+        recordTargetFailure(candidate.key);
+        console.warn(
+          `Role "${this.role}" target "${candidate.modelKey}" failed (streamObject), trying fallback:`,
+          err instanceof Error ? err.message : err,
+        );
+        if (emittedAny) {
+          throw err;
+        }
+      }
+    }
+
+    if (this.fallbackLlm) {
+      yield* this.fallbackLlm.streamObject<T>(input);
+      return;
+    }
+    throw lastError instanceof Error
+      ? lastError
+      : new Error(`All targets failed for role "${this.role}"`);
+  }
+}
+
+export default FallbackLLM;

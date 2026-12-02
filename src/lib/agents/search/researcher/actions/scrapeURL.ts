@@ -2,6 +2,7 @@ import z from 'zod';
 import { ResearchAction } from '../../types';
 import { Chunk, ReadingResearchBlock } from '@/lib/types';
 import Scraper from '@/lib/scraper';
+import { resolveRoleLLM } from '@/lib/models/roles';
 import { splitText } from '@/lib/utils/splitText';
 
 const extractorPrompt = `
@@ -149,10 +150,11 @@ const scrapeURLAction: ResearchAction<typeof schema> = {
           let accumulatedContent = '';
 
           if (chunks.length > 1) {
+            const extractorLlm = resolveRoleLLM('extractor', additionalConfig.llm);
             try {
               await Promise.all(
                 chunks.map(async (chunk) => {
-                  const extracted = await additionalConfig.llm.generateObject<
+                  const extracted = await extractorLlm.generateObject<
                     typeof extractorSchema
                   >({
                     messages: [

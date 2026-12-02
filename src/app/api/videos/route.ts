@@ -1,6 +1,8 @@
 import handleVideoSearch from '@/lib/agents/media/video';
 import ModelRegistry from '@/lib/models/registry';
 import { ModelWithProvider } from '@/lib/models/types';
+import { resolveRoleLLM } from '@/lib/models/roles';
+import { requireAuth } from '@/lib/auth/session';
 
 interface VideoSearchBody {
   query: string;
@@ -9,15 +11,19 @@ interface VideoSearchBody {
 }
 
 export const POST = async (req: Request) => {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const body: VideoSearchBody = await req.json();
 
     const registry = new ModelRegistry();
 
-    const llm = await registry.loadChatModel(
+    const baseLlm = await registry.loadChatModel(
       body.chatModel.providerId,
       body.chatModel.key,
     );
+    const llm = resolveRoleLLM('utility', baseLlm, registry);
 
     const videos = await handleVideoSearch(
       {

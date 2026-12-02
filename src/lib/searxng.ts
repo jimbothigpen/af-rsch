@@ -1,10 +1,12 @@
 import { getSearxngURL } from './config/serverRegistry';
+import { scrubPii } from './models/piiGuard';
 
 export interface SearxngSearchOptions {
   categories?: string[];
   engines?: string[];
   language?: string;
   pageno?: number;
+  skipPiiScrub?: boolean;
 }
 
 interface SearxngSearchResult {
@@ -24,17 +26,30 @@ export const searchSearxng = async (
 ) => {
   const searxngURL = getSearxngURL();
 
+  let effectiveQuery = query;
+  let piiRedacted = false;
+  let piiEntityTypes: string[] = [];
+
+  if (!opts?.skipPiiScrub) {
+    const scrub = await scrubPii(query);
+    effectiveQuery = scrub.text;
+    piiRedacted = scrub.redacted;
+    piiEntityTypes = scrub.entityTypes;
+  }
+
   const url = new URL(`${searxngURL}/search?format=json`);
-  url.searchParams.append('q', query);
+  url.searchParams.append('q', effectiveQuery);
 
   if (opts) {
     Object.keys(opts).forEach((key) => {
+      if (key === 'skipPiiScrub') return;
       const value = opts[key as keyof SearxngSearchOptions];
+      if (value === undefined) return;
       if (Array.isArray(value)) {
         url.searchParams.append(key, value.join(','));
         return;
       }
-      url.searchParams.append(key, value as string);
+      url.searchParams.append(key, String(value));
     });
   }
 
@@ -55,7 +70,7 @@ export const searchSearxng = async (
     const results: SearxngSearchResult[] = data.results;
     const suggestions: string[] = data.suggestions;
 
-    return { results, suggestions };
+    return { results, suggestions, piiRedacted, piiEntityTypes };
   } catch (err: any) {
     if (err.name === 'AbortError') {
       throw new Error('SearXNG search timed out');

@@ -1,6 +1,8 @@
 import searchImages from '@/lib/agents/media/image';
 import ModelRegistry from '@/lib/models/registry';
 import { ModelWithProvider } from '@/lib/models/types';
+import { resolveRoleLLM } from '@/lib/models/roles';
+import { requireAuth } from '@/lib/auth/session';
 
 interface ImageSearchBody {
   query: string;
@@ -9,15 +11,19 @@ interface ImageSearchBody {
 }
 
 export const POST = async (req: Request) => {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const body: ImageSearchBody = await req.json();
 
     const registry = new ModelRegistry();
 
-    const llm = await registry.loadChatModel(
+    const baseLlm = await registry.loadChatModel(
       body.chatModel.providerId,
       body.chatModel.key,
     );
+    const llm = resolveRoleLLM('utility', baseLlm, registry);
 
     const images = await searchImages(
       {
