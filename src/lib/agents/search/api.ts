@@ -8,6 +8,7 @@ import {
   getWriterRoleForMode,
   resolveRoleLLM,
 } from '@/lib/models/roles';
+import { sanitizeChatHistory } from '@/lib/utils/formatHistory';
 
 class APISearchAgent {
   async searchAsync(session: SessionManager, input: SearchAgentInput) {
@@ -20,8 +21,10 @@ class APISearchAgent {
       input.config.llm,
     );
 
+    const cleanHistory = sanitizeChatHistory(input.chatHistory);
+
     const classification = await classify({
-      chatHistory: input.chatHistory,
+      chatHistory: cleanHistory,
       enabledSources: input.config.sources,
       query: input.followUp,
       llm: classifierLlm,
@@ -30,7 +33,7 @@ class APISearchAgent {
 
     const widgetPromise = WidgetExecutor.executeAll({
       classification,
-      chatHistory: input.chatHistory,
+      chatHistory: cleanHistory,
       followUp: input.followUp,
       llm: utilityLlm,
     }).catch((err) => {
@@ -43,7 +46,7 @@ class APISearchAgent {
     if (!classification.classification.skipSearch) {
       const researcher = new Researcher();
       searchPromise = researcher.research(SessionManager.createSession(), {
-        chatHistory: input.chatHistory,
+        chatHistory: cleanHistory,
         followUp: input.followUp,
         classification: classification,
         config: {
@@ -71,10 +74,11 @@ class APISearchAgent {
 
     const finalContext =
       searchResults?.searchFindings
-        .map(
-          (f, index) =>
-            `<result index=${index + 1} title=${f.metadata.title}>${f.content}</result>`,
-        )
+        .map((f, index) => {
+          const title = (f.metadata.title || '').replace(/"/g, '&quot;');
+          const url = (f.metadata.url || '').replace(/"/g, '&quot;');
+          return `<result index=${index + 1} title="${title}" url="${url}">${f.content}</result>`;
+        })
         .join('\n') || '';
 
     const widgetContext = widgetOutputs
@@ -97,7 +101,7 @@ class APISearchAgent {
           role: 'system',
           content: writerPrompt,
         },
-        ...input.chatHistory,
+        ...cleanHistory,
         {
           role: 'user',
           content: input.followUp,

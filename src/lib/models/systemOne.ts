@@ -104,7 +104,7 @@ async function rewriteFollowUp(
         },
         {
           role: 'user',
-          content: `<history>\n${formatChatHistoryAsString(chatHistory.slice(-6))}\n</history>\n<query>${query}</query>`,
+          content: `<history>\n${formatChatHistoryAsString(chatHistory, { maxTurns: 6, maxTurnChars: 600, maxTotalChars: 2400 })}\n</history>\n<query>${query}</query>`,
         },
       ],
       options: { temperature: 0, maxTokens: 120 },
@@ -137,7 +137,7 @@ export async function classifyWithSystemOne(input: {
 
   const historyText =
     input.chatHistory.length > 0
-      ? `Conversation history:\n${formatChatHistoryAsString(input.chatHistory.slice(-6))}\n\n`
+      ? `Conversation history:\n${formatChatHistoryAsString(input.chatHistory, { maxTurns: 6, maxTurnChars: 500, maxTotalChars: 2000 })}\n\n`
       : '';
   const state = `${historyText}User query: ${input.query}`;
 

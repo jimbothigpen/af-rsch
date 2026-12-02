@@ -11,6 +11,7 @@ import {
   getWriterRoleForMode,
   resolveRoleLLM,
 } from '@/lib/models/roles';
+import { sanitizeChatHistory } from '@/lib/utils/formatHistory';
 import {
   PipelineTraceCollector,
   runWithPipelineTrace,
@@ -39,13 +40,14 @@ class SearchAgent {
       const researcherLlm = resolveRoleLLM('researcher', input.config.llm);
       const writerRole = getWriterRoleForMode(input.config.mode);
       const writerLlm = resolveRoleLLM(writerRole, input.config.llm);
+      const cleanHistory = sanitizeChatHistory(input.chatHistory);
 
       const classification = await trace.runStage(
         'classify',
         { model: 'classifier' },
         () =>
           classify({
-            chatHistory: input.chatHistory,
+            chatHistory: cleanHistory,
             enabledSources: input.config.sources,
             query: input.followUp,
             llm: classifierLlm,
@@ -64,7 +66,7 @@ class SearchAgent {
         .runStage('widgets', { model: 'utility' }, () =>
           WidgetExecutor.executeAll({
             classification,
-            chatHistory: input.chatHistory,
+            chatHistory: cleanHistory,
             followUp: input.followUp,
             llm: utilityLlm,
           }),
@@ -98,7 +100,7 @@ class SearchAgent {
           },
           () =>
             researcher.research(session, {
-              chatHistory: input.chatHistory,
+              chatHistory: cleanHistory,
               followUp: input.followUp,
               classification: classification,
               config: {
@@ -123,10 +125,11 @@ class SearchAgent {
 
     if (searchResults) {
       finalContext = searchResults?.searchFindings
-        .map(
-          (f, index) =>
-            `<result index=${index + 1} title=${f.metadata.title}>${f.content}</result>`,
-        )
+        .map((f, index) => {
+          const title = (f.metadata.title || '').replace(/"/g, '&quot;');
+          const url = (f.metadata.url || '').replace(/"/g, '&quot;');
+          return `<result index=${index + 1} title="${title}" url="${url}">${f.content}</result>`;
+        })
         .join('\n');
     }
 
@@ -150,7 +153,7 @@ class SearchAgent {
           role: 'system',
           content: writerPrompt,
         },
-        ...input.chatHistory,
+        ...cleanHistory,
         {
           role: 'user',
           content: input.followUp,
