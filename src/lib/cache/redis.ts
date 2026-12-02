@@ -14,8 +14,8 @@ export interface RedisHealthInfo {
 }
 
 const globalForRedis = globalThis as unknown as {
-  _vaneRedis?: Redis;
-  _vaneRedisSub?: Redis;
+  _afRschRedis?: Redis;
+  _afRschRedisSub?: Redis;
 };
 
 export function parseSentinelHosts(
@@ -103,16 +103,16 @@ export function isRedisEnabled(): boolean {
 }
 
 export function getRedisKeyPrefix(): string {
-  return getBootstrapConfig().redis.keyPrefix || 'vane:';
+  return getBootstrapConfig().redis.keyPrefix || 'af_rsch:';
 }
 
 export function getRedisClient(): Redis | null {
   const cfg = getBootstrapConfig().redis;
   if (cfg.backend === 'memory') return null;
-  if (!globalForRedis._vaneRedis) {
-    globalForRedis._vaneRedis = createRedisClient(cfg) ?? undefined;
+  if (!globalForRedis._afRschRedis) {
+    globalForRedis._afRschRedis = createRedisClient(cfg) ?? undefined;
   }
-  return globalForRedis._vaneRedis ?? null;
+  return globalForRedis._afRschRedis ?? null;
 }
 
 export function createRedisSubscriber(): Redis | null {

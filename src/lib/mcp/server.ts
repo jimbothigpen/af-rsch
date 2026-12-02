@@ -17,15 +17,15 @@ import { getModelRolesConfig, ROLE_DEFINITIONS } from '@/lib/models/roles';
 import ModelRegistry from '@/lib/models/registry';
 
 export const MCP_TOOL_SCOPES: Record<string, ApiKeyScope[]> = {
-  vane_search: ['search'],
-  vane_scrape: ['scrape'],
-  vane_rag_search: ['rag:read'],
-  vane_rag_store: ['rag:write'],
-  vane_rag_ingest_url: ['rag:write', 'scrape'],
-  vane_rag_list_collections: ['rag:read'],
-  vane_rag_get_document: ['rag:read'],
-  vane_rag_delete_document: ['rag:write'],
-  vane_list_models: ['search'],
+  af_rsch_search: ['search'],
+  af_rsch_scrape: ['scrape'],
+  af_rsch_rag_search: ['rag:read'],
+  af_rsch_rag_store: ['rag:write'],
+  af_rsch_rag_ingest_url: ['rag:write', 'scrape'],
+  af_rsch_rag_list_collections: ['rag:read'],
+  af_rsch_rag_get_document: ['rag:read'],
+  af_rsch_rag_delete_document: ['rag:write'],
+  af_rsch_list_models: ['search'],
 };
 
 function okJson(data: unknown) {
@@ -41,12 +41,12 @@ function errText(message: string) {
   };
 }
 
-export function createVaneMcpServer(ctx: {
+export function createAfRschMcpServer(ctx: {
   apiKey: PublicApiKey;
   actor: RagActor;
 }): McpServer {
   const server = new McpServer({
-    name: 'vane',
+    name: 'af-rsch',
     version: process.env.NEXT_PUBLIC_VERSION || '1.0.0',
   });
 
@@ -56,7 +56,7 @@ export function createVaneMcpServer(ctx: {
   };
 
   server.registerTool(
-    'vane_search',
+    'af_rsch_search',
     {
       description: 'AI web/KB search returning answer and sources.',
       inputSchema: {
@@ -111,7 +111,7 @@ export function createVaneMcpServer(ctx: {
   );
 
   server.registerTool(
-    'vane_scrape',
+    'af_rsch_scrape',
     {
       description: 'Extract clean Markdown/PDF text from 1-3 URLs.',
       inputSchema: {
@@ -160,7 +160,7 @@ export function createVaneMcpServer(ctx: {
   );
 
   server.registerTool(
-    'vane_rag_search',
+    'af_rsch_rag_search',
     {
       description: 'Hybrid vector+lexical+reranked search over Research KB.',
       inputSchema: {
@@ -199,7 +199,7 @@ export function createVaneMcpServer(ctx: {
   );
 
   server.registerTool(
-    'vane_rag_store',
+    'af_rsch_rag_store',
     {
       description: 'Upsert Markdown document into Research KB.',
       inputSchema: {
@@ -245,7 +245,7 @@ export function createVaneMcpServer(ctx: {
   );
 
   server.registerTool(
-    'vane_rag_ingest_url',
+    'af_rsch_rag_ingest_url',
     {
       description:
         'Crawl and index URL into Research KB with optional auto-refresh.',
@@ -298,7 +298,7 @@ export function createVaneMcpServer(ctx: {
   );
 
   server.registerTool(
-    'vane_rag_list_collections',
+    'af_rsch_rag_list_collections',
     {
       description: 'List accessible Research KB collections.',
       inputSchema: {},
@@ -321,7 +321,7 @@ export function createVaneMcpServer(ctx: {
   );
 
   server.registerTool(
-    'vane_rag_get_document',
+    'af_rsch_rag_get_document',
     {
       description: 'Fetch full Research KB document by ID.',
       inputSchema: {
@@ -349,7 +349,7 @@ export function createVaneMcpServer(ctx: {
   );
 
   server.registerTool(
-    'vane_rag_delete_document',
+    'af_rsch_rag_delete_document',
     {
       description: 'Delete Research KB document by ID.',
       inputSchema: {
@@ -370,7 +370,7 @@ export function createVaneMcpServer(ctx: {
   );
 
   server.registerTool(
-    'vane_list_models',
+    'af_rsch_list_models',
     {
       description: 'List active model roles and configured providers.',
       inputSchema: {},

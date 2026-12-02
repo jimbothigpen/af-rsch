@@ -345,7 +345,7 @@ export default function ResearchLibraryPage() {
             </h1>
             <p className="text-xs text-black/60 dark:text-white/60">
               Archive reports, crawl URLs with freshness schedules, upload docs,
-              and search them directly from Vane or MCP agents.
+              and search them directly from af-rsch or MCP agents.
             </p>
           </div>
         </div>
@@ -648,7 +648,7 @@ export default function ResearchLibraryPage() {
             ) : documents.length === 0 ? (
               <div className="rounded-xl border border-light-200 dark:border-dark-200 p-8 text-center text-xs text-black/50 dark:text-white/50">
                 No documents yet. Crawl a URL, upload a file, write a note, or
-                click &ldquo;Save to Research KB&rdquo; on any Vane answer.
+                click &ldquo;Save to Research KB&rdquo; on any af-rsch answer.
               </div>
             ) : (
               documents.map((doc) => (

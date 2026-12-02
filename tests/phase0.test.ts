@@ -19,22 +19,22 @@ import {
 import { splitText } from '../src/lib/utils/splitText';
 
 test('getEnvOrFile reads *_FILE secret with precedence over direct env', () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vane-env-test-'));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-env-test-'));
   const secretPath = path.join(tmpDir, 'my_secret');
   fs.writeFileSync(secretPath, 'super-secret-value\n', 'utf8');
 
-  process.env.TEST_VANE_SECRET = 'direct-value';
-  process.env.TEST_VANE_SECRET_FILE = secretPath;
+  process.env.TEST_AF_RSCH_SECRET = 'direct-value';
+  process.env.TEST_AF_RSCH_SECRET_FILE = secretPath;
 
   try {
-    assert.equal(getEnvOrFile('TEST_VANE_SECRET'), 'super-secret-value');
-    delete process.env.TEST_VANE_SECRET_FILE;
-    assert.equal(getEnvOrFile('TEST_VANE_SECRET'), 'direct-value');
-    delete process.env.TEST_VANE_SECRET;
-    assert.equal(getEnvOrFile('TEST_VANE_SECRET', 'fallback'), 'fallback');
+    assert.equal(getEnvOrFile('TEST_AF_RSCH_SECRET'), 'super-secret-value');
+    delete process.env.TEST_AF_RSCH_SECRET_FILE;
+    assert.equal(getEnvOrFile('TEST_AF_RSCH_SECRET'), 'direct-value');
+    delete process.env.TEST_AF_RSCH_SECRET;
+    assert.equal(getEnvOrFile('TEST_AF_RSCH_SECRET', 'fallback'), 'fallback');
   } finally {
-    delete process.env.TEST_VANE_SECRET;
-    delete process.env.TEST_VANE_SECRET_FILE;
+    delete process.env.TEST_AF_RSCH_SECRET;
+    delete process.env.TEST_AF_RSCH_SECRET_FILE;
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

@@ -53,7 +53,7 @@ export function getTelemetryConfig(): TelemetryConfig {
   const enabled = getEnvBool('OTEL_ENABLED', Boolean(endpoint)) && Boolean(endpoint);
   const rawHeaders = getEnvOrFile('OTEL_EXPORTER_OTLP_HEADERS');
   const serviceName = (
-    getEnvOrFile('OTEL_SERVICE_NAME') || 'vane'
+    getEnvOrFile('OTEL_SERVICE_NAME') || 'af-rsch'
   ).trim();
 
   return {
@@ -106,7 +106,7 @@ export function exportSpansFailOpen(spans: SpanRecord[]): void {
         },
         scopeSpans: [
           {
-            scope: { name: 'vane.telemetry', version: '1.0.0' },
+            scope: { name: 'af-rsch.telemetry', version: '1.0.0' },
             spans: spans.map((s) => ({
               traceId: s.traceId,
               spanId: s.spanId,

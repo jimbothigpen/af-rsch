@@ -17,12 +17,12 @@ export type SqliteDB = BetterSQLite3Database<typeof sqliteSchema>;
 export type PostgresDB = NodePgDatabase<typeof pgSchema>;
 
 const globalForDb = globalThis as unknown as {
-  _vaneSqlite?: Database.Database;
-  _vaneSqliteDb?: SqliteDB;
-  _vanePgPool?: Pool;
-  _vanePgReadPool?: Pool;
-  _vanePgDb?: PostgresDB;
-  _vanePgReadDb?: PostgresDB;
+  _afRschSqlite?: Database.Database;
+  _afRschSqliteDb?: SqliteDB;
+  _afRschPgPool?: Pool;
+  _afRschPgReadPool?: Pool;
+  _afRschPgDb?: PostgresDB;
+  _afRschPgReadDb?: PostgresDB;
 };
 
 export function getDbBackend(): DbBackendType {
@@ -30,24 +30,24 @@ export function getDbBackend(): DbBackendType {
 }
 
 export function getSqliteInstance(): Database.Database {
-  if (!globalForDb._vaneSqlite) {
+  if (!globalForDb._afRschSqlite) {
     const dataDir = process.env.DATA_DIR || process.cwd();
     const dbPath = path.join(dataDir, 'data', 'db.sqlite');
     fs.mkdirSync(path.dirname(dbPath), { recursive: true });
     const sqlite = new Database(dbPath);
     sqlite.pragma('journal_mode = WAL');
-    globalForDb._vaneSqlite = sqlite;
+    globalForDb._afRschSqlite = sqlite;
   }
-  return globalForDb._vaneSqlite;
+  return globalForDb._afRschSqlite;
 }
 
 export function getSqliteDb(): SqliteDB {
-  if (!globalForDb._vaneSqliteDb) {
-    globalForDb._vaneSqliteDb = drizzleSqlite(getSqliteInstance(), {
+  if (!globalForDb._afRschSqliteDb) {
+    globalForDb._afRschSqliteDb = drizzleSqlite(getSqliteInstance(), {
       schema: sqliteSchema,
     });
   }
-  return globalForDb._vaneSqliteDb;
+  return globalForDb._afRschSqliteDb;
 }
 
 export function createPgPoolConfig(
@@ -73,66 +73,66 @@ export function createPgPoolConfig(
 }
 
 export function getPgPool(): Pool {
-  if (!globalForDb._vanePgPool) {
+  if (!globalForDb._afRschPgPool) {
     const cfg = getBootstrapConfig().postgres;
     const pool = new Pool(createPgPoolConfig(cfg, false));
     pool.on('error', (err) => {
       console.error('PostgreSQL primary pool error:', err.message);
     });
-    globalForDb._vanePgPool = pool;
+    globalForDb._afRschPgPool = pool;
   }
-  return globalForDb._vanePgPool;
+  return globalForDb._afRschPgPool;
 }
 
 export function getPgReadPool(): Pool {
   const cfg = getBootstrapConfig().postgres;
   if (!cfg.readUrl) return getPgPool();
-  if (!globalForDb._vanePgReadPool) {
+  if (!globalForDb._afRschPgReadPool) {
     const pool = new Pool(createPgPoolConfig(cfg, true));
     pool.on('error', (err) => {
       console.error('PostgreSQL read pool error:', err.message);
     });
-    globalForDb._vanePgReadPool = pool;
+    globalForDb._afRschPgReadPool = pool;
   }
-  return globalForDb._vanePgReadPool;
+  return globalForDb._afRschPgReadPool;
 }
 
 export function getPgDb(): PostgresDB {
-  if (!globalForDb._vanePgDb) {
-    globalForDb._vanePgDb = drizzlePg(getPgPool(), { schema: pgSchema });
+  if (!globalForDb._afRschPgDb) {
+    globalForDb._afRschPgDb = drizzlePg(getPgPool(), { schema: pgSchema });
   }
-  return globalForDb._vanePgDb;
+  return globalForDb._afRschPgDb;
 }
 
 export function getPgReadDb(): PostgresDB {
   const cfg = getBootstrapConfig().postgres;
   if (!cfg.readUrl) return getPgDb();
-  if (!globalForDb._vanePgReadDb) {
-    globalForDb._vanePgReadDb = drizzlePg(getPgReadPool(), {
+  if (!globalForDb._afRschPgReadDb) {
+    globalForDb._afRschPgReadDb = drizzlePg(getPgReadPool(), {
       schema: pgSchema,
     });
   }
-  return globalForDb._vanePgReadDb;
+  return globalForDb._afRschPgReadDb;
 }
 
 export async function closeDbConnections(): Promise<void> {
-  if (globalForDb._vanePgReadPool) {
-    await globalForDb._vanePgReadPool.end().catch(() => undefined);
-    globalForDb._vanePgReadPool = undefined;
-    globalForDb._vanePgReadDb = undefined;
+  if (globalForDb._afRschPgReadPool) {
+    await globalForDb._afRschPgReadPool.end().catch(() => undefined);
+    globalForDb._afRschPgReadPool = undefined;
+    globalForDb._afRschPgReadDb = undefined;
   }
-  if (globalForDb._vanePgPool) {
-    await globalForDb._vanePgPool.end().catch(() => undefined);
-    globalForDb._vanePgPool = undefined;
-    globalForDb._vanePgDb = undefined;
+  if (globalForDb._afRschPgPool) {
+    await globalForDb._afRschPgPool.end().catch(() => undefined);
+    globalForDb._afRschPgPool = undefined;
+    globalForDb._afRschPgDb = undefined;
   }
-  if (globalForDb._vaneSqlite) {
+  if (globalForDb._afRschSqlite) {
     try {
-      globalForDb._vaneSqlite.close();
+      globalForDb._afRschSqlite.close();
     } catch {
       // ignore
     }
-    globalForDb._vaneSqlite = undefined;
-    globalForDb._vaneSqliteDb = undefined;
+    globalForDb._afRschSqlite = undefined;
+    globalForDb._afRschSqliteDb = undefined;
   }
 }

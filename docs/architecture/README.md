@@ -1,6 +1,6 @@
 # Architecture Overview
 
-Vane is a Next.js App Router application designed to run either as a single-node SQLite instance or as a stateless multi-replica service backed by external infrastructure.
+af-rsch is a Next.js App Router application designed to run either as a single-node SQLite instance or as a stateless multi-replica service backed by external infrastructure.
 
 ## Core Components
 

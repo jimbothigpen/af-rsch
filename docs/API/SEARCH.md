@@ -4,7 +4,7 @@ Base URL placeholder: `https://search.example.com`
 
 ## Authentication
 
-When `OIDC_ENABLED=true` or `API_KEY_REQUIRED=true`, pass an API key via `Authorization: Bearer vane_live_...` or `X-API-Key: vane_live_...` (or an authenticated browser session cookie). Create scoped keys in **Settings → API Keys & MCP** or via `/api/keys`.
+When `OIDC_ENABLED=true` or `API_KEY_REQUIRED=true`, pass an API key via `Authorization: Bearer af_rsch_live_...` or `X-API-Key: af_rsch_live_...` (or an authenticated browser session cookie). Create scoped keys in **Settings → API Keys & MCP** or via `/api/keys`.
 
 ---
 
@@ -35,11 +35,11 @@ Scope: `openai`.
 
 ### `GET /api/v1/models`
 Returns OpenAI `list` of virtual models:
-- `vane-speed` — Fast web search (`speed` mode)
-- `vane-balanced` — Standard web search (`balanced` mode)
-- `vane-quality` — Deep web + academic search (`quality` mode)
-- `vane-rag` — Hybrid search over all accessible Research KB collections
-- `vane-rag:<collection-slug>` — Hybrid search scoped to one Research KB collection
+- `af-rsch-speed` — Fast web search (`speed` mode)
+- `af-rsch-balanced` — Standard web search (`balanced` mode)
+- `af-rsch-quality` — Deep web + academic search (`quality` mode)
+- `af-rsch-rag` — Hybrid search over all accessible Research KB collections
+- `af-rsch-rag:<collection-slug>` — Hybrid search scoped to one Research KB collection
 
 ### `POST /api/v1/chat/completions`
 Standard OpenAI Chat Completions payload (`model`, `messages`, `stream`).

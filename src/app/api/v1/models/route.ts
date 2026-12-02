@@ -5,10 +5,10 @@ import { listAccessibleCollections } from '@/lib/rag/service';
 export const dynamic = 'force-dynamic';
 
 const BASE_MODELS = [
-  { id: 'vane-speed', owned_by: 'vane' },
-  { id: 'vane-balanced', owned_by: 'vane' },
-  { id: 'vane-quality', owned_by: 'vane' },
-  { id: 'vane-rag', owned_by: 'vane' },
+  { id: 'af-rsch-speed', owned_by: 'af-rsch' },
+  { id: 'af-rsch-balanced', owned_by: 'af-rsch' },
+  { id: 'af-rsch-quality', owned_by: 'af-rsch' },
+  { id: 'af-rsch-rag', owned_by: 'af-rsch' },
 ];
 
 export async function GET(req: Request) {
@@ -26,10 +26,10 @@ export async function GET(req: Request) {
       owned_by: m.owned_by,
     })),
     ...cols.map((c) => ({
-      id: `vane-rag:${c.slug}`,
+      id: `af-rsch-rag:${c.slug}`,
       object: 'model',
       created: Math.floor(new Date(c.createdAt).getTime() / 1000) || created,
-      owned_by: 'vane-rag',
+      owned_by: 'af-rsch-rag',
     })),
   ];
 

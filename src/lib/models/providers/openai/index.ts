@@ -70,7 +70,7 @@ const providerConfigFields: UIConfigField[] = [
     name: 'Custom Headers (JSON)',
     key: 'customHeaders',
     description:
-      'Optional JSON object of additional HTTP headers (e.g. {"X-App-Name": "vane"})',
+      'Optional JSON object of additional HTTP headers (e.g. {"X-App-Name": "af-rsch"})',
     required: false,
     placeholder: '{"X-Custom-Header": "value"}',
     default: '',

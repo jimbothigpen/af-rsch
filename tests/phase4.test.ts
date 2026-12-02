@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vane-phase4-test-'));
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-phase4-test-'));
 process.env.DATA_DIR = tmpDir;
 process.env.DB_BACKEND = 'sqlite';
 process.env.REDIS_ENABLED = 'false';

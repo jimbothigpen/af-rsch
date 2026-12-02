@@ -56,7 +56,7 @@ const LAST_USED_TOUCH_INTERVAL_MS = 60_000;
 const lastTouchedMap = new Map<string, number>();
 
 export function generateApiKeyToken(): string {
-  return `vane_live_${crypto.randomBytes(24).toString('base64url')}`;
+  return `af_rsch_live_${crypto.randomBytes(24).toString('base64url')}`;
 }
 
 export function hashApiKey(token: string): string {

@@ -218,7 +218,7 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
 
       {restartNeeded && (
         <div className="rounded-lg border border-sky-500/30 bg-sky-500/10 p-3 text-xs text-sky-800 dark:text-sky-200">
-          Bootstrap settings saved. Restart or roll the Vane service for
+          Bootstrap settings saved. Restart or roll the af-rsch service for
           database/Redis backend changes to take effect.
         </div>
       )}
@@ -591,7 +591,7 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
                 className={inputCls}
                 disabled={locked}
                 value={data.config.redis.username}
-                placeholder="vane"
+                placeholder="af-rsch"
                 onChange={(e) =>
                   setData({
                     ...data,
@@ -632,7 +632,7 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
                 className={inputCls}
                 disabled={locked}
                 value={data.config.redis.keyPrefix}
-                placeholder="vane:"
+                placeholder="af_rsch:"
                 onChange={(e) =>
                   setData({
                     ...data,
@@ -730,7 +730,7 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
                 className={inputCls}
                 disabled={locked}
                 value={data.config.s3.bucket}
-                placeholder="vane"
+                placeholder="af-rsch"
                 onChange={(e) =>
                   setData({
                     ...data,

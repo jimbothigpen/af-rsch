@@ -5,8 +5,8 @@ import { cacheDel, cacheGet, cacheSet, isRedisEnabled } from '../cache';
 import { dbRepo, UserRecord } from '../db/repository';
 import { getOidcConfig } from './config';
 
-export const SESSION_COOKIE_NAME = 'vane_session';
-export const OIDC_STATE_COOKIE_NAME = 'vane_oidc_tx';
+export const SESSION_COOKIE_NAME = 'af_rsch_session';
+export const OIDC_STATE_COOKIE_NAME = 'af_rsch_oidc_tx';
 
 export type AuthUser = {
   id: string;

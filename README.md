@@ -1,6 +1,6 @@
-# Vane (Enterprise & Self-Hosted Fork)
+# af-rsch (Enterprise & Self-Hosted Fork)
 
-An AI-powered search, research, and knowledge-base engine forked from [ItzCrazyKns/Vane](https://github.com/ItzCrazyKns/Vane). Keeps single-node SQLite simplicity out of the box while adding optional production infrastructure, multi-user SSO, per-role LLM routing, Crawl4AI scraping, a Web-Research RAG knowledge base, an API-key-gated MCP server, External MCP client sources, an OpenAI-compatible API, and OpenTelemetry tracing.
+An AI-powered search, research, and knowledge-base engine forked from [jimbothigpen/af-rsch](https://github.com/jimbothigpen/af-rsch). Keeps single-node SQLite simplicity out of the box while adding optional production infrastructure, multi-user SSO, per-role LLM routing, Crawl4AI scraping, a Web-Research RAG knowledge base, an API-key-gated MCP server, External MCP client sources, an OpenAI-compatible API, and OpenTelemetry tracing.
 
 ---
 
@@ -20,14 +20,14 @@ An AI-powered search, research, and knowledge-base engine forked from [ItzCrazyK
   - External **Crawl4AI** integration (`fit_markdown` / `raw_markdown`, Bearer auth, Redis scrape cache, remote PDF extraction) with fail-open fallback to optional Playwright or lightweight HTTP Fetch + Readability.
   - Primary `Dockerfile` builds a lean `node:24-slim` standalone image (**no bundled SearXNG, no Python/uWSGI, no Playwright/Chromium**). The all-in-one image remains available as `Dockerfile.full`.
 - **Web-Research RAG Knowledge Base (`/research`):**
-  - Save synthesized Vane answers, crawl URLs (with optional scheduled auto-refresh via Redis leader-locked worker), upload documents (`.md`, `.txt`, `.pdf`, `.docx`, images, audio), or write Markdown notes.
+  - Save synthesized af-rsch answers, crawl URLs (with optional scheduled auto-refresh via Redis leader-locked worker), upload documents (`.md`, `.txt`, `.pdf`, `.docx`, images, audio), or write Markdown notes.
   - Markdown heading-aware chunking, canonical URL / SHA-256 deduplication, `private`/`group`/`shared` collection ACLs, hybrid vector + lexical RRF + reranker search, and integrated **`Research KB`** search source in chat.
 - **API Keys, Stateless Streamable HTTP MCP Server (`/api/mcp`) & External MCP Client:**
   - Scoped SHA-256 API keys (`search`, `scrape`, `rag:read`, `rag:write`, `openai`, `admin`) with per-key RPM rate limits and one-time reveal in Settings → **API Keys & MCP**.
-  - Stateless Streamable HTTP MCP server exposing 9 terse, token-efficient tools (`vane_search`, `vane_scrape`, `vane_rag_*`, `vane_list_models`).
+  - Stateless Streamable HTTP MCP server exposing 9 terse, token-efficient tools (`af_rsch_search`, `af_rsch_scrape`, `af_rsch_rag_*`, `af_rsch_list_models`).
   - External MCP Client mode (**Settings → External MCP**) to query external Streamable HTTP MCP servers fail-open as search sources.
 - **OpenAI-Compatible API & Observability:**
-  - `/api/v1/models` and `/api/v1/chat/completions` (`vane-speed`, `vane-balanced`, `vane-quality`, `vane-rag`, `vane-rag:<collection-slug>`) supporting streaming SSE and JSON.
+  - `/api/v1/models` and `/api/v1/chat/completions` (`af-rsch-speed`, `af-rsch-balanced`, `af-rsch-quality`, `af-rsch-rag`, `af-rsch-rag:<collection-slug>`) supporting streaming SSE and JSON.
   - Fail-open OTLP/HTTP trace export (Langfuse and standard OTel collectors) + collapsible per-answer **Pipeline Trace** drawer and **PII Redacted** badge.
 - **Fail-Open Optional Services / Fail-Closed Auth:**
   - Every auxiliary integration (reranker, PII guard, OCR/STT/TTS, Crawl4AI, Redis, S3 archival, OTel, external MCP sources) fails open so core search remains responsive. OIDC and API-key checks fail closed when enabled.
@@ -39,27 +39,27 @@ An AI-powered search, research, and knowledge-base engine forked from [ItzCrazyK
 The primary `Dockerfile` runs only the Next.js standalone server and connects to your external SearXNG (and optional Crawl4AI, PostgreSQL, Redis, S3, and OIDC services).
 
 ```bash
-docker build -t vane:local .
+docker build -t af_rsch:local .
 
 docker run -d \
-  --name vane \
+  --name af-rsch \
   -p 3000:3000 \
-  -v vane-data:/home/vane/data \
+  -v af-rsch-data:/home/af-rsch/data \
   -e SEARXNG_API_URL=https://searx.example.com \
   -e OPENAI_BASE_URL=https://llm.example.com/v1 \
   -e OPENAI_API_KEY=your-api-key \
-  vane:local
+  af_rsch:local
 ```
 
 Open `http://localhost:3000` to finish setup in the browser, or configure everything declaratively via environment variables and `*_FILE` Docker secrets.
 
-> Need bundled SearXNG + Chromium in a single container? Build with `docker build -f Dockerfile.full -t vane:full .`.
+> Need bundled SearXNG + Chromium in a single container? Build with `docker build -f Dockerfile.full -t af_rsch:full .`.
 
 ---
 
 ## Production Configuration (Environment Variables & `*_FILE` Secrets)
 
-Every secret variable accepts either `<VAR>` or `<VAR>_FILE` (for example `/run/secrets/vane_db_password`), with `*_FILE` taking precedence.
+Every secret variable accepts either `<VAR>` or `<VAR>_FILE` (for example `/run/secrets/af_rsch_db_password`), with `*_FILE` taking precedence.
 
 | Group | Variables |
 | :--- | :--- |
@@ -69,7 +69,7 @@ Every secret variable accepts either `<VAR>` or `<VAR>_FILE` (for example `/run/
 | **S3 Object Storage** | `S3_ENABLED`, `S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION`, `S3_FORCE_PATH_STYLE`, `S3_ACCESS_KEY[_FILE]`, `S3_SECRET_KEY[_FILE]` |
 | **OIDC SSO & RBAC** | `OIDC_ENABLED`, `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET[_FILE]`, `OIDC_SCOPES`, `OIDC_GROUPS_CLAIM`, `OIDC_ROLE_MAPPING`, `OIDC_ALLOWED_GROUPS` |
 | **Scraping / Crawl4AI** | `SCRAPER_BACKEND=crawl4ai\|playwright\|fetch`, `CRAWL4AI_URL`, `CRAWL4AI_API_TOKEN[_FILE]`, `CRAWL4AI_MARKDOWN_MODE=fit\|raw`, `CRAWL4AI_TIMEOUT_MS`, `SCRAPER_CACHE_TTL_SECONDS`, `SCRAPER_FAIL_OPEN`, `SCRAPER_ALLOW_INTERNAL_URLS`, `SCRAPER_ALLOWED_INTERNAL_HOSTS` |
-| **LLM & Specialist Roles** | `OPENAI_BASE_URL`, `OPENAI_API_KEY[_FILE]`, `OPENAI_CUSTOM_HEADERS`, `VANE_ROLE_WRITER_QUALITY`, `VANE_ROLE_WRITER_BALANCED`, `VANE_ROLE_WRITER_SPEED`, `VANE_ROLE_RESEARCHER`, `VANE_ROLE_EXTRACTOR`, `VANE_ROLE_CLASSIFIER`, `VANE_ROLE_UTILITY`, `VANE_ROLE_EMBEDDING`, `VANE_ROLE_RERANKER`, `VANE_ROLE_OCR`, `VANE_ROLE_STT`, `VANE_ROLE_AUDIO`, `VANE_ROLE_TTS`, `VANE_ROLE_PII_GUARD` |
+| **LLM & Specialist Roles** | `OPENAI_BASE_URL`, `OPENAI_API_KEY[_FILE]`, `OPENAI_CUSTOM_HEADERS`, `AF_RSCH_ROLE_WRITER_QUALITY`, `AF_RSCH_ROLE_WRITER_BALANCED`, `AF_RSCH_ROLE_WRITER_SPEED`, `AF_RSCH_ROLE_RESEARCHER`, `AF_RSCH_ROLE_EXTRACTOR`, `AF_RSCH_ROLE_CLASSIFIER`, `AF_RSCH_ROLE_UTILITY`, `AF_RSCH_ROLE_EMBEDDING`, `AF_RSCH_ROLE_RERANKER`, `AF_RSCH_ROLE_OCR`, `AF_RSCH_ROLE_STT`, `AF_RSCH_ROLE_AUDIO`, `AF_RSCH_ROLE_TTS`, `AF_RSCH_ROLE_PII_GUARD` |
 | **RAG Scheduler** | `RAG_REFRESH_SCHEDULER_ENABLED`, `RAG_REFRESH_POLL_SECONDS`, `RAG_REFRESH_BATCH_SIZE` |
 | **Telemetry (OTLP)** | `OTEL_ENABLED`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS[_FILE]`, `OTEL_SERVICE_NAME` |
 
@@ -102,6 +102,10 @@ yarn build
 - [Search & OpenAI-Compatible API](docs/API/SEARCH.md)
 - [MCP Server & API Keys](docs/MCP.md)
 - [Updating & Deployment Guide](docs/installation/UPDATING.md)
+
+## Credits
+
+Originally forked from [ItzCrazyKns/Vane](https://github.com/ItzCrazyKns/Vane).
 
 ## License
 

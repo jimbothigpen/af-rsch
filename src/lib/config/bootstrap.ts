@@ -110,8 +110,8 @@ function buildEnvSeedConfig(): BootstrapConfig {
       readUrl: getEnvOrFile('DATABASE_READ_URL', '') || '',
       host: pgHost,
       port: getEnvInt('DATABASE_PORT', 5432) ?? 5432,
-      database: getEnvOrFile('DATABASE_NAME', 'vane') || 'vane',
-      user: getEnvOrFile('DATABASE_USER', 'vane') || 'vane',
+      database: getEnvOrFile('DATABASE_NAME', 'af_rsch') || 'af_rsch',
+      user: getEnvOrFile('DATABASE_USER', 'af_rsch') || 'af_rsch',
       password: getEnvOrFile('DATABASE_PASSWORD', '') || '',
       sslMode,
       poolMax: getEnvInt('DATABASE_POOL_MAX', 15) ?? 15,
@@ -130,12 +130,12 @@ function buildEnvSeedConfig(): BootstrapConfig {
       sentinelPassword: getEnvOrFile('REDIS_SENTINEL_PASSWORD', '') || '',
       db: getEnvInt('REDIS_DB', 0) ?? 0,
       tls: getEnvBool('REDIS_TLS', false),
-      keyPrefix: getEnvOrFile('REDIS_KEY_PREFIX', 'vane:') || 'vane:',
+      keyPrefix: getEnvOrFile('REDIS_KEY_PREFIX', 'af_rsch:') || 'af_rsch:',
     },
     s3: {
       enabled: getEnvBool('S3_ENABLED', false),
       endpoint: getEnvOrFile('S3_ENDPOINT', '') || '',
-      bucket: getEnvOrFile('S3_BUCKET', 'vane') || 'vane',
+      bucket: getEnvOrFile('S3_BUCKET', 'af-rsch') || 'af-rsch',
       region: getEnvOrFile('S3_REGION', 'us-east-1') || 'us-east-1',
       forcePathStyle: getEnvBool('S3_FORCE_PATH_STYLE', true),
       accessKey: getEnvOrFile('S3_ACCESS_KEY', '') || '',
@@ -256,6 +256,6 @@ export function buildPostgresConnectionString(
   const auth = userPart ? `${userPart}${passPart}@` : '';
   const host = pg.host || 'localhost';
   const port = pg.port || 5432;
-  const db = encodeURIComponent(pg.database || 'vane');
+  const db = encodeURIComponent(pg.database || 'af_rsch');
   return `postgresql://${auth}${host}:${port}/${db}`;
 }

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vane-phase6-test-'));
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-phase6-test-'));
 process.env.DATA_DIR = tmpDir;
 process.env.DB_BACKEND = 'sqlite';
 process.env.REDIS_ENABLED = 'false';
@@ -60,18 +60,18 @@ test('Phase 6: OpenAI /api/v1/models and resolveVirtualModel enforce scopes and 
   assert.equal(okRes.status, 200);
   const modelsJson = await okRes.json();
   const ids: string[] = modelsJson.data.map((m: any) => m.id);
-  assert.ok(ids.includes('vane-speed'));
-  assert.ok(ids.includes('vane-balanced'));
-  assert.ok(ids.includes('vane-quality'));
-  assert.ok(ids.includes('vane-rag'));
-  assert.ok(ids.includes('vane-rag:infra-docs'));
+  assert.ok(ids.includes('af-rsch-speed'));
+  assert.ok(ids.includes('af-rsch-balanced'));
+  assert.ok(ids.includes('af-rsch-quality'));
+  assert.ok(ids.includes('af-rsch-rag'));
+  assert.ok(ids.includes('af-rsch-rag:infra-docs'));
 
-  assert.deepEqual(resolveVirtualModel('vane-rag:infra-docs'), {
+  assert.deepEqual(resolveVirtualModel('af-rsch-rag:infra-docs'), {
     mode: 'balanced',
     sources: ['research_kb'],
     ragCollection: 'infra-docs',
   });
-  assert.deepEqual(resolveVirtualModel('vane-quality'), {
+  assert.deepEqual(resolveVirtualModel('af-rsch-quality'), {
     mode: 'quality',
     sources: ['web', 'academic'],
   });
@@ -84,7 +84,7 @@ test('Phase 6: OpenAI /api/v1/models and resolveVirtualModel enforce scopes and 
         'Content-Type': 'application/json',
         Authorization: `Bearer ${openAiToken}`,
       },
-      body: JSON.stringify({ model: 'vane-speed', messages: [] }),
+      body: JSON.stringify({ model: 'af-rsch-speed', messages: [] }),
     }),
   );
   assert.equal(badReq.status, 400);
@@ -110,7 +110,7 @@ test('Phase 6: PipelineTraceCollector records stages, PII, reranker, and exports
 
   process.env.OTEL_ENABLED = 'true';
   process.env.OTEL_EXPORTER_OTLP_ENDPOINT = `http://127.0.0.1:${addr.port}`;
-  process.env.OTEL_SERVICE_NAME = 'vane-test';
+  process.env.OTEL_SERVICE_NAME = 'af-rsch-test';
 
   try {
     const {
@@ -316,9 +316,9 @@ test('Phase 6: System-1 /v1/systemone classifier parses noul probabilities and f
   await new Promise<void>((resolve) => s1Server.listen(0, '127.0.0.1', resolve));
   const addr = s1Server.address() as { port: number };
   const prevBase = process.env.OPENAI_BASE_URL;
-  const prevRole = process.env.VANE_ROLE_CLASSIFIER;
+  const prevRole = process.env.AF_RSCH_ROLE_CLASSIFIER;
   process.env.OPENAI_BASE_URL = `http://127.0.0.1:${addr.port}/v1`;
-  process.env.VANE_ROLE_CLASSIFIER = 'decision-local';
+  process.env.AF_RSCH_ROLE_CLASSIFIER = 'decision-local';
 
   try {
     const { saveModelRolesConfig, resetCircuitBreakers } = await import(
@@ -356,8 +356,8 @@ test('Phase 6: System-1 /v1/systemone classifier parses noul probabilities and f
   } finally {
     if (prevBase === undefined) delete process.env.OPENAI_BASE_URL;
     else process.env.OPENAI_BASE_URL = prevBase;
-    if (prevRole === undefined) delete process.env.VANE_ROLE_CLASSIFIER;
-    else process.env.VANE_ROLE_CLASSIFIER = prevRole;
+    if (prevRole === undefined) delete process.env.AF_RSCH_ROLE_CLASSIFIER;
+    else process.env.AF_RSCH_ROLE_CLASSIFIER = prevRole;
     s1Server.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

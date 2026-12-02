@@ -1,14 +1,14 @@
 services:
-  vane:
-    image: itzcrazykns1337/vane:latest
+  af_rsch:
+    image: jimbothigpen/af-rsch:latest
     build:
       context: .
     ports:
       - '3000:3000'
     volumes:
-      - data:/home/vane/data
+      - data:/home/af-rsch/data
     restart: unless-stopped
 
 volumes:
   data:
-    name: 'vane-data'
+    name: 'af-rsch-data'

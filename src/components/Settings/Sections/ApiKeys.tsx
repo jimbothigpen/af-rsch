@@ -133,10 +133,10 @@ const ApiKeys = (_props: { fields?: any; values?: any }) => {
   const mcpSnippet = JSON.stringify(
     {
       mcpServers: {
-        vane: {
+        af_rsch: {
           url: `${origin}/api/mcp`,
           headers: {
-            Authorization: `Bearer ${newToken || 'vane_live_YOUR_API_KEY'}`,
+            Authorization: `Bearer ${newToken || 'af_rsch_live_YOUR_API_KEY'}`,
           },
         },
       },

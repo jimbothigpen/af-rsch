@@ -14,21 +14,21 @@ export function resolveVirtualModel(model: string): {
   sources: SearchSources[];
   ragCollection?: string;
 } {
-  const m = (model || 'vane-balanced').trim();
-  if (m === 'vane-speed') {
+  const m = (model || 'af-rsch-balanced').trim();
+  if (m === 'af-rsch-speed') {
     return { mode: 'speed', sources: ['web'] };
   }
-  if (m === 'vane-quality') {
+  if (m === 'af-rsch-quality') {
     return { mode: 'quality', sources: ['web', 'academic'] };
   }
-  if (m === 'vane-rag') {
+  if (m === 'af-rsch-rag') {
     return { mode: 'balanced', sources: ['research_kb'] };
   }
-  if (m.startsWith('vane-rag:')) {
+  if (m.startsWith('af-rsch-rag:')) {
     return {
       mode: 'balanced',
       sources: ['research_kb'],
-      ragCollection: m.slice('vane-rag:'.length).trim() || undefined,
+      ragCollection: m.slice('af-rsch-rag:'.length).trim() || undefined,
     };
   }
   return { mode: 'balanced', sources: ['web'] };

@@ -94,7 +94,7 @@ export async function cacheGetOrSet<T>(
 }
 
 /**
- * Fail-open Pub/Sub publish (channels are always prefixed so Redis ACL `&vane:*` works).
+ * Fail-open Pub/Sub publish (channels are always prefixed so Redis ACL `&af_rsch:*` works).
  */
 export async function publishChannel(
   channel: string,

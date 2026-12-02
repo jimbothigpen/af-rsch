@@ -1,6 +1,6 @@
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { authenticateApiKey, hasScopes } from '@/lib/auth/apiKeys';
-import { createVaneMcpServer, MCP_TOOL_SCOPES } from '@/lib/mcp/server';
+import { createAfRschMcpServer, MCP_TOOL_SCOPES } from '@/lib/mcp/server';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,7 +28,7 @@ export async function POST(req: Request) {
       const required = MCP_TOOL_SCOPES[toolName];
       if (required) {
         const extra =
-          toolName === 'vane_search' && rpc?.params?.arguments?.saveToCollection
+          toolName === 'af_rsch_search' && rpc?.params?.arguments?.saveToCollection
             ? (['rag:write'] as const)
             : [];
         const check = hasScopes(auth.apiKey.scopes, [...required, ...extra]);
@@ -42,7 +42,7 @@ export async function POST(req: Request) {
     }
   }
 
-  const server = createVaneMcpServer({
+  const server = createAfRschMcpServer({
     apiKey: auth.apiKey,
     actor: auth.actor,
   });

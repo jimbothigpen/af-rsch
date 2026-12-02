@@ -330,7 +330,7 @@ export async function testExternalMcpServer(server: {
       params: {
         protocolVersion: '2025-03-26',
         capabilities: {},
-        clientInfo: { name: 'vane-client', version: '1.0.0' },
+        clientInfo: { name: 'af-rsch-client', version: '1.0.0' },
       },
     });
 
@@ -412,7 +412,7 @@ export async function queryExternalMcpServers(
               params: {
                 protocolVersion: '2025-03-26',
                 capabilities: {},
-                clientInfo: { name: 'vane-client', version: '1.0.0' },
+                clientInfo: { name: 'af-rsch-client', version: '1.0.0' },
               },
             });
             const list = await mcpJsonRpcCall(

@@ -178,7 +178,7 @@ class UploadManager {
     ) {
       const tmpFile = path.join(
         os.tmpdir(),
-        `vane-docx-${crypto.randomBytes(8).toString('hex')}.${fileExtension || 'docx'}`,
+        `af-rsch-docx-${crypto.randomBytes(8).toString('hex')}.${fileExtension || 'docx'}`,
       );
       fs.writeFileSync(tmpFile, buffer);
       try {

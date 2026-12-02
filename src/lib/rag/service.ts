@@ -698,7 +698,7 @@ async function extractTextFromFileBuffer(
   ) {
     const tmpFile = path.join(
       os.tmpdir(),
-      `vane-rag-${crypto.randomBytes(8).toString('hex')}.docx`,
+      `af-rsch-rag-${crypto.randomBytes(8).toString('hex')}.docx`,
     );
     fs.writeFileSync(tmpFile, buffer);
     try {

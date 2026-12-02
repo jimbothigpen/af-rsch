@@ -1,4 +1,4 @@
-# Lean app-only Docker image for Vane (Next.js standalone).
+# Lean app-only Docker image for af-rsch (Next.js standalone).
 # No bundled SearXNG, no Python/uWSGI, and no Playwright/Chromium.
 # Designed to pair with external SearXNG and external Crawl4AI services
 # (falls back to lightweight HTTP Fetch + Readability when Crawl4AI is unset).
@@ -10,7 +10,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 make g++ \
     && rm -rf /var/lib/apt/lists/*
 
-WORKDIR /home/vane
+WORKDIR /home/af-rsch
 
 COPY package.json yarn.lock ./
 ENV npm_config_onnxruntime_node_install_cuda=skip
@@ -21,7 +21,7 @@ COPY src ./src
 COPY public ./public
 COPY drizzle ./drizzle
 
-RUN mkdir -p /home/vane/data
+RUN mkdir -p /home/af-rsch/data
 RUN yarn build
 
 FROM node:24.5.0-slim AS runner
@@ -30,20 +30,20 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates wget \
     && rm -rf /var/lib/apt/lists/*
 
-WORKDIR /home/vane
+WORKDIR /home/af-rsch
 
 ENV NODE_ENV=production \
     PORT=3000 \
     HOSTNAME=0.0.0.0 \
-    DATA_DIR=/home/vane
+    DATA_DIR=/home/af-rsch
 
-COPY --from=builder /home/vane/public ./public
-COPY --from=builder /home/vane/.next/static ./.next/static
-COPY --from=builder /home/vane/.next/standalone ./
-COPY --from=builder /home/vane/drizzle ./drizzle
+COPY --from=builder /home/af-rsch/public ./public
+COPY --from=builder /home/af-rsch/.next/static ./.next/static
+COPY --from=builder /home/af-rsch/.next/standalone ./
+COPY --from=builder /home/af-rsch/drizzle ./drizzle
 
-RUN mkdir -p /home/vane/data /home/vane/uploads \
-    && chown -R node:node /home/vane
+RUN mkdir -p /home/af-rsch/data /home/af-rsch/uploads \
+    && chown -R node:node /home/af-rsch
 
 USER node
 

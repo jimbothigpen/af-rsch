@@ -73,7 +73,7 @@ test('FallbackLLM fails over across targets and falls back to defaultLlm when al
 });
 
 test('rerankItems fails open cleanly when reranker is disabled or unreachable', async () => {
-  delete process.env.VANE_ROLE_RERANKER;
+  delete process.env.AF_RSCH_ROLE_RERANKER;
   const items = [
     { id: 1, text: 'alpha' },
     { id: 2, text: 'beta' },
@@ -89,9 +89,9 @@ test('rerankItems fails open cleanly when reranker is disabled or unreachable', 
 
 test('scrubPii fails open by default when piiGuard target is unreachable', async () => {
   resetCircuitBreakers();
-  const prevRole = process.env.VANE_ROLE_PII_GUARD;
+  const prevRole = process.env.AF_RSCH_ROLE_PII_GUARD;
   const prevUrl = process.env.OPENAI_BASE_URL;
-  process.env.VANE_ROLE_PII_GUARD = 'pii-tracer-local';
+  process.env.AF_RSCH_ROLE_PII_GUARD = 'pii-tracer-local';
   process.env.OPENAI_BASE_URL = 'http://127.0.0.1:1'; // unreachable port
 
   try {
@@ -104,8 +104,8 @@ test('scrubPii fails open by default when piiGuard target is unreachable', async
     assert.equal(out.redacted, false);
     assert.equal(out.degraded, true);
   } finally {
-    if (prevRole === undefined) delete process.env.VANE_ROLE_PII_GUARD;
-    else process.env.VANE_ROLE_PII_GUARD = prevRole;
+    if (prevRole === undefined) delete process.env.AF_RSCH_ROLE_PII_GUARD;
+    else process.env.AF_RSCH_ROLE_PII_GUARD = prevRole;
     if (prevUrl === undefined) delete process.env.OPENAI_BASE_URL;
     else process.env.OPENAI_BASE_URL = prevUrl;
     resetCircuitBreakers();

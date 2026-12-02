@@ -21,8 +21,8 @@ const montserrat = Montserrat({
 });
 
 export const metadata: Metadata = {
-  title: 'Vane - Direct your curiosity',
-  description: 'Vane is an AI powered answering engine.',
+  title: 'af-rsch - Agent Fabric Research',
+  description: 'af-rsch is an AI-powered research and answering engine.',
 };
 
 export default async function RootLayout({

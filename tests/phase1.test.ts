@@ -51,7 +51,7 @@ test('AES-256-GCM crypto encrypts/decrypts strings and nested secret objects', (
 });
 
 test('bootstrap config seeds from env, redacts secrets, and preserves secrets on save', () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vane-bootstrap-test-'));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-bootstrap-test-'));
   const prevDataDir = process.env.DATA_DIR;
   process.env.DATA_DIR = tmpDir;
   process.env.DB_BACKEND = 'sqlite';
@@ -79,7 +79,7 @@ test('bootstrap config seeds from env, redacts secrets, and preserves secrets on
 
     const connStr = buildPostgresConnectionString(saved.postgres);
     assert.ok(
-      connStr.includes('postgres.example.com:5000/vane'),
+      connStr.includes('postgres.example.com:5000/af_rsch'),
       `Unexpected conn string: ${connStr}`,
     );
   } finally {
@@ -128,12 +128,12 @@ test('fail-open cache, rate limit, and distributed lock work when Redis is disab
 });
 
 test('LocalStorageProvider stores, reads, deletes, and passes health check', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vane-blob-test-'));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-blob-test-'));
   try {
     const store = new LocalStorageProvider(tmpDir);
-    await store.putObject('uploads/u1/doc.txt', Buffer.from('hello vane'));
+    await store.putObject('uploads/u1/doc.txt', Buffer.from('hello af-rsch'));
     const read = await store.getObject('uploads/u1/doc.txt');
-    assert.equal(read?.toString('utf8'), 'hello vane');
+    assert.equal(read?.toString('utf8'), 'hello af-rsch');
 
     const health = await store.healthCheck();
     assert.equal(health.ok, true);
@@ -147,7 +147,7 @@ test('LocalStorageProvider stores, reads, deletes, and passes health check', asy
 });
 
 test('dbRepo SQLite migrations, chats/messages ordering, appConfig, and uploads work end-to-end', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vane-db-test-'));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-db-test-'));
   const prevDataDir = process.env.DATA_DIR;
   process.env.DATA_DIR = tmpDir;
   process.env.DB_BACKEND = 'sqlite';

@@ -134,7 +134,7 @@ const Authentication = (_props: { fields?: any; values?: any }) => {
             <input
               className={inputCls}
               value={oidc.clientId}
-              placeholder="vane"
+              placeholder="af-rsch"
               onChange={(e) => setOidc({ ...oidc, clientId: e.target.value })}
             />
           </div>

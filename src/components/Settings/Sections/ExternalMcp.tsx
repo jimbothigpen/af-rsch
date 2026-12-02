@@ -163,7 +163,7 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
               External MCP Sources (Client Mode)
             </h4>
             <p className="text-[11px] text-black/50 dark:text-white/50">
-              Register Streamable HTTP MCP servers so Vane&apos;s researcher can
+              Register Streamable HTTP MCP servers so af-rsch&apos;s researcher can
               query them fail-open alongside Web and Research KB.
             </p>
           </div>

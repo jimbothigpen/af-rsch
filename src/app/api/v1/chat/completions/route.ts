@@ -95,7 +95,7 @@ export async function POST(req: Request) {
   const modelName =
     typeof body.model === 'string' && body.model.trim()
       ? body.model.trim()
-      : 'vane-balanced';
+      : 'af-rsch-balanced';
   const resolved = resolveVirtualModel(modelName);
   const sources: SearchSources[] =
     Array.isArray(body.sources) && body.sources.length > 0
@@ -147,7 +147,7 @@ export async function POST(req: Request) {
   if (!streamRequested) {
     return withTelemetrySpan(
       'openai.chat.completions',
-      { 'vane.model': modelName, 'vane.mode': resolved.mode, stream: false },
+      { 'af-rsch.model': modelName, 'af-rsch.mode': resolved.mode, stream: false },
       async () => {
         const result = await new Promise<{
           content: string;

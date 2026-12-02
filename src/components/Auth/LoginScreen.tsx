@@ -24,7 +24,7 @@ const LoginCard = () => {
             <Lock className="h-6 w-6" />
           </div>
           <h1 className="text-xl font-semibold text-black dark:text-white">
-            Sign in to Vane
+            Sign in to af-rsch
           </h1>
           <p className="text-xs text-black/60 dark:text-white/60">
             Authenticate with your identity provider to access your search

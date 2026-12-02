@@ -4,16 +4,16 @@
 
 Endpoint: `POST https://search.example.com/api/mcp`  
 Transport: Stateless Streamable HTTP (JSON-RPC, no sticky sessions required across replicas).  
-Auth: `Authorization: Bearer vane_live_<token>` or `X-API-Key: vane_live_<token>`.
+Auth: `Authorization: Bearer af_rsch_live_<token>` or `X-API-Key: af_rsch_live_<token>`.
 
 ### Client Configuration
 ```json
 {
   "mcpServers": {
-    "vane": {
+    "af-rsch": {
       "url": "https://search.example.com/api/mcp",
       "headers": {
-        "Authorization": "Bearer vane_live_YOUR_API_KEY"
+        "Authorization": "Bearer af_rsch_live_YOUR_API_KEY"
       }
     }
   }
@@ -24,15 +24,15 @@ Auth: `Authorization: Bearer vane_live_<token>` or `X-API-Key: vane_live_<token>
 
 | Tool | Scope(s) | Purpose |
 | :--- | :--- | :--- |
-| `vane_search` | `search` (`+ rag:write` if `saveToCollection`) | AI web/KB search returning answer and sources |
-| `vane_scrape` | `scrape` | Extract clean Markdown/PDF text from 1–3 URLs |
-| `vane_rag_search` | `rag:read` | Hybrid vector + lexical + reranked Research KB search |
-| `vane_rag_store` | `rag:write` | Upsert Markdown document into Research KB |
-| `vane_rag_ingest_url` | `rag:write`, `scrape` | Crawl and index URL with optional auto-refresh interval |
-| `vane_rag_list_collections` | `rag:read` | List accessible Research KB collections |
-| `vane_rag_get_document` | `rag:read` | Fetch full Research KB document by ID |
-| `vane_rag_delete_document` | `rag:write` | Delete Research KB document by ID |
-| `vane_list_models` | `search` | List active model roles and configured providers |
+| `af_rsch_search` | `search` (`+ rag:write` if `saveToCollection`) | AI web/KB search returning answer and sources |
+| `af_rsch_scrape` | `scrape` | Extract clean Markdown/PDF text from 1–3 URLs |
+| `af_rsch_rag_search` | `rag:read` | Hybrid vector + lexical + reranked Research KB search |
+| `af_rsch_rag_store` | `rag:write` | Upsert Markdown document into Research KB |
+| `af_rsch_rag_ingest_url` | `rag:write`, `scrape` | Crawl and index URL with optional auto-refresh interval |
+| `af_rsch_rag_list_collections` | `rag:read` | List accessible Research KB collections |
+| `af_rsch_rag_get_document` | `rag:read` | Fetch full Research KB document by ID |
+| `af_rsch_rag_delete_document` | `rag:write` | Delete Research KB document by ID |
+| `af_rsch_list_models` | `search` | List active model roles and configured providers |
 
 ### HTTP Error Codes
 - `401` — Missing, invalid, revoked, or expired API key.

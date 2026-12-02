@@ -2,8 +2,8 @@ import ChatWindow from '@/components/ChatWindow';
 import { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'Chat - Vane',
-  description: 'Chat with the internet, chat with Vane.',
+  title: 'Chat - af-rsch',
+  description: 'AI-powered web and knowledge research with af-rsch.',
 };
 
 const Home = () => {

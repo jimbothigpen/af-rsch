@@ -2,9 +2,9 @@ import type { MetadataRoute } from 'next';
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'Vane - Direct Your Curiosity',
-    short_name: 'Vane',
-    description: 'Vane is an AI powered answering engine.',
+    name: 'af-rsch - Agent Fabric Research',
+    short_name: 'af-rsch',
+    description: 'af-rsch is an AI-powered research and answering engine.',
     start_url: '/',
     display: 'standalone',
     background_color: '#0a0a0a',

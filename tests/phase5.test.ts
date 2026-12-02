@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vane-phase5-test-'));
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-phase5-test-'));
 process.env.DATA_DIR = tmpDir;
 process.env.DB_BACKEND = 'sqlite';
 process.env.REDIS_ENABLED = 'false';
@@ -70,7 +70,7 @@ test('Phase 5: API key creation, scopes, revocation, expiry, and rate limits', a
     { name: 'alice-agent', scopes: ['rag:read', 'search'], rateLimitRpm: 2 },
     alice,
   );
-  assert.ok(aliceToken.startsWith('vane_live_'));
+  assert.ok(aliceToken.startsWith('af_rsch_live_'));
   assert.equal(aliceKey.keyPrefix, aliceToken.slice(0, 18));
 
   // Isolation: bob cannot see or revoke alice's key
@@ -228,7 +228,7 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
     );
     assert.equal(initRes.status, 200);
     const initJson = await initRes.json();
-    assert.equal(initJson.result.serverInfo.name, 'vane');
+    assert.equal(initJson.result.serverInfo.name, 'af-rsch');
 
     // tools/list -> verify all 9 tools registered with terse descriptions
     const listRes = await POST(
@@ -248,7 +248,7 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
       );
     }
 
-    // Scope gate: read-only key cannot call vane_rag_store -> HTTP 403
+    // Scope gate: read-only key cannot call af_rsch_rag_store -> HTTP 403
     const forbidden = await POST(
       mcpRequest(
         {
@@ -256,7 +256,7 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
           id: 3,
           method: 'tools/call',
           params: {
-            name: 'vane_rag_store',
+            name: 'af_rsch_rag_store',
             arguments: { title: 'Blocked', markdown: 'Should fail' },
           },
         },
@@ -265,7 +265,7 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
     );
     assert.equal(forbidden.status, 403);
 
-    // Round-trip: vane_rag_ingest_url -> vane_rag_store -> vane_rag_search -> vane_rag_get_document -> vane_scrape -> vane_list_models -> vane_rag_delete_document
+    // Round-trip: af_rsch_rag_ingest_url -> af_rsch_rag_store -> af_rsch_rag_search -> af_rsch_rag_get_document -> af_rsch_scrape -> af_rsch_list_models -> af_rsch_rag_delete_document
     const ingestRes = await POST(
       mcpRequest(
         {
@@ -273,7 +273,7 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
           id: 4,
           method: 'tools/call',
           params: {
-            name: 'vane_rag_ingest_url',
+            name: 'af_rsch_rag_ingest_url',
             arguments: { url: testUrl, tags: ['pgvector'] },
           },
         },
@@ -293,7 +293,7 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
           id: 5,
           method: 'tools/call',
           params: {
-            name: 'vane_rag_store',
+            name: 'af_rsch_rag_store',
             arguments: {
               title: 'MCP Note',
               markdown: '# MCP Note\n\nStateless Streamable HTTP scales cleanly.',
@@ -316,7 +316,7 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
           id: 6,
           method: 'tools/call',
           params: {
-            name: 'vane_rag_search',
+            name: 'af_rsch_rag_search',
             arguments: { query: 'halfvec 2560 dimensions', topK: 5 },
           },
         },
@@ -336,7 +336,7 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
           id: 7,
           method: 'tools/call',
           params: {
-            name: 'vane_rag_get_document',
+            name: 'af_rsch_rag_get_document',
             arguments: { id: storePayload.id },
           },
         },
@@ -353,7 +353,7 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
           id: 8,
           method: 'tools/call',
           params: {
-            name: 'vane_scrape',
+            name: 'af_rsch_scrape',
             arguments: { urls: [testUrl] },
           },
         },
@@ -371,7 +371,7 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
           jsonrpc: '2.0',
           id: 9,
           method: 'tools/call',
-          params: { name: 'vane_list_models', arguments: {} },
+          params: { name: 'af_rsch_list_models', arguments: {} },
         },
         fullToken,
       ),
@@ -389,7 +389,7 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
           id: 10,
           method: 'tools/call',
           params: {
-            name: 'vane_rag_delete_document',
+            name: 'af_rsch_rag_delete_document',
             arguments: { id: storePayload.id },
           },
         },

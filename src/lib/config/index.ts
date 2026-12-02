@@ -490,7 +490,7 @@ class ConfigManager {
   }
 
   public isSetupComplete() {
-    if (getEnvBool('VANE_SKIP_SETUP_WIZARD', false)) {
+    if (getEnvBool('AF_RSCH_SKIP_SETUP_WIZARD', false)) {
       return true;
     }
     return this.currentConfig.setupComplete;
@@ -524,11 +524,11 @@ class ConfigManager {
 }
 
 const globalForConfig = globalThis as unknown as {
-  __vaneConfigManager?: ConfigManager;
+  __afRschConfigManager?: ConfigManager;
 };
 
 const configManager =
-  globalForConfig.__vaneConfigManager ??
-  (globalForConfig.__vaneConfigManager = new ConfigManager());
+  globalForConfig.__afRschConfigManager ??
+  (globalForConfig.__afRschConfigManager = new ConfigManager());
 
 export default configManager;

@@ -60,7 +60,7 @@ test('verifyJwtWithJwks validates RS256 ID token and rejects tampered/expired/wr
     {
       sub: 'user-123',
       iss: 'https://auth.example.com',
-      aud: 'vane',
+      aud: 'af-rsch',
       exp: now + 600,
       nonce: 'nonce-abc',
       preferred_username: 'alice',
@@ -72,7 +72,7 @@ test('verifyJwtWithJwks validates RS256 ID token and rejects tampered/expired/wr
 
   const claims = verifyJwtWithJwks(validToken, [jwk], {
     issuer: 'https://auth.example.com',
-    clientId: 'vane',
+    clientId: 'af-rsch',
     nonce: 'nonce-abc',
     nowSeconds: now,
   });
@@ -84,7 +84,7 @@ test('verifyJwtWithJwks validates RS256 ID token and rejects tampered/expired/wr
     {
       sub: 'user-123',
       iss: 'https://auth.example.com',
-      aud: 'vane',
+      aud: 'af-rsch',
       exp: now - 300,
       nonce: 'nonce-abc',
     },
@@ -95,7 +95,7 @@ test('verifyJwtWithJwks validates RS256 ID token and rejects tampered/expired/wr
     () =>
       verifyJwtWithJwks(expiredToken, [jwk], {
         issuer: 'https://auth.example.com',
-        clientId: 'vane',
+        clientId: 'af-rsch',
         nonce: 'nonce-abc',
         nowSeconds: now,
       }),
@@ -107,7 +107,7 @@ test('verifyJwtWithJwks validates RS256 ID token and rejects tampered/expired/wr
     () =>
       verifyJwtWithJwks(validToken, [jwk], {
         issuer: 'https://auth.example.com',
-        clientId: 'vane',
+        clientId: 'af-rsch',
         nonce: 'wrong-nonce',
         nowSeconds: now,
       }),
@@ -138,7 +138,7 @@ test('RBAC role mapping and allowed group filtering work accurately', () => {
 });
 
 test('dbRepo isolates chats and sessions per OIDC user', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vane-auth-db-test-'));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-auth-db-test-'));
   const prevDataDir = process.env.DATA_DIR;
   process.env.DATA_DIR = tmpDir;
   process.env.DB_BACKEND = 'sqlite';
