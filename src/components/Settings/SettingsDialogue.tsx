@@ -7,6 +7,7 @@ import {
   ExternalLink,
   GitBranch,
   Globe,
+  KeyRound,
   Search,
   Shield,
   Sliders,
@@ -24,6 +25,7 @@ import SearchSection from './Sections/Search';
 import Scraping from './Sections/Scraping';
 import Infrastructure from './Sections/Infrastructure';
 import Authentication from './Sections/Authentication';
+import ApiKeys from './Sections/ApiKeys';
 import Select from '@/components/ui/Select';
 import Personalization from './Sections/Personalization';
 
@@ -44,6 +46,15 @@ const sections = [
     icon: ToggleRight,
     component: Personalization,
     dataAdd: 'personalization',
+    adminOnly: false,
+  },
+  {
+    key: 'apiKeys',
+    name: 'API Keys & MCP',
+    description: 'Create scoped API keys and connect external MCP clients.',
+    icon: KeyRound,
+    component: ApiKeys,
+    dataAdd: 'apiKeys',
     adminOnly: false,
   },
   {

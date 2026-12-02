@@ -1,0 +1,191 @@
+import ModelRegistry from '@/lib/models/registry';
+import { ModelWithProvider } from '@/lib/models/types';
+import SessionManager from '@/lib/session';
+import { ChatTurnMessage } from '@/lib/types';
+import { SearchSources } from '@/lib/agents/search/types';
+import APISearchAgent from '@/lib/agents/search/api';
+import type { RagActor } from '@/lib/rag/types';
+import { ingestReport } from '@/lib/rag/service';
+
+export type SearchResponseFormat = 'full' | 'metadata-only' | 'summary-only';
+
+export type ExecuteSearchInput = {
+  query: string;
+  sources: SearchSources[];
+  mode?: 'speed' | 'balanced' | 'quality';
+  responseFormat?: SearchResponseFormat;
+  chatModel?: ModelWithProvider;
+  embeddingModel?: ModelWithProvider;
+  history?: ChatTurnMessage[];
+  systemInstructions?: string;
+  ragActor?: RagActor;
+  ragCollection?: string;
+  saveToCollection?: string;
+};
+
+export type FormattedSource = {
+  title: string;
+  url: string;
+  snippet?: string;
+  content?: string;
+};
+
+export type ExecuteSearchOutput = {
+  message?: string;
+  sources: FormattedSource[];
+  savedDocumentId?: string;
+};
+
+export function formatSearchSources(
+  rawSources: any[],
+  format: SearchResponseFormat,
+): FormattedSource[] {
+  const list = Array.isArray(rawSources) ? rawSources : [];
+  if (format === 'metadata-only') {
+    return list.map((s) => ({
+      title: String(s?.metadata?.title || s?.metadata?.url || 'Untitled'),
+      url: String(s?.metadata?.url || ''),
+      snippet: String(s?.content || '').slice(0, 240),
+    }));
+  }
+  if (format === 'summary-only') {
+    return list.map((s) => ({
+      title: String(s?.metadata?.title || s?.metadata?.url || 'Untitled'),
+      url: String(s?.metadata?.url || ''),
+    }));
+  }
+  return list.map((s) => ({
+    title: String(s?.metadata?.title || s?.metadata?.url || 'Untitled'),
+    url: String(s?.metadata?.url || ''),
+    content: String(s?.content || ''),
+  }));
+}
+
+export async function resolveDefaultModels(
+  chatModel?: ModelWithProvider,
+  embeddingModel?: ModelWithProvider,
+) {
+  const registry = new ModelRegistry();
+  let resolvedChat = chatModel;
+  let resolvedEmbed = embeddingModel;
+
+  if (!resolvedChat || !resolvedEmbed) {
+    const active = await registry.getActiveProviders();
+    if (!resolvedChat) {
+      for (const p of active) {
+        if (p.chatModels && p.chatModels.length > 0) {
+          resolvedChat = { providerId: p.id, key: p.chatModels[0].key };
+          break;
+        }
+      }
+    }
+    if (!resolvedEmbed) {
+      for (const p of active) {
+        if (p.embeddingModels && p.embeddingModels.length > 0) {
+          resolvedEmbed = { providerId: p.id, key: p.embeddingModels[0].key };
+          break;
+        }
+      }
+    }
+  }
+
+  if (!resolvedChat || !resolvedEmbed) {
+    throw new Error('no active chat or embedding model configured');
+  }
+
+  const [llm, embedding] = await Promise.all([
+    registry.loadChatModel(resolvedChat.providerId, resolvedChat.key),
+    registry.loadEmbeddingModel(resolvedEmbed.providerId, resolvedEmbed.key),
+  ]);
+
+  return { llm, embedding };
+}
+
+export async function executeSearch(
+  input: ExecuteSearchInput,
+): Promise<ExecuteSearchOutput> {
+  const format: SearchResponseFormat = input.responseFormat || 'full';
+  const mode = input.mode || 'balanced';
+  const sources: SearchSources[] =
+    input.sources && input.sources.length > 0 ? input.sources : ['web'];
+
+  const { llm, embedding } = await resolveDefaultModels(
+    input.chatModel,
+    input.embeddingModel,
+  );
+
+  const session = SessionManager.createSession();
+  const agent = new APISearchAgent();
+
+  const result = await new Promise<{ message: string; rawSources: any[] }>(
+    (resolve, reject) => {
+      let message = '';
+      let rawSources: any[] = [];
+
+      session.subscribe((event: string, data: Record<string, any>) => {
+        if (event === 'data') {
+          if (data.type === 'response') {
+            message += data.data;
+          } else if (data.type === 'searchResults') {
+            rawSources = data.data || [];
+          }
+        } else if (event === 'end') {
+          resolve({ message, rawSources });
+        } else if (event === 'error') {
+          reject(new Error(data?.data || 'search failed'));
+        }
+      });
+
+      agent.searchAsync(session, {
+        chatHistory: input.history || [],
+        config: {
+          llm,
+          embedding,
+          sources,
+          mode,
+          fileIds: [],
+          systemInstructions: input.systemInstructions || '',
+          ragActor: input.ragActor,
+          ragCollection: input.ragCollection,
+        },
+        followUp: input.query,
+        chatId: crypto.randomUUID(),
+        messageId: crypto.randomUUID(),
+      });
+    },
+  );
+
+  let savedDocumentId: string | undefined;
+  if (input.saveToCollection && input.ragActor && result.message.trim()) {
+    const saved = await ingestReport(
+      {
+        collectionId: input.saveToCollection,
+        title: input.query.slice(0, 140),
+        query: input.query,
+        markdown: result.message,
+        citations: result.rawSources
+          .filter((s) => s?.metadata?.url)
+          .map((s) => ({
+            title: String(s.metadata.title || s.metadata.url),
+            url: String(s.metadata.url),
+          })),
+      },
+      input.ragActor,
+    );
+    savedDocumentId = saved.document.id;
+  }
+
+  const formattedSources = formatSearchSources(result.rawSources, format);
+  if (format === 'metadata-only') {
+    return {
+      sources: formattedSources,
+      ...(savedDocumentId ? { savedDocumentId } : {}),
+    };
+  }
+
+  return {
+    message: result.message,
+    sources: formattedSources,
+    ...(savedDocumentId ? { savedDocumentId } : {}),
+  };
+}

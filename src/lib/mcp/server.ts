@@ -1,0 +1,408 @@
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { z } from 'zod';
+import type { ApiKeyScope, PublicApiKey } from '@/lib/auth/apiKeys';
+import { hasScopes } from '@/lib/auth/apiKeys';
+import type { RagActor } from '@/lib/rag/types';
+import {
+  deleteAccessibleDocument,
+  getAccessibleDocument,
+  ingestUrl,
+  listAccessibleCollections,
+  searchRag,
+  upsertNote,
+} from '@/lib/rag/service';
+import Scraper from '@/lib/scraper';
+import { executeSearch } from '@/lib/search/executeSearch';
+import { getModelRolesConfig, ROLE_DEFINITIONS } from '@/lib/models/roles';
+import ModelRegistry from '@/lib/models/registry';
+
+export const MCP_TOOL_SCOPES: Record<string, ApiKeyScope[]> = {
+  vane_search: ['search'],
+  vane_scrape: ['scrape'],
+  vane_rag_search: ['rag:read'],
+  vane_rag_store: ['rag:write'],
+  vane_rag_ingest_url: ['rag:write', 'scrape'],
+  vane_rag_list_collections: ['rag:read'],
+  vane_rag_get_document: ['rag:read'],
+  vane_rag_delete_document: ['rag:write'],
+  vane_list_models: ['search'],
+};
+
+function okJson(data: unknown) {
+  return {
+    content: [{ type: 'text' as const, text: JSON.stringify(data) }],
+  };
+}
+
+function errText(message: string) {
+  return {
+    isError: true,
+    content: [{ type: 'text' as const, text: message }],
+  };
+}
+
+export function createVaneMcpServer(ctx: {
+  apiKey: PublicApiKey;
+  actor: RagActor;
+}): McpServer {
+  const server = new McpServer({
+    name: 'vane',
+    version: process.env.NEXT_PUBLIC_VERSION || '1.0.0',
+  });
+
+  const checkScope = (required: ApiKeyScope[]) => {
+    const check = hasScopes(ctx.apiKey.scopes, required);
+    return check.ok ? null : `forbidden: missing scope "${check.missing}"`;
+  };
+
+  server.registerTool(
+    'vane_search',
+    {
+      description: 'AI web/KB search returning answer and sources.',
+      inputSchema: {
+        query: z.string().min(1).describe('Search query'),
+        sources: z
+          .array(z.enum(['web', 'academic', 'discussions', 'research_kb']))
+          .optional()
+          .default(['web'])
+          .describe('Sources; default ["web"]'),
+        mode: z
+          .enum(['speed', 'balanced', 'quality'])
+          .optional()
+          .default('balanced')
+          .describe('Latency/depth tier; default "balanced"'),
+        responseFormat: z
+          .enum(['full', 'metadata-only', 'summary-only'])
+          .optional()
+          .default('summary-only')
+          .describe('Output verbosity; default "summary-only"'),
+        collection: z
+          .string()
+          .optional()
+          .describe('Collection slug/ID filter for research_kb'),
+        saveToCollection: z
+          .string()
+          .optional()
+          .describe('Collection slug/ID to save report'),
+      },
+    },
+    async (args) => {
+      const needed: ApiKeyScope[] = args.saveToCollection
+        ? ['search', 'rag:write']
+        : ['search'];
+      const scopeErr = checkScope(needed);
+      if (scopeErr) return errText(scopeErr);
+
+      try {
+        const res = await executeSearch({
+          query: args.query,
+          sources: args.sources,
+          mode: args.mode,
+          responseFormat: args.responseFormat,
+          ragActor: ctx.actor,
+          ragCollection: args.collection,
+          saveToCollection: args.saveToCollection,
+        });
+        return okJson(res);
+      } catch (err: any) {
+        return errText(err?.message || 'search failed');
+      }
+    },
+  );
+
+  server.registerTool(
+    'vane_scrape',
+    {
+      description: 'Extract clean Markdown/PDF text from 1-3 URLs.',
+      inputSchema: {
+        urls: z
+          .array(z.string().url())
+          .min(1)
+          .max(3)
+          .describe('1-3 http(s) URLs'),
+        markdownMode: z
+          .enum(['fit', 'raw'])
+          .optional()
+          .default('fit')
+          .describe('"fit" pruned or "raw" full; default "fit"'),
+        bypassCache: z
+          .boolean()
+          .optional()
+          .default(false)
+          .describe('Skip cache; default false'),
+      },
+    },
+    async (args) => {
+      const scopeErr = checkScope(['scrape']);
+      if (scopeErr) return errText(scopeErr);
+
+      const results = await Promise.all(
+        args.urls.map(async (url) => {
+          const r = await Scraper.scrapeRich(url, {
+            markdownMode: args.markdownMode,
+            bypassCache: args.bypassCache,
+          });
+          return {
+            url,
+            title: r.title,
+            backend: r.backend,
+            cached: Boolean(r.cached),
+            markdown: r.markdown,
+            error:
+              r.backend === 'error' || r.backend === 'blocked'
+                ? r.metadata.fallbackReason || r.markdown
+                : undefined,
+          };
+        }),
+      );
+      return okJson({ results });
+    },
+  );
+
+  server.registerTool(
+    'vane_rag_search',
+    {
+      description: 'Hybrid vector+lexical+reranked search over Research KB.',
+      inputSchema: {
+        query: z.string().min(1).describe('Search query'),
+        collection: z.string().optional().describe('Collection slug or ID'),
+        tags: z.array(z.string()).optional().describe('Required tags (AND)'),
+        topK: z
+          .number()
+          .int()
+          .min(1)
+          .max(30)
+          .optional()
+          .default(8)
+          .describe('Max hits (1-30); default 8'),
+      },
+    },
+    async (args) => {
+      const scopeErr = checkScope(['rag:read']);
+      if (scopeErr) return errText(scopeErr);
+
+      try {
+        const res = await searchRag(
+          {
+            query: args.query,
+            collectionSlug: args.collection,
+            tags: args.tags,
+            topK: args.topK,
+          },
+          ctx.actor,
+        );
+        return okJson(res);
+      } catch (err: any) {
+        return errText(err?.message || 'rag search failed');
+      }
+    },
+  );
+
+  server.registerTool(
+    'vane_rag_store',
+    {
+      description: 'Upsert Markdown document into Research KB.',
+      inputSchema: {
+        title: z.string().min(1).describe('Document title'),
+        markdown: z.string().min(1).describe('Markdown content'),
+        collection: z
+          .string()
+          .optional()
+          .describe('Collection slug/ID; default "general"'),
+        id: z.string().optional().describe('Existing document ID to update'),
+        sourceUrl: z.string().url().optional().describe('Origin URL'),
+        tags: z.array(z.string()).optional().describe('Tags'),
+      },
+    },
+    async (args) => {
+      const scopeErr = checkScope(['rag:write']);
+      if (scopeErr) return errText(scopeErr);
+
+      try {
+        const res = await upsertNote(
+          {
+            id: args.id,
+            collectionId: args.collection,
+            title: args.title,
+            markdown: args.markdown,
+            sourceUrl: args.sourceUrl,
+            tags: args.tags,
+          },
+          ctx.actor,
+        );
+        return okJson({
+          id: res.document.id,
+          collectionId: res.document.collectionId,
+          title: res.document.title,
+          chunkCount: res.document.chunkCount,
+          deduplicated: res.deduplicated,
+          updatedAt: res.document.updatedAt,
+        });
+      } catch (err: any) {
+        return errText(err?.message || 'store failed');
+      }
+    },
+  );
+
+  server.registerTool(
+    'vane_rag_ingest_url',
+    {
+      description:
+        'Crawl and index URL into Research KB with optional auto-refresh.',
+      inputSchema: {
+        url: z.string().url().describe('http(s) URL to crawl'),
+        collection: z
+          .string()
+          .optional()
+          .describe('Collection slug/ID; default "general"'),
+        title: z.string().optional().describe('Title override'),
+        tags: z.array(z.string()).optional().describe('Tags'),
+        refreshIntervalHours: z
+          .number()
+          .int()
+          .min(1)
+          .max(8760)
+          .optional()
+          .describe('Auto-recrawl interval in hours'),
+      },
+    },
+    async (args) => {
+      const scopeErr = checkScope(['rag:write', 'scrape']);
+      if (scopeErr) return errText(scopeErr);
+
+      try {
+        const res = await ingestUrl(
+          {
+            url: args.url,
+            collectionId: args.collection,
+            title: args.title,
+            tags: args.tags,
+            refreshIntervalHours: args.refreshIntervalHours ?? null,
+          },
+          ctx.actor,
+        );
+        return okJson({
+          id: res.document.id,
+          collectionId: res.document.collectionId,
+          title: res.document.title,
+          sourceUrl: res.document.sourceUrl,
+          chunkCount: res.document.chunkCount,
+          unchanged: res.unchanged,
+          deduplicated: res.deduplicated,
+          nextCrawlAt: res.document.nextCrawlAt,
+        });
+      } catch (err: any) {
+        return errText(err?.message || 'ingest failed');
+      }
+    },
+  );
+
+  server.registerTool(
+    'vane_rag_list_collections',
+    {
+      description: 'List accessible Research KB collections.',
+      inputSchema: {},
+    },
+    async () => {
+      const scopeErr = checkScope(['rag:read']);
+      if (scopeErr) return errText(scopeErr);
+
+      const cols = await listAccessibleCollections(ctx.actor);
+      return okJson({
+        collections: cols.map((c) => ({
+          id: c.id,
+          slug: c.slug,
+          name: c.name,
+          visibility: c.visibility,
+          documentCount: c.documentCount ?? 0,
+        })),
+      });
+    },
+  );
+
+  server.registerTool(
+    'vane_rag_get_document',
+    {
+      description: 'Fetch full Research KB document by ID.',
+      inputSchema: {
+        id: z.string().min(1).describe('Document ID'),
+      },
+    },
+    async (args) => {
+      const scopeErr = checkScope(['rag:read']);
+      if (scopeErr) return errText(scopeErr);
+
+      const res = await getAccessibleDocument(args.id, ctx.actor);
+      if (!res) return errText('not found');
+      return okJson({
+        id: res.document.id,
+        collectionSlug: res.collection.slug,
+        kind: res.document.kind,
+        title: res.document.title,
+        sourceUrl: res.document.sourceUrl,
+        tags: res.document.tags,
+        citations: res.document.citations,
+        markdown: res.document.markdown,
+        updatedAt: res.document.updatedAt,
+      });
+    },
+  );
+
+  server.registerTool(
+    'vane_rag_delete_document',
+    {
+      description: 'Delete Research KB document by ID.',
+      inputSchema: {
+        id: z.string().min(1).describe('Document ID'),
+      },
+    },
+    async (args) => {
+      const scopeErr = checkScope(['rag:write']);
+      if (scopeErr) return errText(scopeErr);
+
+      try {
+        await deleteAccessibleDocument(args.id, ctx.actor);
+        return okJson({ ok: true, id: args.id });
+      } catch (err: any) {
+        return errText(err?.message || 'delete failed');
+      }
+    },
+  );
+
+  server.registerTool(
+    'vane_list_models',
+    {
+      description: 'List active model roles and configured providers.',
+      inputSchema: {},
+    },
+    async () => {
+      const scopeErr = checkScope(['search']);
+      if (scopeErr) return errText(scopeErr);
+
+      const rolesCfg = getModelRolesConfig();
+      const roles = ROLE_DEFINITIONS.map((def) => ({
+        role: def.key,
+        enabled: rolesCfg[def.key]?.enabled ?? false,
+        targets: (rolesCfg[def.key]?.targets || []).map((t) => t.modelKey),
+      }));
+
+      let providers: { id: string; name: string; chatCount: number; embeddingCount: number }[] = [];
+      try {
+        const registry = new ModelRegistry();
+        const active = await registry.getActiveProviders();
+        providers = active.map((p) => ({
+          id: p.id,
+          name: p.name,
+          chatCount: p.chatModels?.length ?? 0,
+          embeddingCount: p.embeddingModels?.length ?? 0,
+        }));
+      } catch {
+        // fail-open
+      }
+
+      return okJson({ roles, providers });
+    },
+  );
+
+  return server;
+}

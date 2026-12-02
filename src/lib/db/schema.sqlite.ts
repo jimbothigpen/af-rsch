@@ -170,3 +170,20 @@ export const researchChunks = sqliteTable('research_chunks', {
   embedding: text('embedding', { mode: 'json' }).$type<number[]>().notNull(),
   createdAt: text('createdAt').notNull(),
 });
+
+export const apiKeys = sqliteTable('api_keys', {
+  id: text('id').primaryKey(),
+  userId: text('userId'),
+  name: text('name').notNull(),
+  keyPrefix: text('keyPrefix').notNull(),
+  keyHash: text('keyHash').notNull(),
+  scopes: text('scopes', { mode: 'json' })
+    .$type<string[]>()
+    .notNull()
+    .default(sql`'[]'`),
+  rateLimitRpm: integer('rateLimitRpm').notNull().default(60),
+  expiresAt: text('expiresAt'),
+  lastUsedAt: text('lastUsedAt'),
+  revokedAt: text('revokedAt'),
+  createdAt: text('createdAt').notNull(),
+});

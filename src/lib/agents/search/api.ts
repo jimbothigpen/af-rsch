@@ -11,7 +11,8 @@ import {
 
 class APISearchAgent {
   async searchAsync(session: SessionManager, input: SearchAgentInput) {
-    const classifierLlm = resolveRoleLLM('classifier', input.config.llm);
+    try {
+      const classifierLlm = resolveRoleLLM('classifier', input.config.llm);
     const utilityLlm = resolveRoleLLM('utility', input.config.llm);
     const researcherLlm = resolveRoleLLM(
       input.config.mode === 'quality' ? 'writerQuality' : 'researcher',
@@ -113,7 +114,13 @@ class APISearchAgent {
       });
     }
 
-    session.emit('end', {});
+      session.emit('end', {});
+    } catch (err: any) {
+      console.error('APISearchAgent error:', err);
+      session.emit('error', {
+        data: err?.message || 'Search failed',
+      });
+    }
   }
 }
 

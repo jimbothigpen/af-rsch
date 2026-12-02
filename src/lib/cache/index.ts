@@ -149,9 +149,11 @@ export interface RateLimitResult {
   degraded?: boolean;
 }
 
+const memoryRateWindows = new Map<string, number[]>();
+
 /**
- * Sliding-window rate limiter backed by Redis ZSET.
- * Fails open if Redis is disabled or transiently unreachable.
+ * Sliding-window rate limiter backed by Redis ZSET (or in-memory sliding window
+ * when Redis is not configured). Fails open if Redis is transiently unreachable.
  */
 export async function checkRateLimit(
   bucketKey: string,
@@ -164,7 +166,28 @@ export async function checkRateLimit(
   const client = getRedisClient();
 
   if (!client) {
-    return { allowed: true, remaining: limit, resetAtMs, degraded: false };
+    const windowStart = now - windowMs;
+    const prev = (memoryRateWindows.get(bucketKey) || []).filter(
+      (ts) => ts > windowStart,
+    );
+    if (prev.length >= limit) {
+      memoryRateWindows.set(bucketKey, prev);
+      const oldest = prev[0] ?? now;
+      return {
+        allowed: false,
+        remaining: 0,
+        resetAtMs: oldest + windowMs,
+        degraded: false,
+      };
+    }
+    prev.push(now);
+    memoryRateWindows.set(bucketKey, prev);
+    return {
+      allowed: true,
+      remaining: Math.max(0, limit - prev.length),
+      resetAtMs,
+      degraded: false,
+    };
   }
 
   const key = prefixed(`ratelimit:${bucketKey}`);

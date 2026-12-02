@@ -404,6 +404,19 @@ function runSqliteMigrations() {
       embedding TEXT NOT NULL,
       createdAt TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS api_keys (
+      id TEXT PRIMARY KEY,
+      userId TEXT,
+      name TEXT NOT NULL,
+      keyPrefix TEXT NOT NULL,
+      keyHash TEXT NOT NULL UNIQUE,
+      scopes TEXT NOT NULL DEFAULT '[]',
+      rateLimitRpm INTEGER NOT NULL DEFAULT 60,
+      expiresAt TEXT,
+      lastUsedAt TEXT,
+      revokedAt TEXT,
+      createdAt TEXT NOT NULL
+    );
   `);
 
   const chatCols = db.prepare('PRAGMA table_info(chats)').all() as {
@@ -429,6 +442,8 @@ function runSqliteMigrations() {
     CREATE INDEX IF NOT EXISTS idx_research_documents_next_crawl ON research_documents(nextCrawlAt);
     CREATE INDEX IF NOT EXISTS idx_research_chunks_doc ON research_chunks(documentId);
     CREATE INDEX IF NOT EXISTS idx_research_chunks_collection ON research_chunks(collectionId);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_api_keys_hash ON api_keys(keyHash);
+    CREATE INDEX IF NOT EXISTS idx_api_keys_user ON api_keys(userId);
   `);
 }
 
@@ -579,6 +594,20 @@ async function runPostgresMigrations() {
         created_at TEXT NOT NULL
       );
 
+      CREATE TABLE IF NOT EXISTS api_keys (
+        id TEXT PRIMARY KEY,
+        user_id TEXT,
+        name TEXT NOT NULL,
+        key_prefix TEXT NOT NULL,
+        key_hash TEXT NOT NULL UNIQUE,
+        scopes JSONB NOT NULL DEFAULT '[]'::jsonb,
+        rate_limit_rpm INTEGER NOT NULL DEFAULT 60,
+        expires_at TEXT,
+        last_used_at TEXT,
+        revoked_at TEXT,
+        created_at TEXT NOT NULL
+      );
+
       CREATE INDEX IF NOT EXISTS idx_chats_user_id ON chats(user_id);
       CREATE INDEX IF NOT EXISTS idx_chats_created_at ON chats(created_at DESC);
       CREATE INDEX IF NOT EXISTS idx_messages_chat_id ON messages(chat_id);
@@ -594,6 +623,7 @@ async function runPostgresMigrations() {
       CREATE INDEX IF NOT EXISTS idx_research_chunks_doc ON research_chunks(document_id);
       CREATE INDEX IF NOT EXISTS idx_research_chunks_collection ON research_chunks(collection_id);
       CREATE INDEX IF NOT EXISTS idx_research_chunks_tsv ON research_chunks USING GIN (tsv);
+      CREATE INDEX IF NOT EXISTS idx_api_keys_user ON api_keys(user_id);
     `);
 
     // Add pg_trgm GIN index for fuzzy/substring lexical RAG search

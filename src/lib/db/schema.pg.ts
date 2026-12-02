@@ -168,3 +168,20 @@ export const researchChunksPg = pgTable('research_chunks', {
   embeddingJson: jsonb('embedding_json').$type<number[]>().notNull(),
   createdAt: text('created_at').notNull(),
 });
+
+export const apiKeysPg = pgTable('api_keys', {
+  id: text('id').primaryKey(),
+  userId: text('user_id'),
+  name: text('name').notNull(),
+  keyPrefix: text('key_prefix').notNull(),
+  keyHash: text('key_hash').notNull(),
+  scopes: jsonb('scopes')
+    .$type<string[]>()
+    .notNull()
+    .default(sql`'[]'::jsonb`),
+  rateLimitRpm: integer('rate_limit_rpm').notNull().default(60),
+  expiresAt: text('expires_at'),
+  lastUsedAt: text('last_used_at'),
+  revokedAt: text('revoked_at'),
+  createdAt: text('created_at').notNull(),
+});
