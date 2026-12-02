@@ -25,8 +25,10 @@ const ReadAloud = ({ text }: { text: string }) => {
     abortRef.current?.abort();
     abortRef.current = null;
     if (audioRef.current) {
+      audioRef.current.onended = null;
+      audioRef.current.onerror = null;
       audioRef.current.pause();
-      audioRef.current.src = '';
+      audioRef.current.removeAttribute('src');
       audioRef.current = null;
     }
     if (objectUrlRef.current) {

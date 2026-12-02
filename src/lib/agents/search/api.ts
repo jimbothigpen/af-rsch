@@ -93,6 +93,7 @@ class APISearchAgent {
       finalContextWithWidgets,
       input.config.systemInstructions,
       input.config.mode,
+      classification.classification.skipSearch,
     );
 
     const answerStream = writerLlm.streamText({
