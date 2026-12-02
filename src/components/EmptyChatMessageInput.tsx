@@ -4,6 +4,8 @@ import TextareaAutosize from 'react-textarea-autosize';
 import Sources from './MessageInputActions/Sources';
 import Optimization from './MessageInputActions/Optimization';
 import Attach from './MessageInputActions/Attach';
+import PiiToggle from './MessageInputActions/PiiToggle';
+import ThinkingLevel from './MessageInputActions/ThinkingLevel';
 import { useChat } from '@/lib/hooks/useChat';
 import ModelSelector from './MessageInputActions/ChatModelSelector';
 
@@ -68,6 +70,8 @@ const EmptyChatMessageInput = () => {
           <Optimization />
           <div className="flex flex-row items-center space-x-2">
             <div className="flex flex-row items-center space-x-1">
+              <ThinkingLevel />
+              <PiiToggle />
               <Sources />
               <ModelSelector />
               <Attach />

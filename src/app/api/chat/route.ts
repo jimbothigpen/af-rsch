@@ -45,6 +45,12 @@ const bodySchema = z.object({
   chatModel: chatModelSchema,
   embeddingModel: embeddingModelSchema,
   systemInstructions: z.string().nullable().optional().default(''),
+  piiScrub: z.boolean().optional().default(false),
+  thinkingLevel: z
+    .enum(['off', 'low', 'medium', 'high'])
+    .optional()
+    .default('medium'),
+  enableStockWidget: z.boolean().optional().default(false),
 });
 
 type Body = z.infer<typeof bodySchema>;
@@ -236,6 +242,9 @@ export const POST = async (req: Request) => {
         fileIds: body.files,
         systemInstructions: body.systemInstructions || 'None',
         ragActor: actorFromAuth(auth),
+        piiScrub: body.piiScrub,
+        thinkingLevel: body.thinkingLevel,
+        enableStockWidget: body.enableStockWidget,
       },
     });
 

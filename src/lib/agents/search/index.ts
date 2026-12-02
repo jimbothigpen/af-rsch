@@ -21,6 +21,8 @@ class SearchAgent {
     const trace = new PipelineTraceCollector({
       mode: input.config.mode,
       sources: input.config.sources,
+      piiScrub: Boolean(input.config.piiScrub),
+      thinkingLevel: input.config.thinkingLevel,
     });
 
     await runWithPipelineTrace(trace, async () => {
@@ -52,6 +54,10 @@ class SearchAgent {
             llm: classifierLlm,
           }),
       );
+
+      if (input.config.enableStockWidget === false) {
+        classification.classification.showStockWidget = false;
+      }
 
       const widgetPromise = trace
         .runStage('widgets', { model: 'utility' }, () =>

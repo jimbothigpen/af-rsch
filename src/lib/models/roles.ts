@@ -380,7 +380,15 @@ export function resolveRoleLLM(
         if (target.providerId && registry) {
           return registry.loadChatModel(target.providerId, target.modelKey);
         }
-        const endpoint = resolveGatewayEndpoint(target);
+        const defaultRoleTimeout =
+          role === 'classifier' || role === 'utility'
+            ? 25_000
+            : role === 'extractor'
+              ? 35_000
+              : role === 'researcher'
+                ? 60_000
+                : 90_000;
+        const endpoint = resolveGatewayEndpoint(target, defaultRoleTimeout);
         if (!endpoint) {
           throw new Error(`No gateway endpoint configured for role "${role}" target "${target.modelKey}"`);
         }
@@ -388,6 +396,8 @@ export function resolveRoleLLM(
           apiKey: endpoint.apiKey,
           model: endpoint.modelKey,
           baseURL: endpoint.baseURL,
+          timeoutMs: endpoint.timeoutMs,
+          maxRetries: 0,
           defaultHeaders: parseCustomHeaders(
             getConfiguredModelProviders().find((p) => p.type === 'openai')
               ?.config?.customHeaders,

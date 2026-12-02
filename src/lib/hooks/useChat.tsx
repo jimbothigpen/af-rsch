@@ -28,6 +28,8 @@ export type Section = {
   suggestions?: string[];
 };
 
+export type ThinkingLevelValue = 'off' | 'low' | 'medium' | 'high';
+
 type ChatContext = {
   messages: Message[];
   sections: Section[];
@@ -37,6 +39,8 @@ type ChatContext = {
   sources: string[];
   chatId: string | undefined;
   optimizationMode: string;
+  piiScrub: boolean;
+  thinkingLevel: ThinkingLevelValue;
   isMessagesLoaded: boolean;
   loading: boolean;
   notFound: boolean;
@@ -48,6 +52,8 @@ type ChatContext = {
   researchEnded: boolean;
   setResearchEnded: (ended: boolean) => void;
   setOptimizationMode: (mode: string) => void;
+  setPiiScrub: (enabled: boolean) => void;
+  setThinkingLevel: (level: ThinkingLevelValue) => void;
   setSources: (sources: string[]) => void;
   setFiles: (files: File[]) => void;
   setFileIds: (fileIds: string[]) => void;
@@ -253,6 +259,8 @@ export const chatContext = createContext<ChatContext>({
   sections: [],
   notFound: false,
   optimizationMode: '',
+  piiScrub: false,
+  thinkingLevel: 'medium',
   chatModelProvider: { key: '', providerId: '' },
   embeddingModelProvider: { key: '', providerId: '' },
   researchEnded: false,
@@ -262,6 +270,8 @@ export const chatContext = createContext<ChatContext>({
   setFiles: () => {},
   setSources: () => {},
   setOptimizationMode: () => {},
+  setPiiScrub: () => {},
+  setThinkingLevel: () => {},
   setChatModelProvider: () => {},
   setEmbeddingModelProvider: () => {},
   setResearchEnded: () => {},
@@ -289,6 +299,41 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
 
   const [sources, setSources] = useState<string[]>(['web']);
   const [optimizationMode, setOptimizationMode] = useState('speed');
+  const [piiScrub, setPiiScrubState] = useState<boolean>(false);
+  const [thinkingLevel, setThinkingLevelState] =
+    useState<ThinkingLevelValue>('medium');
+
+  useEffect(() => {
+    try {
+      const savedPii = localStorage.getItem('piiScrub');
+      if (savedPii === 'true') setPiiScrubState(true);
+      const savedThinking = localStorage.getItem('thinkingLevel');
+      if (
+        savedThinking === 'off' ||
+        savedThinking === 'low' ||
+        savedThinking === 'medium' ||
+        savedThinking === 'high'
+      ) {
+        setThinkingLevelState(savedThinking);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const setPiiScrub = (enabled: boolean) => {
+    setPiiScrubState(enabled);
+    try {
+      localStorage.setItem('piiScrub', String(enabled));
+    } catch {}
+  };
+
+  const setThinkingLevel = (level: ThinkingLevelValue) => {
+    setThinkingLevelState(level);
+    try {
+      localStorage.setItem('thinkingLevel', level);
+    } catch {}
+  };
 
   const [isMessagesLoaded, setIsMessagesLoaded] = useState(false);
 
@@ -793,6 +838,9 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
           providerId: embeddingModelProvider.providerId,
         },
         systemInstructions: localStorage.getItem('systemInstructions'),
+        piiScrub,
+        thinkingLevel,
+        enableStockWidget: localStorage.getItem('showStockWidget') === 'true',
       }),
     });
 
@@ -842,10 +890,14 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
         messageAppeared,
         notFound,
         optimizationMode,
+        piiScrub,
+        thinkingLevel,
         setFileIds,
         setFiles,
         setSources,
         setOptimizationMode,
+        setPiiScrub,
+        setThinkingLevel,
         rewrite,
         sendMessage,
         setChatModelProvider,

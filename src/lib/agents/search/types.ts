@@ -21,6 +21,9 @@ export type SearchAgentConfig = {
   systemInstructions: string;
   ragActor?: RagActor;
   ragCollection?: string;
+  piiScrub?: boolean;
+  thinkingLevel?: 'off' | 'low' | 'medium' | 'high';
+  enableStockWidget?: boolean;
 };
 
 export type SearchAgentInput = {

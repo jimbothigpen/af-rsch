@@ -1,4 +1,5 @@
 import { getSearxngURL } from './config/serverRegistry';
+import { getEnvBool } from './config/env';
 import { scrubPii } from './models/piiGuard';
 import { getActivePipelineTrace } from './telemetry/traceCollector';
 
@@ -31,13 +32,20 @@ export const searchSearxng = async (
   let piiRedacted = false;
   let piiEntityTypes: string[] = [];
 
-  if (!opts?.skipPiiScrub) {
+  const activeTrace = getActivePipelineTrace();
+  const shouldScrubPii =
+    !opts?.skipPiiScrub &&
+    (activeTrace
+      ? activeTrace.piiScrubEnabled
+      : getEnvBool('PII_GUARD_DEFAULT_ON', false));
+
+  if (shouldScrubPii) {
     const scrub = await scrubPii(query);
     effectiveQuery = scrub.text;
     piiRedacted = scrub.redacted;
     piiEntityTypes = scrub.entityTypes;
     if (scrub.redacted) {
-      getActivePipelineTrace()?.recordPiiRedaction(scrub.entityTypes);
+      activeTrace?.recordPiiRedaction(scrub.entityTypes);
     }
   }
 

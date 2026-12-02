@@ -5,6 +5,8 @@ import { exportSpansFailOpen, newSpanId, newTraceId, SpanRecord } from './otel';
 export class PipelineTraceCollector {
   readonly traceId: string;
   readonly rootSpanId: string;
+  readonly piiScrubEnabled: boolean;
+  readonly thinkingLevel?: 'off' | 'low' | 'medium' | 'high';
   private readonly startedAtMs: number;
   private readonly startNs: string;
   private readonly stages: PipelineTraceStage[] = [];
@@ -18,10 +20,14 @@ export class PipelineTraceCollector {
     private readonly meta: {
       mode: string;
       sources: string[];
+      piiScrub?: boolean;
+      thinkingLevel?: 'off' | 'low' | 'medium' | 'high';
     },
   ) {
     this.traceId = newTraceId();
     this.rootSpanId = newSpanId();
+    this.piiScrubEnabled = Boolean(meta.piiScrub);
+    this.thinkingLevel = meta.thinkingLevel;
     this.startedAtMs = Date.now();
     this.startNs = (BigInt(this.startedAtMs) * BigInt(1_000_000)).toString();
   }

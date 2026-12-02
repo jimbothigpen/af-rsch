@@ -104,6 +104,16 @@ class ConfigManager {
         default: true,
         scope: 'client',
       },
+      {
+        name: 'Enable stock ticker widget in answers',
+        key: 'showStockWidget',
+        type: 'switch',
+        required: false,
+        description:
+          'Fetch live Yahoo Finance stock quotes when the classifier detects a stock query.',
+        default: false,
+        scope: 'client',
+      },
     ],
     personalization: [
       {

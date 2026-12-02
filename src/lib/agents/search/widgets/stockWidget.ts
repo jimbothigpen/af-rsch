@@ -419,14 +419,12 @@ const stockWidget: Widget = {
         data: stockData,
       };
     } catch (error: any) {
-      return {
-        type: 'stock',
-        llmContext: 'Failed to fetch stock data.',
-        data: {
-          error: `Error fetching stock data: ${error.message || error}`,
-          ticker: params.name,
-        },
-      };
+      // Fail silently when query isn't a valid stock symbol (e.g., model names like inkling-2-mini)
+      console.warn(
+        `Stock widget skipped for "${params.name}":`,
+        error?.message || error,
+      );
+      return;
     }
   },
 };

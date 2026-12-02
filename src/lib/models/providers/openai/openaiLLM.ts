@@ -19,14 +19,47 @@ import {
 } from 'openai/resources/index.mjs';
 import { Message } from '@/lib/types';
 import { repairJson } from '@toolsycc/json-repair';
+import { getActivePipelineTrace } from '@/lib/telemetry/traceCollector';
+
+export type ThinkingLevel = 'off' | 'low' | 'medium' | 'high';
 
 type OpenAIConfig = {
   apiKey: string;
   model: string;
   baseURL?: string;
   defaultHeaders?: Record<string, string>;
+  timeoutMs?: number;
+  maxRetries?: number;
   options?: GenerateOptions;
 };
+
+function buildReasoningExtraParams(
+  level?: ThinkingLevel,
+): Record<string, any> {
+  if (!level) return {};
+  if (level === 'off') {
+    return {
+      reasoning_effort: 'none',
+      chat_template_kwargs: { enable_thinking: false },
+    };
+  }
+  return {
+    reasoning_effort: level,
+  };
+}
+
+function isUnsupportedParamError(err: any): boolean {
+  const status = err?.status ?? err?.statusCode;
+  if (status !== 400 && status !== 422) return false;
+  const msg = String(err?.message || '').toLowerCase();
+  return (
+    msg.includes('reasoning') ||
+    msg.includes('chat_template_kwargs') ||
+    msg.includes('unknown') ||
+    msg.includes('unsupported') ||
+    msg.includes('extra_forbidden')
+  );
+}
 
 const safeParseToolArgs = (raw: string | undefined): Record<string, any> => {
   if (!raw || raw.trim() === '') return {};
@@ -61,6 +94,8 @@ class OpenAILLM extends BaseLLM<OpenAIConfig> {
     this.openAIClient = new OpenAI({
       apiKey: this.config.apiKey,
       baseURL: this.config.baseURL || 'https://api.openai.com/v1',
+      timeout: this.config.timeoutMs ?? 60_000,
+      maxRetries: this.config.maxRetries ?? 1,
       ...(this.config.defaultHeaders && {
         defaultHeaders: this.config.defaultHeaders,
       }),
@@ -168,7 +203,8 @@ class OpenAILLM extends BaseLLM<OpenAIConfig> {
       });
     });
 
-    const stream = await this.openAIClient.chat.completions.create({
+    const thinkingLevel = getActivePipelineTrace()?.thinkingLevel;
+    const basePayload: Record<string, any> = {
       model: this.config.model,
       messages: this.convertToOpenAIMessages(input.messages),
       tools: openaiTools.length > 0 ? openaiTools : undefined,
@@ -184,48 +220,106 @@ class OpenAILLM extends BaseLLM<OpenAIConfig> {
       presence_penalty:
         input.options?.presencePenalty ?? this.config.options?.presencePenalty,
       stream: true,
-    });
+    };
+
+    const extraParams = buildReasoningExtraParams(thinkingLevel);
+    let stream: any;
+    try {
+      stream = await this.openAIClient.chat.completions.create({
+        ...basePayload,
+        ...extraParams,
+      } as any);
+    } catch (err) {
+      if (Object.keys(extraParams).length > 0 && isUnsupportedParamError(err)) {
+        stream = await this.openAIClient.chat.completions.create(
+          basePayload as any,
+        );
+      } else {
+        throw err;
+      }
+    }
 
     const recievedToolCalls: Record<
       number,
       { name: string; id: string; arguments: string }
     > = {};
+    const emitThinkingTags = openaiTools.length === 0;
+    let inThinking = false;
 
     for await (const chunk of stream) {
       if (chunk.choices && chunk.choices.length > 0) {
-        const toolCalls = chunk.choices[0].delta.tool_calls;
-        yield {
-          contentChunk: chunk.choices[0].delta.content || '',
-          toolCallChunk:
-            toolCalls?.map((tc) => {
-              const existingCall = recievedToolCalls[tc.index];
-              if (!existingCall) {
-                const call = {
-                  name: tc.function?.name || '',
-                  id: tc.id || '',
-                  arguments: tc.function?.arguments || '',
-                };
-                recievedToolCalls[tc.index] = call;
-                return {
-                  ...call,
-                  arguments: safeParseToolArgs(call.arguments),
-                };
-              } else {
-                if (tc.function?.name) existingCall.name ||= tc.function.name;
-                if (tc.id) existingCall.id ||= tc.id;
-                existingCall.arguments += tc.function?.arguments || '';
-                return {
-                  ...existingCall,
-                  arguments: safeParseToolArgs(existingCall.arguments),
-                };
-              }
-            }) || [],
-          done: chunk.choices[0].finish_reason !== null,
-          additionalInfo: {
-            finishReason: chunk.choices[0].finish_reason,
-          },
-        };
+        const delta = chunk.choices[0].delta as any;
+        const toolCalls = delta.tool_calls;
+        const reasoningDelta: string =
+          delta.reasoning_content || delta.reasoning || '';
+        const textDelta: string = delta.content || '';
+
+        let contentChunk = '';
+        if (emitThinkingTags && reasoningDelta) {
+          if (!inThinking) {
+            contentChunk += '<think>';
+            inThinking = true;
+          }
+          contentChunk += reasoningDelta;
+        }
+        if (textDelta) {
+          if (inThinking) {
+            contentChunk += '</think>';
+            inThinking = false;
+          }
+          contentChunk += textDelta;
+        }
+
+        const mappedToolCalls =
+          toolCalls?.map((tc: any) => {
+            const existingCall = recievedToolCalls[tc.index];
+            if (!existingCall) {
+              const call = {
+                name: tc.function?.name || '',
+                id: tc.id || '',
+                arguments: tc.function?.arguments || '',
+              };
+              recievedToolCalls[tc.index] = call;
+              return {
+                ...call,
+                arguments: safeParseToolArgs(call.arguments),
+              };
+            } else {
+              if (tc.function?.name) existingCall.name ||= tc.function.name;
+              if (tc.id) existingCall.id ||= tc.id;
+              existingCall.arguments += tc.function?.arguments || '';
+              return {
+                ...existingCall,
+                arguments: safeParseToolArgs(existingCall.arguments),
+              };
+            }
+          }) || [];
+
+        const isDone = chunk.choices[0].finish_reason !== null;
+        if (isDone && inThinking) {
+          contentChunk += '</think>';
+          inThinking = false;
+        }
+
+        if (contentChunk || mappedToolCalls.length > 0 || isDone) {
+          yield {
+            contentChunk,
+            toolCallChunk: mappedToolCalls,
+            done: isDone,
+            additionalInfo: {
+              finishReason: chunk.choices[0].finish_reason,
+            },
+          };
+        }
       }
+    }
+
+    if (inThinking) {
+      yield {
+        contentChunk: '</think>',
+        toolCallChunk: [],
+        done: true,
+      };
     }
   }
 
