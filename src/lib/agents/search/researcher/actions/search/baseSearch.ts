@@ -278,7 +278,7 @@ export const executeSearch = async (input: {
         ),
     });
 
-    const pickerLlm = resolveRoleLLM('classifier', input.llm);
+    const pickerLlm = resolveRoleLLM('utility', input.llm);
     const pickerResponse = await pickerLlm.generateObject<typeof pickerSchema>({
       schema: pickerSchema,
       messages: [

@@ -114,7 +114,7 @@ const AttachSmall = () => {
                           type="file"
                           onChange={handleChange}
                           ref={fileInputRef}
-                          accept=".pdf,.docx,.txt"
+                          accept=".pdf,.docx,.txt,.mp3,.wav,.m4a,.ogg,.webm"
                           multiple
                           hidden
                         />
@@ -175,7 +175,7 @@ const AttachSmall = () => {
         type="file"
         onChange={handleChange}
         ref={fileInputRef}
-        accept=".pdf,.docx,.txt"
+        accept=".pdf,.docx,.txt,.mp3,.wav,.m4a,.ogg,.webm"
         multiple
         hidden
       />

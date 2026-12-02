@@ -36,10 +36,7 @@ class SearchAgent {
 
       const classifierLlm = resolveRoleLLM('classifier', input.config.llm);
       const utilityLlm = resolveRoleLLM('utility', input.config.llm);
-      const researcherLlm = resolveRoleLLM(
-        input.config.mode === 'quality' ? 'writerQuality' : 'researcher',
-        input.config.llm,
-      );
+      const researcherLlm = resolveRoleLLM('researcher', input.config.llm);
       const writerRole = getWriterRoleForMode(input.config.mode);
       const writerLlm = resolveRoleLLM(writerRole, input.config.llm);
 
@@ -97,8 +94,7 @@ class SearchAgent {
         searchPromise = trace.runStage(
           'research',
           {
-            model:
-              input.config.mode === 'quality' ? 'writerQuality' : 'researcher',
+            model: 'researcher',
           },
           () =>
             researcher.research(session, {

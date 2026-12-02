@@ -36,6 +36,14 @@ class FallbackLLM extends BaseLLM<FallbackLLMConfig> {
     this.fallbackLlm = config.fallbackLlm;
   }
 
+  getBaseFallback(): BaseLLM<any> | undefined {
+    let cur = this.fallbackLlm;
+    while (cur instanceof FallbackLLM) {
+      cur = cur.fallbackLlm;
+    }
+    return cur;
+  }
+
   private getOrderedCandidates(): FallbackCandidate[] {
     const healthy = this.candidates.filter((c) => !isCircuitOpen(c.key));
     return healthy.length > 0 ? healthy : this.candidates;

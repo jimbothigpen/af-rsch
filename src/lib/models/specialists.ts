@@ -154,8 +154,22 @@ export async function transcribeAudio(
   return null;
 }
 
+function sanitizeSpeechText(raw: string): string {
+  return raw
+    .replace(/<think>[\s\S]*?<\/think>/gi, ' ')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/\[(\d+)\]/g, '')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/[*_`#>~]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 4096);
+}
+
 /**
  * Synthesizes speech via the `tts` role (`/audio/speech`).
+ * Automatically retries with `response_format: 'wav'` when an upstream TTS
+ * backend (e.g. Qwen3-TTS / llama.cpp) rejects `'mp3'` with HTTP 400/422.
  * Fails open (returns null) so callers fall back to browser Web Speech.
  */
 export async function synthesizeSpeech(
@@ -163,37 +177,59 @@ export async function synthesizeSpeech(
   voice = 'alloy',
 ): Promise<{ audio: Buffer; contentType: string; model: string } | null> {
   const slot = getModelRolesConfig().tts;
-  if (!slot.enabled || slot.targets.length === 0 || !text.trim()) {
+  const cleaned = sanitizeSpeechText(text);
+  if (!slot.enabled || slot.targets.length === 0 || !cleaned) {
     return null;
   }
 
   for (const target of orderedCandidates('tts', slot.targets)) {
     const cKey = circuitKey('tts', target);
-    const endpoint = resolveGatewayEndpoint(target, 30000);
+    const endpoint = resolveGatewayEndpoint(target, 60000);
     if (!endpoint) continue;
 
     try {
-      const res = await fetch(`${endpoint.baseURL}/audio/speech`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...endpoint.headers,
-        },
-        body: JSON.stringify({
-          model: endpoint.modelKey,
-          input: text.slice(0, 4096),
-          voice,
-          response_format: 'mp3',
-        }),
-        signal: AbortSignal.timeout(endpoint.timeoutMs),
-      });
+      const requestSpeech = (format: 'mp3' | 'wav') =>
+        fetch(`${endpoint.baseURL}/audio/speech`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...endpoint.headers,
+          },
+          body: JSON.stringify({
+            model: endpoint.modelKey,
+            input: cleaned,
+            voice,
+            response_format: format,
+          }),
+          signal: AbortSignal.timeout(endpoint.timeoutMs),
+        });
+
+      let format: 'mp3' | 'wav' = 'mp3';
+      let res = await requestSpeech(format);
+
+      if (!res.ok && (res.status === 400 || res.status === 422)) {
+        const errBody = await res.text().catch(() => '');
+        if (/wav|pcm|response_format|format/i.test(errBody)) {
+          format = 'wav';
+          res = await requestSpeech(format);
+        } else {
+          throw new Error(
+            `HTTP ${res.status}${errBody ? `: ${errBody.slice(0, 160)}` : ''}`,
+          );
+        }
+      }
 
       if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
+        const errBody = await res.text().catch(() => '');
+        throw new Error(
+          `HTTP ${res.status}${errBody ? `: ${errBody.slice(0, 160)}` : ''}`,
+        );
       }
 
       const arr = await res.arrayBuffer();
-      const contentType = res.headers.get('content-type') || 'audio/mpeg';
+      const contentType =
+        res.headers.get('content-type') ||
+        (format === 'wav' ? 'audio/wav' : 'audio/mpeg');
       recordTargetSuccess(cKey);
       return {
         audio: Buffer.from(arr),

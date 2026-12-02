@@ -203,7 +203,15 @@ class OpenAILLM extends BaseLLM<OpenAIConfig> {
       });
     });
 
-    const thinkingLevel = getActivePipelineTrace()?.thinkingLevel;
+    const requestedThinking = getActivePipelineTrace()?.thinkingLevel;
+    // Cap thinking effort during tool-calling Researcher loops so pre-search
+    // query planning stays fast; reserve full thinking budget for Writer synthesis.
+    const effectiveThinking: ThinkingLevel | undefined =
+      openaiTools.length > 0
+        ? requestedThinking === 'off'
+          ? 'off'
+          : 'low'
+        : requestedThinking;
     const basePayload: Record<string, any> = {
       model: this.config.model,
       messages: this.convertToOpenAIMessages(input.messages),
@@ -222,7 +230,7 @@ class OpenAILLM extends BaseLLM<OpenAIConfig> {
       stream: true,
     };
 
-    const extraParams = buildReasoningExtraParams(thinkingLevel);
+    const extraParams = buildReasoningExtraParams(effectiveThinking);
     let stream: any;
     try {
       stream = await this.openAIClient.chat.completions.create({
@@ -324,7 +332,7 @@ class OpenAILLM extends BaseLLM<OpenAIConfig> {
   }
 
   async generateObject<T>(input: GenerateObjectInput): Promise<T> {
-    const response = await this.openAIClient.chat.completions.parse({
+    const basePayload: Record<string, any> = {
       messages: this.convertToOpenAIMessages(input.messages),
       model: this.config.model,
       temperature:
@@ -339,7 +347,23 @@ class OpenAILLM extends BaseLLM<OpenAIConfig> {
       presence_penalty:
         input.options?.presencePenalty ?? this.config.options?.presencePenalty,
       response_format: zodResponseFormat(input.schema, 'object'),
-    });
+    };
+    const extraParams = buildReasoningExtraParams('off');
+    let response: any;
+    try {
+      response = await this.openAIClient.chat.completions.parse({
+        ...basePayload,
+        ...extraParams,
+      } as any);
+    } catch (err) {
+      if (Object.keys(extraParams).length > 0 && isUnsupportedParamError(err)) {
+        response = await this.openAIClient.chat.completions.parse(
+          basePayload as any,
+        );
+      } else {
+        throw err;
+      }
+    }
 
     if (response.choices && response.choices.length > 0) {
       try {

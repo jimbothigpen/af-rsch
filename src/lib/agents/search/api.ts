@@ -14,10 +14,7 @@ class APISearchAgent {
     try {
       const classifierLlm = resolveRoleLLM('classifier', input.config.llm);
     const utilityLlm = resolveRoleLLM('utility', input.config.llm);
-    const researcherLlm = resolveRoleLLM(
-      input.config.mode === 'quality' ? 'writerQuality' : 'researcher',
-      input.config.llm,
-    );
+    const researcherLlm = resolveRoleLLM('researcher', input.config.llm);
     const writerLlm = resolveRoleLLM(
       getWriterRoleForMode(input.config.mode),
       input.config.llm,

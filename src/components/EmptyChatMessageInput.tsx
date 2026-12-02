@@ -6,6 +6,7 @@ import Optimization from './MessageInputActions/Optimization';
 import Attach from './MessageInputActions/Attach';
 import PiiToggle from './MessageInputActions/PiiToggle';
 import ThinkingLevel from './MessageInputActions/ThinkingLevel';
+import VoiceInput from './MessageInputActions/VoiceInput';
 import { useChat } from '@/lib/hooks/useChat';
 import ModelSelector from './MessageInputActions/ChatModelSelector';
 
@@ -75,6 +76,14 @@ const EmptyChatMessageInput = () => {
               <Sources />
               <ModelSelector />
               <Attach />
+              <VoiceInput
+                onTranscript={(text) => {
+                  setMessage((prev) =>
+                    prev.trim() ? `${prev.trim()} ${text}` : text,
+                  );
+                  inputRef.current?.focus();
+                }}
+              />
             </div>
             <button
               disabled={message.trim().length === 0}

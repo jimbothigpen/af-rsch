@@ -6,8 +6,6 @@ import { cn } from '@/lib/utils';
 import {
   BookCopy,
   Disc3,
-  Volume2,
-  StopCircle,
   Layers3,
   Plus,
   CornerDownRight,
@@ -17,10 +15,10 @@ import Copy from './MessageActions/Copy';
 import Rewrite from './MessageActions/Rewrite';
 import SaveToResearchKB from './MessageActions/SaveToResearchKB';
 import PipelineTrace from './MessageActions/PipelineTrace';
+import ReadAloud from './MessageActions/ReadAloud';
 import MessageSources from './MessageSources';
 import SearchImages from './SearchImages';
 import SearchVideos from './SearchVideos';
-import { useSpeech } from 'react-text-to-speech';
 import ThinkBox from './ThinkBox';
 import { useChat, Section } from '@/lib/hooks/useChat';
 import Citation from './MessageRenderer/Citation';
@@ -73,8 +71,6 @@ const MessageBox = ({
   const sources = sourceBlocks.flatMap((block) => block.data);
 
   const hasContent = section.parsedTextBlocks.length > 0;
-
-  const { speechStatus, start, stop } = useSpeech({ text: speechMessage });
 
   const markdownOverrides: MarkdownToJSX.Options = {
     renderRule(next, node, renderChildren, state) {
@@ -208,22 +204,7 @@ const MessageBox = ({
                         section={section}
                       />
                       <Copy initialMessage={parsedMessage} section={section} />
-                      <button
-                        onClick={() => {
-                          if (speechStatus === 'started') {
-                            stop();
-                          } else {
-                            start();
-                          }
-                        }}
-                        className="p-2 text-black/70 dark:text-white/70 rounded-full hover:bg-light-secondary dark:hover:bg-dark-secondary transition duration-200 hover:text-black dark:hover:text-white"
-                      >
-                        {speechStatus === 'started' ? (
-                          <StopCircle size={16} />
-                        ) : (
-                          <Volume2 size={16} />
-                        )}
-                      </button>
+                      <ReadAloud text={speechMessage || parsedMessage} />
                     </div>
                   </div>
                 )}

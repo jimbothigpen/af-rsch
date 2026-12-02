@@ -407,10 +407,15 @@ export function resolveRoleLLM(
     });
   }
 
+  const baseFallback =
+    defaultLlm instanceof FallbackLLM
+      ? defaultLlm.getBaseFallback() || defaultLlm
+      : defaultLlm;
+
   return new FallbackLLM({
     role,
     candidates,
-    fallbackLlm: defaultLlm,
+    fallbackLlm: baseFallback,
   });
 }
 
