@@ -115,9 +115,38 @@ export type ResearchBlock = {
   };
 };
 
+export type PipelineTraceStage = {
+  name: string;
+  durationMs: number;
+  model?: string;
+  status: 'ok' | 'error';
+  detail?: string;
+};
+
+export type PipelineTraceData = {
+  traceId: string;
+  mode: string;
+  sources: string[];
+  totalDurationMs: number;
+  stages: PipelineTraceStage[];
+  piiRedacted: boolean;
+  piiEntityTypes: string[];
+  reranked: boolean;
+  scraperBackends: string[];
+  sourceCount: number;
+  outputTokensApprox: number;
+};
+
+export type TraceBlock = {
+  id: string;
+  type: 'trace';
+  data: PipelineTraceData;
+};
+
 export type Block =
   | TextBlock
   | SourceBlock
   | SuggestionBlock
   | WidgetBlock
-  | ResearchBlock;
+  | ResearchBlock
+  | TraceBlock;

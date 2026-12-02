@@ -9,6 +9,31 @@ import { ingestReport } from '@/lib/rag/service';
 
 export type SearchResponseFormat = 'full' | 'metadata-only' | 'summary-only';
 
+export function resolveVirtualModel(model: string): {
+  mode: 'speed' | 'balanced' | 'quality';
+  sources: SearchSources[];
+  ragCollection?: string;
+} {
+  const m = (model || 'vane-balanced').trim();
+  if (m === 'vane-speed') {
+    return { mode: 'speed', sources: ['web'] };
+  }
+  if (m === 'vane-quality') {
+    return { mode: 'quality', sources: ['web', 'academic'] };
+  }
+  if (m === 'vane-rag') {
+    return { mode: 'balanced', sources: ['research_kb'] };
+  }
+  if (m.startsWith('vane-rag:')) {
+    return {
+      mode: 'balanced',
+      sources: ['research_kb'],
+      ragCollection: m.slice('vane-rag:'.length).trim() || undefined,
+    };
+  }
+  return { mode: 'balanced', sources: ['web'] };
+}
+
 export type ExecuteSearchInput = {
   query: string;
   sources: SearchSources[];

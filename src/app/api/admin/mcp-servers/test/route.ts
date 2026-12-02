@@ -1,0 +1,34 @@
+import { NextResponse } from 'next/server';
+import { requireAdmin } from '@/lib/auth/session';
+import {
+  getMcpClientServerById,
+  testExternalMcpServer,
+} from '@/lib/mcp/client';
+import { isRedactedSecret } from '@/lib/config/secrets';
+
+export async function POST(req: Request) {
+  const auth = await requireAdmin(req);
+  if (!auth.ok) return auth.response;
+
+  try {
+    const body = await req.json();
+    let authHeader = typeof body?.authHeader === 'string' ? body.authHeader : '';
+    if (body?.id && isRedactedSecret(authHeader)) {
+      const existing = await getMcpClientServerById(body.id);
+      authHeader = existing?.authHeader || '';
+    }
+
+    const res = await testExternalMcpServer({
+      url: String(body?.url || ''),
+      authHeaderName: body?.authHeaderName || 'Authorization',
+      authHeader,
+      timeoutMs: Number(body?.timeoutMs) || 10000,
+    });
+    return NextResponse.json(res, { status: res.ok ? 200 : 502 });
+  } catch (err: any) {
+    return NextResponse.json(
+      { ok: false, error: err?.message || 'Test failed' },
+      { status: 500 },
+    );
+  }
+}

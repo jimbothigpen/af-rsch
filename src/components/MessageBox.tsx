@@ -16,6 +16,7 @@ import Markdown, { MarkdownToJSX, RuleType } from 'markdown-to-jsx';
 import Copy from './MessageActions/Copy';
 import Rewrite from './MessageActions/Rewrite';
 import SaveToResearchKB from './MessageActions/SaveToResearchKB';
+import PipelineTrace from './MessageActions/PipelineTrace';
 import MessageSources from './MessageSources';
 import SearchImages from './SearchImages';
 import SearchVideos from './SearchVideos';
@@ -226,6 +227,8 @@ const MessageBox = ({
                     </div>
                   </div>
                 )}
+
+                {!(loading && isLast) && <PipelineTrace section={section} />}
 
                 {isLast &&
                   section.suggestions &&

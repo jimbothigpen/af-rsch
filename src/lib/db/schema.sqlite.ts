@@ -187,3 +187,23 @@ export const apiKeys = sqliteTable('api_keys', {
   revokedAt: text('revokedAt'),
   createdAt: text('createdAt').notNull(),
 });
+
+export const mcpClientServers = sqliteTable('mcp_client_servers', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  url: text('url').notNull(),
+  enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+  authHeaderName: text('authHeaderName').notNull().default('Authorization'),
+  authHeaderEnc: text('authHeaderEnc'),
+  allowedTools: text('allowedTools', { mode: 'json' })
+    .$type<string[]>()
+    .notNull()
+    .default(sql`'[]'`),
+  allowedGroups: text('allowedGroups', { mode: 'json' })
+    .$type<string[]>()
+    .notNull()
+    .default(sql`'[]'`),
+  timeoutMs: integer('timeoutMs').notNull().default(10000),
+  createdAt: text('createdAt').notNull(),
+  updatedAt: text('updatedAt').notNull(),
+});

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { cacheGet, cacheSet } from './cache';
 import { validateScrapeUrl } from './utils/urlSecurity';
+import { getActivePipelineTrace } from './telemetry/traceCollector';
 import { getScrapingConfig } from './scraper/config';
 import { Crawl4AIScraper } from './scraper/crawl4ai';
 import { FetchScraper } from './scraper/fetchScraper';
@@ -130,6 +131,7 @@ class Scraper {
           );
         }
 
+        getActivePipelineTrace()?.recordScraperBackend(result.backend);
         return result;
       } catch (err: any) {
         const msg = `${provider.name}: ${err?.message || String(err)}`;

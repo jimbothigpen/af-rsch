@@ -5,15 +5,25 @@ import Researcher from './researcher';
 import { getWriterPrompt } from '@/lib/prompts/search/writer';
 import { WidgetExecutor } from './widgets';
 import { dbRepo } from '@/lib/db';
-import { TextBlock } from '@/lib/types';
+import { TextBlock, TraceBlock } from '@/lib/types';
 import { getTokenCount } from '@/lib/utils/splitText';
 import {
   getWriterRoleForMode,
   resolveRoleLLM,
 } from '@/lib/models/roles';
+import {
+  PipelineTraceCollector,
+  runWithPipelineTrace,
+} from '@/lib/telemetry/traceCollector';
 
 class SearchAgent {
   async searchAsync(session: SessionManager, input: SearchAgentInput) {
+    const trace = new PipelineTraceCollector({
+      mode: input.config.mode,
+      sources: input.config.sources,
+    });
+
+    await runWithPipelineTrace(trace, async () => {
     try {
       await dbRepo.upsertMessageAnswering({
         chatId: input.chatId,
@@ -28,24 +38,30 @@ class SearchAgent {
         input.config.mode === 'quality' ? 'writerQuality' : 'researcher',
         input.config.llm,
       );
-      const writerLlm = resolveRoleLLM(
-        getWriterRoleForMode(input.config.mode),
-        input.config.llm,
+      const writerRole = getWriterRoleForMode(input.config.mode);
+      const writerLlm = resolveRoleLLM(writerRole, input.config.llm);
+
+      const classification = await trace.runStage(
+        'classify',
+        { model: 'classifier' },
+        () =>
+          classify({
+            chatHistory: input.chatHistory,
+            enabledSources: input.config.sources,
+            query: input.followUp,
+            llm: classifierLlm,
+          }),
       );
 
-      const classification = await classify({
-        chatHistory: input.chatHistory,
-        enabledSources: input.config.sources,
-        query: input.followUp,
-        llm: classifierLlm,
-      });
-
-      const widgetPromise = WidgetExecutor.executeAll({
-        classification,
-        chatHistory: input.chatHistory,
-        followUp: input.followUp,
-        llm: utilityLlm,
-      })
+      const widgetPromise = trace
+        .runStage('widgets', { model: 'utility' }, () =>
+          WidgetExecutor.executeAll({
+            classification,
+            chatHistory: input.chatHistory,
+            followUp: input.followUp,
+            llm: utilityLlm,
+          }),
+        )
         .then((widgetOutputs) => {
           widgetOutputs.forEach((o) => {
             session.emitBlock({
@@ -68,15 +84,23 @@ class SearchAgent {
 
       if (!classification.classification.skipSearch) {
         const researcher = new Researcher();
-        searchPromise = researcher.research(session, {
-          chatHistory: input.chatHistory,
-          followUp: input.followUp,
-          classification: classification,
-          config: {
-            ...input.config,
-            llm: researcherLlm,
+        searchPromise = trace.runStage(
+          'research',
+          {
+            model:
+              input.config.mode === 'quality' ? 'writerQuality' : 'researcher',
           },
-        });
+          () =>
+            researcher.research(session, {
+              chatHistory: input.chatHistory,
+              followUp: input.followUp,
+              classification: classification,
+              config: {
+                ...input.config,
+                llm: researcherLlm,
+              },
+            }),
+        );
       }
 
     const [widgetOutputs, searchResults] = await Promise.all([
@@ -129,36 +153,51 @@ class SearchAgent {
     });
 
     let responseBlockId = '';
+    let totalOutputText = '';
 
-    for await (const chunk of answerStream) {
-      if (!responseBlockId) {
-        const block: TextBlock = {
-          id: crypto.randomUUID(),
-          type: 'text',
-          data: chunk.contentChunk,
-        };
+    await trace.runStage('writer', { model: writerRole }, async () => {
+      for await (const chunk of answerStream) {
+        totalOutputText += chunk.contentChunk;
+        if (!responseBlockId) {
+          const block: TextBlock = {
+            id: crypto.randomUUID(),
+            type: 'text',
+            data: chunk.contentChunk,
+          };
 
-        session.emitBlock(block);
+          session.emitBlock(block);
 
-        responseBlockId = block.id;
-      } else {
-        const block = session.getBlock(responseBlockId) as TextBlock | null;
+          responseBlockId = block.id;
+        } else {
+          const block = session.getBlock(responseBlockId) as TextBlock | null;
 
-        if (!block) {
-          continue;
+          if (!block) {
+            continue;
+          }
+
+          block.data += chunk.contentChunk;
+
+          session.updateBlock(block.id, [
+            {
+              op: 'replace',
+              path: '/data',
+              value: block.data,
+            },
+          ]);
         }
-
-        block.data += chunk.contentChunk;
-
-        session.updateBlock(block.id, [
-          {
-            op: 'replace',
-            path: '/data',
-            value: block.data,
-          },
-        ]);
       }
-    }
+    });
+
+    const traceData = trace.finish({
+      sourceCount: searchResults?.searchFindings?.length ?? 0,
+      outputTokensApprox: getTokenCount(totalOutputText),
+    });
+    const traceBlock: TraceBlock = {
+      id: crypto.randomUUID(),
+      type: 'trace',
+      data: traceData,
+    };
+    session.emitBlock(traceBlock);
 
     session.emit('end', {});
 
@@ -191,6 +230,7 @@ class SearchAgent {
         console.error('Failed to mark message status as error:', dbErr);
       }
     }
+    });
   }
 }
 

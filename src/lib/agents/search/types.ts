@@ -5,7 +5,12 @@ import SessionManager from '@/lib/session';
 import { ChatTurnMessage, Chunk } from '@/lib/types';
 import type { RagActor } from '@/lib/rag/types';
 
-export type SearchSources = 'web' | 'discussions' | 'academic' | 'research_kb';
+export type SearchSources =
+  | 'web'
+  | 'discussions'
+  | 'academic'
+  | 'research_kb'
+  | 'mcp';
 
 export type SearchAgentConfig = {
   sources: SearchSources[];

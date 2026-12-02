@@ -1,0 +1,152 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import type { PipelineTraceData, PipelineTraceStage } from '../types';
+import { exportSpansFailOpen, newSpanId, newTraceId, SpanRecord } from './otel';
+
+export class PipelineTraceCollector {
+  readonly traceId: string;
+  readonly rootSpanId: string;
+  private readonly startedAtMs: number;
+  private readonly startNs: string;
+  private readonly stages: PipelineTraceStage[] = [];
+  private readonly spans: SpanRecord[] = [];
+  private piiRedacted = false;
+  private readonly piiEntityTypes = new Set<string>();
+  private reranked = false;
+  private readonly scraperBackends = new Set<string>();
+
+  constructor(
+    private readonly meta: {
+      mode: string;
+      sources: string[];
+    },
+  ) {
+    this.traceId = newTraceId();
+    this.rootSpanId = newSpanId();
+    this.startedAtMs = Date.now();
+    this.startNs = (BigInt(this.startedAtMs) * BigInt(1_000_000)).toString();
+  }
+
+  async runStage<T>(
+    name: string,
+    opts: { model?: string; statusOkDetail?: string },
+    fn: () => Promise<T>,
+  ): Promise<T> {
+    const t0 = Date.now();
+    const sNs = (BigInt(t0) * BigInt(1_000_000)).toString();
+    try {
+      const res = await fn();
+      const t1 = Date.now();
+      this.stages.push({
+        name,
+        durationMs: t1 - t0,
+        model: opts.model,
+        status: 'ok',
+        detail: opts.statusOkDetail,
+      });
+      this.spans.push({
+        traceId: this.traceId,
+        spanId: newSpanId(),
+        parentSpanId: this.rootSpanId,
+        name: `vane.${name}`,
+        startTimeUnixNano: sNs,
+        endTimeUnixNano: (BigInt(t1) * BigInt(1_000_000)).toString(),
+        attributes: {
+          ...(opts.model ? { 'vane.model': opts.model } : {}),
+          'vane.mode': this.meta.mode,
+        },
+        statusCode: 1,
+      });
+      return res;
+    } catch (err: any) {
+      const t1 = Date.now();
+      this.stages.push({
+        name,
+        durationMs: t1 - t0,
+        model: opts.model,
+        status: 'error',
+        detail: err?.message || String(err),
+      });
+      this.spans.push({
+        traceId: this.traceId,
+        spanId: newSpanId(),
+        parentSpanId: this.rootSpanId,
+        name: `vane.${name}`,
+        startTimeUnixNano: sNs,
+        endTimeUnixNano: (BigInt(t1) * BigInt(1_000_000)).toString(),
+        attributes: { 'vane.mode': this.meta.mode },
+        statusCode: 2,
+        statusMessage: err?.message || String(err),
+      });
+      throw err;
+    }
+  }
+
+  recordPiiRedaction(entityTypes: string[]) {
+    this.piiRedacted = true;
+    for (const t of entityTypes || []) {
+      if (t) this.piiEntityTypes.add(t);
+    }
+  }
+
+  recordRerank(used: boolean) {
+    if (used) this.reranked = true;
+  }
+
+  recordScraperBackend(backend: string) {
+    if (backend && backend !== 'error' && backend !== 'blocked') {
+      this.scraperBackends.add(backend);
+    }
+  }
+
+  finish(extra?: { sourceCount?: number; outputTokensApprox?: number }): PipelineTraceData {
+    const endedAtMs = Date.now();
+    const totalDurationMs = endedAtMs - this.startedAtMs;
+
+    const data: PipelineTraceData = {
+      traceId: this.traceId,
+      mode: this.meta.mode,
+      sources: this.meta.sources,
+      totalDurationMs,
+      stages: this.stages,
+      piiRedacted: this.piiRedacted,
+      piiEntityTypes: Array.from(this.piiEntityTypes),
+      reranked: this.reranked,
+      scraperBackends: Array.from(this.scraperBackends),
+      sourceCount: extra?.sourceCount ?? 0,
+      outputTokensApprox: extra?.outputTokensApprox ?? 0,
+    };
+
+    const rootSpan: SpanRecord = {
+      traceId: this.traceId,
+      spanId: this.rootSpanId,
+      name: 'vane.search.pipeline',
+      startTimeUnixNano: this.startNs,
+      endTimeUnixNano: (BigInt(endedAtMs) * BigInt(1_000_000)).toString(),
+      attributes: {
+        'vane.mode': data.mode,
+        'vane.sources': data.sources.join(','),
+        'vane.source_count': data.sourceCount,
+        'vane.pii_redacted': data.piiRedacted,
+        'vane.reranked': data.reranked,
+        'vane.output_tokens_approx': data.outputTokensApprox,
+      },
+      statusCode: 1,
+    };
+
+    exportSpansFailOpen([rootSpan, ...this.spans]);
+    return data;
+  }
+}
+
+const traceStorage = new AsyncLocalStorage<PipelineTraceCollector>();
+
+export function runWithPipelineTrace<T>(
+  collector: PipelineTraceCollector,
+  fn: () => Promise<T>,
+): Promise<T> {
+  return traceStorage.run(collector, fn);
+}
+
+export function getActivePipelineTrace(): PipelineTraceCollector | undefined {
+  return traceStorage.getStore();
+}

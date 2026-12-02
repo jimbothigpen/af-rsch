@@ -10,6 +10,7 @@ import {
   GlobeIcon,
   GraduationCapIcon,
   NetworkIcon,
+  PlugsConnectedIcon,
 } from '@phosphor-icons/react';
 import { AnimatePresence, motion } from 'motion/react';
 
@@ -33,6 +34,11 @@ const sourcesList = [
     name: 'Research KB',
     key: 'research_kb',
     icon: <BooksIcon className="h-[16px] w-auto" />,
+  },
+  {
+    name: 'External MCP',
+    key: 'mcp',
+    icon: <PlugsConnectedIcon className="h-[16px] w-auto" />,
   },
 ];
 

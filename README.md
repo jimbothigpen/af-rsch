@@ -1,254 +1,108 @@
-# Vane 🔍
+# Vane (Enterprise & Self-Hosted Fork)
 
-[![GitHub Repo stars](https://img.shields.io/github/stars/ItzCrazyKns/Vane?style=social)](https://github.com/ItzCrazyKns/Vane/stargazers)
-[![GitHub forks](https://img.shields.io/github/forks/ItzCrazyKns/Vane?style=social)](https://github.com/ItzCrazyKns/Vane/network/members)
-[![GitHub watchers](https://img.shields.io/github/watchers/ItzCrazyKns/Vane?style=social)](https://github.com/ItzCrazyKns/Vane/watchers)
-[![Docker Pulls](https://img.shields.io/docker/pulls/itzcrazykns1337/vane?color=blue)](https://hub.docker.com/r/itzcrazykns1337/vane)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/ItzCrazyKns/Vane/blob/master/LICENSE)
-[![GitHub last commit](https://img.shields.io/github/last-commit/ItzCrazyKns/Vane?color=green)](https://github.com/ItzCrazyKns/Vane/commits/master)
-[![Discord](https://dcbadge.limes.pink/api/server/26aArMy8tT?style=flat)](https://discord.gg/26aArMy8tT)
+An AI-powered search, research, and knowledge-base engine forked from [ItzCrazyKns/Vane](https://github.com/ItzCrazyKns/Vane). Keeps single-node SQLite simplicity out of the box while adding optional production infrastructure, multi-user SSO, per-role LLM routing, Crawl4AI scraping, a Web-Research RAG knowledge base, an API-key-gated MCP server, External MCP client sources, an OpenAI-compatible API, and OpenTelemetry tracing.
 
-[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/template/qnHm0V)
+---
 
+## Fork Highlights & Features
 
-Vane is a **privacy-focused AI answering engine** that runs entirely on your own hardware. It combines knowledge from the vast internet with support for **local LLMs** (Ollama) and cloud providers (OpenAI, Claude, Groq), delivering accurate answers with **cited sources** while keeping your searches completely private.
+- **Optional HA Storage & Caching (SQLite Default Preserved):**
+  - **PostgreSQL + `pgvector` (`halfvec(2560)` HNSW) + `pg_trgm` / `tsvector`:** Supports primary + read-replica endpoints, TLS (`sslmode=require`), advisory-locked migrations, and AES-256-GCM encrypted runtime config in `app_config`.
+  - **Redis / Redis Sentinel:** Per-service ACLs, fail-open caching, multi-replica SSE Pub/Sub streaming & replay, sliding-window API key rate limits, and distributed leader locks (`SET NX PX`).
+  - **S3-Compatible Object Storage:** Path-style S3 (Ceph RGW, MinIO, AWS S3) for raw uploads and RAG snapshots with local filesystem fallback.
+  - **Hybrid Env-Seed + Settings UI Config:** Seed infrastructure and runtime settings from environment variables or Docker secrets (`*_FILE`), edit live in Settings UI (with Redis invalidation), and optionally lock infra edits via `INFRA_CONFIG_LOCKED=true`.
+- **Multi-User OIDC SSO & RBAC:**
+  - Zero-dependency WebCrypto OIDC Authorization Code + PKCE (`S256`) with JWKS verification, group-to-role mapping (`OIDC_ROLE_MAPPING=admins:admin`), and per-user isolation for chats, uploads, preferences, and private RAG collections.
+- **Per-Role LLM Routing & Specialist Models:**
+  - Assign distinct models and ordered comma-separated fallback chains with circuit breakers across 14 roles (`writerQuality`, `writerBalanced`, `writerSpeed`, `researcher`, `extractor`, `classifier`, `utility`, `embedding`, `reranker`, `ocr`, `stt`, `audioUnderstanding`, `tts`, `piiGuard`).
+  - Automatic `/v1/models` discovery, custom headers, `/v1/rerank` hybrid reranking, outbound SearXNG PII scrubbing, scanned PDF/image OCR, audio transcription (`/api/stt`), and speech synthesis (`/api/tts`).
+- **Pluggable Scraping & Lean Primary Docker Image:**
+  - External **Crawl4AI** integration (`fit_markdown` / `raw_markdown`, Bearer auth, Redis scrape cache, remote PDF extraction) with fail-open fallback to optional Playwright or lightweight HTTP Fetch + Readability.
+  - Primary `Dockerfile` builds a lean `node:24-slim` standalone image (**no bundled SearXNG, no Python/uWSGI, no Playwright/Chromium**). The all-in-one image remains available as `Dockerfile.full`.
+- **Web-Research RAG Knowledge Base (`/research`):**
+  - Save synthesized Vane answers, crawl URLs (with optional scheduled auto-refresh via Redis leader-locked worker), upload documents (`.md`, `.txt`, `.pdf`, `.docx`, images, audio), or write Markdown notes.
+  - Markdown heading-aware chunking, canonical URL / SHA-256 deduplication, `private`/`group`/`shared` collection ACLs, hybrid vector + lexical RRF + reranker search, and integrated **`Research KB`** search source in chat.
+- **API Keys, Stateless Streamable HTTP MCP Server (`/api/mcp`) & External MCP Client:**
+  - Scoped SHA-256 API keys (`search`, `scrape`, `rag:read`, `rag:write`, `openai`, `admin`) with per-key RPM rate limits and one-time reveal in Settings → **API Keys & MCP**.
+  - Stateless Streamable HTTP MCP server exposing 9 terse, token-efficient tools (`vane_search`, `vane_scrape`, `vane_rag_*`, `vane_list_models`).
+  - External MCP Client mode (**Settings → External MCP**) to query external Streamable HTTP MCP servers fail-open as search sources.
+- **OpenAI-Compatible API & Observability:**
+  - `/api/v1/models` and `/api/v1/chat/completions` (`vane-speed`, `vane-balanced`, `vane-quality`, `vane-rag`, `vane-rag:<collection-slug>`) supporting streaming SSE and JSON.
+  - Fail-open OTLP/HTTP trace export (Langfuse and standard OTel collectors) + collapsible per-answer **Pipeline Trace** drawer and **PII Redacted** badge.
+- **Fail-Open Optional Services / Fail-Closed Auth:**
+  - Every auxiliary integration (reranker, PII guard, OCR/STT/TTS, Crawl4AI, Redis, S3 archival, OTel, external MCP sources) fails open so core search remains responsive. OIDC and API-key checks fail closed when enabled.
 
-![preview](.assets/vane-screenshot.png)
+---
 
-Want to know more about its architecture and how it works? You can read it [here](https://github.com/ItzCrazyKns/Vane/tree/master/docs/architecture/README.md).
+## Quick Start (Lean App-Only Docker Image)
 
-## ✨ Features
-
-🤖 **Support for all major AI providers** - Use local LLMs through Ollama or connect to OpenAI, Anthropic Claude, Google Gemini, Groq, and more. Mix and match models based on your needs.
-
-⚡ **Smart search modes** - Choose Speed Mode when you need quick answers, Balanced Mode for everyday searches, or Quality Mode for deep research.
-
-🧭 **Pick your sources** - Search the web, discussions, or academic papers. More sources and integrations are in progress.
-
-🧩 **Widgets** - Helpful UI cards that show up when relevant, like weather, calculations, stock prices, and other quick lookups.
-
-🔍 **Web search powered by SearxNG** - Access multiple search engines while keeping your identity private. Support for Tavily and Exa coming soon for even better results.
-
-📷 **Image and video search** - Find visual content alongside text results. Search isn't limited to just articles anymore.
-
-📄 **File uploads** - Upload documents and ask questions about them. PDFs, text files, images - Vane understands them all.
-
-🌐 **Search specific domains** - Limit your search to specific websites when you know where to look. Perfect for technical documentation or research papers.
-
-💡 **Smart suggestions** - Get intelligent search suggestions as you type, helping you formulate better queries.
-
-📚 **Discover** - Browse interesting articles and trending content throughout the day. Stay informed without even searching.
-
-🕒 **Search history** - Every search is saved locally so you can revisit your discoveries anytime. Your research is never lost.
-
-✨ **More coming soon** - We're actively developing new features based on community feedback. Join our Discord to help shape Vane's future!
-
-## Sponsors
-
-Vane's development is powered by the generous support of our sponsors. Their contributions help keep this project free, open-source, and accessible to everyone.
-
-We'd like to thank the following partners for their generous support:
-
-<table>
-  <tr>
-    <td width="100" align="center">
-      <a href="https://dashboard.exa.ai" target="_blank">
-        <img src=".assets/sponsers/exa.png" alt="Exa" width="80" height="80" style="border-radius: .75rem;" />
-      </a>
-    </td>
-    <td>
-      <a href="https://dashboard.exa.ai">Exa</a> • The Perfect Web Search API for LLMs - web search, crawling, deep research, and answer APIs
-    </td>
-  </tr>
-</table>
-
-## Installation
-
-There are mainly 2 ways of installing Vane - With Docker, Without Docker. Using Docker is highly recommended.
-
-### Getting Started with Docker (Recommended)
-
-Vane can be easily run using Docker. Simply run the following command:
+The primary `Dockerfile` runs only the Next.js standalone server and connects to your external SearXNG (and optional Crawl4AI, PostgreSQL, Redis, S3, and OIDC services).
 
 ```bash
-docker run -d -p 3000:3000 -v vane-data:/home/vane/data --name vane itzcrazykns1337/vane:latest
+docker build -t vane:local .
+
+docker run -d \
+  --name vane \
+  -p 3000:3000 \
+  -v vane-data:/home/vane/data \
+  -e SEARXNG_API_URL=https://searx.example.com \
+  -e OPENAI_BASE_URL=https://llm.example.com/v1 \
+  -e OPENAI_API_KEY=your-api-key \
+  vane:local
 ```
 
-This will pull and start the Vane container with the bundled SearxNG search engine. Once running, open your browser and navigate to http://localhost:3000. You can then configure your settings (API keys, models, etc.) directly in the setup screen.
+Open `http://localhost:3000` to finish setup in the browser, or configure everything declaratively via environment variables and `*_FILE` Docker secrets.
 
-**Note**: The image includes both Vane and SearxNG, so no additional setup is required. The `-v` flags create persistent volumes for your data and uploaded files.
+> Need bundled SearXNG + Chromium in a single container? Build with `docker build -f Dockerfile.full -t vane:full .`.
 
-#### Using Vane with Your Own SearxNG Instance
+---
 
-If you already have SearxNG running, you can use the slim version of Vane:
+## Production Configuration (Environment Variables & `*_FILE` Secrets)
+
+Every secret variable accepts either `<VAR>` or `<VAR>_FILE` (for example `/run/secrets/vane_db_password`), with `*_FILE` taking precedence.
+
+| Group | Variables |
+| :--- | :--- |
+| **Core & Security** | `PUBLIC_URL`, `DATA_DIR`, `APP_ENCRYPTION_KEY[_FILE]`, `INFRA_CONFIG_LOCKED`, `API_KEY_REQUIRED`, `SEARXNG_API_URL` |
+| **PostgreSQL** | `DB_BACKEND=postgres\|sqlite`, `DATABASE_URL[_FILE]` (or `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_NAME`, `DATABASE_USER`, `DATABASE_PASSWORD[_FILE]`, `DATABASE_SSL_MODE`), `DATABASE_READ_URL[_FILE]` |
+| **Redis / Sentinel** | `REDIS_BACKEND=none\|standalone\|sentinel`, `REDIS_URL[_FILE]`, `REDIS_SENTINEL_HOSTS`, `REDIS_SENTINEL_MASTER`, `REDIS_USERNAME`, `REDIS_PASSWORD[_FILE]`, `REDIS_SENTINEL_USERNAME`, `REDIS_SENTINEL_PASSWORD[_FILE]`, `REDIS_TLS`, `REDIS_KEY_PREFIX` |
+| **S3 Object Storage** | `S3_ENABLED`, `S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION`, `S3_FORCE_PATH_STYLE`, `S3_ACCESS_KEY[_FILE]`, `S3_SECRET_KEY[_FILE]` |
+| **OIDC SSO & RBAC** | `OIDC_ENABLED`, `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET[_FILE]`, `OIDC_SCOPES`, `OIDC_GROUPS_CLAIM`, `OIDC_ROLE_MAPPING`, `OIDC_ALLOWED_GROUPS` |
+| **Scraping / Crawl4AI** | `SCRAPER_BACKEND=crawl4ai\|playwright\|fetch`, `CRAWL4AI_URL`, `CRAWL4AI_API_TOKEN[_FILE]`, `CRAWL4AI_MARKDOWN_MODE=fit\|raw`, `CRAWL4AI_TIMEOUT_MS`, `SCRAPER_CACHE_TTL_SECONDS`, `SCRAPER_FAIL_OPEN`, `SCRAPER_ALLOW_INTERNAL_URLS`, `SCRAPER_ALLOWED_INTERNAL_HOSTS` |
+| **LLM & Specialist Roles** | `OPENAI_BASE_URL`, `OPENAI_API_KEY[_FILE]`, `OPENAI_CUSTOM_HEADERS`, `VANE_ROLE_WRITER_QUALITY`, `VANE_ROLE_WRITER_BALANCED`, `VANE_ROLE_WRITER_SPEED`, `VANE_ROLE_RESEARCHER`, `VANE_ROLE_EXTRACTOR`, `VANE_ROLE_CLASSIFIER`, `VANE_ROLE_UTILITY`, `VANE_ROLE_EMBEDDING`, `VANE_ROLE_RERANKER`, `VANE_ROLE_OCR`, `VANE_ROLE_STT`, `VANE_ROLE_AUDIO`, `VANE_ROLE_TTS`, `VANE_ROLE_PII_GUARD` |
+| **RAG Scheduler** | `RAG_REFRESH_SCHEDULER_ENABLED`, `RAG_REFRESH_POLL_SECONDS`, `RAG_REFRESH_BATCH_SIZE` |
+| **Telemetry (OTLP)** | `OTEL_ENABLED`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS[_FILE]`, `OTEL_SERVICE_NAME` |
+
+### Health Probes
+- `GET /api/health` — Liveness probe (`200`).
+- `GET /api/ready` — Readiness probe checking DB, Redis, and S3 connectivity (`200` / `503`).
+
+---
+
+## Local Development
 
 ```bash
-docker run -d -p 3000:3000 -e SEARXNG_API_URL=http://your-searxng-url:8080 -v vane-data:/home/vane/data --name vane itzcrazykns1337/vane:slim-latest
+yarn install --frozen-lockfile
+yarn dev
 ```
 
-**Important**: Make sure your SearxNG instance has:
+Run verification:
+```bash
+./node_modules/.bin/tsc --noEmit
+npx tsx --test tests/phase*.test.ts
+yarn build
+```
 
-- JSON format enabled in the settings
-- Wolfram Alpha search engine enabled
+---
 
-Replace `http://your-searxng-url:8080` with your actual SearxNG URL. Then configure your AI provider settings in the setup screen at http://localhost:3000.
+## Documentation
 
-#### Advanced Setup (Building from Source)
+- [Architecture Overview](docs/architecture/README.md)
+- [Request Lifecycle](docs/architecture/WORKING.md)
+- [Search & OpenAI-Compatible API](docs/API/SEARCH.md)
+- [MCP Server & API Keys](docs/MCP.md)
+- [Updating & Deployment Guide](docs/installation/UPDATING.md)
 
-If you prefer to build from source or need more control:
+## License
 
-1. Ensure Docker is installed and running on your system.
-2. Clone the Vane repository:
-
-   ```bash
-   git clone https://github.com/ItzCrazyKns/Vane.git
-   ```
-
-3. After cloning, navigate to the directory containing the project files.
-
-4. Build and run using Docker:
-
-   ```bash
-   docker build -t vane .
-   docker run -d -p 3000:3000 -v vane-data:/home/vane/data --name vane vane
-   ```
-
-5. Access Vane at http://localhost:3000 and configure your settings in the setup screen.
-
-**Note**: After the containers are built, you can start Vane directly from Docker without having to open a terminal.
-
-### Non-Docker Installation
-
-1. Install SearXNG and allow `JSON` format in the SearXNG settings. Make sure Wolfram Alpha search engine is also enabled.
-2. Clone the repository:
-
-   ```bash
-   git clone https://github.com/ItzCrazyKns/Vane.git
-   cd Vane
-   ```
-
-3. Install dependencies:
-
-   ```bash
-   npm i
-   ```
-
-4. Build the application:
-
-   ```bash
-   npm run build
-   ```
-
-5. Start the application:
-
-   ```bash
-   npm run start
-   ```
-
-6. Open your browser and navigate to http://localhost:3000 to complete the setup and configure your settings (API keys, models, SearxNG URL, etc.) in the setup screen.
-
-**Note**: Using Docker is recommended as it simplifies the setup process, especially for managing environment variables and dependencies.
-
-See the [installation documentation](https://github.com/ItzCrazyKns/Vane/tree/master/docs/installation) for more information like updating, etc.
-
-### Troubleshooting
-
-#### Local OpenAI-API-Compliant Servers
-
-If Vane tells you that you haven't configured any chat model providers, ensure that:
-
-1. Your server is running on `0.0.0.0` (not `127.0.0.1`) and on the same port you put in the API URL.
-2. You have specified the correct model name loaded by your local LLM server.
-3. You have specified the correct API key, or if one is not defined, you have put _something_ in the API key field and not left it empty.
-
-#### Ollama Connection Errors
-
-If you're encountering an Ollama connection error, it is likely due to the backend being unable to connect to Ollama's API. To fix this issue you can:
-
-1. **Check your Ollama API URL:** Ensure that the API URL is correctly set in the settings menu.
-2. **Update API URL Based on OS:**
-
-   - **Windows:** Use `http://host.docker.internal:11434`
-   - **Mac:** Use `http://host.docker.internal:11434`
-   - **Linux:** Use `http://<private_ip_of_host>:11434`
-
-   Adjust the port number if you're using a different one.
-
-3. **Linux Users - Expose Ollama to Network:**
-
-   - Inside `/etc/systemd/system/ollama.service`, you need to add `Environment="OLLAMA_HOST=0.0.0.0:11434"`. (Change the port number if you are using a different one.) Then reload the systemd manager configuration with `systemctl daemon-reload`, and restart Ollama by `systemctl restart ollama`. For more information see [Ollama docs](https://github.com/ollama/ollama/blob/main/docs/faq.md#setting-environment-variables-on-linux)
-
-   - Ensure that the port (default is 11434) is not blocked by your firewall.
-
-#### Lemonade Connection Errors
-
-If you're encountering a Lemonade connection error, it is likely due to the backend being unable to connect to Lemonade's API. To fix this issue you can:
-
-1. **Check your Lemonade API URL:** Ensure that the API URL is correctly set in the settings menu.
-2. **Update API URL Based on OS:**
-
-   - **Windows:** Use `http://host.docker.internal:8000`
-   - **Mac:** Use `http://host.docker.internal:8000`
-   - **Linux:** Use `http://<private_ip_of_host>:8000`
-
-   Adjust the port number if you're using a different one.
-
-3. **Ensure Lemonade Server is Running:**
-
-   - Make sure your Lemonade server is running and accessible on the configured port (default is 8000).
-   - Verify that Lemonade is configured to accept connections from all interfaces (`0.0.0.0`), not just localhost (`127.0.0.1`).
-   - Ensure that the port (default is 8000) is not blocked by your firewall.
-
-## Using as a Search Engine
-
-If you wish to use Vane as an alternative to traditional search engines like Google or Bing, or if you want to add a shortcut for quick access from your browser's search bar, follow these steps:
-
-1. Open your browser's settings.
-2. Navigate to the 'Search Engines' section.
-3. Add a new site search with the following URL: `http://localhost:3000/?q=%s`. Replace `localhost` with your IP address or domain name, and `3000` with the port number if Vane is not hosted locally.
-4. Click the add button. Now, you can use Vane directly from your browser's search bar.
-
-## Using Vane's API
-
-Vane also provides an API for developers looking to integrate its powerful search engine into their own applications. You can run searches, use multiple models and get answers to your queries.
-
-For more details, check out the full documentation [here](https://github.com/ItzCrazyKns/Vane/tree/master/docs/API/SEARCH.md).
-
-## Expose Vane to network
-
-Vane runs on Next.js and handles all API requests. It works right away on the same network and stays accessible even with port forwarding.
-
-## One-Click Deployment
-
-[![Deploy to Sealos](https://raw.githubusercontent.com/labring-actions/templates/main/Deploy-on-Sealos.svg)](https://usw.sealos.io/?openapp=system-template%3FtemplateName%3Dperplexica)
-[![Deploy to RepoCloud](https://d16t0pc4846x52.cloudfront.net/deploylobe.svg)](https://repocloud.io/details/?app_id=267)
-[![Run on ClawCloud](https://raw.githubusercontent.com/ClawCloud/Run-Template/refs/heads/main/Run-on-ClawCloud.svg)](https://template.run.claw.cloud/?referralCode=U11MRQ8U9RM4&openapp=system-fastdeploy%3FtemplateName%3Dperplexica)
-[![Deploy on Hostinger](https://assets.hostinger.com/vps/deploy.svg)](https://www.hostinger.com/vps/docker-hosting?compose_url=https://raw.githubusercontent.com/ItzCrazyKns/Vane/refs/heads/master/docker-compose.yaml)
-
-## Upcoming Features
-
-- [ ] Adding more widgets, integrations, search sources
-- [ ] Adding ability to create custom agents (name T.B.D.)
-- [ ] Adding authentication
-
-## Support Us
-
-If you find Vane useful, consider giving us a star on GitHub. This helps more people discover Vane and supports the development of new features. Your support is greatly appreciated.
-
-### Donations
-
-We also accept donations to help sustain our project. If you would like to contribute, you can use the following options to donate. Thank you for your support!
-
-| Ethereum                                              |
-| ----------------------------------------------------- |
-| Address: `0xB025a84b2F269570Eb8D4b05DEdaA41D8525B6DD` |
-
-## Contribution
-
-Vane is built on the idea that AI and large language models should be easy for everyone to use. If you find bugs or have ideas, please share them in via GitHub Issues. For more information on contributing to Vane you can read the [CONTRIBUTING.md](CONTRIBUTING.md) file to learn more about Vane and how you can contribute to it.
-
-## Help and Support
-
-If you have any questions or feedback, please feel free to reach out to us. You can create an issue on GitHub or join our Discord server. There, you can connect with other users, share your experiences and reviews, and receive more personalized help. [Click here](https://discord.gg/EFwsmQDgAu) to join the Discord server. To discuss matters outside of regular support, feel free to contact me on Discord at `itzcrazykns`.
-
-Thank you for exploring Vane, the AI-powered search engine designed to enhance your search experience. We are constantly working to improve Vane and expand its capabilities. We value your feedback and contributions which help us make Vane even better. Don't forget to check back for updates and new features!
+MIT — see [LICENSE](LICENSE).

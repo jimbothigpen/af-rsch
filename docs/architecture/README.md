@@ -1,38 +1,24 @@
-# Vane Architecture
+# Architecture Overview
 
-Vane is a Next.js application that combines an AI chat experience with search.
+Vane is a Next.js App Router application designed to run either as a single-node SQLite instance or as a stateless multi-replica service backed by external infrastructure.
 
-For a high level flow, see [WORKING.md](WORKING.md). For deeper implementation details, see [CONTRIBUTING.md](../../CONTRIBUTING.md).
+## Core Components
 
-## Key components
-
-1. **User Interface**
-
-   - A web based UI that lets users chat, search, and view citations.
-
-2. **API Routes**
-
-   - `POST /api/chat` powers the chat UI.
-   - `POST /api/search` provides a programmatic search endpoint.
-   - `GET /api/providers` lists available providers and model keys.
-
-3. **Agents and Orchestration**
-
-   - The system classifies the question first.
-   - It can run research and widgets in parallel.
-   - It generates the final answer and includes citations.
-
-4. **Search Backend**
-
-   - A meta search backend is used to fetch relevant web results when research is enabled.
-
-5. **LLMs (Large Language Models)**
-
-   - Used for classification, writing answers, and producing citations.
-
-6. **Embedding Models**
-
-   - Used for semantic search over user uploaded files.
-
-7. **Storage**
-   - Chats and messages are stored so conversations can be reloaded.
+1. **Web UI (`src/app/`, `src/components/`):**
+   - Chat interface with source toggles (`web`, `academic`, `discussions`, `research_kb`, `mcp`), file attachments (documents, images via OCR, audio via STT), per-answer **Pipeline Trace** drawer, **PII Redacted** badge, and one-click **Save to Research KB**.
+   - **Research Library** (`/research`) for managing collections, crawling URLs with auto-refresh schedules, uploading files, writing notes, and running hybrid KB search.
+   - Role-gated **Settings** UI (Preferences, Personalization, API Keys & MCP for all users; Models, Model Roles, Search, Scraping/Crawl4AI, External MCP, Infrastructure, Authentication for admins).
+2. **Search & Research Pipeline (`src/lib/agents/search/`):**
+   - Classifier (`decision` / `classifier` role) → parallel Widgets (`utility` role) & Researcher (`researcher` / `writerQuality` role) → Writer (`writerSpeed` / `writerBalanced` / `writerQuality` role).
+   - Pluggable actions: SearXNG web/academic/social search (with optional outbound PII scrubbing), Crawl4AI/Playwright/Fetch scraper (with SSRF protection), user upload search, Research KB hybrid search, and External MCP client search.
+   - Reranking via `/v1/rerank` (`reranker` role, fail-open).
+3. **Storage & State (`src/lib/db/`, `src/lib/cache/`, `src/lib/storage/`):**
+   - Dual-dialect Drizzle ORM supporting SQLite (default) and PostgreSQL (`pgvector` `halfvec(2560)` HNSW + `tsvector` GIN + `pg_trgm` GIN, advisory-locked migrations, optional read replica).
+   - Fail-open Redis / Redis Sentinel adapter for response caching, SSE Pub/Sub streaming across replicas, API-key caching/rate limits, and distributed locks.
+   - Path-style S3 object storage (`@aws-sdk/client-s3`) with local blob fallback.
+4. **Web-Research RAG (`src/lib/rag/`):**
+   - Heading-aware Markdown chunker, canonical URL & SHA-256 deduplication, `private`/`group`/`shared` collection ACLs, hybrid dense + lexical RRF + reranker retrieval, and a Redis leader-locked background freshness re-crawl scheduler.
+5. **Auth, APIs & Observability (`src/lib/auth/`, `src/lib/mcp/`, `src/lib/telemetry/`):**
+   - Native WebCrypto OIDC PKCE (`S256`) + JWKS verification + RBAC.
+   - Scoped SHA-256 API keys gating `/api/mcp`, `/api/v1/*`, and `/api/search`.
+   - Fail-open OTLP/HTTP trace export (`src/lib/telemetry/otel.ts`) and request-scoped `PipelineTraceCollector`.

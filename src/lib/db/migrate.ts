@@ -417,6 +417,19 @@ function runSqliteMigrations() {
       revokedAt TEXT,
       createdAt TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS mcp_client_servers (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      url TEXT NOT NULL,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      authHeaderName TEXT NOT NULL DEFAULT 'Authorization',
+      authHeaderEnc TEXT,
+      allowedTools TEXT NOT NULL DEFAULT '[]',
+      allowedGroups TEXT NOT NULL DEFAULT '[]',
+      timeoutMs INTEGER NOT NULL DEFAULT 10000,
+      createdAt TEXT NOT NULL,
+      updatedAt TEXT NOT NULL
+    );
   `);
 
   const chatCols = db.prepare('PRAGMA table_info(chats)').all() as {
@@ -606,6 +619,20 @@ async function runPostgresMigrations() {
         last_used_at TEXT,
         revoked_at TEXT,
         created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS mcp_client_servers (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        url TEXT NOT NULL,
+        enabled BOOLEAN NOT NULL DEFAULT TRUE,
+        auth_header_name TEXT NOT NULL DEFAULT 'Authorization',
+        auth_header_enc TEXT,
+        allowed_tools JSONB NOT NULL DEFAULT '[]'::jsonb,
+        allowed_groups JSONB NOT NULL DEFAULT '[]'::jsonb,
+        timeout_ms INTEGER NOT NULL DEFAULT 10000,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
       );
 
       CREATE INDEX IF NOT EXISTS idx_chats_user_id ON chats(user_id);

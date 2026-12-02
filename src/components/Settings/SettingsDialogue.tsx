@@ -8,6 +8,7 @@ import {
   GitBranch,
   Globe,
   KeyRound,
+  Plug,
   Search,
   Shield,
   Sliders,
@@ -26,6 +27,7 @@ import Scraping from './Sections/Scraping';
 import Infrastructure from './Sections/Infrastructure';
 import Authentication from './Sections/Authentication';
 import ApiKeys from './Sections/ApiKeys';
+import ExternalMcp from './Sections/ExternalMcp';
 import Select from '@/components/ui/Select';
 import Personalization from './Sections/Personalization';
 
@@ -91,6 +93,15 @@ const sections = [
     icon: Globe,
     component: Scraping,
     dataAdd: 'scraping',
+    adminOnly: true,
+  },
+  {
+    key: 'externalMcp',
+    name: 'External MCP',
+    description: 'Connect external MCP servers as additional search sources.',
+    icon: Plug,
+    component: ExternalMcp,
+    dataAdd: 'externalMcp',
     adminOnly: true,
   },
   {

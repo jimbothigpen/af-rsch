@@ -4,6 +4,7 @@ import {
   serial,
   text,
   integer,
+  boolean,
   jsonb,
 } from 'drizzle-orm/pg-core';
 import type { Block } from '../types';
@@ -184,4 +185,24 @@ export const apiKeysPg = pgTable('api_keys', {
   lastUsedAt: text('last_used_at'),
   revokedAt: text('revoked_at'),
   createdAt: text('created_at').notNull(),
+});
+
+export const mcpClientServersPg = pgTable('mcp_client_servers', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  url: text('url').notNull(),
+  enabled: boolean('enabled').notNull().default(true),
+  authHeaderName: text('auth_header_name').notNull().default('Authorization'),
+  authHeaderEnc: text('auth_header_enc'),
+  allowedTools: jsonb('allowed_tools')
+    .$type<string[]>()
+    .notNull()
+    .default(sql`'[]'::jsonb`),
+  allowedGroups: jsonb('allowed_groups')
+    .$type<string[]>()
+    .notNull()
+    .default(sql`'[]'::jsonb`),
+  timeoutMs: integer('timeout_ms').notNull().default(10000),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
 });

@@ -1,5 +1,6 @@
 import { getSearxngURL } from './config/serverRegistry';
 import { scrubPii } from './models/piiGuard';
+import { getActivePipelineTrace } from './telemetry/traceCollector';
 
 export interface SearxngSearchOptions {
   categories?: string[];
@@ -35,6 +36,9 @@ export const searchSearxng = async (
     effectiveQuery = scrub.text;
     piiRedacted = scrub.redacted;
     piiEntityTypes = scrub.entityTypes;
+    if (scrub.redacted) {
+      getActivePipelineTrace()?.recordPiiRedaction(scrub.entityTypes);
+    }
   }
 
   const url = new URL(`${searxngURL}/search?format=json`);

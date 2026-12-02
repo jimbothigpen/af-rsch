@@ -7,6 +7,7 @@ import socialSearchAction from './search/socialSearch';
 import uploadsSearchAction from './uploadsSearch';
 import webSearchAction from './search/webSearch';
 import researchKbSearchAction from './researchKbSearch';
+import externalMcpSearchAction from './externalMcpSearch';
 
 ActionRegistry.register(webSearchAction);
 ActionRegistry.register(doneAction);
@@ -16,5 +17,6 @@ ActionRegistry.register(uploadsSearchAction);
 ActionRegistry.register(academicSearchAction);
 ActionRegistry.register(socialSearchAction);
 ActionRegistry.register(researchKbSearchAction);
+ActionRegistry.register(externalMcpSearchAction);
 
 export { ActionRegistry };

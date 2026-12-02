@@ -6,6 +6,7 @@ import {
   recordTargetSuccess,
   resolveGatewayEndpoint,
 } from './roles';
+import { getActivePipelineTrace } from '../telemetry/traceCollector';
 
 export interface RerankResult {
   index: number;
@@ -126,5 +127,6 @@ export async function rerankItems<T>(
   }
 
   const ordered = scores.map((s) => items[s.index]).filter(Boolean);
+  getActivePipelineTrace()?.recordRerank(true);
   return { items: ordered, reranked: true };
 }
