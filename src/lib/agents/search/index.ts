@@ -52,6 +52,7 @@ class SearchAgent {
             enabledSources: input.config.sources,
             query: input.followUp,
             llm: classifierLlm,
+            rewriteLlm: utilityLlm,
           }),
       );
 

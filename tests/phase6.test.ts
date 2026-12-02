@@ -280,6 +280,85 @@ test('Phase 6: External MCP client CRUD, encryption, group ACL, live query, and 
     await deleteMcpClientServer(deadSrv.id);
   } finally {
     mockMcp.close();
+  }
+});
+
+test('Phase 6: System-1 /v1/systemone classifier parses noul probabilities and falls back on 404', async () => {
+  let mode: 'ok' | '404' = 'ok';
+  const s1Server = http.createServer((req, res) => {
+    if (req.url === '/v1/systemone' && req.method === 'POST') {
+      if (mode === '404') {
+        res.writeHead(404);
+        res.end('not found');
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          model: 'd3-mini',
+          answers: {
+            skipSearch: { type: 'noul', noul: 0.12 },
+            personalSearch: { type: 'noul', noul: 0.05 },
+            academicSearch: { type: 'noul', noul: 0.82 },
+            discussionSearch: { type: 'noul', noul: 0.1 },
+            showWeatherWidget: { type: 'noul', noul: 0.01 },
+            showStockWidget: { type: 'noul', noul: 0.002 },
+            showCalculationWidget: { type: 'noul', noul: 0.03 },
+          },
+        }),
+      );
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+
+  await new Promise<void>((resolve) => s1Server.listen(0, '127.0.0.1', resolve));
+  const addr = s1Server.address() as { port: number };
+  const prevBase = process.env.OPENAI_BASE_URL;
+  const prevRole = process.env.VANE_ROLE_CLASSIFIER;
+  process.env.OPENAI_BASE_URL = `http://127.0.0.1:${addr.port}/v1`;
+  process.env.VANE_ROLE_CLASSIFIER = 'decision-local';
+
+  try {
+    const { saveModelRolesConfig, resetCircuitBreakers } = await import(
+      '../src/lib/models/roles'
+    );
+    resetCircuitBreakers();
+    saveModelRolesConfig({
+      classifier: {
+        enabled: true,
+        targets: [{ modelKey: 'decision-local' }],
+        failOpen: true,
+      },
+    } as any);
+
+    const { classifyWithSystemOne } = await import('../src/lib/models/systemOne');
+    const out = await classifyWithSystemOne({
+      query: 'Find peer-reviewed studies on looped transformers',
+      chatHistory: [],
+    });
+    assert.ok(out);
+    assert.equal(out.classification.skipSearch, false);
+    assert.equal(out.classification.academicSearch, true);
+    assert.equal(out.classification.showStockWidget, false);
+    assert.equal(
+      out.standaloneFollowUp,
+      'Find peer-reviewed studies on looped transformers',
+    );
+
+    mode = '404';
+    const fallback = await classifyWithSystemOne({
+      query: 'hello',
+      chatHistory: [],
+    });
+    assert.equal(fallback, null);
+  } finally {
+    if (prevBase === undefined) delete process.env.OPENAI_BASE_URL;
+    else process.env.OPENAI_BASE_URL = prevBase;
+    if (prevRole === undefined) delete process.env.VANE_ROLE_CLASSIFIER;
+    else process.env.VANE_ROLE_CLASSIFIER = prevRole;
+    s1Server.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

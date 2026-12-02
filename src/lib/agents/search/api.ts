@@ -28,6 +28,7 @@ class APISearchAgent {
       enabledSources: input.config.sources,
       query: input.followUp,
       llm: classifierLlm,
+      rewriteLlm: utilityLlm,
     });
 
     const widgetPromise = WidgetExecutor.executeAll({

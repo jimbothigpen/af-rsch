@@ -55,6 +55,7 @@ export type WidgetOutput = {
 
 export type ClassifierInput = {
   llm: BaseLLM<any>;
+  rewriteLlm?: BaseLLM<any>;
   enabledSources: SearchSources[];
   query: string;
   chatHistory: ChatTurnMessage[];

@@ -110,6 +110,41 @@ export const POST = async (req: NextRequest) => {
       });
     }
 
+    if (role === 'classifier') {
+      try {
+        const s1 = await fetch(`${endpoint.baseURL}/systemone`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...endpoint.headers,
+          },
+          body: JSON.stringify({
+            model: endpoint.modelKey,
+            state: 'User query: What is the weather in Tokyo?',
+            questions: {
+              showWeatherWidget: {
+                type: 'noul',
+                instructions: 'Is the user asking for current weather?',
+              },
+            },
+          }),
+          signal: AbortSignal.timeout(10000),
+        });
+        if (s1.ok) {
+          const data = await s1.json();
+          if (data?.answers) {
+            return NextResponse.json({
+              ok: true,
+              mode: 'systemone',
+              latencyMs: Date.now() - start,
+            });
+          }
+        }
+      } catch {
+        // Fall through to standard chat completions ping
+      }
+    }
+
     // Standard chat completion ping for core LLM & OCR roles
     const res = await fetch(`${endpoint.baseURL}/chat/completions`, {
       method: 'POST',

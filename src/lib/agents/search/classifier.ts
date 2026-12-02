@@ -2,6 +2,7 @@ import z from 'zod';
 import { ClassifierInput } from './types';
 import { classifierPrompt } from '@/lib/prompts/search/classifier';
 import formatChatHistoryAsString from '@/lib/utils/formatHistory';
+import { classifyWithSystemOne } from '@/lib/models/systemOne';
 
 const schema = z.object({
   classification: z.object({
@@ -35,6 +36,15 @@ const schema = z.object({
 });
 
 export const classify = async (input: ClassifierInput) => {
+  const systemOne = await classifyWithSystemOne({
+    query: input.query,
+    chatHistory: input.chatHistory,
+    rewriteLlm: input.rewriteLlm,
+  });
+  if (systemOne) {
+    return systemOne;
+  }
+
   const output = await input.llm.generateObject<typeof schema>({
     messages: [
       {
