@@ -59,6 +59,9 @@ class SearchAgent {
       if (input.config.enableStockWidget === false) {
         classification.classification.showStockWidget = false;
       }
+      if (input.config.enableWeatherWidget === false) {
+        classification.classification.showWeatherWidget = false;
+      }
 
       const widgetPromise = trace
         .runStage('widgets', { model: 'utility' }, () =>

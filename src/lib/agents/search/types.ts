@@ -24,6 +24,7 @@ export type SearchAgentConfig = {
   piiScrub?: boolean;
   thinkingLevel?: 'off' | 'low' | 'medium' | 'high';
   enableStockWidget?: boolean;
+  enableWeatherWidget?: boolean;
 };
 
 export type SearchAgentInput = {

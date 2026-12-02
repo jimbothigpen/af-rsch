@@ -69,7 +69,12 @@ const weatherWidget: Widget = {
       schema,
     });
 
-    if (output.notPresent) {
+    if (
+      output.notPresent ||
+      (!output.location?.trim() &&
+        (output.lat === 0 || output.lat === undefined) &&
+        (output.lon === 0 || output.lon === undefined))
+    ) {
       return;
     }
 
@@ -184,19 +189,13 @@ const weatherWidget: Widget = {
         };
       }
 
-      return {
-        type: 'weather',
-        llmContext: 'No valid location or coordinates provided.',
-        data: null,
-      };
+      return;
     } catch (err) {
-      return {
-        type: 'weather',
-        llmContext: 'Failed to fetch weather data.',
-        data: {
-          error: `Error fetching weather data: ${err}`,
-        },
-      };
+      console.warn(
+        `Weather widget skipped for "${params.location}":`,
+        err instanceof Error ? err.message : err,
+      );
+      return;
     }
   },
 };

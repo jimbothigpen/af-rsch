@@ -841,6 +841,7 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
         piiScrub,
         thinkingLevel,
         enableStockWidget: localStorage.getItem('showStockWidget') === 'true',
+        enableWeatherWidget: localStorage.getItem('showWeatherWidget') !== 'false',
       }),
     });
 

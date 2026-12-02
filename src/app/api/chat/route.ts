@@ -51,6 +51,7 @@ const bodySchema = z.object({
     .optional()
     .default('medium'),
   enableStockWidget: z.boolean().optional().default(false),
+  enableWeatherWidget: z.boolean().optional().default(true),
 });
 
 type Body = z.infer<typeof bodySchema>;
@@ -245,6 +246,7 @@ export const POST = async (req: Request) => {
         piiScrub: body.piiScrub,
         thinkingLevel: body.thinkingLevel,
         enableStockWidget: body.enableStockWidget,
+        enableWeatherWidget: body.enableWeatherWidget,
       },
     });
 
