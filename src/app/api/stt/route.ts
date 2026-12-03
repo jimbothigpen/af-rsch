@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireAuth } from '@/lib/auth/session';
+import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
 import { transcribeAudio } from '@/lib/models/specialists';
 
 export const dynamic = 'force-dynamic';
 
 export const POST = async (req: NextRequest) => {
-  const auth = await requireAuth(req);
+  const auth = await requireApiKeyOrSession(req);
   if (!auth.ok) return auth.response;
 
   try {
