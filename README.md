@@ -27,8 +27,9 @@ An AI-powered research, synthesis, direct web search, and knowledge-base platfor
     - **Mermaid Diagrams:** Theme-synced (light/dark), zoomable, with SVG download.
     - **Artifacts:** Downloadable briefs/checklists/code with Copy, Download, and Save to Research KB actions.
   - Live **Research Plan** checklist (marking unstarted steps `skipped` on early completion) and **Subagent Activity Board**.
-- **Consistent UI & Theme Controls:**
+- **Consistent UI, Installable PWA & Theme Controls:**
   - Unified `Montserrat` typography, shared page headers and layout rails across **Home**, **Search**, **Library**, **Research**, and **Settings**, plus quick **Light / Dark** theme toggles in the sidebar, home view, and mobile headers.
+  - Full **Progressive Web App (PWA)** support (`manifest.json`, icons, network-first `sw.js`, home-screen shortcuts, and Android **Web Share Target** `/share` so shared URLs/text launch directly into Research).
 
 ### Direct Google-Like Web Search (`/search`, `/api/web-search`, `af_rsch_web_search`)
 - Clean ranked links via SearXNG with canonical URL deduplication, fail-open cross-encoder reranking (`/v1/rerank`), and an optional single-pass `utility` LLM brief overview + per-result summaries (no full essay synthesis).

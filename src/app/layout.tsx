@@ -1,12 +1,13 @@
 export const dynamic = 'force-dynamic';
 
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { Montserrat } from 'next/font/google';
 import './globals.css';
 import { cn } from '@/lib/utils';
 import Sidebar from '@/components/Sidebar';
 import { Toaster } from 'sonner';
 import ThemeProvider from '@/components/theme/Provider';
+import PwaRegistrar from '@/components/PwaRegistrar';
 import configManager from '@/lib/config';
 import SetupWizard from '@/components/Setup/SetupWizard';
 import { ChatProvider } from '@/lib/hooks/useChat';
@@ -24,6 +25,26 @@ const montserrat = Montserrat({
 export const metadata: Metadata = {
   title: 'af-rsch - Agent Fabric Research',
   description: 'af-rsch is an AI-powered research and answering engine.',
+  manifest: '/manifest.json',
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: 'black-translucent',
+    title: 'af-rsch',
+  },
+  icons: {
+    icon: [
+      { url: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+      { url: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
+    ],
+    apple: [{ url: '/icons/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }],
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: [
+    { media: '(prefers-color-scheme: light)', color: '#ffffff' },
+    { media: '(prefers-color-scheme: dark)', color: '#0d1117' },
+  ],
 };
 
 export default async function RootLayout({
@@ -45,6 +66,7 @@ export default async function RootLayout({
       suppressHydrationWarning
     >
       <body className={cn('h-full font-sans antialiased', montserrat.className)}>
+        <PwaRegistrar />
         <ThemeProvider>
           {needsLogin ? (
             <LoginScreen />
