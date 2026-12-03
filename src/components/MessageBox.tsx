@@ -7,6 +7,7 @@ import {
   BookCopy,
   Disc3,
   Layers3,
+  Loader2,
   Plus,
   CornerDownRight,
 } from 'lucide-react';
@@ -27,6 +28,8 @@ import { ResearchBlock, UIBlock } from '@/lib/types';
 import Renderer from './Widgets/Renderer';
 import CodeBlock from './MessageRenderer/CodeBlock';
 import UIBlockRenderer from './GenerativeUI/UIBlockRenderer';
+import MermaidBlock from './GenerativeUI/MermaidBlock';
+import { validateRichUIBlock } from '@/lib/agents/deep/uiSchemas';
 
 const ThinkTagProcessor = ({
   children,
@@ -73,6 +76,30 @@ const MessageBox = ({
 
   const hasContent = section.parsedTextBlocks.length > 0;
 
+  const contentUiBlocks = section.message.responseBlocks.filter(
+    (block): block is UIBlock =>
+      block.type === 'ui' &&
+      block.data.kind !== 'plan' &&
+      block.data.kind !== 'subagent_board',
+  );
+  const contentUiBlockMap = new Map(contentUiBlocks.map((b) => [b.id, b]));
+  const inlineUiBlockIds = new Set<string>();
+  const uiblockTagRe = /<uiblock\s+id="([^"]+)"/gi;
+  let tagMatch: RegExpExecArray | null;
+  while ((tagMatch = uiblockTagRe.exec(parsedMessage)) !== null) {
+    inlineUiBlockIds.add(tagMatch[1]);
+  }
+  const trailingUiBlocks = contentUiBlocks.filter(
+    (b) => !inlineUiBlockIds.has(b.id),
+  );
+
+  const InlineUIBlock = ({ id }: { id?: string }) => {
+    if (!id) return null;
+    const block = contentUiBlockMap.get(id);
+    if (!block) return null;
+    return <UIBlockRenderer block={block} isLive={isLast && loading} />;
+  };
+
   const markdownOverrides: MarkdownToJSX.Options = {
     renderRule(next, node, renderChildren, state) {
       if (node.type === RuleType.codeInline) {
@@ -80,6 +107,51 @@ const MessageBox = ({
       }
 
       if (node.type === RuleType.codeBlock) {
+        const lang = (node.lang || '').trim().toLowerCase();
+        if (lang === 'mermaid') {
+          return (
+            <MermaidBlock
+              key={state.key}
+              data={{
+                kind: 'diagram',
+                title: 'Diagram',
+                code: node.text,
+              }}
+            />
+          );
+        }
+        if (lang === 'af-ui') {
+          try {
+            const parsed = JSON.parse(node.text.trim());
+            const validated = validateRichUIBlock(parsed);
+            if (validated.ok) {
+              return (
+                <UIBlockRenderer
+                  key={state.key}
+                  block={{
+                    id: `inline_${state.key}`,
+                    type: 'ui',
+                    data: validated.data,
+                  }}
+                  isLive={isLast && loading}
+                />
+              );
+            }
+          } catch {
+            // While streaming an incomplete af-ui JSON fence, show a sleek placeholder instead of raw JSON
+            if (isLast && loading) {
+              return (
+                <div
+                  key={state.key}
+                  className="my-3 flex items-center gap-2 rounded-xl border border-light-200 dark:border-dark-200 bg-light-secondary/60 dark:bg-dark-secondary/60 px-4 py-3 text-xs text-black/65 dark:text-white/65"
+                >
+                  <Loader2 className="w-4 h-4 text-sky-500 animate-spin shrink-0" />
+                  <span>Building interactive visual...</span>
+                </div>
+              );
+            }
+          }
+        }
         return (
           <CodeBlock key={state.key} language={node.lang || ''}>
             {node.text}
@@ -95,6 +167,9 @@ const MessageBox = ({
         props: {
           thinkingEnded: thinkingEnded,
         },
+      },
+      uiblock: {
+        component: InlineUIBlock,
       },
       citation: {
         component: Citation,
@@ -208,20 +283,13 @@ const MessageBox = ({
               </>
             )}
 
-            {section.message.responseBlocks
-              .filter(
-                (block): block is UIBlock =>
-                  block.type === 'ui' &&
-                  block.data.kind !== 'plan' &&
-                  block.data.kind !== 'subagent_board',
-              )
-              .map((uiBlock) => (
-                <UIBlockRenderer
-                  key={uiBlock.id}
-                  block={uiBlock}
-                  isLive={isLast && loading}
-                />
-              ))}
+            {trailingUiBlocks.map((uiBlock) => (
+              <UIBlockRenderer
+                key={uiBlock.id}
+                block={uiBlock}
+                isLive={isLast && loading}
+              />
+            ))}
 
             {hasContent && (
               <>

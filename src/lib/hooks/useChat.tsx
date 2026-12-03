@@ -427,8 +427,8 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
         return parts
           .map((part, idx) => {
             if (idx % 2 === 1) return part;
-            // Escape all HTML tags except <think> and </think>
-            return part.replace(/<(?!\/?think\b)([^>]+)>/gi, '&lt;$1&gt;');
+            // Escape all HTML tags except <think>, </think>, <uiblock ...>, and </uiblock>
+            return part.replace(/<(?!\/?(?:think|uiblock)\b)([^>]+)>/gi, '&lt;$1&gt;');
           })
           .join('');
       };

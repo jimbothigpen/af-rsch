@@ -240,7 +240,7 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
     assert.equal(listRes.status, 200);
     const listJson = await listRes.json();
     const tools: any[] = listJson.result.tools;
-    assert.equal(tools.length, 13);
+    assert.equal(tools.length, 14);
     for (const t of tools) {
       assert.ok(
         t.description && t.description.length <= 85,

@@ -156,6 +156,56 @@ export function extractRichUIBlocksFromMarkdown(markdown: string): {
   return { cleanedText, uiBlocks };
 }
 
+/**
+ * Extracts validated ```af-ui ... ``` blocks and replaces each inline with a
+ * `<uiblock id="..."></uiblock>` placeholder so the UI renders visuals in their
+ * exact narrative position while persisting structured UIBlocks in response_blocks.
+ */
+export function extractRichUIBlocksWithPlaceholders(
+  markdown: string,
+  idFactory: () => string = () =>
+    `ui_${Math.random().toString(36).slice(2, 10)}`,
+): {
+  cleanedText: string;
+  blocks: { id: string; data: RichUIBlockData }[];
+} {
+  if (!markdown || !markdown.includes('```af-ui')) {
+    return { cleanedText: markdown, blocks: [] };
+  }
+
+  const blocks: { id: string; data: RichUIBlockData }[] = [];
+  const fenceRegex = /```af-ui\s*\n([\s\S]*?)```/gi;
+
+  const cleanedText = markdown
+    .replace(fenceRegex, (fullMatch, rawBody: string) => {
+      const trimmed = (rawBody || '').trim();
+      if (!trimmed) return '';
+      try {
+        let parsedObj: unknown;
+        try {
+          parsedObj = JSON.parse(trimmed);
+        } catch {
+          const repaired = repairJson(trimmed);
+          parsedObj =
+            typeof repaired === 'string' ? JSON.parse(repaired) : repaired;
+        }
+        const validated = validateRichUIBlock(parsedObj);
+        if (validated.ok) {
+          const id = idFactory();
+          blocks.push({ id, data: validated.data });
+          return `\n\n<uiblock id="${id}"></uiblock>\n\n`;
+        }
+        return fullMatch;
+      } catch {
+        return fullMatch;
+      }
+    })
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+
+  return { cleanedText, blocks };
+}
+
 export const WRITER_GENERATIVE_UI_GUIDANCE = `
 ### Optional Generative UI Blocks
 When a structured visual meaningfully improves clarity (e.g., comparing 3+ options/specs, presenting quantitative benchmarks, illustrating an architecture/workflow, or providing a downloadable brief/config/code artifact), you MAY emit one or more fenced \`\`\`af-ui JSON blocks anywhere in your response. Keep JSON strictly valid (no trailing commas or comments) and ONLY use when genuinely helpful — skip on simple factual answers:

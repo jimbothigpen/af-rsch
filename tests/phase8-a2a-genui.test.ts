@@ -5,11 +5,13 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   extractRichUIBlocksFromMarkdown,
+  extractRichUIBlocksWithPlaceholders,
   publishJobEvent,
   subscribeJobEvents,
   validateRichUIBlock,
   getResearchJobSnapshot,
 } from '../src/lib/agents/deep';
+import { runWebLookup } from '../src/lib/search/webLookup';
 import {
   buildAgentCard,
   mapJobStatusToA2AState,
@@ -296,14 +298,108 @@ test('Phase 8: A2A Agent Card, state mapping, message parsing, and /api/a2a + /a
     assert.ok(sseText.includes('event: done'));
     assert.ok(sseText.includes(jobId));
 
-    // 6. Verify MCP server exposes all 4 new af_rsch_deep_* tools
+    // 6. Verify MCP server exposes all 4 new af_rsch_deep_* tools + af_rsch_web_search
     const { MCP_TOOL_SCOPES } = await import('../src/lib/mcp/server');
     assert.ok(MCP_TOOL_SCOPES.af_rsch_deep_start);
     assert.ok(MCP_TOOL_SCOPES.af_rsch_deep_status);
     assert.ok(MCP_TOOL_SCOPES.af_rsch_deep_result);
     assert.ok(MCP_TOOL_SCOPES.af_rsch_deep_cancel);
+    assert.ok(MCP_TOOL_SCOPES.af_rsch_web_search);
   } finally {
     await closeDbConnections();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('Phase 8: Inline UI placeholder extraction and direct Google-like web lookup (dedup + brief summary)', async () => {
+  const md = [
+    'Intro paragraph.',
+    '```af-ui',
+    JSON.stringify({
+      kind: 'diagram',
+      title: 'Flow',
+      code: 'flowchart LR\n  A["In"] --> B["Out"]',
+    }),
+    '```',
+    'Outro paragraph.',
+  ].join('\n');
+
+  let seq = 0;
+  const { cleanedText, blocks } = extractRichUIBlocksWithPlaceholders(
+    md,
+    () => `ui_test_${++seq}`,
+  );
+  assert.equal(blocks.length, 1);
+  assert.equal(blocks[0].id, 'ui_test_1');
+  assert.ok(cleanedText.includes('<uiblock id="ui_test_1"></uiblock>'));
+  assert.ok(cleanedText.indexOf('Intro') < cleanedText.indexOf('<uiblock'));
+  assert.ok(cleanedText.indexOf('<uiblock') < cleanedText.indexOf('Outro'));
+
+  // Test runWebLookup deduplication + brief summary + summarize=false
+  const mockSearch = async () => ({
+    results: [
+      {
+        title: 'PostgreSQL pgvector Docs',
+        url: 'https://github.com/pgvector/pgvector?utm_source=test',
+        content: 'Open-source vector similarity search for Postgres.',
+        engines: ['google', 'tavily'],
+      },
+      {
+        title: 'Duplicate pgvector',
+        url: 'https://github.com/pgvector/pgvector/',
+        content: 'Duplicate entry should be filtered.',
+        engines: ['bing'],
+      },
+      {
+        title: 'Qdrant Hybrid Search',
+        url: 'https://qdrant.tech/articles/hybrid-search/',
+        content: 'Dense + sparse BM25 retrieval in Qdrant.',
+        engines: ['serper'],
+      },
+    ],
+    suggestions: ['pgvector hnsw vs ivfflat'],
+    piiRedacted: false,
+  });
+
+  const withSummary = await runWebLookup({
+    query: 'pgvector vs qdrant',
+    limit: 10,
+    rerank: true,
+    summarize: true,
+    searchFn: mockSearch,
+    rerankFn: async (_q, items, _getText, topN) => ({
+      items: items.slice().reverse().slice(0, topN),
+      reranked: true,
+    }),
+    summarizerFn: async () => ({
+      overview: 'Results compare Qdrant hybrid dense/sparse search and pgvector for Postgres.',
+      summaries: [
+        'Qdrant guide on combining dense embeddings with sparse BM25 vectors.',
+        'Official pgvector extension repository for Postgres vector search.',
+      ],
+    }),
+  });
+
+  assert.equal(withSummary.results.length, 2);
+  assert.equal(withSummary.reranked, true);
+  assert.equal(withSummary.summarized, true);
+  assert.ok(withSummary.overview?.includes('pgvector'));
+  // Reversed by mock reranker -> Qdrant is now rank 1, pgvector rank 2
+  assert.equal(withSummary.results[0].rank, 1);
+  assert.equal(withSummary.results[0].domain, 'qdrant.tech');
+  assert.equal(withSummary.results[1].rank, 2);
+  assert.equal(withSummary.results[1].domain, 'github.com');
+  assert.ok(withSummary.results[1].summary.includes('Official pgvector'));
+  assert.deepEqual(withSummary.suggestions, ['pgvector hnsw vs ivfflat']);
+
+  const rawOnly = await runWebLookup({
+    query: 'pgvector vs qdrant',
+    rerank: false,
+    summarize: false,
+    searchFn: mockSearch,
+  });
+  assert.equal(rawOnly.reranked, false);
+  assert.equal(rawOnly.summarized, false);
+  assert.equal(rawOnly.overview, null);
+  assert.equal(rawOnly.results.length, 2);
 });

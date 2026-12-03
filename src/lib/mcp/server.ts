@@ -13,6 +13,7 @@ import {
 } from '@/lib/rag/service';
 import Scraper from '@/lib/scraper';
 import { executeSearch } from '@/lib/search/executeSearch';
+import { runWebLookup } from '@/lib/search/webLookup';
 import {
   dispatchJobControl,
   getResearchJobSnapshot,
@@ -23,6 +24,7 @@ import ModelRegistry from '@/lib/models/registry';
 
 export const MCP_TOOL_SCOPES: Record<string, ApiKeyScope[]> = {
   af_rsch_search: ['search'],
+  af_rsch_web_search: ['search'],
   af_rsch_deep_start: ['search'],
   af_rsch_deep_status: ['search'],
   af_rsch_deep_result: ['search'],
@@ -599,6 +601,70 @@ export function createAfRschMcpServer(ctx: {
         reason: args.reason || 'Cancelled via MCP af_rsch_deep_cancel',
       });
       return okJson({ jobId: args.jobId, cancelled: res.ok });
+    },
+  );
+
+  server.registerTool(
+    'af_rsch_web_search',
+    {
+      description:
+        'Direct Google-style web search without synthesis, with brief result summary.',
+      inputSchema: {
+        query: z.string().min(1).describe('Search query'),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(30)
+          .optional()
+          .default(10)
+          .describe('Max results to return (1-30); default 10'),
+        page: z
+          .number()
+          .int()
+          .min(1)
+          .max(20)
+          .optional()
+          .default(1)
+          .describe('Result page number; default 1'),
+        categories: z
+          .array(z.string().min(1))
+          .optional()
+          .describe('Optional SearXNG categories (e.g. ["general"], ["it"], ["science"])'),
+        timeRange: z
+          .enum(['day', 'week', 'month', 'year'])
+          .optional()
+          .describe('Optional recency filter'),
+        rerank: z
+          .boolean()
+          .optional()
+          .default(true)
+          .describe('Rerank results via cross-encoder (fail-open); default true'),
+        summarize: z
+          .boolean()
+          .optional()
+          .default(true)
+          .describe('Include brief overview & per-result summaries; default true'),
+      },
+    },
+    async (args) => {
+      const scopeErr = checkScope(['search']);
+      if (scopeErr) return errText(scopeErr);
+
+      try {
+        const res = await runWebLookup({
+          query: args.query,
+          limit: args.limit,
+          page: args.page,
+          categories: args.categories,
+          timeRange: args.timeRange,
+          rerank: args.rerank,
+          summarize: args.summarize,
+        });
+        return okJson(res);
+      } catch (err: any) {
+        return errText(err?.message || 'web search failed');
+      }
     },
   );
 

@@ -6,6 +6,7 @@ import {
   BookOpenText,
   Home,
   LogOut,
+  Search,
   SquarePen,
   Settings,
   Plus,
@@ -54,6 +55,12 @@ const Sidebar = ({ children }: { children: React.ReactNode }) => {
       href: '/',
       active: segments.length === 0 || segments.includes('c'),
       label: 'Home',
+    },
+    {
+      icon: Search,
+      href: '/search',
+      active: segments.includes('search'),
+      label: 'Search',
     },
     {
       icon: BookOpenText,

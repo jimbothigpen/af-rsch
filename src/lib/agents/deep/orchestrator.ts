@@ -785,13 +785,15 @@ export class DeepResearchOrchestrator {
         }
       }
 
-      // Mark completed plan steps cleanly before synthesis
+      // Mark plan steps accurately before synthesis: running -> completed, unstarted pending -> skipped
       if (!cancelled) {
         status = 'synthesizing';
         if (currentPlan) {
           for (const step of currentPlan.steps) {
-            if (step.status === 'running' || step.status === 'pending') {
+            if (step.status === 'running') {
               step.status = 'completed';
+            } else if (step.status === 'pending') {
+              step.status = 'skipped';
             }
           }
         }

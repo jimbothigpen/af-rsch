@@ -8,10 +8,11 @@ export interface SearxngSearchOptions {
   engines?: string[];
   language?: string;
   pageno?: number;
+  time_range?: 'day' | 'week' | 'month' | 'year';
   skipPiiScrub?: boolean;
 }
 
-interface SearxngSearchResult {
+export interface SearxngSearchResult {
   title: string;
   url: string;
   img_src?: string;
@@ -20,6 +21,10 @@ interface SearxngSearchResult {
   content?: string;
   author?: string;
   iframe_src?: string;
+  publishedDate?: string;
+  engines?: string[];
+  category?: string;
+  score?: number;
 }
 
 export const searchSearxng = async (

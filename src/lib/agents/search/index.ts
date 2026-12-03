@@ -19,7 +19,7 @@ import {
 } from '@/lib/telemetry/traceCollector';
 import {
   DeepResearchOrchestrator,
-  extractRichUIBlocksFromMarkdown,
+  extractRichUIBlocksWithPlaceholders,
   normalizeEffortMode,
   type DeepResearchResult,
 } from '@/lib/agents/deep';
@@ -310,10 +310,20 @@ class SearchAgent {
     if (responseBlockId) {
       const textBlock = session.getBlock(responseBlockId) as TextBlock | null;
       if (textBlock && textBlock.data.includes('```af-ui')) {
-        const { cleanedText, uiBlocks } = extractRichUIBlocksFromMarkdown(
-          textBlock.data,
-        );
-        if (uiBlocks.length > 0) {
+        const { cleanedText, blocks: extractedBlocks } =
+          extractRichUIBlocksWithPlaceholders(textBlock.data, () =>
+            crypto.randomUUID(),
+          );
+        if (extractedBlocks.length > 0) {
+          // Emit UI blocks first so inline <uiblock id="..."> resolves immediately on update
+          for (const item of extractedBlocks) {
+            const uiBlock: UIBlock = {
+              id: item.id,
+              type: 'ui',
+              data: item.data,
+            };
+            session.emitBlock(uiBlock);
+          }
           textBlock.data = cleanedText;
           session.updateBlock(textBlock.id, [
             {
@@ -322,14 +332,6 @@ class SearchAgent {
               value: textBlock.data,
             },
           ]);
-          for (const uiData of uiBlocks) {
-            const uiBlock: UIBlock = {
-              id: crypto.randomUUID(),
-              type: 'ui',
-              data: uiData,
-            };
-            session.emitBlock(uiBlock);
-          }
         }
       }
     }
