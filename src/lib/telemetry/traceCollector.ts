@@ -43,7 +43,11 @@ export class PipelineTraceCollector {
 
   async runStage<T>(
     name: string,
-    opts: { model?: string; statusOkDetail?: string },
+    opts: {
+      model?: string;
+      resolveModel?: () => string | undefined;
+      statusOkDetail?: string;
+    },
     fn: () => Promise<T>,
   ): Promise<T> {
     const t0 = Date.now();
@@ -51,10 +55,11 @@ export class PipelineTraceCollector {
     try {
       const res = await fn();
       const t1 = Date.now();
+      const finalModel = opts.resolveModel?.() || opts.model;
       this.stages.push({
         name,
         durationMs: t1 - t0,
-        model: opts.model,
+        model: finalModel,
         status: 'ok',
         detail: opts.statusOkDetail,
       });
@@ -66,7 +71,7 @@ export class PipelineTraceCollector {
         startTimeUnixNano: sNs,
         endTimeUnixNano: (BigInt(t1) * BigInt(1_000_000)).toString(),
         attributes: {
-          ...(opts.model ? { 'af-rsch.model': opts.model } : {}),
+          ...(finalModel ? { 'af-rsch.model': finalModel } : {}),
           'af-rsch.mode': this.meta.mode,
         },
         statusCode: 1,

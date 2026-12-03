@@ -586,6 +586,48 @@ function sanitizeToolSlug(input: string, maxLen: number): string {
   return (cleaned || 'tool').slice(0, maxLen);
 }
 
+function pruneJsonBoilerplate(val: any): any {
+  if (val === null || val === undefined || val === '' || val === false) {
+    return undefined;
+  }
+  if (Array.isArray(val)) {
+    const cleaned = val
+      .map(pruneJsonBoilerplate)
+      .filter((item) => item !== undefined);
+    return cleaned.length > 0 ? cleaned : undefined;
+  }
+  if (typeof val === 'object') {
+    const out: Record<string, any> = {};
+    for (const [k, v] of Object.entries(val)) {
+      const pruned = pruneJsonBoilerplate(v);
+      if (pruned !== undefined) {
+        out[k] = pruned;
+      }
+    }
+    return Object.keys(out).length > 0 ? out : undefined;
+  }
+  return val;
+}
+
+function compactMcpOutputText(raw: string): string {
+  const trimmed = raw.trim();
+  if (
+    (trimmed.startsWith('{') && trimmed.endsWith('}')) ||
+    (trimmed.startsWith('[') && trimmed.endsWith(']'))
+  ) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      const pruned = pruneJsonBoilerplate(parsed);
+      if (pruned !== undefined) {
+        return JSON.stringify(pruned);
+      }
+    } catch {
+      // Not valid JSON; return original text
+    }
+  }
+  return trimmed;
+}
+
 function extractMcpCallText(result: any): string {
   const contentItems: any[] = Array.isArray(result?.content)
     ? result.content
@@ -593,9 +635,9 @@ function extractMcpCallText(result: any): string {
   const parts: string[] = [];
   for (const item of contentItems) {
     if (item?.type === 'text' && typeof item.text === 'string') {
-      parts.push(item.text);
+      parts.push(compactMcpOutputText(item.text));
     } else if (item?.type === 'resource' && item?.resource?.text) {
-      parts.push(String(item.resource.text));
+      parts.push(compactMcpOutputText(String(item.resource.text)));
     }
   }
   if (parts.length > 0) {
@@ -603,7 +645,8 @@ function extractMcpCallText(result: any): string {
   }
   if (result?.structuredContent) {
     try {
-      return JSON.stringify(result.structuredContent, null, 2);
+      const pruned = pruneJsonBoilerplate(result.structuredContent);
+      return JSON.stringify(pruned ?? result.structuredContent);
     } catch {
       return String(result.structuredContent);
     }
@@ -773,11 +816,11 @@ export async function buildNativeMcpTools(
           }
 
           const rawText = extractMcpCallText(callRes.json?.result);
-          const trimmed = rawText.slice(0, 6000);
+          const trimmed = rawText.slice(0, 18000);
           const chunks: Chunk[] = trimmed
             ? [
                 {
-                  content: `[MCP:${srv.name}/${remoteTool.name}]\n${trimmed.slice(0, 3500)}`,
+                  content: `[MCP:${srv.name}/${remoteTool.name}]\n${trimmed.slice(0, 8000)}`,
                   metadata: {
                     title: `${srv.name}: ${remoteTool.name}`,
                     url: srv.url,

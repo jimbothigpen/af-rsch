@@ -12,6 +12,15 @@ import {
   resolveRoleLLM,
   resolveRoleLLMChain,
 } from '@/lib/models/roles';
+import FallbackLLM from '@/lib/models/fallbackLLM';
+
+function describeUsedLlm(role: string, llm: any): string {
+  if (llm instanceof FallbackLLM) {
+    const used = llm.getLastUsedLabel();
+    if (used) return `${role} (${used})`;
+  }
+  return role;
+}
 import { sanitizeChatHistory } from '@/lib/utils/formatHistory';
 import {
   PipelineTraceCollector,
@@ -63,7 +72,10 @@ class SearchAgent {
 
       const classification = await trace.runStage(
         'classify',
-        { model: 'classifier' },
+        {
+          model: 'classifier',
+          resolveModel: () => describeUsedLlm('classifier', classifierLlm),
+        },
         () =>
           classify({
             chatHistory: cleanHistory,
@@ -111,7 +123,13 @@ class SearchAgent {
       }
 
       const widgetPromise = trace
-        .runStage('widgets', { model: 'utility' }, () =>
+        .runStage(
+          'widgets',
+          {
+            model: 'utility',
+            resolveModel: () => describeUsedLlm('utility', utilityLlm),
+          },
+          () =>
           WidgetExecutor.executeAll({
             classification,
             chatHistory: cleanHistory,
@@ -147,6 +165,7 @@ class SearchAgent {
             'research',
             {
               model: 'researcher',
+              resolveModel: () => describeUsedLlm('researcher', researcherLlm),
             },
             () =>
               researcher.research(session, {
@@ -185,6 +204,16 @@ class SearchAgent {
             'deep_research',
             {
               model: `${plannerResolved.role}/${subagentResolved.role}`,
+              resolveModel: () => {
+                const p = describeUsedLlm(plannerResolved.role, plannerResolved.llm);
+                const s = describeUsedLlm(subagentResolved.role, subagentResolved.llm);
+                const v =
+                  verifierResolved.llm instanceof FallbackLLM &&
+                  verifierResolved.llm.getLastUsedLabel()
+                    ? ` · ${describeUsedLlm(verifierResolved.role, verifierResolved.llm)}`
+                    : '';
+                return `${p} · ${s}${v}`;
+              },
             },
             () =>
               orchestrator.run(session, {
@@ -318,7 +347,13 @@ class SearchAgent {
       return raw;
     };
 
-    await trace.runStage('writer', { model: writerRole }, async () => {
+    await trace.runStage(
+      'writer',
+      {
+        model: writerRole,
+        resolveModel: () => describeUsedLlm(writerRole, writerLlm),
+      },
+      async () => {
       for await (const chunk of answerStream) {
         rawOutputText += chunk.contentChunk;
         const normalized = normalizeStreamText(rawOutputText);

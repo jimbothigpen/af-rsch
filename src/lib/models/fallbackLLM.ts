@@ -34,12 +34,32 @@ class FallbackLLM extends BaseLLM<FallbackLLMConfig> {
   private candidates: FallbackCandidate[];
   private fallbackLlm?: BaseLLM<any>;
   private role: string;
+  private lastUsedLabel: string | null = null;
 
   constructor(config: FallbackLLMConfig) {
     super(config);
     this.role = config.role;
     this.candidates = config.candidates;
     this.fallbackLlm = config.fallbackLlm;
+  }
+
+  private formatCandidateLabel(candidate: FallbackCandidate): string {
+    // candidate.key is typically "<providerId>:<modelKey>" or "auto:<modelKey>"
+    const sepIdx = candidate.key.indexOf(':');
+    const providerPart = sepIdx > 0 ? candidate.key.slice(0, sepIdx) : '';
+    const shortProvider =
+      providerPart && providerPart !== 'auto'
+        ? providerPart.length > 20
+          ? providerPart.slice(0, 8)
+          : providerPart
+        : '';
+    return shortProvider
+      ? `${candidate.modelKey} @ ${shortProvider}`
+      : candidate.modelKey;
+  }
+
+  getLastUsedLabel(): string | null {
+    return this.lastUsedLabel;
   }
 
   getBaseFallback(): BaseLLM<any> | undefined {
@@ -63,6 +83,7 @@ class FallbackLLM extends BaseLLM<FallbackLLMConfig> {
         const llm = await candidate.load();
         const res = await llm.generateText(input);
         recordTargetSuccess(candidate.key);
+        this.lastUsedLabel = this.formatCandidateLabel(candidate);
         return res;
       } catch (err) {
         lastError = err;
@@ -95,6 +116,7 @@ class FallbackLLM extends BaseLLM<FallbackLLMConfig> {
           yield chunk;
         }
         recordTargetSuccess(candidate.key);
+        this.lastUsedLabel = this.formatCandidateLabel(candidate);
         return;
       } catch (err) {
         lastError = err;
@@ -125,6 +147,7 @@ class FallbackLLM extends BaseLLM<FallbackLLMConfig> {
         const llm = await candidate.load();
         const res = await llm.generateObject<T>(input);
         recordTargetSuccess(candidate.key);
+        this.lastUsedLabel = this.formatCandidateLabel(candidate);
         return res;
       } catch (err) {
         lastError = err;
@@ -157,6 +180,7 @@ class FallbackLLM extends BaseLLM<FallbackLLMConfig> {
           yield chunk;
         }
         recordTargetSuccess(candidate.key);
+        this.lastUsedLabel = this.formatCandidateLabel(candidate);
         return;
       } catch (err) {
         lastError = err;
