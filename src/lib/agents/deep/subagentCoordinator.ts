@@ -19,6 +19,7 @@ import ActionRegistry from '@/lib/agents/search/researcher/actions/registry';
 // Ensure all search actions are registered on import
 import '@/lib/agents/search/researcher/actions';
 import dbRepo from '@/lib/db/repository';
+import Scraper from '@/lib/scraper';
 import { stripThinkingBlocks } from '@/lib/utils/formatHistory';
 import { SourceRegistry } from './sourceRegistry';
 import { JobScratchpad } from './scratchpad';
@@ -204,7 +205,10 @@ export class SubagentCoordinator {
    * Spawns a specialist subagent asynchronously (NON-BLOCKING).
    * Immediately returns `{ subagentId, status }` while execution runs in the background.
    */
-  spawn(spec: SubagentSpec): {
+  spawn(
+    spec: SubagentSpec,
+    opts?: { bypassBudget?: boolean },
+  ): {
     subagentId: string;
     status: SubagentStatus;
     error?: string;
@@ -217,7 +221,7 @@ export class SubagentCoordinator {
       };
     }
 
-    if (this.orderedIds.length >= this.opts.maxSubagents) {
+    if (!opts?.bypassBudget && this.orderedIds.length >= this.opts.maxSubagents) {
       return {
         subagentId: '',
         status: 'failed',
@@ -228,7 +232,7 @@ export class SubagentCoordinator {
     const id = `sub_${crypto.randomBytes(4).toString('hex')}`;
     const maxSteps = Math.max(
       1,
-      Math.min(12, spec.maxSteps ?? this.opts.defaultMaxSteps),
+      Math.min(this.opts.defaultMaxSteps, spec.maxSteps ?? this.opts.defaultMaxSteps),
     );
     const modelRole =
       spec.modelRole ||
@@ -401,6 +405,34 @@ export class SubagentCoordinator {
   }
 
   /**
+   * Retries a failed or cancelled subagent with its original specialist and goal.
+   */
+  retry(id: string): {
+    ok: boolean;
+    subagentId?: string;
+    error?: string;
+  } {
+    const prev = this.subagents.get(id);
+    if (!prev) return { ok: false, error: 'Subagent not found' };
+    if (prev.status !== 'failed' && prev.status !== 'cancelled') {
+      return { ok: false, error: 'Only failed or cancelled subagents can be retried' };
+    }
+    const res = this.spawn(
+      {
+        specialist: prev.specialist,
+        goal: prev.goal,
+        maxSteps: prev.maxSteps,
+        planStepId: prev.planStepId,
+      },
+      { bypassBudget: true },
+    );
+    if (!res.subagentId) {
+      return { ok: false, error: res.error || 'Could not retry subagent' };
+    }
+    return { ok: true, subagentId: res.subagentId };
+  }
+
+  /**
    * Cancels all queued or running subagents immediately.
    */
   cancelAll(reason = 'Job cancelled'): void {
@@ -492,6 +524,8 @@ export class SubagentCoordinator {
     controller: AbortController,
   ): Promise<void> {
     let acquired = false;
+    let wallClockTimer: NodeJS.Timeout | null = null;
+    let timedOutWallClock = false;
     try {
       await this.semaphore.acquire(controller.signal);
       acquired = true;
@@ -507,6 +541,20 @@ export class SubagentCoordinator {
       this.currentRunning++;
       if (this.currentRunning > this.peakConcurrent) {
         this.peakConcurrent = this.currentRunning;
+      }
+
+      // Enforce hard per-subagent wall-clock deadline so no churning subagent stalls synthesis
+      if (this.opts.defaultTimeoutMs > 0) {
+        wallClockTimer = setTimeout(() => {
+          if (!controller.signal.aborted) {
+            timedOutWallClock = true;
+            controller.abort(
+              new Error(
+                `Subagent reached ${Math.round(this.opts.defaultTimeoutMs / 1000)}s wall-clock limit`,
+              ),
+            );
+          }
+        }, this.opts.defaultTimeoutMs);
       }
 
       state.status = 'running';
@@ -546,13 +594,20 @@ export class SubagentCoordinator {
         state.finishedAt = new Date().toISOString();
       }
     } catch (err: any) {
-      if (
+      if (timedOutWallClock && state.summary) {
+        // Preserve partial findings when hitting wall-clock limit cleanly
+        state.status = 'completed';
+        state.currentActivity = 'Completed (time limit)';
+        state.finishedAt = new Date().toISOString();
+      } else if (
         controller.signal.aborted ||
         (state.status as SubagentStatus) === 'cancelled'
       ) {
         state.status = 'cancelled';
-        state.currentActivity = 'Cancelled';
-        state.error = state.error || 'Cancelled';
+        state.currentActivity = timedOutWallClock ? 'Timed out' : 'Cancelled';
+        state.error =
+          state.error ||
+          (timedOutWallClock ? 'Reached wall-clock time limit' : 'Cancelled');
         state.finishedAt = state.finishedAt || new Date().toISOString();
       } else {
         state.status = 'failed';
@@ -561,6 +616,7 @@ export class SubagentCoordinator {
         state.finishedAt = new Date().toISOString();
       }
     } finally {
+      if (wallClockTimer) clearTimeout(wallClockTimer);
       if (acquired) {
         this.currentRunning = Math.max(0, this.currentRunning - 1);
         this.semaphore.release();
@@ -723,6 +779,7 @@ export class SubagentCoordinator {
 
       state.stepsUsed = step + 1;
       state.currentActivity = `Step ${step + 1}/${state.maxSteps}: Thinking`;
+      this.persistState(state);
       this.emitBoardUpdate();
 
       const resp = await llm.generateText({
@@ -789,6 +846,9 @@ export class SubagentCoordinator {
           if (!finalSummary) {
             finalSummary = noteContent.slice(0, 600);
           }
+          // Keep live summary updated so partial findings survive if wall-clock timeout hits
+          state.scratchpadKey = saved.key;
+          state.summary = noteContent.slice(0, 1200);
           messages.push({
             role: 'tool',
             id: tc.id,
@@ -824,7 +884,60 @@ export class SubagentCoordinator {
           continue;
         }
 
-        // Delegate to ActionRegistry search/scrape/KB/MCP action
+        if (tc.name === 'scrape_url') {
+          // Direct zero-LLM scrape via Scraper (Crawl4AI/Fetch) to avoid extractor LLM fan-out storms
+          const rawUrls = Array.isArray(tc.arguments?.urls)
+            ? tc.arguments.urls
+            : typeof tc.arguments?.url === 'string'
+              ? [tc.arguments.url]
+              : [];
+          const urls = rawUrls
+            .filter((u: any) => typeof u === 'string' && /^https?:\/\//i.test(u.trim()))
+            .slice(0, 3);
+          state.currentActivity = `Reading ${urls.length} page${urls.length === 1 ? '' : 's'}`;
+          this.emitBoardUpdate();
+
+          const scrapedLines: string[] = [];
+          await Promise.all(
+            urls.map(async (url: string) => {
+              try {
+                const scraped = await Scraper.scrape(url);
+                const text = (scraped.content || '').trim();
+                if (!text) return;
+                const excerpt = text.slice(0, 4500);
+                const cid = this.opts.sourceRegistry.register({
+                  content: excerpt,
+                  metadata: {
+                    title: scraped.title || url,
+                    url,
+                  },
+                });
+                state.pagesRead += 1;
+                const line = `[${cid}] ${scraped.title || url} (${url}):\n${excerpt}`;
+                scrapedLines.push(line);
+                if (collectedSnippets.length < 12) {
+                  collectedSnippets.push(`[${cid}] ${scraped.title || url}: ${excerpt.slice(0, 400)}`);
+                }
+              } catch (scrapeErr: any) {
+                scrapedLines.push(
+                  `Failed to scrape ${url}: ${scrapeErr instanceof Error ? scrapeErr.message : String(scrapeErr)}`,
+                );
+              }
+            }),
+          );
+          messages.push({
+            role: 'tool',
+            id: tc.id,
+            name: tc.name,
+            content:
+              scrapedLines.length > 0
+                ? scrapedLines.join('\n\n---\n\n').slice(0, 12_000)
+                : 'No content could be scraped from the provided URLs.',
+          });
+          continue;
+        }
+
+        // Delegate to ActionRegistry search/KB/MCP action
         try {
           state.currentActivity = `Running ${tc.name}`;
           this.emitBoardUpdate();

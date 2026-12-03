@@ -12,6 +12,7 @@ import {
   Database,
   Globe,
   Loader2,
+  RotateCcw,
   ShieldCheck,
   X,
   XCircle,
@@ -65,14 +66,14 @@ export default function SubagentBoard({
 }) {
   const [expanded, setExpanded] = useState(true);
   const [openSummaries, setOpenSummaries] = useState<Record<string, boolean>>({});
-  const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
 
   const subagents = data.subagents || [];
   const runningCount = subagents.filter((s) => s.status === 'running').length;
   const completedCount = subagents.filter((s) => s.status === 'completed').length;
 
   const handleCancelSubagent = async (subagentId: string) => {
-    setCancellingId(subagentId);
+    setBusyId(subagentId);
     try {
       const res = await fetch(`/api/jobs/${encodeURIComponent(data.jobId)}/control`, {
         method: 'POST',
@@ -86,7 +87,28 @@ export default function SubagentBoard({
     } catch {
       toast.error('Network error cancelling subagent');
     } finally {
-      setCancellingId(null);
+      setBusyId(null);
+    }
+  };
+
+  const handleRetrySubagent = async (subagentId: string) => {
+    setBusyId(subagentId);
+    try {
+      const res = await fetch(`/api/jobs/${encodeURIComponent(data.jobId)}/control`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'retry_subagent', subagentId }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || !j.ok) {
+        toast.error(j.error || 'Could not retry subagent');
+      } else {
+        toast.success('Retrying subagent...');
+      }
+    } catch {
+      toast.error('Network error retrying subagent');
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -126,6 +148,8 @@ export default function SubagentBoard({
               SPECIALIST_META[sub.specialist] || SPECIALIST_META.web_researcher;
             const canCancel =
               isLive && (sub.status === 'queued' || sub.status === 'running');
+            const canRetry =
+              isLive && (sub.status === 'failed' || sub.status === 'cancelled');
             const summaryOpen = Boolean(openSummaries[sub.id]);
             const duration = formatDuration(sub.startedAt, sub.finishedAt);
 
@@ -171,12 +195,25 @@ export default function SubagentBoard({
                       {canCancel && (
                         <button
                           type="button"
-                          disabled={cancellingId === sub.id}
+                          disabled={busyId === sub.id}
                           onClick={() => handleCancelSubagent(sub.id)}
                           title="Cancel subagent"
-                          className="p-0.5 rounded text-black/40 hover:text-red-500 transition"
+                          className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-medium border border-black/15 dark:border-white/20 text-black/65 dark:text-white/70 hover:text-red-600 dark:hover:text-red-400 hover:border-red-500/40 hover:bg-red-500/10 transition"
                         >
-                          <X className="w-3.5 h-3.5" />
+                          <X className="w-3 h-3" />
+                          Cancel
+                        </button>
+                      )}
+                      {canRetry && (
+                        <button
+                          type="button"
+                          disabled={busyId === sub.id}
+                          onClick={() => handleRetrySubagent(sub.id)}
+                          title="Retry subagent"
+                          className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-medium border border-black/15 dark:border-white/20 text-black/65 dark:text-white/70 hover:text-sky-600 dark:hover:text-sky-400 hover:border-sky-500/40 hover:bg-sky-500/10 transition"
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                          Retry
                         </button>
                       )}
                     </div>

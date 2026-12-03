@@ -428,7 +428,10 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
 
       msg.responseBlocks.forEach((block) => {
         if (block.type === 'text') {
-          let processedText = escapeRawHtmlOutsideCode(block.data);
+          let processedText = escapeRawHtmlOutsideCode(block.data).replace(
+            /<\/think>\s*<think>/gi,
+            '',
+          );
           // Match pure numeric citations like [1] or [1, 2] without clobbering [text](url)
           const numericCitationRegex = /\[(\d+(?:\s*,\s*\d+)*)\](?!\()/g;
           const regex = /\[(\d+)\]/g;

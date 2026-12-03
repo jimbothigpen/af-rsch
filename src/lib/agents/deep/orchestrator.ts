@@ -313,6 +313,7 @@ export class DeepResearchOrchestrator {
         });
       },
       cancelSubagent: (subId, reason) => coordinator.cancel(subId, reason),
+      retrySubagent: (subId) => coordinator.retry(subId),
       approvePlan: (editedPlan) => {
         if (!approvalResolver) return false;
         const r = approvalResolver;
@@ -370,9 +371,9 @@ export class DeepResearchOrchestrator {
         `Subagent budget: up to ${profile.maxSubagents} subagents total (max ${profile.maxConcurrency} concurrent, ${profile.maxSubagentSteps} steps each).`,
         'Workflow:',
         '1. Call create_plan with 2-5 focused, non-overlapping research steps.',
-        '2. Call spawn_subagent for independent angles in parallel (it is NON-BLOCKING and returns immediately). Choose the best specialist: web_researcher, academic_analyst, kb_and_mcp, or fact_verifier.',
-        '3. Call wait_subagents (mode="any" for reactive steering or mode="all" to collect a batch).',
-        '4. Read key scratchpad notes via read_scratchpad if needed, optionally spawn follow-up or fact_verifier subagents to fill gaps.',
+        '2. Call spawn_subagent for independent angles in parallel (it is NON-BLOCKING and returns immediately). Choose the best specialist: web_researcher, academic_analyst, or kb_and_mcp. Do NOT spawn fact_verifier in the initial batch — run research subagents first so the scratchpad has notes to verify.',
+        '3. Call wait_subagents (mode="any" for reactive steering or mode="all" to collect the batch).',
+        '4. Read key scratchpad notes via read_scratchpad if needed, then optionally spawn a fact_verifier (or follow-up researcher) to verify claims and fill gaps.',
         '5. Call finish_research with a concise synthesisOutline once you have sufficient verified evidence.',
         profile.effort === 'balanced'
           ? 'Balanced effort: keep it crisp — 1-2 targeted subagents and finish quickly.'
@@ -768,7 +769,7 @@ export class DeepResearchOrchestrator {
       });
       throw err;
     } finally {
-      coordinator.cancelAll('Job finalized');
+      coordinator.cancelAll('Timed out — moved to synthesis');
       unregisterActiveJob(jobId);
     }
   }

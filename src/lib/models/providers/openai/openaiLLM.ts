@@ -315,7 +315,7 @@ class OpenAILLM extends BaseLLM<OpenAIConfig> {
             }
           }) || [];
 
-        const isDone = chunk.choices[0].finish_reason !== null;
+        const isDone = Boolean(chunk.choices[0].finish_reason);
         if (isDone && inThinking) {
           contentChunk += '</think>';
           inThinking = false;

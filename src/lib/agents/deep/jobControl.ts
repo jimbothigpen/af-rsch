@@ -5,6 +5,11 @@ export interface ActiveJobController {
   userId?: string | null;
   cancelJob: (reason?: string) => void;
   cancelSubagent: (subagentId: string, reason?: string) => boolean;
+  retrySubagent: (subagentId: string) => {
+    ok: boolean;
+    subagentId?: string;
+    error?: string;
+  };
   approvePlan: (editedPlan?: ResearchPlan) => boolean;
   steer: (instruction: string) => void;
 }

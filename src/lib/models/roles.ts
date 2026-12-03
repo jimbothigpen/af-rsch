@@ -128,9 +128,9 @@ export const ROLE_DEFINITIONS: RoleDefinition[] = [
     category: 'deep',
     env: 'AF_RSCH_ROLE_DEEP_PLANNER',
     description:
-      'Lead orchestrator for task decomposition, async subagent dispatch, and gap analysis. Falls back to Writer (Quality) -> Researcher.',
+      'Lead orchestrator for task decomposition, async subagent dispatch, and gap analysis. Falls back to Writer (Balanced) -> Researcher.',
     defaultFailOpen: true,
-    placeholder: 'large-local, medium-local',
+    placeholder: 'medium-local, small-local',
   },
   {
     key: 'deepSubagent',
@@ -304,8 +304,8 @@ export function saveModelRolesConfig(
   return getModelRolesConfig();
 }
 
-// Simple per-target in-process circuit breaker (30s cooldown on repeated errors)
-const CIRCUIT_COOLDOWN_MS = 30_000;
+// Simple per-target in-process circuit breaker (180s cooldown so timed-out backends stay bypassed across multi-turn jobs)
+const CIRCUIT_COOLDOWN_MS = 180_000;
 const circuitOpenUntil = new Map<string, number>();
 
 export function circuitKey(role: string, target: RoleTarget): string {
@@ -420,9 +420,12 @@ export function resolveRoleLLM(
         const defaultRoleTimeout =
           role === 'classifier' || role === 'utility'
             ? 25_000
-            : role === 'extractor' || role === 'deepSubagent'
+            : role === 'extractor' ||
+                role === 'deepSubagent' ||
+                role === 'deepPlanner' ||
+                role === 'deepVerifier'
               ? 45_000
-              : role === 'researcher' || role === 'deepVerifier'
+              : role === 'researcher'
                 ? 60_000
                 : 90_000;
         const endpoint = resolveGatewayEndpoint(target, defaultRoleTimeout);

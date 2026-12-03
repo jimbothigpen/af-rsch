@@ -298,6 +298,13 @@ test('Phase 7: SubagentCoordinator enforces concurrency semaphore, reactive wait
   assert.equal(byId.get(s4.subagentId)?.status, 'completed');
   assert.equal(registry.size(), 3);
 
+  // Retry cancelled subagent -> spawns fresh run bypassing budget
+  const retryRes = coord.retry(s2.subagentId);
+  assert.equal(retryRes.ok, true);
+  assert.ok(retryRes.subagentId && retryRes.subagentId !== s2.subagentId);
+  // Cancel retried slow subagent immediately so test finishes fast
+  coord.cancel(retryRes.subagentId!, 'Done testing retry');
+
   // Verify subagent_board UI block was emitted
   const boardBlock = session
     .getAllBlocks()

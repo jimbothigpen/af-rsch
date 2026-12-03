@@ -133,7 +133,7 @@ class SearchAgent {
           );
         } else {
           const plannerResolved = resolveRoleLLMChain(
-            ['deepPlanner', 'writerQuality', 'researcher'],
+            ['deepPlanner', 'writerBalanced', 'researcher'],
             input.config.llm,
           );
           const subagentResolved = resolveRoleLLMChain(

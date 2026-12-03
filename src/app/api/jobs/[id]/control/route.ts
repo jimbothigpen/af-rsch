@@ -43,6 +43,10 @@ const controlSchema = z.discriminatedUnion('action', [
     reason: z.string().optional(),
   }),
   z.object({
+    action: z.literal('retry_subagent'),
+    subagentId: z.string().min(1),
+  }),
+  z.object({
     action: z.literal('steer'),
     instruction: z.string().min(1).max(2000),
   }),
@@ -110,6 +114,13 @@ export async function POST(
         body.reason || 'Cancelled by user',
       );
       return NextResponse.json({ ok, action: 'cancel_subagent' });
+    }
+    case 'retry_subagent': {
+      const res = active.retrySubagent(body.subagentId);
+      return NextResponse.json(
+        { ...res, action: 'retry_subagent' },
+        { status: res.ok ? 200 : 400 },
+      );
     }
     case 'steer': {
       active.steer(body.instruction);
