@@ -334,6 +334,100 @@ export function resetCircuitBreakers(): void {
   circuitOpenUntil.clear();
 }
 
+// Origins known NOT to support llama-server's GET /slots?model=<id> endpoint
+// (e.g. OmniRoute, FastFlowLM, cloud APIs) are cached for 10 minutes so we pay 0ms on them.
+const NO_SLOTS_CACHE_MS = 10 * 60_000;
+const noSlotsOriginUntil = new Map<string, number>();
+
+/**
+ * Fast (~1-15ms) live slot-capacity probe for llama-server (`af-engn`) backends.
+ * Returns `false` ONLY when the server explicitly reports all configured parallel slots
+ * are currently processing (`is_processing === true`).
+ * Strictly fail-open (`true`) for non-llama servers, sleeping models, or errors.
+ */
+export async function hasFreeLlamaSlot(
+  baseURL: string,
+  modelKey: string,
+  headers?: Record<string, string>,
+): Promise<boolean> {
+  const origin = baseURL.replace(/\/v1\/?$/i, '').replace(/\/+$/, '');
+  if (!origin) return true;
+
+  const skipUntil = noSlotsOriginUntil.get(origin);
+  if (skipUntil && Date.now() < skipUntil) {
+    return true;
+  }
+
+  try {
+    const url = `${origin}/slots?model=${encodeURIComponent(modelKey)}`;
+    const res = await fetch(url, {
+      method: 'GET',
+      headers: headers || {},
+      signal: AbortSignal.timeout(250),
+    });
+
+    if (res.status === 404 || res.status === 401 || res.status === 403 || res.status === 405) {
+      noSlotsOriginUntil.set(origin, Date.now() + NO_SLOTS_CACHE_MS);
+      return true;
+    }
+    if (!res.ok) {
+      return true;
+    }
+
+    const slots = await res.json();
+    if (!Array.isArray(slots) || slots.length === 0) {
+      noSlotsOriginUntil.set(origin, Date.now() + NO_SLOTS_CACHE_MS);
+      return true;
+    }
+
+    const hasFree = slots.some((s: any) => s && s.is_processing !== true);
+    return hasFree;
+  } catch {
+    // Timeout (e.g., sleeping model waking up) or network hiccup: fail open
+    return true;
+  }
+}
+
+/**
+ * Reorders a healthy candidate list so candidates with free llama-server slots come first,
+ * deferring saturated (all slots `is_processing: true`) nodes to the back without opening
+ * their circuit breakers. Zero overhead when only 1 candidate exists or for non-llama servers.
+ */
+export async function prioritizeByLlamaSlotAvailability<T>(
+  candidates: T[],
+  getProbeInfo: (candidate: T) => { baseURL: string; modelKey: string; headers?: Record<string, string> } | null,
+): Promise<T[]> {
+  if (candidates.length <= 1) return candidates;
+
+  const ready: T[] = [];
+  const busy: T[] = [];
+
+  for (let i = 0; i < candidates.length; i++) {
+    const cand = candidates[i];
+    const info = getProbeInfo(cand);
+    if (!info) {
+      ready.push(cand);
+      // Once we have a viable primary candidate, keep remaining order without extra probes
+      for (let j = i + 1; j < candidates.length; j++) ready.push(candidates[j]);
+      break;
+    }
+
+    const free = await hasFreeLlamaSlot(info.baseURL, info.modelKey, info.headers);
+    if (free) {
+      ready.push(cand);
+      for (let j = i + 1; j < candidates.length; j++) ready.push(candidates[j]);
+      break;
+    } else {
+      console.info(
+        `[slot-router] All parallel slots busy on ${info.baseURL} (${info.modelKey}); failing over to next candidate`,
+      );
+      busy.push(cand);
+    }
+  }
+
+  return [...ready, ...busy];
+}
+
 export interface ResolvedGatewayEndpoint {
   baseURL: string;
   apiKey: string;
@@ -468,26 +562,52 @@ export function resolveRoleLLM(
     return defaultLlm;
   }
 
-  const candidates: { key: string; modelKey: string; load: () => Promise<BaseLLM<any>> }[] = [];
+  const candidates: {
+    key: string;
+    modelKey: string;
+    probeEndpoint?: { baseURL: string; modelKey: string; headers?: Record<string, string> };
+    load: () => Promise<BaseLLM<any>>;
+  }[] = [];
+
+  const configuredProviders = getConfiguredModelProviders();
 
   for (const target of slot.targets) {
     const cKey = circuitKey(role, target);
+    const matchedProvider = target.providerId
+      ? configuredProviders.find((p) => p.id === target.providerId)
+      : undefined;
+    const useNonOpenAiRegistry =
+      Boolean(target.providerId && registry && matchedProvider && matchedProvider.type !== 'openai');
+
+    const effectiveTimeoutMs = computeRoleCallTimeoutMs(
+      role,
+      target.timeoutMs,
+      options,
+    );
+    const resolvedEndpoint = !useNonOpenAiRegistry
+      ? resolveGatewayEndpoint(target, effectiveTimeoutMs)
+      : null;
+
     candidates.push({
       key: cKey,
       modelKey: target.modelKey,
+      probeEndpoint: resolvedEndpoint
+        ? {
+            baseURL: resolvedEndpoint.baseURL,
+            modelKey: resolvedEndpoint.modelKey,
+            headers: resolvedEndpoint.headers,
+          }
+        : undefined,
       load: async () => {
-        if (target.providerId && registry) {
+        if (useNonOpenAiRegistry && target.providerId && registry) {
           return registry.loadChatModel(target.providerId, target.modelKey);
         }
-        const effectiveTimeoutMs = computeRoleCallTimeoutMs(
-          role,
-          target.timeoutMs,
-          options,
-        );
-        const endpoint = resolveGatewayEndpoint(target, effectiveTimeoutMs);
+        const endpoint =
+          resolvedEndpoint || resolveGatewayEndpoint(target, effectiveTimeoutMs);
         if (!endpoint) {
           throw new Error(`No gateway endpoint configured for role "${role}" target "${target.modelKey}"`);
         }
+        const { Authorization: _auth, ...extraHeaders } = endpoint.headers;
         return new OpenAILLM({
           apiKey: endpoint.apiKey,
           model: endpoint.modelKey,
@@ -498,10 +618,8 @@ export function resolveRoleLLM(
               ? options.timeoutMs
               : endpoint.timeoutMs,
           maxRetries: 0,
-          defaultHeaders: parseCustomHeaders(
-            getConfiguredModelProviders().find((p) => p.type === 'openai')
-              ?.config?.customHeaders,
-          ),
+          defaultHeaders:
+            Object.keys(extraHeaders).length > 0 ? extraHeaders : undefined,
         });
       },
     });

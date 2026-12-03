@@ -2,15 +2,19 @@ import {
   circuitKey,
   getModelRolesConfig,
   isCircuitOpen,
+  prioritizeByLlamaSlotAvailability,
   recordTargetFailure,
   recordTargetSuccess,
   resolveGatewayEndpoint,
   RoleTarget,
 } from './roles';
 
-function orderedCandidates(role: string, targets: RoleTarget[]): RoleTarget[] {
+async function orderedCandidates(role: string, targets: RoleTarget[]): Promise<RoleTarget[]> {
   const healthy = targets.filter((t) => !isCircuitOpen(circuitKey(role, t)));
-  return healthy.length > 0 ? healthy : targets;
+  return prioritizeByLlamaSlotAvailability(
+    healthy.length > 0 ? healthy : targets,
+    (t) => resolveGatewayEndpoint(t, 30000),
+  );
 }
 
 /**
@@ -28,7 +32,7 @@ export async function extractTextWithOcr(
 
   const dataUrl = `data:${mimeType};base64,${buffer.toString('base64')}`;
 
-  for (const target of orderedCandidates('ocr', slot.targets)) {
+  for (const target of await orderedCandidates('ocr', slot.targets)) {
     const cKey = circuitKey('ocr', target);
     const endpoint = resolveGatewayEndpoint(target, 30000);
     if (!endpoint) continue;
@@ -98,12 +102,12 @@ export async function transcribeAudio(
   const candidates: { role: string; target: RoleTarget }[] = [];
 
   if (roles.stt.enabled) {
-    for (const t of orderedCandidates('stt', roles.stt.targets)) {
+    for (const t of await orderedCandidates('stt', roles.stt.targets)) {
       candidates.push({ role: 'stt', target: t });
     }
   }
   if (roles.audioUnderstanding.enabled) {
-    for (const t of orderedCandidates(
+    for (const t of await orderedCandidates(
       'audioUnderstanding',
       roles.audioUnderstanding.targets,
     )) {
@@ -183,7 +187,7 @@ export async function synthesizeSpeech(
     return null;
   }
 
-  for (const target of orderedCandidates('tts', slot.targets)) {
+  for (const target of await orderedCandidates('tts', slot.targets)) {
     const cKey = circuitKey('tts', target);
     const endpoint = resolveGatewayEndpoint(target, 60000);
     if (!endpoint) continue;

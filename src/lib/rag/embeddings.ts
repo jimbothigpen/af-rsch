@@ -4,6 +4,7 @@ import {
   circuitKey,
   getModelRolesConfig,
   isCircuitOpen,
+  prioritizeByLlamaSlotAvailability,
   recordTargetFailure,
   recordTargetSuccess,
   resolveGatewayEndpoint,
@@ -18,9 +19,16 @@ async function embedViaRoleGateway(
   const roleCfg = cfg.embedding;
   if (!roleCfg || !roleCfg.enabled || !roleCfg.targets.length) return null;
 
-  for (const target of roleCfg.targets) {
+  const healthy = roleCfg.targets.filter(
+    (t) => !isCircuitOpen(circuitKey('embedding', t)),
+  );
+  const candidates = await prioritizeByLlamaSlotAvailability(
+    healthy.length > 0 ? healthy : roleCfg.targets,
+    (t) => resolveGatewayEndpoint(t, t.timeoutMs || 20000),
+  );
+
+  for (const target of candidates) {
     const key = circuitKey('embedding', target);
-    if (isCircuitOpen(key)) continue;
 
     const endpoint = resolveGatewayEndpoint(target, target.timeoutMs || 20000);
     if (!endpoint) continue;
@@ -37,9 +45,6 @@ async function embedViaRoleGateway(
             signal: controller.signal,
             headers: {
               'Content-Type': 'application/json',
-              ...(endpoint.apiKey
-                ? { Authorization: `Bearer ${endpoint.apiKey}` }
-                : {}),
               ...endpoint.headers,
             },
             body: JSON.stringify({

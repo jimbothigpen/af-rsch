@@ -2,6 +2,7 @@ import {
   circuitKey,
   getModelRolesConfig,
   isCircuitOpen,
+  prioritizeByLlamaSlotAvailability,
   recordTargetFailure,
   recordTargetSuccess,
   resolveGatewayEndpoint,
@@ -34,7 +35,10 @@ export async function rerankDocuments(
   const healthy = slot.targets.filter(
     (t) => !isCircuitOpen(circuitKey('reranker', t)),
   );
-  const candidates = healthy.length > 0 ? healthy : slot.targets;
+  const candidates = await prioritizeByLlamaSlotAvailability(
+    healthy.length > 0 ? healthy : slot.targets,
+    (t) => resolveGatewayEndpoint(t, 8000),
+  );
 
   for (const target of candidates) {
     const cKey = circuitKey('reranker', target);

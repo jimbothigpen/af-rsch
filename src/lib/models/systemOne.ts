@@ -3,6 +3,7 @@ import {
   circuitKey,
   getModelRolesConfig,
   isCircuitOpen,
+  prioritizeByLlamaSlotAvailability,
   recordTargetFailure,
   recordTargetSuccess,
   resolveGatewayEndpoint,
@@ -150,9 +151,16 @@ export async function classifyWithSystemOne(input: {
       : '';
   const state = `${historyText}User query: ${input.query}`;
 
-  for (const target of roleCfg.targets) {
+  const healthy = roleCfg.targets.filter(
+    (t) => !isCircuitOpen(circuitKey('classifier', t)),
+  );
+  const candidates = await prioritizeByLlamaSlotAvailability(
+    healthy.length > 0 ? healthy : roleCfg.targets,
+    (t) => resolveGatewayEndpoint(t, t.timeoutMs || 10_000),
+  );
+
+  for (const target of candidates) {
     const key = circuitKey('classifier', target);
-    if (isCircuitOpen(key)) continue;
 
     const endpoint = resolveGatewayEndpoint(target, target.timeoutMs || 10_000);
     if (!endpoint) continue;
@@ -166,9 +174,6 @@ export async function classifyWithSystemOne(input: {
         signal: controller.signal,
         headers: {
           'Content-Type': 'application/json',
-          ...(endpoint.apiKey
-            ? { Authorization: `Bearer ${endpoint.apiKey}` }
-            : {}),
           ...endpoint.headers,
         },
         body: JSON.stringify({
@@ -179,8 +184,8 @@ export async function classifyWithSystemOne(input: {
       });
 
       if (res.status === 404 || res.status === 405 || res.status === 501) {
-        // Not a System-1 endpoint; fall back cleanly to standard chat generateObject
-        return null;
+        // This target doesn't support /v1/systemone; try next candidate before falling back to chat
+        continue;
       }
 
       if (!res.ok) {

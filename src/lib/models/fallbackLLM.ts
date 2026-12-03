@@ -8,6 +8,7 @@ import {
 } from './types';
 import {
   isCircuitOpen,
+  prioritizeByLlamaSlotAvailability,
   recordTargetFailure,
   recordTargetSuccess,
 } from './roles';
@@ -15,6 +16,11 @@ import {
 export interface FallbackCandidate {
   key: string;
   modelKey: string;
+  probeEndpoint?: {
+    baseURL: string;
+    modelKey: string;
+    headers?: Record<string, string>;
+  };
   load: () => Promise<BaseLLM<any>>;
 }
 
@@ -44,14 +50,15 @@ class FallbackLLM extends BaseLLM<FallbackLLMConfig> {
     return cur;
   }
 
-  private getOrderedCandidates(): FallbackCandidate[] {
+  private async getOrderedCandidates(): Promise<FallbackCandidate[]> {
     const healthy = this.candidates.filter((c) => !isCircuitOpen(c.key));
-    return healthy.length > 0 ? healthy : this.candidates;
+    const base = healthy.length > 0 ? healthy : this.candidates;
+    return prioritizeByLlamaSlotAvailability(base, (c) => c.probeEndpoint || null);
   }
 
   async generateText(input: GenerateTextInput): Promise<GenerateTextOutput> {
     let lastError: unknown;
-    for (const candidate of this.getOrderedCandidates()) {
+    for (const candidate of await this.getOrderedCandidates()) {
       try {
         const llm = await candidate.load();
         const res = await llm.generateText(input);
@@ -79,7 +86,7 @@ class FallbackLLM extends BaseLLM<FallbackLLMConfig> {
     input: GenerateTextInput,
   ): AsyncGenerator<StreamTextOutput> {
     let lastError: unknown;
-    for (const candidate of this.getOrderedCandidates()) {
+    for (const candidate of await this.getOrderedCandidates()) {
       let emittedAny = false;
       try {
         const llm = await candidate.load();
@@ -113,7 +120,7 @@ class FallbackLLM extends BaseLLM<FallbackLLMConfig> {
 
   async generateObject<T>(input: GenerateObjectInput): Promise<z.infer<T>> {
     let lastError: unknown;
-    for (const candidate of this.getOrderedCandidates()) {
+    for (const candidate of await this.getOrderedCandidates()) {
       try {
         const llm = await candidate.load();
         const res = await llm.generateObject<T>(input);
@@ -141,7 +148,7 @@ class FallbackLLM extends BaseLLM<FallbackLLMConfig> {
     input: GenerateObjectInput,
   ): AsyncGenerator<Partial<z.infer<T>>> {
     let lastError: unknown;
-    for (const candidate of this.getOrderedCandidates()) {
+    for (const candidate of await this.getOrderedCandidates()) {
       let emittedAny = false;
       try {
         const llm = await candidate.load();
