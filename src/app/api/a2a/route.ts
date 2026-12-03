@@ -15,6 +15,13 @@ import {
   parseA2AMessageParams,
   snapshotToA2ATask,
 } from '@/lib/a2a';
+import {
+  isA2UIRequested,
+  parseA2UIUserAction,
+  richUIBlockToA2UISurface,
+  toA2ADataPart,
+} from '@/lib/a2ui';
+import type { RichUIBlockData } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 
@@ -65,7 +72,43 @@ export async function POST(req: Request) {
     return rpcError(id, -32600, 'Invalid JSON-RPC 2.0 request', 400);
   }
 
+  const includeA2UI = isA2UIRequested(req, params?.metadata?.a2ui);
+
   if (method === 'message/send') {
+    // Handle incoming A2UI userAction parts (e.g., Approve / Cancel Plan buttons)
+    const msgParts: any[] = Array.isArray(params?.message?.parts)
+      ? params.message.parts
+      : [];
+    for (const part of msgParts) {
+      if (part?.kind === 'data' && part.data) {
+        const ua = parseA2UIUserAction(part.data);
+        if (ua && (ua.name === 'approve_plan' || ua.name === 'cancel_plan')) {
+          const targetJobId = String(
+            ua.context?.jobId || params?.taskId || params?.contextId || '',
+          ).trim();
+          if (!targetJobId) {
+            return rpcError(id, -32602, 'Invalid A2UI userAction: jobId is required');
+          }
+          if (ua.name === 'approve_plan' && ua.context?.approved !== false) {
+            await dispatchJobControl(targetJobId, {
+              action: 'approve_plan',
+              editedPlan: ua.context?.editedPlan,
+            });
+          } else {
+            await dispatchJobControl(targetJobId, {
+              action: 'cancel',
+              reason: 'Cancelled via A2UI userAction',
+            });
+          }
+          const updatedSnap = await getResearchJobSnapshot(targetJobId);
+          if (!updatedSnap) {
+            return rpcError(id, -32001, 'Task not found');
+          }
+          return rpcResult(id, snapshotToA2ATask(updatedSnap, { includeA2UI }));
+        }
+      }
+    }
+
     const parsed = parseA2AMessageParams(params);
     if (!parsed.query) {
       return rpcError(id, -32602, 'Invalid params: message text is required');
@@ -96,7 +139,7 @@ export async function POST(req: Request) {
       return rpcError(id, -32603, 'Failed to load created task');
     }
 
-    return rpcResult(id, snapshotToA2ATask(snapshot));
+    return rpcResult(id, snapshotToA2ATask(snapshot, { includeA2UI }));
   }
 
   if (method === 'message/stream' || method === 'tasks/resubscribe') {
@@ -144,7 +187,7 @@ export async function POST(req: Request) {
 
     const initialSnap = await getResearchJobSnapshot(taskId);
     if (initialSnap) {
-      writeEvent(snapshotToA2ATask(initialSnap));
+      writeEvent(snapshotToA2ATask(initialSnap, { includeA2UI }));
     }
 
     if (
@@ -200,6 +243,20 @@ export async function POST(req: Request) {
         }
 
         if (env.type === 'ui_block' && env.data?.block) {
+          const uiParts: Record<string, any>[] = [
+            {
+              kind: 'data',
+              data: env.data.block.data,
+              mimeType: 'application/json',
+            },
+          ];
+          if (includeA2UI && env.data.block.data) {
+            const surface = richUIBlockToA2UISurface(
+              env.data.block.id,
+              env.data.block.data as RichUIBlockData,
+            );
+            uiParts.push(toA2ADataPart(surface.surfaceId, surface.messages));
+          }
           writeEvent({
             kind: 'artifact-update',
             taskId,
@@ -207,13 +264,7 @@ export async function POST(req: Request) {
             artifact: {
               artifactId: env.data.block.id,
               name: `${env.data.block.data?.kind || 'ui'}.json`,
-              parts: [
-                {
-                  kind: 'data',
-                  data: env.data.block.data,
-                  mimeType: 'application/json',
-                },
-              ],
+              parts: uiParts,
             },
           });
           return;
@@ -226,7 +277,7 @@ export async function POST(req: Request) {
         ) {
           const finalSnap = await getResearchJobSnapshot(taskId);
           if (finalSnap) {
-            const task = snapshotToA2ATask(finalSnap);
+            const task = snapshotToA2ATask(finalSnap, { includeA2UI });
             for (const artifact of task.artifacts || []) {
               writeEvent({
                 kind: 'artifact-update',
@@ -280,7 +331,7 @@ export async function POST(req: Request) {
     if (!snap) {
       return rpcError(id, -32001, 'Task not found');
     }
-    return rpcResult(id, snapshotToA2ATask(snap));
+    return rpcResult(id, snapshotToA2ATask(snap, { includeA2UI }));
   }
 
   if (method === 'tasks/cancel') {

@@ -1,6 +1,16 @@
 import type { AsyncJobSnapshot } from '@/lib/agents/deep';
 import type { SearchSources } from '@/lib/agents/search/types';
 import { normalizeEffortMode, type EffortMode } from '@/lib/agents/deep/types';
+import {
+  A2UI_EXTENSION_URI,
+  A2UI_MIME_TYPE,
+  A2UI_STANDARD_CATALOG_ID,
+  planToA2UISurface,
+  richUIBlockToA2UISurface,
+  subagentBoardToA2UISurface,
+  toA2ADataPart,
+} from '@/lib/a2ui';
+import type { RichUIBlockData } from '@/lib/types';
 
 export type A2ATaskState =
   | 'submitted'
@@ -63,7 +73,7 @@ export function buildAgentCard(origin: string) {
     description:
       'Unified effort-driven AI research and synthesis agent with non-blocking async subagents, web/academic/KB search, URL scraping, and Generative UI artifacts.',
     url: `${base}/api/a2a`,
-    version: '0.3.0',
+    version: '0.4.0',
     protocolVersion: '0.3.0',
     provider: {
       organization: 'Agent Fabric',
@@ -73,6 +83,18 @@ export function buildAgentCard(origin: string) {
       streaming: true,
       pushNotifications: false,
       stateTransitionHistory: true,
+      extensions: [
+        {
+          uri: A2UI_EXTENSION_URI,
+          description:
+            'Supports A2UI v0.8 declarative UI surfaces for research plans, subagent boards, tables, charts, diagrams, and artifacts.',
+          required: false,
+          params: {
+            supportedCatalogIds: [A2UI_STANDARD_CATALOG_ID],
+            mimeType: A2UI_MIME_TYPE,
+          },
+        },
+      ],
     },
     securitySchemes: {
       bearerAuth: {
@@ -82,8 +104,13 @@ export function buildAgentCard(origin: string) {
       },
     },
     security: [{ bearerAuth: [] }],
-    defaultInputModes: ['text/plain', 'application/json'],
-    defaultOutputModes: ['text/plain', 'text/markdown', 'application/json'],
+    defaultInputModes: ['text/plain', 'application/json', A2UI_MIME_TYPE],
+    defaultOutputModes: [
+      'text/plain',
+      'text/markdown',
+      'application/json',
+      A2UI_MIME_TYPE,
+    ],
     skills: [
       {
         id: 'web_research',
@@ -152,7 +179,10 @@ export function mapJobStatusToA2AState(status: string): A2ATaskState {
   }
 }
 
-export function snapshotToA2ATask(snapshot: AsyncJobSnapshot): A2ATask {
+export function snapshotToA2ATask(
+  snapshot: AsyncJobSnapshot,
+  opts?: { includeA2UI?: boolean },
+): A2ATask {
   const state = mapJobStatusToA2AState(snapshot.status);
   const artifacts: A2AArtifact[] = [];
 
@@ -193,6 +223,66 @@ export function snapshotToA2ATask(snapshot: AsyncJobSnapshot): A2ATask {
         },
       ],
     });
+  }
+
+  if (opts?.includeA2UI) {
+    const a2uiParts: A2APart[] = [];
+
+    if (snapshot.plan) {
+      const planSurface = planToA2UISurface({
+        kind: 'plan',
+        jobId: snapshot.jobId,
+        title: snapshot.plan.title || 'Research Plan',
+        effort: normalizeEffortMode(snapshot.effort),
+        status: snapshot.status as any,
+        awaitingApproval: snapshot.status === 'awaiting_approval',
+        steps: snapshot.plan.steps || [],
+      });
+      a2uiParts.push(toA2ADataPart(planSurface.surfaceId, planSurface.messages));
+    }
+
+    if (snapshot.subagents.length > 0) {
+      const boardSurface = subagentBoardToA2UISurface({
+        kind: 'subagent_board',
+        jobId: snapshot.jobId,
+        maxConcurrency: 4,
+        subagents: snapshot.subagents.map((s) => ({
+          id: s.id,
+          specialist: s.specialist as any,
+          goal: s.goal,
+          modelRole: 'deepSubagent',
+          status: s.status as any,
+          stepsUsed: s.stepsUsed,
+          maxSteps: s.maxSteps,
+          pagesRead: 0,
+          startedAt: s.startedAt ?? undefined,
+          finishedAt: s.finishedAt ?? undefined,
+          summary: s.summary ?? undefined,
+          error: s.error ?? undefined,
+        })),
+      });
+      a2uiParts.push(
+        toA2ADataPart(boardSurface.surfaceId, boardSurface.messages),
+      );
+    }
+
+    snapshot.uiBlocks.forEach((blk, idx) => {
+      const surface = richUIBlockToA2UISurface(
+        `${snapshot.jobId}_${idx}`,
+        blk as RichUIBlockData,
+      );
+      a2uiParts.push(toA2ADataPart(surface.surfaceId, surface.messages));
+    });
+
+    if (a2uiParts.length > 0) {
+      artifacts.push({
+        artifactId: `${snapshot.jobId}-a2ui-surfaces`,
+        name: 'a2ui_surfaces.json',
+        description:
+          'A2UI v0.8 declarative UI surfaces for plans, subagents, and Generative UI visuals.',
+        parts: a2uiParts,
+      });
+    }
   }
 
   const completedSubs = snapshot.subagents.filter(

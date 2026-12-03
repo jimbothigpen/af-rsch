@@ -23,6 +23,8 @@ const ALL_SCOPES = [
   { id: 'rag:read', label: 'rag:read' },
   { id: 'rag:write', label: 'rag:write' },
   { id: 'openai', label: 'openai' },
+  { id: 'a2a', label: 'a2a' },
+  { id: 'agui', label: 'agui' },
   { id: 'admin', label: 'admin' },
 ];
 
@@ -43,6 +45,8 @@ const ApiKeys = (_props: { fields?: any; values?: any }) => {
     'rag:read',
     'rag:write',
     'openai',
+    'a2a',
+    'agui',
   ]);
   const [rateLimitRpm, setRateLimitRpm] = useState(60);
   const [expiresInDays, setExpiresInDays] = useState('');

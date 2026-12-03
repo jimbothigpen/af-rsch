@@ -23,6 +23,7 @@ export const API_KEY_SCOPES = [
   'rag:write',
   'openai',
   'a2a',
+  'agui',
   'admin',
 ] as const;
 
@@ -35,6 +36,7 @@ export const DEFAULT_USER_SCOPES: ApiKeyScope[] = [
   'rag:write',
   'openai',
   'a2a',
+  'agui',
 ];
 
 export type ApiKeyRecord = {
