@@ -1,5 +1,6 @@
 import {
   circuitKey,
+  createHttpStatusError,
   getModelRolesConfig,
   isCircuitOpen,
   prioritizeByLlamaSlotAvailability,
@@ -69,7 +70,7 @@ export async function rerankDocuments(
       });
 
       if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
+        throw createHttpStatusError(res);
       }
 
       const payload = await res.json();
@@ -99,7 +100,7 @@ export async function rerankDocuments(
       recordTargetSuccess(cKey);
       return topN ? parsed.slice(0, topN) : parsed;
     } catch (err) {
-      recordTargetFailure(cKey);
+      recordTargetFailure(cKey, err);
       console.warn(
         `Reranker target "${target.modelKey}" failed (fail-open):`,
         err instanceof Error ? err.message : err,

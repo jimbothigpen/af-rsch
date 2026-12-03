@@ -66,9 +66,9 @@ class FallbackLLM extends BaseLLM<FallbackLLMConfig> {
         return res;
       } catch (err) {
         lastError = err;
-        recordTargetFailure(candidate.key);
+        const cooldownMs = recordTargetFailure(candidate.key, err);
         console.warn(
-          `Role "${this.role}" target "${candidate.modelKey}" failed (generateText), trying fallback:`,
+          `Role "${this.role}" target "${candidate.modelKey}" failed (generateText, cooldown=${Math.round(cooldownMs / 1000)}s), trying fallback:`,
           err instanceof Error ? err.message : err,
         );
       }
@@ -98,9 +98,9 @@ class FallbackLLM extends BaseLLM<FallbackLLMConfig> {
         return;
       } catch (err) {
         lastError = err;
-        recordTargetFailure(candidate.key);
+        const cooldownMs = recordTargetFailure(candidate.key, err);
         console.warn(
-          `Role "${this.role}" target "${candidate.modelKey}" failed (streamText), trying fallback:`,
+          `Role "${this.role}" target "${candidate.modelKey}" failed (streamText, cooldown=${Math.round(cooldownMs / 1000)}s), trying fallback:`,
           err instanceof Error ? err.message : err,
         );
         if (emittedAny) {
@@ -128,9 +128,9 @@ class FallbackLLM extends BaseLLM<FallbackLLMConfig> {
         return res;
       } catch (err) {
         lastError = err;
-        recordTargetFailure(candidate.key);
+        const cooldownMs = recordTargetFailure(candidate.key, err);
         console.warn(
-          `Role "${this.role}" target "${candidate.modelKey}" failed (generateObject), trying fallback:`,
+          `Role "${this.role}" target "${candidate.modelKey}" failed (generateObject, cooldown=${Math.round(cooldownMs / 1000)}s), trying fallback:`,
           err instanceof Error ? err.message : err,
         );
       }
@@ -160,9 +160,9 @@ class FallbackLLM extends BaseLLM<FallbackLLMConfig> {
         return;
       } catch (err) {
         lastError = err;
-        recordTargetFailure(candidate.key);
+        const cooldownMs = recordTargetFailure(candidate.key, err);
         console.warn(
-          `Role "${this.role}" target "${candidate.modelKey}" failed (streamObject), trying fallback:`,
+          `Role "${this.role}" target "${candidate.modelKey}" failed (streamObject, cooldown=${Math.round(cooldownMs / 1000)}s), trying fallback:`,
           err instanceof Error ? err.message : err,
         );
         if (emittedAny) {

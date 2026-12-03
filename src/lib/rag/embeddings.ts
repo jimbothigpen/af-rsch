@@ -2,6 +2,7 @@ import BaseEmbedding from '../models/base/embedding';
 import ModelRegistry from '../models/registry';
 import {
   circuitKey,
+  createHttpStatusError,
   getModelRolesConfig,
   isCircuitOpen,
   prioritizeByLlamaSlotAvailability,
@@ -53,7 +54,7 @@ async function embedViaRoleGateway(
             }),
           });
           if (!res.ok) {
-            throw new Error(`HTTP ${res.status}`);
+            throw createHttpStatusError(res);
           }
           const data = await res.json();
           const items = Array.isArray(data?.data) ? data.data : [];
@@ -82,7 +83,7 @@ async function embedViaRoleGateway(
         modelName: endpoint.modelKey,
       };
     } catch (err) {
-      recordTargetFailure(key);
+      recordTargetFailure(key, err);
       console.warn(
         `RAG embedding target "${endpoint.modelKey}" failed:`,
         err instanceof Error ? err.message : err,

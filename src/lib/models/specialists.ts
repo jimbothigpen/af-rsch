@@ -1,5 +1,6 @@
 import {
   circuitKey,
+  createHttpStatusError,
   getModelRolesConfig,
   isCircuitOpen,
   prioritizeByLlamaSlotAvailability,
@@ -67,7 +68,7 @@ export async function extractTextWithOcr(
       });
 
       if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
+        throw createHttpStatusError(res);
       }
 
       const payload = await res.json();
@@ -78,7 +79,7 @@ export async function extractTextWithOcr(
       }
       throw new Error('Empty OCR response');
     } catch (err) {
-      recordTargetFailure(cKey);
+      recordTargetFailure(cKey, err);
       console.warn(
         `OCR target "${target.modelKey}" failed (fail-open):`,
         err instanceof Error ? err.message : err,
@@ -136,7 +137,7 @@ export async function transcribeAudio(
       });
 
       if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
+        throw createHttpStatusError(res);
       }
 
       const payload = await res.json();
@@ -147,7 +148,7 @@ export async function transcribeAudio(
       }
       throw new Error('Empty transcription response');
     } catch (err) {
-      recordTargetFailure(cKey);
+      recordTargetFailure(cKey, err);
       console.warn(
         `STT target "${target.modelKey}" failed (fail-open):`,
         err instanceof Error ? err.message : err,
@@ -242,7 +243,7 @@ export async function synthesizeSpeech(
         model: endpoint.modelKey,
       };
     } catch (err) {
-      recordTargetFailure(cKey);
+      recordTargetFailure(cKey, err);
       console.warn(
         `TTS target "${target.modelKey}" failed (fail-open):`,
         err instanceof Error ? err.message : err,

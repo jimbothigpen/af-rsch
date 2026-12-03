@@ -1,5 +1,6 @@
 import {
   circuitKey,
+  createHttpStatusError,
   getModelRolesConfig,
   isCircuitOpen,
   prioritizeByLlamaSlotAvailability,
@@ -66,7 +67,7 @@ export async function scrubPii(text: string): Promise<PiiScrubResult> {
       });
 
       if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
+        throw createHttpStatusError(res);
       }
 
       const payload = await res.json();
@@ -99,7 +100,7 @@ export async function scrubPii(text: string): Promise<PiiScrubResult> {
         degraded: false,
       };
     } catch (err) {
-      recordTargetFailure(cKey);
+      recordTargetFailure(cKey, err);
       console.warn(
         `PII guard target "${target.modelKey}" failed (fail-open=${slot.failOpen}):`,
         err instanceof Error ? err.message : err,

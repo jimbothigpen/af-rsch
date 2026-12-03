@@ -1,6 +1,7 @@
 import BaseLLM from './base/llm';
 import {
   circuitKey,
+  createHttpStatusError,
   getModelRolesConfig,
   isCircuitOpen,
   prioritizeByLlamaSlotAvailability,
@@ -217,7 +218,7 @@ export async function classifyWithSystemOne(input: {
       }
 
       if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
+        throw createHttpStatusError(res);
       }
 
       const data = (await res.json()) as SystemOneResponse;
@@ -242,7 +243,7 @@ export async function classifyWithSystemOne(input: {
         recommendedEffortMode,
       };
     } catch (err) {
-      recordTargetFailure(key);
+      recordTargetFailure(key, err);
       console.warn(
         `System-1 classifier target "${endpoint.modelKey}" failed (falling back):`,
         err instanceof Error ? err.message : err,
