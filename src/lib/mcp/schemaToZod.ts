@@ -3,13 +3,60 @@ import z from 'zod';
 function jsonSchemaPropToZod(prop: any): z.ZodTypeAny {
   if (!prop || typeof prop !== 'object') return z.any();
 
+  // Handle JSON Schema anyOf / oneOf unions cleanly
+  const unionBranches = Array.isArray(prop.anyOf)
+    ? prop.anyOf
+    : Array.isArray(prop.oneOf)
+      ? prop.oneOf
+      : null;
+  if (unionBranches && unionBranches.length > 0) {
+    const nonNull = unionBranches.filter((b: any) => b?.type !== 'null');
+    if (nonNull.length === 1) {
+      let inner = jsonSchemaPropToZod(nonNull[0]);
+      if (typeof prop.description === 'string' && prop.description.trim()) {
+        inner = inner.describe(prop.description.trim());
+      }
+      return inner;
+    }
+    if (nonNull.length > 1) {
+      const allNumeric = nonNull.every(
+        (b: any) =>
+          b?.type === 'number' ||
+          b?.type === 'integer' ||
+          typeof b?.const === 'number' ||
+          (Array.isArray(b?.enum) && b.enum.every((v: any) => typeof v === 'number')),
+      );
+      if (allNumeric) {
+        let num = z.number();
+        if (typeof prop.description === 'string' && prop.description.trim()) {
+          num = num.describe(prop.description.trim());
+        }
+        return num;
+      }
+      const mapped = nonNull.map((b: any) => jsonSchemaPropToZod(b));
+      let unionSchema: z.ZodTypeAny = z.union(
+        mapped as [z.ZodTypeAny, z.ZodTypeAny, ...z.ZodTypeAny[]],
+      );
+      if (typeof prop.description === 'string' && prop.description.trim()) {
+        unionSchema = unionSchema.describe(prop.description.trim());
+      }
+      return unionSchema;
+    }
+  }
+
   let schema: z.ZodTypeAny;
   if (Array.isArray(prop.enum) && prop.enum.length > 0) {
-    const strValues = prop.enum.map((v: any) => String(v)) as [
-      string,
-      ...string[],
-    ];
-    schema = z.enum(strValues);
+    const allStrings = prop.enum.every((v: any) => typeof v === 'string');
+    const allNumbers = prop.enum.every((v: any) => typeof v === 'number');
+    if (allStrings) {
+      schema = z.enum(prop.enum as [string, ...string[]]);
+    } else if (allNumbers) {
+      schema = z.number();
+    } else {
+      schema = z.any();
+    }
+  } else if (prop.const !== undefined) {
+    schema = z.literal(prop.const);
   } else {
     const rawType = Array.isArray(prop.type)
       ? prop.type.find((t: any) => t !== 'null') || prop.type[0]

@@ -240,6 +240,7 @@ class Researcher {
                         content: contentWithHint,
                         metadata: {
                           title: `${res.serverName || 'MCP'}: ${res.remoteToolName}`,
+                          url: res.serverUrl || '',
                           mcpServer: res.serverName,
                           mcpTool: res.remoteToolName,
                         },

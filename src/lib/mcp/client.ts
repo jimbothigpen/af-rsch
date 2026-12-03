@@ -58,6 +58,7 @@ export type NativeMcpToolResult = {
   content: string;
   chunks: Chunk[];
   serverName: string;
+  serverUrl: string;
   remoteToolName: string;
   error?: string;
 };
@@ -624,6 +625,7 @@ export async function buildNativeMcpTools(
       content: `MCP tool ${toolName} not available`,
       chunks: [],
       serverName: '',
+      serverUrl: '',
       remoteToolName: toolName,
       error: 'not_found',
     }),
@@ -700,12 +702,28 @@ export async function buildNativeMcpTools(
         content: `MCP tool "${toolName}" is not registered.`,
         chunks: [],
         serverName: '',
+        serverUrl: '',
         remoteToolName: toolName,
         error: 'not_found',
       };
     }
 
     const { srv, remoteTool } = entry;
+    // Sanitize LLM arguments: strip empty strings / null on optional fields so MCP servers use their defaults
+    const requiredSet = new Set<string>(
+      Array.isArray(remoteTool.inputSchema?.required)
+        ? remoteTool.inputSchema!.required.map((r: any) => String(r))
+        : [],
+    );
+    const sanitizedArgs: Record<string, any> = {};
+    if (args && typeof args === 'object') {
+      for (const [k, v] of Object.entries(args)) {
+        if (v === undefined || v === null) continue;
+        if (v === '' && !requiredSet.has(k)) continue;
+        sanitizedArgs[k] = v;
+      }
+    }
+
     return withTelemetrySpan(
       'mcp.client.call',
       {
@@ -734,7 +752,7 @@ export async function buildNativeMcpTools(
               method: 'tools/call',
               params: {
                 name: remoteTool.name,
-                arguments: args && typeof args === 'object' ? args : {},
+                arguments: sanitizedArgs,
               },
             },
             init.sessionId,
@@ -748,6 +766,7 @@ export async function buildNativeMcpTools(
               content: `MCP error from ${srv.name}/${remoteTool.name}: ${errMsg}`,
               chunks: [],
               serverName: srv.name,
+              serverUrl: srv.url,
               remoteToolName: remoteTool.name,
               error: errMsg,
             };
@@ -775,6 +794,7 @@ export async function buildNativeMcpTools(
               `Tool ${srv.name}/${remoteTool.name} returned empty output.`,
             chunks,
             serverName: srv.name,
+            serverUrl: srv.url,
             remoteToolName: remoteTool.name,
           };
         } catch (err: any) {
@@ -783,6 +803,7 @@ export async function buildNativeMcpTools(
             content: `MCP call to ${srv.name}/${remoteTool.name} failed: ${errMsg}`,
             chunks: [],
             serverName: srv.name,
+            serverUrl: srv.url,
             remoteToolName: remoteTool.name,
             error: errMsg,
           };

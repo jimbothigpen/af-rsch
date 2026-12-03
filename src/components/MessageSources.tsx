@@ -25,44 +25,50 @@ const MessageSources = ({ sources }: { sources: Chunk[] }) => {
 
   return (
     <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
-      {sources.slice(0, 3).map((source, i) => (
-        <a
-          className="bg-light-100 hover:bg-light-200 dark:bg-dark-100 dark:hover:bg-dark-200 transition duration-200 rounded-lg p-3 flex flex-col space-y-2 font-medium"
-          key={i}
-          href={source.metadata.url}
-          target="_blank"
-        >
-          <p className="dark:text-white text-xs overflow-hidden whitespace-nowrap text-ellipsis">
-            {source.metadata.title}
-          </p>
-          <div className="flex flex-row items-center justify-between">
-            <div className="flex flex-row items-center space-x-1">
-              {source.metadata.url.includes('file_id://') ? (
-                <div className="bg-dark-200 hover:bg-dark-100 transition duration-200 flex items-center justify-center w-6 h-6 rounded-full">
-                  <File size={12} className="text-white/70" />
-                </div>
-              ) : (
-                <img
-                  src={`https://s2.googleusercontent.com/s2/favicons?domain_url=${source.metadata.url}`}
-                  width={16}
-                  height={16}
-                  alt="favicon"
-                  className="rounded-lg h-4 w-4"
-                />
-              )}
-              <p className="text-xs text-black/50 dark:text-white/50 overflow-hidden whitespace-nowrap text-ellipsis">
-                {source.metadata.url.includes('file_id://')
-                  ? 'Uploaded File'
-                  : source.metadata.url.replace(/.+\/\/|www.|\..+/g, '')}
-              </p>
+      {sources.slice(0, 3).map((source, i) => {
+        const url = String(source.metadata?.url || '');
+        const isFile = url.includes('file_id://') || !url;
+        return (
+          <a
+            className="bg-light-100 hover:bg-light-200 dark:bg-dark-100 dark:hover:bg-dark-200 transition duration-200 rounded-lg p-3 flex flex-col space-y-2 font-medium"
+            key={i}
+            href={url || undefined}
+            target={url ? '_blank' : undefined}
+          >
+            <p className="dark:text-white text-xs overflow-hidden whitespace-nowrap text-ellipsis">
+              {source.metadata?.title || 'Source'}
+            </p>
+            <div className="flex flex-row items-center justify-between">
+              <div className="flex flex-row items-center space-x-1">
+                {isFile ? (
+                  <div className="bg-dark-200 hover:bg-dark-100 transition duration-200 flex items-center justify-center w-6 h-6 rounded-full">
+                    <File size={12} className="text-white/70" />
+                  </div>
+                ) : (
+                  <img
+                    src={`https://s2.googleusercontent.com/s2/favicons?domain_url=${url}`}
+                    width={16}
+                    height={16}
+                    alt="favicon"
+                    className="rounded-lg h-4 w-4"
+                  />
+                )}
+                <p className="text-xs text-black/50 dark:text-white/50 overflow-hidden whitespace-nowrap text-ellipsis">
+                  {url.includes('file_id://')
+                    ? 'Uploaded File'
+                    : url
+                      ? url.replace(/.+\/\/|www.|\..+/g, '')
+                      : source.metadata?.mcpServer || 'MCP'}
+                </p>
+              </div>
+              <div className="flex flex-row items-center space-x-1 text-black/50 dark:text-white/50 text-xs">
+                <div className="bg-black/50 dark:bg-white/50 h-[4px] w-[4px] rounded-full" />
+                <span>{i + 1}</span>
+              </div>
             </div>
-            <div className="flex flex-row items-center space-x-1 text-black/50 dark:text-white/50 text-xs">
-              <div className="bg-black/50 dark:bg-white/50 h-[4px] w-[4px] rounded-full" />
-              <span>{i + 1}</span>
-            </div>
-          </div>
-        </a>
-      ))}
+          </a>
+        );
+      })}
       {sources.length > 3 && (
         <button
           onClick={openModal}
@@ -70,7 +76,8 @@ const MessageSources = ({ sources }: { sources: Chunk[] }) => {
         >
           <div className="flex flex-row items-center space-x-1">
             {sources.slice(3, 6).map((source, i) => {
-              return source.metadata.url === 'File' ? (
+              const url = String(source.metadata?.url || '');
+              return url === 'File' || !url ? (
                 <div
                   key={i}
                   className="bg-dark-200 hover:bg-dark-100 transition duration-200 flex items-center justify-center w-6 h-6 rounded-full"
@@ -80,7 +87,7 @@ const MessageSources = ({ sources }: { sources: Chunk[] }) => {
               ) : (
                 <img
                   key={i}
-                  src={`https://s2.googleusercontent.com/s2/favicons?domain_url=${source.metadata.url}`}
+                  src={`https://s2.googleusercontent.com/s2/favicons?domain_url=${url}`}
                   width={16}
                   height={16}
                   alt="favicon"
@@ -112,45 +119,47 @@ const MessageSources = ({ sources }: { sources: Chunk[] }) => {
                     Sources
                   </DialogTitle>
                   <div className="grid grid-cols-2 gap-2 overflow-auto max-h-[300px] mt-2 pr-2">
-                    {sources.map((source, i) => (
-                      <a
-                        className="bg-light-secondary hover:bg-light-200 dark:bg-dark-secondary dark:hover:bg-dark-200 border border-light-200 dark:border-dark-200 transition duration-200 rounded-lg p-3 flex flex-col space-y-2 font-medium"
-                        key={i}
-                        href={source.metadata.url}
-                        target="_blank"
-                      >
-                        <p className="dark:text-white text-xs overflow-hidden whitespace-nowrap text-ellipsis">
-                          {source.metadata.title}
-                        </p>
-                        <div className="flex flex-row items-center justify-between">
-                          <div className="flex flex-row items-center space-x-1">
-                            {source.metadata.url === 'File' ? (
-                              <div className="bg-dark-200 hover:bg-dark-100 transition duration-200 flex items-center justify-center w-6 h-6 rounded-full">
-                                <File size={12} className="text-white/70" />
-                              </div>
-                            ) : (
-                              <img
-                                src={`https://s2.googleusercontent.com/s2/favicons?domain_url=${source.metadata.url}`}
-                                width={16}
-                                height={16}
-                                alt="favicon"
-                                className="rounded-lg h-4 w-4"
-                              />
-                            )}
-                            <p className="text-xs text-black/50 dark:text-white/50 overflow-hidden whitespace-nowrap text-ellipsis">
-                              {source.metadata.url.replace(
-                                /.+\/\/|www.|\..+/g,
-                                '',
+                    {sources.map((source, i) => {
+                      const url = String(source.metadata?.url || '');
+                      return (
+                        <a
+                          className="bg-light-secondary hover:bg-light-200 dark:bg-dark-secondary dark:hover:bg-dark-200 border border-light-200 dark:border-dark-200 transition duration-200 rounded-lg p-3 flex flex-col space-y-2 font-medium"
+                          key={i}
+                          href={url || undefined}
+                          target={url ? '_blank' : undefined}
+                        >
+                          <p className="dark:text-white text-xs overflow-hidden whitespace-nowrap text-ellipsis">
+                            {source.metadata?.title || 'Source'}
+                          </p>
+                          <div className="flex flex-row items-center justify-between">
+                            <div className="flex flex-row items-center space-x-1">
+                              {url === 'File' || !url ? (
+                                <div className="bg-dark-200 hover:bg-dark-100 transition duration-200 flex items-center justify-center w-6 h-6 rounded-full">
+                                  <File size={12} className="text-white/70" />
+                                </div>
+                              ) : (
+                                <img
+                                  src={`https://s2.googleusercontent.com/s2/favicons?domain_url=${url}`}
+                                  width={16}
+                                  height={16}
+                                  alt="favicon"
+                                  className="rounded-lg h-4 w-4"
+                                />
                               )}
-                            </p>
+                              <p className="text-xs text-black/50 dark:text-white/50 overflow-hidden whitespace-nowrap text-ellipsis">
+                                {url
+                                  ? url.replace(/.+\/\/|www.|\..+/g, '')
+                                  : source.metadata?.mcpServer || 'MCP'}
+                              </p>
+                            </div>
+                            <div className="flex flex-row items-center space-x-1 text-black/50 dark:text-white/50 text-xs">
+                              <div className="bg-black/50 dark:bg-white/50 h-[4px] w-[4px] rounded-full" />
+                              <span>{i + 1}</span>
+                            </div>
                           </div>
-                          <div className="flex flex-row items-center space-x-1 text-black/50 dark:text-white/50 text-xs">
-                            <div className="bg-black/50 dark:bg-white/50 h-[4px] w-[4px] rounded-full" />
-                            <span>{i + 1}</span>
-                          </div>
-                        </div>
-                      </a>
-                    ))}
+                        </a>
+                      );
+                    })}
                   </div>
                 </DialogPanel>
               </TransitionChild>
