@@ -12,6 +12,8 @@ import {
 import jsPDF from 'jspdf';
 import { useChat, Section } from '@/lib/hooks/useChat';
 import { SourceBlock } from '@/lib/types';
+import ThemeToggleButton from './theme/ThemeToggleButton';
+import SettingsButtonMobile from './Settings/SettingsButtonMobile';
 
 const downloadFile = (filename: string, content: string, type: string) => {
   const blob = new Blob([content], { type });
@@ -234,7 +236,7 @@ const Navbar = () => {
   }, []);
 
   return (
-    <div className="sticky -mx-4 lg:mx-0 top-0 z-40 bg-light-primary/95 dark:bg-dark-primary/95 backdrop-blur-sm border-b border-light-200/50 dark:border-dark-200/30">
+    <div className="sticky -mx-4 lg:mx-0 top-0 z-40 bg-light-primary/95 dark:bg-dark-primary/95 backdrop-blur-sm border-b border-light-200 dark:border-dark-200">
       <div className="px-4 lg:px-6 py-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center min-w-0">
@@ -257,6 +259,10 @@ const Navbar = () => {
           </div>
 
           <div className="flex items-center gap-1 min-w-0">
+            <div className="flex items-center gap-1 lg:hidden">
+              <ThemeToggleButton />
+              <SettingsButtonMobile />
+            </div>
             <Popover className="relative">
               <PopoverButton className="p-2 rounded-lg hover:bg-light-secondary dark:hover:bg-dark-secondary transition-colors duration-200">
                 <Share size={16} className="text-black/60 dark:text-white/60" />
@@ -282,7 +288,7 @@ const Navbar = () => {
                         className="w-full flex items-center gap-3 px-3 py-2 text-left rounded-xl hover:bg-light-secondary dark:hover:bg-dark-secondary transition-colors duration-200"
                         onClick={() => exportAsMarkdown(sections, title || '')}
                       >
-                        <FileText size={16} className="text-[#24A0ED]" />
+                        <FileText size={16} className="text-sky-500" />
                         <div>
                           <p className="text-sm font-medium text-black dark:text-white">
                             Markdown
@@ -296,7 +302,7 @@ const Navbar = () => {
                         className="w-full flex items-center gap-3 px-3 py-2 text-left rounded-xl hover:bg-light-secondary dark:hover:bg-dark-secondary transition-colors duration-200"
                         onClick={() => exportAsPDF(sections, title || '')}
                       >
-                        <FileDown size={16} className="text-[#24A0ED]" />
+                        <FileDown size={16} className="text-sky-500" />
                         <div>
                           <p className="text-sm font-medium text-black dark:text-white">
                             PDF

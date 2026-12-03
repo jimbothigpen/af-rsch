@@ -14,9 +14,10 @@ import { getAuthContext } from '@/lib/auth/session';
 import LoginScreen from '@/components/Auth/LoginScreen';
 
 const montserrat = Montserrat({
-  weight: ['300', '400', '500', '700'],
+  weight: ['300', '400', '500', '600', '700'],
   subsets: ['latin'],
   display: 'swap',
+  variable: '--font-montserrat',
   fallback: ['Arial', 'sans-serif'],
 });
 
@@ -38,8 +39,12 @@ export default async function RootLayout({
   const needsLogin = auth.oidcEnabled && !auth.authenticated;
 
   return (
-    <html className="h-full" lang="en" suppressHydrationWarning>
-      <body className={cn('h-full antialiased', montserrat.className)}>
+    <html
+      className={cn('h-full', montserrat.variable)}
+      lang="en"
+      suppressHydrationWarning
+    >
+      <body className={cn('h-full font-sans antialiased', montserrat.className)}>
         <ThemeProvider>
           {needsLogin ? (
             <LoginScreen />
@@ -51,7 +56,7 @@ export default async function RootLayout({
                   unstyled: true,
                   classNames: {
                     toast:
-                      'bg-light-secondary dark:bg-dark-secondary dark:text-white/70 text-black-70 rounded-lg p-4 flex flex-row items-center space-x-2',
+                      'bg-light-secondary dark:bg-dark-secondary dark:text-white/70 text-black/70 rounded-lg p-4 flex flex-row items-center space-x-2',
                   },
                 }}
               />

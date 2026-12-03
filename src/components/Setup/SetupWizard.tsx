@@ -44,10 +44,10 @@ const SetupWizard = ({
                 transition={{ duration: 0.6 }}
                 initial={{ opacity: 0, translateY: '30px' }}
                 animate={{ opacity: 1, translateY: '0px' }}
-                className="text-4xl md:text-6xl xl:text-8xl font-normal font-['Instrument_Serif'] tracking-tight"
+                className="text-4xl md:text-6xl xl:text-7xl font-semibold tracking-tight text-black dark:text-white"
               >
-                Welcome to
-                <span className="text-[#24A0ED] italic font-['PP_Editorial']">
+                Welcome to{' '}
+                <span className="text-sky-500">
                   af-rsch
                 </span>
               </motion.h2>
@@ -58,7 +58,7 @@ const SetupWizard = ({
                 className="text-black/70 dark:text-white/70 text-sm md:text-lg xl:text-2xl mt-2"
               >
                 <span className="font-light">Web search,</span>{' '}
-                <span className="font-light font-['PP_Editorial'] italic">
+                <span className="font-medium text-sky-500">
                   reimagined
                 </span>
               </motion.p>
@@ -71,7 +71,7 @@ const SetupWizard = ({
                 transition: { delay: 0.8, duration: 0.7 },
               }}
               exit={{ opacity: 0, scale: 1.1, transition: { duration: 0.6 } }}
-              className="bg-[#24A0ED] left-50 translate-x-[-50%] h-[250px] w-[250px] rounded-full relative z-40 blur-[100px]"
+              className="bg-sky-500 left-50 translate-x-[-50%] h-[250px] w-[250px] rounded-full relative z-40 blur-[100px]"
             />
           </div>
         )}
@@ -89,10 +89,10 @@ const SetupWizard = ({
                     translateY: '-30px',
                     transition: { duration: 0.6 },
                   }}
-                  className="text-2xl md:text-4xl xl:text-6xl font-normal font-['Instrument_Serif'] tracking-tight"
+                  className="text-2xl md:text-4xl xl:text-5xl font-semibold tracking-tight text-black dark:text-white"
                 >
-                  Let us get
-                  <span className="text-[#24A0ED] italic font-['PP_Editorial']">
+                  Let us get{' '}
+                  <span className="text-sky-500">
                     af-rsch
                   </span>{' '}
                   set up for you

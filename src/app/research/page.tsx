@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import PageHeader from '@/components/PageHeader';
 
 type Collection = {
   id: string;
@@ -335,29 +336,22 @@ export default function ResearchLibraryPage() {
   };
 
   return (
-    <div className="max-w-6xl mx-auto px-4 py-8 space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <BookMarked className="h-6 w-6 text-sky-500" />
-          <div>
-            <h1 className="text-xl font-semibold text-black dark:text-white">
-              Research Knowledge Base
-            </h1>
-            <p className="text-xs text-black/60 dark:text-white/60">
-              Archive reports, crawl URLs with freshness schedules, upload docs,
-              and search them directly from af-rsch or MCP agents.
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={() => setShowNewCol(!showNewCol)}
-          className="px-3 py-1.5 rounded-lg text-xs bg-sky-500 text-white font-medium flex items-center gap-1.5 hover:opacity-90"
-        >
-          <Plus size={14} />
-          New Collection
-        </button>
-      </div>
+    <div className="py-8 lg:py-10 pb-28 lg:pb-12 space-y-6">
+      <PageHeader
+        icon={BookMarked}
+        title="Research Knowledge Base"
+        description="Archive reports, crawl URLs with freshness schedules, upload docs, and search them directly from af-rsch or MCP agents."
+        actions={
+          <button
+            type="button"
+            onClick={() => setShowNewCol(!showNewCol)}
+            className="px-3.5 py-2 rounded-lg text-xs bg-sky-500 text-white font-medium flex items-center gap-1.5 hover:opacity-90 transition"
+          >
+            <Plus size={14} />
+            New Collection
+          </button>
+        }
+      />
 
       {showNewCol && (
         <div className="rounded-xl border border-light-200 dark:border-dark-200 bg-light-secondary/60 dark:bg-dark-secondary/60 p-4 grid grid-cols-1 md:grid-cols-4 gap-3">

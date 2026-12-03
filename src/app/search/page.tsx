@@ -16,6 +16,7 @@ import {
 import { Switch } from '@headlessui/react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+import PageHeader from '@/components/PageHeader';
 
 type WebResult = {
   rank: number;
@@ -200,18 +201,12 @@ function WebSearchInner() {
   };
 
   return (
-    <div className="max-w-4xl mx-auto px-4 py-8 space-y-6">
-      <div className="space-y-1">
-        <div className="flex items-center gap-2">
-          <Globe className="w-6 h-6 text-sky-500" />
-          <h1 className="text-2xl font-semibold text-black dark:text-white">
-            Web Search
-          </h1>
-        </div>
-        <p className="text-xs text-black/55 dark:text-white/55">
-          Direct ranked search results without full AI synthesis, plus an optional brief overview of returned links.
-        </p>
-      </div>
+    <div className="py-8 lg:py-10 pb-28 lg:pb-12 space-y-6">
+      <PageHeader
+        icon={Globe}
+        title="Web Search"
+        description="Direct ranked search results without full AI synthesis, plus an optional brief overview of returned links."
+      />
 
       <form onSubmit={handleSubmit} className="space-y-3">
         <div className="flex items-center gap-2 rounded-xl border border-light-200 dark:border-dark-200 bg-light-secondary dark:bg-dark-secondary px-3.5 py-2.5 focus-within:border-sky-500 transition">
@@ -356,7 +351,7 @@ function WebSearchInner() {
               {data.results.map((item) => (
                 <article
                   key={`${item.rank}-${item.url}`}
-                  className="rounded-xl border border-light-200/80 dark:border-dark-200/80 bg-light-primary dark:bg-dark-primary p-4 hover:border-sky-500/40 transition space-y-1.5"
+                  className="rounded-xl border border-light-200 dark:border-dark-200 bg-light-primary dark:bg-dark-primary p-4 hover:border-sky-500/40 transition space-y-1.5"
                 >
                   <div className="flex items-center justify-between gap-2 text-[11px] text-black/50 dark:text-white/50">
                     <div className="flex items-center gap-2 min-w-0">

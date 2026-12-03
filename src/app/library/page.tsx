@@ -1,6 +1,7 @@
 'use client';
 
 import DeleteChat from '@/components/DeleteChat';
+import PageHeader from '@/components/PageHeader';
 import { formatTimeDifference } from '@/lib/utils';
 import { BookOpenText, ClockIcon, FileText, Globe2Icon } from 'lucide-react';
 import Link from 'next/link';
@@ -39,34 +40,20 @@ const Page = () => {
   }, []);
 
   return (
-    <div>
-      <div className="flex flex-col pt-10 border-b border-light-200/20 dark:border-dark-200/20 pb-6 px-2">
-        <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-3">
-          <div className="flex items-center justify-center">
-            <BookOpenText size={45} className="mb-2.5" />
-            <div className="flex flex-col">
-              <h1
-                className="text-5xl font-normal p-2 pb-0"
-                style={{ fontFamily: 'PP Editorial, serif' }}
-              >
-                Library
-              </h1>
-              <div className="px-2 text-sm text-black/60 dark:text-white/60 text-center lg:text-left">
-                Past chats, sources, and uploads.
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center justify-center lg:justify-end gap-2 text-xs text-black/60 dark:text-white/60">
-            <span className="inline-flex items-center gap-1 rounded-full border border-black/20 dark:border-white/20 px-2 py-0.5">
-              <BookOpenText size={14} />
-              {loading
-                ? 'Loading…'
-                : `${chats.length} ${chats.length === 1 ? 'chat' : 'chats'}`}
-            </span>
-          </div>
-        </div>
-      </div>
+    <div className="py-8 lg:py-10 pb-28 lg:pb-12 space-y-6">
+      <PageHeader
+        icon={BookOpenText}
+        title="Library"
+        description="Past chats, sources, and uploads."
+        actions={
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-light-200 dark:border-dark-200 bg-light-secondary/60 dark:bg-dark-secondary/60 px-3 py-1 text-xs font-medium text-black/70 dark:text-white/70">
+            <BookOpenText size={13} className="text-sky-500" />
+            {loading
+              ? 'Loading…'
+              : `${chats.length} ${chats.length === 1 ? 'chat' : 'chats'}`}
+          </span>
+        }
+      />
 
       {loading ? (
         <div className="flex flex-row items-center justify-center min-h-[60vh]">
@@ -88,23 +75,23 @@ const Page = () => {
           </svg>
         </div>
       ) : chats.length === 0 ? (
-        <div className="flex flex-col items-center justify-center min-h-[70vh] px-2 text-center">
+        <div className="flex flex-col items-center justify-center min-h-[55vh] text-center">
           <div className="flex items-center justify-center w-12 h-12 rounded-2xl border border-light-200 dark:border-dark-200 bg-light-secondary dark:bg-dark-secondary">
             <BookOpenText className="text-black/70 dark:text-white/70" />
           </div>
-          <p className="mt-2 text-black/70 dark:text-white/70 text-sm">
+          <p className="mt-3 text-black/70 dark:text-white/70 text-sm font-medium">
             No chats found.
           </p>
-          <p className="mt-1 text-black/70 dark:text-white/70 text-sm">
-            <Link href="/" className="text-sky-400">
+          <p className="mt-1 text-black/60 dark:text-white/60 text-sm">
+            <Link href="/" className="text-sky-600 dark:text-sky-400 hover:underline">
               Start a new chat
             </Link>{' '}
             to see it listed here.
           </p>
         </div>
       ) : (
-        <div className="pt-6 pb-28 px-2">
-          <div className="rounded-2xl border border-light-200 dark:border-dark-200 overflow-hidden bg-light-primary dark:bg-dark-primary">
+        <div>
+          <div className="rounded-xl border border-light-200 dark:border-dark-200 overflow-hidden bg-light-primary dark:bg-dark-primary">
             {chats.map((chat, index) => {
               const sourcesLabel =
                 chat.sources.length === 0
@@ -131,7 +118,7 @@ const Page = () => {
                   <div className="flex items-start justify-between gap-3">
                     <Link
                       href={`/c/${chat.id}`}
-                      className="flex-1 text-black dark:text-white text-base lg:text-lg font-medium leading-snug line-clamp-2 group-hover:text-[#24A0ED] transition duration-200"
+                      className="flex-1 text-black dark:text-white text-base font-medium leading-snug line-clamp-2 group-hover:text-sky-600 dark:group-hover:text-sky-400 transition duration-200"
                       title={chat.title}
                     >
                       {chat.title}
@@ -152,14 +139,14 @@ const Page = () => {
                     </span>
 
                     {sourcesLabel && (
-                      <span className="inline-flex items-center gap-1 text-xs border border-black/20 dark:border-white/20 rounded-full px-2 py-0.5">
-                        <Globe2Icon size={14} />
+                      <span className="inline-flex items-center gap-1 text-xs border border-light-200 dark:border-dark-200 bg-light-secondary/60 dark:bg-dark-secondary/60 rounded-full px-2 py-0.5">
+                        <Globe2Icon size={13} />
                         {sourcesLabel}
                       </span>
                     )}
                     {chat.files.length > 0 && (
-                      <span className="inline-flex items-center gap-1 text-xs border border-black/20 dark:border-white/20 rounded-full px-2 py-0.5">
-                        <FileText size={14} />
+                      <span className="inline-flex items-center gap-1 text-xs border border-light-200 dark:border-dark-200 bg-light-secondary/60 dark:bg-dark-secondary/60 rounded-full px-2 py-0.5">
+                        <FileText size={13} />
                         {chat.files.length}{' '}
                         {chat.files.length === 1 ? 'file' : 'files'}
                       </span>
