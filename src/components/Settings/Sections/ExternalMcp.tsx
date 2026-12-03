@@ -5,6 +5,7 @@ import {
   Check,
   Loader2,
   Lock,
+  Pencil,
   Play,
   Plus,
   Shield,
@@ -96,6 +97,55 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
   >({});
   const [selectedToolsDraft, setSelectedToolsDraft] = useState<string[]>([]);
   const [savingToolsId, setSavingToolsId] = useState<string | null>(null);
+
+  // Inline server config edit state
+  const [editingServerId, setEditingServerId] = useState<string | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editUrl, setEditUrl] = useState('');
+  const [editScope, setEditScope] = useState<McpServerScope>('global_optional');
+  const [editAuthHeaderName, setEditAuthHeaderName] = useState('Authorization');
+  const [editAuthHeader, setEditAuthHeader] = useState('');
+  const [editAllowedGroups, setEditAllowedGroups] = useState('');
+  const [editTimeoutMs, setEditTimeoutMs] = useState(10000);
+  const [savingEditId, setSavingEditId] = useState<string | null>(null);
+
+  const startEditServer = (srv: McpServerItem) => {
+    setEditingServerId(srv.id);
+    setEditName(srv.name);
+    setEditUrl(srv.url);
+    setEditScope(srv.scope);
+    setEditAuthHeaderName(srv.authHeaderName || 'Authorization');
+    setEditAuthHeader('');
+    setEditAllowedGroups((srv.allowedGroups || []).join(', '));
+    setEditTimeoutMs(srv.timeoutMs || 10000);
+  };
+
+  const handleSaveEdit = async (srv: McpServerItem) => {
+    if (!editName.trim() || !editUrl.trim()) {
+      toast.error('Name and URL are required');
+      return;
+    }
+    setSavingEditId(srv.id);
+    try {
+      const patch: Record<string, any> = {
+        name: editName.trim(),
+        url: editUrl.trim(),
+        authHeaderName: editAuthHeaderName.trim() || 'Authorization',
+        timeoutMs: editTimeoutMs,
+      };
+      if (editAuthHeader.trim()) {
+        patch.authHeader = editAuthHeader.trim();
+      }
+      if (isAdmin && srv.scope !== 'user') {
+        patch.scope = editScope;
+        patch.allowedGroups = editAllowedGroups;
+      }
+      await handlePatch(srv, patch, `Updated ${editName.trim()}`);
+      setEditingServerId(null);
+    } finally {
+      setSavingEditId(null);
+    }
+  };
 
   const load = async () => {
     setLoading(true);
@@ -382,6 +432,19 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
                 </label>
                 <button
                   type="button"
+                  onClick={() =>
+                    editingServerId === srv.id
+                      ? setEditingServerId(null)
+                      : startEditServer(srv)
+                  }
+                  className="px-2 py-1 rounded border border-light-200 dark:border-dark-200 text-[11px] inline-flex items-center gap-1 hover:bg-light-200 dark:hover:bg-dark-200"
+                  title="Edit MCP server"
+                >
+                  <Pencil className="w-3 h-3" />
+                  Edit
+                </button>
+                <button
+                  type="button"
                   disabled={testingId === srv.id}
                   onClick={() => handleTestExisting(srv)}
                   className="px-2 py-1 rounded border border-light-200 dark:border-dark-200 text-[11px] inline-flex items-center gap-1 hover:bg-light-200 dark:hover:bg-dark-200"
@@ -405,6 +468,125 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
             )}
           </div>
         </div>
+
+        {editingServerId === srv.id && (
+          <div className="pt-2 border-t border-light-200 dark:border-dark-200 space-y-2.5">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              <div>
+                <label className="text-[11px] text-black/70 dark:text-white/70 block mb-1">
+                  Name
+                </label>
+                <input
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-light-200 dark:border-dark-200 bg-light-primary dark:bg-dark-primary"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] text-black/70 dark:text-white/70 block mb-1">
+                  Streamable HTTP URL
+                </label>
+                <input
+                  value={editUrl}
+                  onChange={(e) => setEditUrl(e.target.value)}
+                  className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-light-200 dark:border-dark-200 bg-light-primary dark:bg-dark-primary"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] text-black/70 dark:text-white/70 block mb-1">
+                  Auth Header Name
+                </label>
+                <input
+                  value={editAuthHeaderName}
+                  onChange={(e) => setEditAuthHeaderName(e.target.value)}
+                  className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-light-200 dark:border-dark-200 bg-light-primary dark:bg-dark-primary"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] text-black/70 dark:text-white/70 block mb-1">
+                  Auth Header Value (leave blank to keep existing)
+                </label>
+                <input
+                  type="password"
+                  value={editAuthHeader}
+                  onChange={(e) => setEditAuthHeader(e.target.value)}
+                  placeholder={srv.hasAuthHeader ? '•••••••• (unchanged)' : 'Bearer ...'}
+                  className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-light-200 dark:border-dark-200 bg-light-primary dark:bg-dark-primary"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] text-black/70 dark:text-white/70 block mb-1">
+                  Timeout (ms)
+                </label>
+                <input
+                  type="number"
+                  min={1000}
+                  max={60000}
+                  value={editTimeoutMs}
+                  onChange={(e) =>
+                    setEditTimeoutMs(Number(e.target.value) || 10000)
+                  }
+                  className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-light-200 dark:border-dark-200 bg-light-primary dark:bg-dark-primary"
+                />
+              </div>
+              {isAdmin && srv.scope !== 'user' && (
+                <>
+                  <div>
+                    <label className="text-[11px] text-black/70 dark:text-white/70 block mb-1">
+                      Scope / Tier
+                    </label>
+                    <select
+                      value={editScope}
+                      onChange={(e) =>
+                        setEditScope(e.target.value as McpServerScope)
+                      }
+                      className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-light-200 dark:border-dark-200 bg-light-primary dark:bg-dark-primary"
+                    >
+                      <option value="global_required">
+                        Global Required (all users)
+                      </option>
+                      <option value="global_optional">
+                        Global Optional (user opt-in)
+                      </option>
+                    </select>
+                  </div>
+                  <div className="md:col-span-2">
+                    <label className="text-[11px] text-black/70 dark:text-white/70 block mb-1">
+                      Allowed OIDC Groups (comma-separated, empty = all)
+                    </label>
+                    <input
+                      value={editAllowedGroups}
+                      onChange={(e) => setEditAllowedGroups(e.target.value)}
+                      className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-light-200 dark:border-dark-200 bg-light-primary dark:bg-dark-primary"
+                    />
+                  </div>
+                </>
+              )}
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingServerId(null)}
+                className="px-2.5 py-1 rounded text-[11px] text-black/60 dark:text-white/60 hover:bg-light-200 dark:hover:bg-dark-200"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={savingEditId === srv.id}
+                onClick={() => handleSaveEdit(srv)}
+                className="px-2.5 py-1 rounded bg-sky-500 text-white text-[11px] font-medium inline-flex items-center gap-1 hover:bg-sky-600 disabled:opacity-50"
+              >
+                {savingEditId === srv.id ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : (
+                  <Check className="w-3 h-3" />
+                )}
+                Save Changes
+              </button>
+            </div>
+          </div>
+        )}
 
         {isEditingTools && discovered.length > 0 && (
           <div className="pt-2 border-t border-light-200 dark:border-dark-200 space-y-2">
