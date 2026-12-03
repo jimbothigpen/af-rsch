@@ -7,6 +7,7 @@ import {
   Home,
   LogOut,
   Search,
+  Smartphone,
   SquarePen,
   Settings,
   Plus,
@@ -144,6 +145,14 @@ const Sidebar = ({ children }: { children: React.ReactNode }) => {
                 </a>
               </div>
             )}
+            <a
+              href="/api/downloads/android"
+              title="Download Android App (APK)"
+              aria-label="Download Android App (APK)"
+              className="p-2 rounded-lg text-black/65 dark:text-white/65 hover:text-sky-600 dark:hover:text-sky-400 hover:bg-light-200 hover:dark:bg-dark-200 transition duration-200"
+            >
+              <Smartphone size={19} />
+            </a>
             <ThemeToggleButton size={19} />
             <SettingsButton />
           </div>

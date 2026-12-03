@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Check, Copy, KeyRound, Loader2, Plus, Trash2 } from 'lucide-react';
+import { Check, Copy, Download, KeyRound, Loader2, Plus, Smartphone, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 type ApiKeyItem = {
@@ -398,6 +398,33 @@ const ApiKeys = (_props: { fields?: any; values?: any }) => {
         <pre className="text-[11px] p-3 rounded-lg bg-light-secondary dark:bg-dark-secondary border border-light-200 dark:border-dark-200 overflow-x-auto text-black/80 dark:text-white/80">
           {mcpSnippet}
         </pre>
+      </section>
+
+      {/* Native Android Companion App */}
+      <section className="rounded-xl border border-light-200 bg-light-primary/80 p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 dark:border-dark-200 dark:bg-dark-primary/80">
+        <div className="flex items-start gap-3">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-500/10 border border-sky-500/20 text-sky-500">
+            <Smartphone size={18} />
+          </div>
+          <div>
+            <h4 className="text-sm font-medium text-black dark:text-white">
+              Android Native Client (AG-UI + A2UI)
+            </h4>
+            <p className="text-[11px] text-black/55 dark:text-white/55 mt-0.5">
+              Download the signed Android APK, then enter{' '}
+              <code className="text-sky-600 dark:text-sky-400">{origin}</code>{' '}
+              and a scoped API key (<code>agui</code>, <code>search</code>,{' '}
+              <code>rag:read</code>, <code>rag:write</code>) in the app&apos;s Settings tab.
+            </p>
+          </div>
+        </div>
+        <a
+          href="/api/downloads/android"
+          className="shrink-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium bg-sky-500 text-white hover:opacity-90 transition"
+        >
+          <Download size={14} />
+          Download APK
+        </a>
       </section>
     </div>
   );
