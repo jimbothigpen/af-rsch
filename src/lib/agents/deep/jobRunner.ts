@@ -147,12 +147,28 @@ async function runAsyncJobInBackground(
       await dbRepo.updateResearchJob(jobId, { status: 'planning' });
       publishJobEvent(jobId, 'status', { status: 'planning', effort });
 
+      const timeoutsDisabled =
+        Boolean(input.disableTimeouts) || input.maxDurationSeconds === 0;
+      const roleTimeoutOpts = timeoutsDisabled
+        ? { disableTimeouts: true }
+        : undefined;
+
       const { llm, embedding } = await resolveDefaultModels();
       const classifierLlm = resolveRoleLLM('classifier', llm);
       const utilityLlm = resolveRoleLLM('utility', llm);
-      const researcherLlm = resolveRoleLLM('researcher', llm);
+      const researcherLlm = resolveRoleLLM(
+        'researcher',
+        llm,
+        undefined,
+        roleTimeoutOpts,
+      );
       const writerRole = getWriterRoleForMode(effort);
-      const writerLlm = resolveRoleLLM(writerRole, llm);
+      const writerLlm = resolveRoleLLM(
+        writerRole,
+        llm,
+        undefined,
+        roleTimeoutOpts,
+      );
       const cleanHistory = input.history || [];
 
       const classification = await classify({
@@ -208,14 +224,20 @@ async function runAsyncJobInBackground(
           const plannerResolved = resolveRoleLLMChain(
             ['deepPlanner', 'writerBalanced', 'researcher'],
             llm,
+            undefined,
+            roleTimeoutOpts,
           );
           const subagentResolved = resolveRoleLLMChain(
             ['deepSubagent', 'researcher', 'extractor'],
             llm,
+            undefined,
+            roleTimeoutOpts,
           );
           const verifierResolved = resolveRoleLLMChain(
             ['deepVerifier', 'writerBalanced', 'researcher'],
             llm,
+            undefined,
+            roleTimeoutOpts,
           );
 
           const orchestrator = new DeepResearchOrchestrator();

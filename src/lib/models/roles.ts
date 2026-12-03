@@ -392,6 +392,67 @@ export function resolveGatewayEndpoint(
   };
 }
 
+export interface ResolveRoleLLMOptions {
+  /** Override per-call timeout in ms for this resolved role chain. */
+  timeoutMs?: number;
+  /** When true, relaxes per-call timeouts to 30 minutes so long thinking/synthesis calls are not aborted early. */
+  disableTimeouts?: boolean;
+}
+
+export const DISABLED_CALL_TIMEOUT_MS = 1_800_000;
+
+export function computeRoleCallTimeoutMs(
+  role: ModelRoleName,
+  targetTimeoutMs?: number,
+  options?: ResolveRoleLLMOptions,
+): number {
+  if (options?.disableTimeouts) {
+    return options.timeoutMs && options.timeoutMs > 0
+      ? options.timeoutMs
+      : DISABLED_CALL_TIMEOUT_MS;
+  }
+
+  if (options?.timeoutMs && options.timeoutMs > 0) {
+    return options.timeoutMs;
+  }
+
+  if (targetTimeoutMs && targetTimeoutMs > 0) {
+    return targetTimeoutMs;
+  }
+
+  const parsedDeepTimeout = Number.parseInt(
+    process.env.AF_RSCH_DEEP_LLM_TIMEOUT_MS || '',
+    10,
+  );
+  const deepCallTimeout =
+    Number.isFinite(parsedDeepTimeout) && parsedDeepTimeout >= 15_000
+      ? parsedDeepTimeout
+      : 90_000;
+
+  const parsedWriterTimeout = Number.parseInt(
+    process.env.AF_RSCH_WRITER_TIMEOUT_MS || '',
+    10,
+  );
+  const writerQualityTimeout =
+    Number.isFinite(parsedWriterTimeout) && parsedWriterTimeout >= 30_000
+      ? parsedWriterTimeout
+      : 240_000;
+
+  if (role === 'classifier' || role === 'utility') return 25_000;
+  if (role === 'extractor') return 45_000;
+  if (role === 'researcher') return 60_000;
+  if (
+    role === 'deepSubagent' ||
+    role === 'deepPlanner' ||
+    role === 'deepVerifier'
+  ) {
+    return deepCallTimeout;
+  }
+  if (role === 'writerQuality') return writerQualityTimeout;
+  if (role === 'writerBalanced') return Math.min(writerQualityTimeout, 180_000);
+  return 120_000;
+}
+
 /**
  * Resolves a BaseLLM for a given pipeline role, wrapping configured targets in a
  * circuit-breaking FallbackLLM with `defaultLlm` as the final safety net.
@@ -400,6 +461,7 @@ export function resolveRoleLLM(
   role: ModelRoleName,
   defaultLlm: BaseLLM<any>,
   registry?: ModelRegistry,
+  options?: ResolveRoleLLMOptions,
 ): BaseLLM<any> {
   const slot = getModelRolesConfig()[role];
   if (!slot.enabled || slot.targets.length === 0) {
@@ -417,27 +479,12 @@ export function resolveRoleLLM(
         if (target.providerId && registry) {
           return registry.loadChatModel(target.providerId, target.modelKey);
         }
-        const parsedDeepTimeout = Number.parseInt(
-          process.env.AF_RSCH_DEEP_LLM_TIMEOUT_MS || '',
-          10,
+        const effectiveTimeoutMs = computeRoleCallTimeoutMs(
+          role,
+          target.timeoutMs,
+          options,
         );
-        const deepCallTimeout =
-          Number.isFinite(parsedDeepTimeout) && parsedDeepTimeout >= 15_000
-            ? parsedDeepTimeout
-            : 90_000;
-        const defaultRoleTimeout =
-          role === 'classifier' || role === 'utility'
-            ? 25_000
-            : role === 'extractor'
-              ? 45_000
-              : role === 'deepSubagent' ||
-                  role === 'deepPlanner' ||
-                  role === 'deepVerifier'
-                ? deepCallTimeout
-                : role === 'researcher'
-                  ? 60_000
-                  : 120_000;
-        const endpoint = resolveGatewayEndpoint(target, defaultRoleTimeout);
+        const endpoint = resolveGatewayEndpoint(target, effectiveTimeoutMs);
         if (!endpoint) {
           throw new Error(`No gateway endpoint configured for role "${role}" target "${target.modelKey}"`);
         }
@@ -445,7 +492,11 @@ export function resolveRoleLLM(
           apiKey: endpoint.apiKey,
           model: endpoint.modelKey,
           baseURL: endpoint.baseURL,
-          timeoutMs: endpoint.timeoutMs,
+          timeoutMs: options?.disableTimeouts
+            ? Math.max(endpoint.timeoutMs, effectiveTimeoutMs)
+            : options?.timeoutMs && options.timeoutMs > 0
+              ? options.timeoutMs
+              : endpoint.timeoutMs,
           maxRetries: 0,
           defaultHeaders: parseCustomHeaders(
             getConfiguredModelProviders().find((p) => p.type === 'openai')
@@ -476,12 +527,13 @@ export function resolveRoleLLMChain(
   roles: ModelRoleName[],
   defaultLlm: BaseLLM<any>,
   registry?: ModelRegistry,
+  options?: ResolveRoleLLMOptions,
 ): { role: ModelRoleName | 'default'; llm: BaseLLM<any> } {
   const cfg = getModelRolesConfig();
   for (const role of roles) {
     const slot = cfg[role];
     if (slot?.enabled && slot.targets.length > 0) {
-      return { role, llm: resolveRoleLLM(role, defaultLlm, registry) };
+      return { role, llm: resolveRoleLLM(role, defaultLlm, registry, options) };
     }
   }
   return { role: 'default', llm: defaultLlm };

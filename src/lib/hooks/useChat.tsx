@@ -899,29 +899,132 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
 
     if (!res.body) throw new Error('No response body');
 
+    const targetChatId = chatId!;
     const reader = res.body?.getReader();
     const decoder = new TextDecoder('utf-8');
 
     let partialChunk = '';
+    let sawTerminal = false;
 
     const messageHandler = getMessageHandler(newMessage);
 
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
+    const processLine = (line: string) => {
+      const trimmed = line.trim();
+      if (!trimmed) return;
+      const json = JSON.parse(trimmed);
+      if (json?.type === 'keepalive') return;
+      if (json?.type === 'messageEnd' || json?.type === 'error') {
+        sawTerminal = true;
+      }
+      messageHandler(json);
+    };
 
-      partialChunk += decoder.decode(value, { stream: true });
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
 
-      try {
-        const messages = partialChunk.split('\n');
-        for (const msg of messages) {
-          if (!msg.trim()) continue;
-          const json = JSON.parse(msg);
-          messageHandler(json);
+        partialChunk += decoder.decode(value, { stream: true });
+        const lines = partialChunk.split('\n');
+        partialChunk = lines.pop() ?? '';
+
+        for (const line of lines) {
+          try {
+            processLine(line);
+          } catch (error) {
+            console.warn('Skipping malformed stream frame:', error);
+          }
         }
-        partialChunk = '';
-      } catch (error) {
-        console.warn('Incomplete JSON, waiting for next chunk...');
+      }
+
+      if (partialChunk.trim()) {
+        try {
+          processLine(partialChunk);
+        } catch (error) {
+          console.warn('Incomplete trailing JSON frame on stream close:', error);
+        }
+      }
+    } catch (streamErr) {
+      console.warn(
+        'Chat stream interrupted; reconciling persisted message from server...',
+        streamErr,
+      );
+    }
+
+    // If the proxy/browser closed a long-running stream before `messageEnd`,
+    // poll `/api/chats/:chatId` until the backend finishes and hydrates the result.
+    if (!sawTerminal && targetChatId) {
+      const maxAttempts = 450; // up to 30 minutes at 4s intervals
+      let reconciled = false;
+
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        try {
+          const pollRes = await fetch(`/api/chats/${targetChatId}`, {
+            method: 'GET',
+            headers: { 'Content-Type': 'application/json' },
+            cache: 'no-store',
+          });
+
+          if (pollRes.ok) {
+            const pollData = await pollRes.json();
+            const persisted = Array.isArray(pollData?.messages)
+              ? pollData.messages.find((m: any) => m.messageId === messageId)
+              : null;
+
+            if (persisted) {
+              const blocks: Block[] = Array.isArray(persisted.responseBlocks)
+                ? persisted.responseBlocks
+                : [];
+              const nextStatus: 'answering' | 'completed' | 'error' =
+                persisted.status === 'completed' || persisted.status === 'error'
+                  ? persisted.status
+                  : 'answering';
+
+              if (blocks.length > 0) {
+                setMessageAppeared(true);
+              }
+
+              setMessages((prev) =>
+                prev.map((msg) =>
+                  msg.messageId === messageId
+                    ? {
+                        ...msg,
+                        responseBlocks:
+                          blocks.length > 0 ? blocks : msg.responseBlocks,
+                        status: nextStatus,
+                      }
+                    : msg,
+                ),
+              );
+
+              if (nextStatus === 'completed' || nextStatus === 'error') {
+                if (nextStatus === 'completed') {
+                  const answerText = blocks
+                    .filter((b): b is Extract<Block, { type: 'text' }> => b.type === 'text')
+                    .map((b) => b.data)
+                    .join('\n');
+                  chatHistory.current = [
+                    ...chatHistory.current,
+                    ['human', message],
+                    ['assistant', answerText],
+                  ];
+                }
+                setResearchEnded(true);
+                setLoading(false);
+                reconciled = true;
+                break;
+              }
+            }
+          }
+        } catch (pollErr) {
+          console.warn('Reconciliation poll failed, retrying...', pollErr);
+        }
+
+        await new Promise((resolve) => setTimeout(resolve, 4000));
+      }
+
+      if (!reconciled) {
+        setLoading(false);
       }
     }
   };

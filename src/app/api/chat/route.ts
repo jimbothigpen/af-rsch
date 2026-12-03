@@ -163,56 +163,71 @@ export const POST = async (req: Request) => {
     const writer = responseStream.writable.getWriter();
     const encoder = new TextEncoder();
 
+    let streamClosed = false;
+    let keepaliveTimer: ReturnType<typeof setInterval> | null = null;
+
+    const safeWrite = (payload: Record<string, any>) => {
+      if (streamClosed) return;
+      writer
+        .write(encoder.encode(JSON.stringify(payload) + '\n'))
+        .catch(() => {
+          streamClosed = true;
+          if (keepaliveTimer) {
+            clearInterval(keepaliveTimer);
+            keepaliveTimer = null;
+          }
+        });
+    };
+
+    const closeStream = () => {
+      if (streamClosed) return;
+      streamClosed = true;
+      if (keepaliveTimer) {
+        clearInterval(keepaliveTimer);
+        keepaliveTimer = null;
+      }
+      writer.close().catch(() => {});
+    };
+
+    // Emit lightweight keepalive frames every 15s so reverse proxies and browsers
+    // do not drop long-running research or reasoning streams during silent pauses.
+    keepaliveTimer = setInterval(() => {
+      safeWrite({ type: 'keepalive', ts: Date.now() });
+    }, 15_000);
+    if (typeof (keepaliveTimer as any).unref === 'function') {
+      (keepaliveTimer as any).unref();
+    }
+
     const disconnect = session.subscribe((event: string, data: any) => {
       if (event === 'data') {
         if (data.type === 'block') {
-          writer.write(
-            encoder.encode(
-              JSON.stringify({
-                type: 'block',
-                block: data.block,
-              }) + '\n',
-            ),
-          );
+          safeWrite({
+            type: 'block',
+            block: data.block,
+          });
         } else if (data.type === 'updateBlock') {
-          writer.write(
-            encoder.encode(
-              JSON.stringify({
-                type: 'updateBlock',
-                blockId: data.blockId,
-                patch: data.patch,
-              }) + '\n',
-            ),
-          );
+          safeWrite({
+            type: 'updateBlock',
+            blockId: data.blockId,
+            patch: data.patch,
+          });
         } else if (data.type === 'researchComplete') {
-          writer.write(
-            encoder.encode(
-              JSON.stringify({
-                type: 'researchComplete',
-              }) + '\n',
-            ),
-          );
+          safeWrite({
+            type: 'researchComplete',
+          });
         }
       } else if (event === 'end') {
-        writer.write(
-          encoder.encode(
-            JSON.stringify({
-              type: 'messageEnd',
-            }) + '\n',
-          ),
-        );
-        writer.close();
+        safeWrite({
+          type: 'messageEnd',
+        });
+        closeStream();
         session.removeAllListeners();
       } else if (event === 'error') {
-        writer.write(
-          encoder.encode(
-            JSON.stringify({
-              type: 'error',
-              data: data.data,
-            }) + '\n',
-          ),
-        );
-        writer.close();
+        safeWrite({
+          type: 'error',
+          data: data.data,
+        });
+        closeStream();
         session.removeAllListeners();
       }
     });
@@ -220,6 +235,8 @@ export const POST = async (req: Request) => {
     if (auth.user?.id) {
       const existingChat = await dbRepo.findChatById(body.message.chatId);
       if (existingChat && existingChat.userId && existingChat.userId !== auth.user.id) {
+        disconnect();
+        closeStream();
         return Response.json({ error: 'forbidden' }, { status: 403 });
       }
     }
@@ -256,7 +273,7 @@ export const POST = async (req: Request) => {
 
     req.signal.addEventListener('abort', () => {
       disconnect();
-      writer.close();
+      closeStream();
     });
 
     return new Response(responseStream.readable, {
@@ -264,6 +281,7 @@ export const POST = async (req: Request) => {
         'Content-Type': 'text/event-stream',
         Connection: 'keep-alive',
         'Cache-Control': 'no-cache, no-transform',
+        'X-Accel-Buffering': 'no',
       },
     });
   } catch (err) {

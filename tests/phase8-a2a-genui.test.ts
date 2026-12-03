@@ -403,3 +403,25 @@ test('Phase 8: Inline UI placeholder extraction and direct Google-like web looku
   assert.equal(rawOnly.overview, null);
   assert.equal(rawOnly.results.length, 2);
 });
+
+test('Phase 8: computeRoleCallTimeoutMs gives generous writerQuality defaults and honors disableTimeouts', async () => {
+  const { computeRoleCallTimeoutMs, DISABLED_CALL_TIMEOUT_MS } = await import(
+    '../src/lib/models/roles'
+  );
+
+  assert.equal(computeRoleCallTimeoutMs('writerQuality'), 240_000);
+  assert.equal(computeRoleCallTimeoutMs('writerBalanced'), 180_000);
+  assert.equal(computeRoleCallTimeoutMs('deepPlanner'), 90_000);
+  assert.equal(
+    computeRoleCallTimeoutMs('writerQuality', 60_000, { disableTimeouts: true }),
+    DISABLED_CALL_TIMEOUT_MS,
+  );
+  assert.equal(
+    computeRoleCallTimeoutMs('deepSubagent', 45_000, { disableTimeouts: true }),
+    DISABLED_CALL_TIMEOUT_MS,
+  );
+  assert.equal(
+    computeRoleCallTimeoutMs('writerQuality', undefined, { timeoutMs: 300_000 }),
+    300_000,
+  );
+});

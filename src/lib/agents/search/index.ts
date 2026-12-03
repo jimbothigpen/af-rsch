@@ -43,11 +43,28 @@ class SearchAgent {
         query: input.followUp,
       });
 
+      const timeoutsDisabled =
+        Boolean(input.config.disableTimeouts) ||
+        input.config.maxDurationSeconds === 0;
+      const roleTimeoutOpts = timeoutsDisabled
+        ? { disableTimeouts: true }
+        : undefined;
+
       const classifierLlm = resolveRoleLLM('classifier', input.config.llm);
       const utilityLlm = resolveRoleLLM('utility', input.config.llm);
-      const researcherLlm = resolveRoleLLM('researcher', input.config.llm);
+      const researcherLlm = resolveRoleLLM(
+        'researcher',
+        input.config.llm,
+        undefined,
+        roleTimeoutOpts,
+      );
       const writerRole = getWriterRoleForMode(effort);
-      const writerLlm = resolveRoleLLM(writerRole, input.config.llm);
+      const writerLlm = resolveRoleLLM(
+        writerRole,
+        input.config.llm,
+        undefined,
+        roleTimeoutOpts,
+      );
       const cleanHistory = sanitizeChatHistory(input.chatHistory);
 
       const classification = await trace.runStage(
@@ -136,14 +153,20 @@ class SearchAgent {
           const plannerResolved = resolveRoleLLMChain(
             ['deepPlanner', 'writerBalanced', 'researcher'],
             input.config.llm,
+            undefined,
+            roleTimeoutOpts,
           );
           const subagentResolved = resolveRoleLLMChain(
             ['deepSubagent', 'researcher', 'extractor'],
             input.config.llm,
+            undefined,
+            roleTimeoutOpts,
           );
           const verifierResolved = resolveRoleLLMChain(
             ['deepVerifier', 'writerBalanced', 'researcher'],
             input.config.llm,
+            undefined,
+            roleTimeoutOpts,
           );
 
           const orchestrator = new DeepResearchOrchestrator();
