@@ -7,12 +7,18 @@ import { WidgetExecutor } from './widgets';
 import {
   getWriterRoleForMode,
   resolveRoleLLM,
+  resolveRoleLLMChain,
 } from '@/lib/models/roles';
 import { sanitizeChatHistory } from '@/lib/utils/formatHistory';
 import {
   PipelineTraceCollector,
   runWithPipelineTrace,
 } from '@/lib/telemetry/traceCollector';
+import {
+  DeepResearchOrchestrator,
+  normalizeEffortMode,
+  type DeepResearchResult,
+} from '@/lib/agents/deep';
 
 /**
  * Stateful streaming filter that removes `<think>...</think>` blocks from
@@ -90,9 +96,10 @@ function createThinkStripper() {
 
 class APISearchAgent {
   async searchAsync(session: SessionManager, input: SearchAgentInput) {
+    const effort = normalizeEffortMode(input.config.mode);
     const requestedThinking = input.config.thinkingLevel || 'auto';
     const trace = new PipelineTraceCollector({
-      mode: input.config.mode,
+      mode: effort,
       sources: input.config.sources,
       piiScrub: Boolean(input.config.piiScrub),
       thinkingLevel: requestedThinking,
@@ -103,7 +110,7 @@ class APISearchAgent {
         const classifierLlm = resolveRoleLLM('classifier', input.config.llm);
         const utilityLlm = resolveRoleLLM('utility', input.config.llm);
         const researcherLlm = resolveRoleLLM('researcher', input.config.llm);
-        const writerRole = getWriterRoleForMode(input.config.mode);
+        const writerRole = getWriterRoleForMode(effort);
         const writerLlm = resolveRoleLLM(writerRole, input.config.llm);
 
         const cleanHistory = sanitizeChatHistory(input.chatHistory);
@@ -121,18 +128,19 @@ class APISearchAgent {
             }),
         );
 
-        if (requestedThinking === 'auto') {
-          const autoLevel =
-            classification.recommendedThinkingLevel ??
-            (classification.classification.skipSearch ? 'off' : 'low');
-          trace.setResolvedThinkingLevel(autoLevel);
+        if (effort === 'deep') {
+          classification.classification.skipSearch = false;
         }
 
-        if (input.config.enableStockWidget !== true) {
-          classification.classification.showStockWidget = false;
-        }
-        if (input.config.enableWeatherWidget === false) {
-          classification.classification.showWeatherWidget = false;
+        if (requestedThinking === 'auto') {
+          const autoLevel =
+            effort === 'deep'
+              ? classification.recommendedThinkingLevel === 'high'
+                ? 'high'
+                : 'medium'
+              : classification.recommendedThinkingLevel ??
+                (classification.classification.skipSearch ? 'off' : 'low');
+          trace.setResolvedThinkingLevel(autoLevel);
         }
 
         const widgetPromise = trace.runStage(
@@ -151,34 +159,80 @@ class APISearchAgent {
         );
 
         let searchPromise: Promise<ResearcherOutput> | null = null;
+        let deepPromise: Promise<DeepResearchResult> | null = null;
 
         if (!classification.classification.skipSearch) {
-          const researcher = new Researcher();
-          searchPromise = trace.runStage(
-            'research',
-            { model: 'researcher' },
-            () =>
-              researcher.research(SessionManager.createSession(), {
-                chatHistory: cleanHistory,
-                followUp: input.followUp,
-                classification: classification,
-                config: {
-                  ...input.config,
-                  llm: researcherLlm,
-                },
-              }),
-          );
+          if (effort === 'fast') {
+            const researcher = new Researcher();
+            searchPromise = trace.runStage(
+              'research',
+              { model: 'researcher' },
+              () =>
+                researcher.research(SessionManager.createSession(), {
+                  chatHistory: cleanHistory,
+                  followUp: input.followUp,
+                  classification: classification,
+                  config: {
+                    ...input.config,
+                    mode: 'fast',
+                    llm: researcherLlm,
+                  },
+                }),
+            );
+          } else {
+            const plannerResolved = resolveRoleLLMChain(
+              ['deepPlanner', 'writerQuality', 'researcher'],
+              input.config.llm,
+            );
+            const subagentResolved = resolveRoleLLMChain(
+              ['deepSubagent', 'researcher', 'extractor'],
+              input.config.llm,
+            );
+            const verifierResolved = resolveRoleLLMChain(
+              ['deepVerifier', 'writerBalanced', 'researcher'],
+              input.config.llm,
+            );
+            const orchestrator = new DeepResearchOrchestrator();
+            deepPromise = trace.runStage(
+              'deep_research',
+              { model: `${plannerResolved.role}/${subagentResolved.role}` },
+              () =>
+                orchestrator.run(SessionManager.createSession(), {
+                  chatId: input.chatId,
+                  messageId: input.messageId,
+                  userId: input.config.userId ?? null,
+                  query: input.followUp,
+                  standaloneQuery: classification.standaloneFollowUp || input.followUp,
+                  chatHistory: cleanHistory,
+                  effort,
+                  sources: input.config.sources,
+                  fileIds: input.config.fileIds,
+                  classification,
+                  plannerLlm: plannerResolved.llm,
+                  subagentLlm: subagentResolved.llm,
+                  verifierLlm: verifierResolved.llm,
+                  embedding: input.config.embedding,
+                  ragActor: input.config.ragActor,
+                  ragCollection: input.config.ragCollection,
+                  reviewPlanFirst: false,
+                }),
+            );
+          }
         }
 
-        const [widgetOutputs, searchResults] = await Promise.all([
+        const [widgetOutputs, searchResults, deepResults] = await Promise.all([
           widgetPromise,
           searchPromise,
+          deepPromise,
         ]);
 
-        if (searchResults) {
+        const resolvedFindings =
+          deepResults?.sources ?? searchResults?.searchFindings ?? [];
+
+        if (deepResults || searchResults) {
           session.emit('data', {
             type: 'searchResults',
-            data: searchResults.searchFindings,
+            data: resolvedFindings,
           });
         }
 
@@ -187,7 +241,7 @@ class APISearchAgent {
         });
 
         const finalContext =
-          searchResults?.searchFindings
+          resolvedFindings
             .map((f, index) => {
               const title = (f.metadata.title || '').replace(/"/g, '&quot;');
               const url = (f.metadata.url || '').replace(/"/g, '&quot;');
@@ -195,18 +249,29 @@ class APISearchAgent {
             })
             .join('\n') || '';
 
+        const researchNotesContext =
+          deepResults && deepResults.scratchpadNotes.length > 0
+            ? `\n<research_notes note="Distilled findings from parallel research subagents; citations [N] match <search_results> index N">\n${deepResults.scratchpadNotes
+                .map((n) => `<note key="${n.key}" by="${n.createdBy}">\n${n.content.slice(0, 6000)}\n</note>`)
+                .join('\n')}\n</research_notes>`
+            : '';
+
+        const outlineContext = deepResults?.synthesisOutline
+          ? `\n<synthesis_outline>\n${deepResults.synthesisOutline}\n</synthesis_outline>`
+          : '';
+
         const widgetContext = widgetOutputs
           .map((o) => {
             return `<result>${o.llmContext}</result>`;
           })
           .join('\n-------------\n');
 
-        const finalContextWithWidgets = `<search_results note="These are the search results and assistant can cite these">\n${finalContext}\n</search_results>\n<widgets_result noteForAssistant="Its output is already showed to the user, assistant can use this information to answer the query but do not CITE this as a souce">\n${widgetContext}\n</widgets_result>`;
+        const finalContextWithWidgets = `<search_results note="These are the search results and assistant can cite these">\n${finalContext}\n</search_results>${researchNotesContext}${outlineContext}\n<widgets_result noteForAssistant="Its output is already showed to the user, assistant can use this information to answer the query but do not CITE this as a souce">\n${widgetContext}\n</widgets_result>`;
 
         const writerPrompt = getWriterPrompt(
           finalContextWithWidgets,
           input.config.systemInstructions,
-          input.config.mode,
+          effort,
           classification.classification.skipSearch,
         );
 
@@ -245,7 +310,7 @@ class APISearchAgent {
         });
 
         trace.finish({
-          sourceCount: searchResults?.searchFindings?.length ?? 0,
+          sourceCount: resolvedFindings.length,
         });
 
         session.emit('end', {});

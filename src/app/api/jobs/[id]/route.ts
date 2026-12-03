@@ -1,0 +1,51 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { requireAuth } from '@/lib/auth/session';
+import dbRepo from '@/lib/db/repository';
+
+export const dynamic = 'force-dynamic';
+
+export async function GET(
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> },
+) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
+  const { id } = await context.params;
+  if (!id) {
+    return NextResponse.json({ error: 'Job ID required' }, { status: 400 });
+  }
+
+  const job = await dbRepo.getResearchJob(id);
+  if (!job) {
+    return NextResponse.json({ error: 'Research job not found' }, { status: 404 });
+  }
+
+  if (
+    auth.user?.id &&
+    job.userId &&
+    job.userId !== auth.user.id &&
+    auth.user.role !== 'admin'
+  ) {
+    return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+  }
+
+  const [subagents, artifacts] = await Promise.all([
+    dbRepo.listResearchJobSubagents(id),
+    dbRepo.listResearchJobArtifacts(id),
+  ]);
+
+  return NextResponse.json({
+    job,
+    subagents,
+    artifacts: artifacts.map((a) => ({
+      id: a.id,
+      key: a.key,
+      kind: a.kind,
+      createdBy: a.createdBy,
+      createdAt: a.createdAt,
+      hasBlob: Boolean(a.s3Key),
+      preview: (a.contentText || '').slice(0, 300),
+    })),
+  });
+}

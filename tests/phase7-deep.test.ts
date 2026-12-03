@@ -1,0 +1,496 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import SessionManager from '../src/lib/session';
+import BaseLLM from '../src/lib/models/base/llm';
+import BaseEmbedding from '../src/lib/models/base/embedding';
+import type {
+  GenerateObjectInput,
+  GenerateTextInput,
+  GenerateTextOutput,
+  StreamTextOutput,
+} from '../src/lib/models/types';
+import {
+  DeepResearchOrchestrator,
+  JobScratchpad,
+  SourceRegistry,
+  SubagentCoordinator,
+  getActiveJob,
+  getEffortProfile,
+  normalizeEffortMode,
+  normalizeSourceUrl,
+} from '../src/lib/agents/deep';
+import {
+  ROLE_DEFINITIONS,
+  getWriterRoleForMode,
+  resolveRoleLLMChain,
+} from '../src/lib/models/roles';
+import { runMigrations, resetMigrationsState } from '../src/lib/db/migrate';
+import { closeDbConnections } from '../src/lib/db/client';
+import dbRepo from '../src/lib/db/repository';
+
+class MockPlannerLLM extends BaseLLM<Record<string, never>> {
+  private turn = 0;
+  public seenMessages: any[][] = [];
+  constructor(
+    private readonly handler: (
+      turn: number,
+      input: GenerateTextInput,
+    ) => Promise<GenerateTextOutput> | GenerateTextOutput,
+  ) {
+    super({});
+  }
+  async generateText(input: GenerateTextInput): Promise<GenerateTextOutput> {
+    this.seenMessages.push(input.messages.map((m) => ({ ...m })));
+    return this.handler(this.turn++, input);
+  }
+  async *streamText(): AsyncGenerator<StreamTextOutput> {
+    yield { contentChunk: '', toolCallChunk: [], done: true };
+  }
+  async generateObject<T>(_input: GenerateObjectInput): Promise<any> {
+    return {} as T;
+  }
+  async *streamObject<T>(_input: GenerateObjectInput): AsyncGenerator<Partial<T>> {
+    yield {};
+  }
+}
+
+class MockEmbedding extends BaseEmbedding<Record<string, never>> {
+  constructor() {
+    super({});
+  }
+  async embedText(texts: string[]): Promise<number[][]> {
+    return texts.map(() => [0.1, 0.2, 0.3]);
+  }
+  async embedChunks(chunks: any[]): Promise<number[][]> {
+    return chunks.map(() => [0.1, 0.2, 0.3]);
+  }
+}
+
+async function setupIsolatedSqlite() {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-phase7-'));
+  process.env.DATA_DIR = tmpDir;
+  process.env.AF_RSCH_DB_BACKEND = 'sqlite';
+  delete process.env.DATABASE_URL;
+  await closeDbConnections();
+  resetMigrationsState();
+  await runMigrations();
+  return tmpDir;
+}
+
+test('Phase 7: effort mode normalization, profiles, and deep role definitions', () => {
+  assert.equal(normalizeEffortMode('speed'), 'fast');
+  assert.equal(normalizeEffortMode('FAST'), 'fast');
+  assert.equal(normalizeEffortMode('balanced'), 'balanced');
+  assert.equal(normalizeEffortMode('quality'), 'quality');
+  assert.equal(normalizeEffortMode('deep'), 'deep');
+  assert.equal(normalizeEffortMode('unknown'), 'fast');
+
+  assert.equal(getEffortProfile('fast').usePlanner, false);
+  assert.equal(getEffortProfile('fast').maxSubagents, 0);
+  assert.equal(getEffortProfile('balanced').maxSubagents, 2);
+  assert.equal(getEffortProfile('quality').maxSubagents, 4);
+  assert.equal(getEffortProfile('deep').maxSubagents, 8);
+  assert.equal(getEffortProfile('deep').maxConcurrency, 4);
+  assert.equal(getEffortProfile('deep', 2).maxConcurrency, 2);
+  assert.equal(getEffortProfile('deep').allowApprovalGate, true);
+
+  assert.equal(getWriterRoleForMode('fast'), 'writerSpeed');
+  assert.equal(getWriterRoleForMode('speed'), 'writerSpeed');
+  assert.equal(getWriterRoleForMode('balanced'), 'writerBalanced');
+  assert.equal(getWriterRoleForMode('quality'), 'writerQuality');
+  assert.equal(getWriterRoleForMode('deep'), 'writerQuality');
+
+  const roleKeys = ROLE_DEFINITIONS.map((r) => r.key);
+  assert.ok(roleKeys.includes('deepPlanner'));
+  assert.ok(roleKeys.includes('deepSubagent'));
+  assert.ok(roleKeys.includes('deepVerifier'));
+
+  const dummyLlm = new MockPlannerLLM(() => ({ content: 'ok', toolCalls: [] }));
+  const fallback = resolveRoleLLMChain(
+    ['deepPlanner', 'deepSubagent'],
+    dummyLlm,
+  );
+  assert.ok(fallback.llm);
+});
+
+test('Phase 7: SourceRegistry deduplicates canonical URLs and assigns deterministic [1..N] IDs', () => {
+  const reg = new SourceRegistry();
+  assert.equal(
+    normalizeSourceUrl('https://Example.com/docs/intro/?utm_source=twitter&b=2&a=1#sec'),
+    'https://example.com/docs/intro?a=1&b=2',
+  );
+
+  const id1 = reg.register({
+    content: 'short snippet',
+    metadata: {
+      title: 'Intro',
+      url: 'https://example.com/docs/intro/?utm_source=x#top',
+    },
+  });
+  const id2 = reg.register({
+    content: 'much longer scraped article text with full details',
+    metadata: {
+      title: 'Intro',
+      url: 'https://example.com/docs/intro',
+    },
+  });
+  const id3 = reg.register({
+    content: 'second source',
+    metadata: {
+      title: 'Second',
+      url: 'https://example.org/other',
+    },
+  });
+
+  assert.equal(id1, 1);
+  assert.equal(id2, 1);
+  assert.equal(id3, 2);
+  assert.equal(reg.size(), 2);
+  assert.equal(
+    reg.getByCitationId(1)?.content,
+    'much longer scraped article text with full details',
+  );
+  const chunks = reg.toChunks();
+  assert.equal(chunks[0].metadata.citationId, 1);
+  assert.equal(chunks[1].metadata.citationId, 2);
+});
+
+test('Phase 7: JobScratchpad persists notes and overflows >64KB to blob storage', async () => {
+  const tmpDir = await setupIsolatedSqlite();
+  try {
+    const jobId = 'job_scratch_test';
+    const now = new Date().toISOString();
+    await dbRepo.createResearchJob({
+      id: jobId,
+      chatId: 'chat_1',
+      messageId: 'msg_1',
+      status: 'running',
+      effort: 'deep',
+      query: 'test',
+      configJson: {},
+      sourceRegistryJson: [],
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    const scratchpad = new JobScratchpad(jobId, { persistToDb: true });
+    await scratchpad.writeNote('Key Findings', 'Claim A [1]', 'sub_1', 'note');
+    await scratchpad.appendFinding('Key Findings', 'Claim B [2]', 'sub_2');
+
+    const bigText = 'X'.repeat(70 * 1024);
+    const bigEntry = await scratchpad.writeNote('raw-page', bigText, 'sub_1', 'raw_scrape');
+    assert.ok(bigEntry.s3Key, 'Expected >64KB note to overflow into blob storage');
+
+    // Hydrate via fresh JobScratchpad instance from DB + local blob store
+    const reader = new JobScratchpad(jobId, { persistToDb: true });
+    const loadedSmall = await reader.readNote('key-findings');
+    assert.ok(loadedSmall?.content.includes('Claim A [1]'));
+    assert.ok(loadedSmall?.content.includes('Claim B [2]'));
+
+    const loadedBig = await reader.readNote('raw-page');
+    assert.equal(loadedBig?.content.length, bigText.length);
+  } finally {
+    await closeDbConnections();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Phase 7: SubagentCoordinator enforces concurrency semaphore, reactive wait(any), and cancellation', async () => {
+  const session = SessionManager.createSession();
+  const registry = new SourceRegistry();
+  const scratchpad = new JobScratchpad('job_coord_test', { persistToDb: false });
+  const dummyLlm = new MockPlannerLLM(() => ({ content: 'ok', toolCalls: [] }));
+
+  const coord = new SubagentCoordinator({
+    jobId: 'job_coord_test',
+    effort: 'deep',
+    maxConcurrency: 2,
+    maxSubagents: 6,
+    defaultMaxSteps: 4,
+    defaultTimeoutMs: 5000,
+    session,
+    sourceRegistry: registry,
+    scratchpad,
+    subagentLlm: dummyLlm,
+    verifierLlm: dummyLlm,
+    embedding: new MockEmbedding(),
+    sources: ['web'],
+    fileIds: [],
+    classification: {
+      classification: {
+        skipSearch: false,
+        personalSearch: false,
+        academicSearch: false,
+        discussionSearch: false,
+        showCalculationWidget: false,
+      },
+      standaloneFollowUp: 'test',
+    },
+    persistToDb: false,
+    subagentRunnerOverride: async (state, signal) => {
+      const delay = state.goal.includes('FAST')
+        ? 40
+        : state.goal.includes('SLOW')
+          ? 2000
+          : 120;
+      await new Promise<void>((resolve, reject) => {
+        const t = setTimeout(resolve, delay);
+        signal.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(t);
+            reject(new Error('Aborted'));
+          },
+          { once: true },
+        );
+      });
+      return {
+        summary: `Findings for ${state.goal}`,
+        chunks: [
+          {
+            content: `Evidence for ${state.goal}`,
+            metadata: {
+              title: state.goal,
+              url: `https://example.com/${encodeURIComponent(state.goal)}`,
+            },
+          },
+        ],
+        pagesRead: 1,
+        stepsUsed: 1,
+      };
+    },
+  });
+
+  // Spawn 4 subagents immediately (non-blocking) with maxConcurrency=2
+  const s1 = coord.spawn({ specialist: 'web_researcher', goal: 'FAST-1' });
+  const s2 = coord.spawn({ specialist: 'web_researcher', goal: 'SLOW-2' });
+  const s3 = coord.spawn({ specialist: 'academic_analyst', goal: 'MED-3' });
+  const s4 = coord.spawn({ specialist: 'kb_and_mcp', goal: 'MED-4' });
+
+  assert.ok(s1.subagentId && s2.subagentId && s3.subagentId && s4.subagentId);
+
+  // Reactive wait(any) returns as soon as FAST-1 finishes
+  const anyRes = await coord.wait({ mode: 'any', timeoutMs: 2000 });
+  assert.equal(anyRes.timedOut, false);
+  assert.ok(anyRes.completedIds.includes(s1.subagentId));
+
+  // Cancel the slow subagent mid-flight
+  const cancelled = coord.cancel(s2.subagentId, 'Too slow');
+  assert.equal(cancelled, true);
+
+  // Wait for remaining subagents
+  const allRes = await coord.wait({ mode: 'all', timeoutMs: 3000 });
+  assert.equal(allRes.timedOut, false);
+
+  // Verify concurrency cap was strictly respected
+  assert.ok(
+    coord.getPeakConcurrency() <= 2,
+    `Expected peak concurrency <= 2, got ${coord.getPeakConcurrency()}`,
+  );
+
+  const byId = new Map(coord.getAllStates().map((s) => [s.id, s]));
+  assert.equal(byId.get(s1.subagentId)?.status, 'completed');
+  assert.equal(byId.get(s2.subagentId)?.status, 'cancelled');
+  assert.equal(byId.get(s3.subagentId)?.status, 'completed');
+  assert.equal(byId.get(s4.subagentId)?.status, 'completed');
+  assert.equal(registry.size(), 3);
+
+  // Verify subagent_board UI block was emitted
+  const boardBlock = session
+    .getAllBlocks()
+    .find((b) => b.type === 'ui' && b.data.kind === 'subagent_board');
+  assert.ok(boardBlock, 'Expected subagent_board UI block to be emitted');
+});
+
+test('Phase 7: DeepResearchOrchestrator supports plan approval gate, steering, auto-verifier, and DB persistence', async () => {
+  const tmpDir = await setupIsolatedSqlite();
+  try {
+    const session = SessionManager.createSession();
+    const jobId = 'job_orch_e2e';
+
+    const plannerLlm = new MockPlannerLLM((turn) => {
+      if (turn === 0) {
+        return {
+          content: '',
+          toolCalls: [
+            {
+              id: 'tc_1',
+              name: 'create_plan',
+              arguments: {
+                title: 'Distributed Cache Comparison',
+                steps: [
+                  {
+                    id: 's1',
+                    title: 'Research latency benchmarks',
+                    specialist: 'web_researcher',
+                  },
+                  {
+                    id: 's2',
+                    title: 'Research failover architectures',
+                    specialist: 'academic_analyst',
+                  },
+                ],
+              },
+            },
+          ],
+        };
+      }
+      if (turn === 1) {
+        return {
+          content: '',
+          toolCalls: [
+            {
+              id: 'tc_2',
+              name: 'spawn_subagent',
+              arguments: {
+                specialist: 'web_researcher',
+                goal: 'Latency benchmarks',
+                planStepId: 's1',
+              },
+            },
+            {
+              id: 'tc_3',
+              name: 'spawn_subagent',
+              arguments: {
+                specialist: 'academic_analyst',
+                goal: 'Failover architectures',
+                planStepId: 's2',
+              },
+            },
+          ],
+        };
+      }
+      if (turn === 2) {
+        return {
+          content: '',
+          toolCalls: [
+            {
+              id: 'tc_4',
+              name: 'wait_subagents',
+              arguments: { mode: 'all' },
+            },
+          ],
+        };
+      }
+      return {
+        content: '',
+        toolCalls: [
+          {
+            id: 'tc_5',
+            name: 'finish_research',
+            arguments: {
+              synthesisOutline: '1. Benchmarks\n2. Failover\n3. Recommendation',
+            },
+          },
+        ],
+      };
+    });
+
+    const orchestrator = new DeepResearchOrchestrator();
+    const runPromise = orchestrator.run(session, {
+      jobId,
+      chatId: 'chat_deep',
+      messageId: 'msg_deep',
+      query: 'Compare Redis Sentinel vs Valkey failover latency',
+      standaloneQuery: 'Compare Redis Sentinel vs Valkey failover latency',
+      chatHistory: [],
+      effort: 'deep',
+      sources: ['web', 'academic'],
+      fileIds: [],
+      classification: {
+        classification: {
+          skipSearch: false,
+          personalSearch: false,
+          academicSearch: true,
+          discussionSearch: false,
+          showCalculationWidget: false,
+        },
+        standaloneFollowUp: 'Compare Redis Sentinel vs Valkey failover latency',
+      },
+      plannerLlm,
+      subagentLlm: plannerLlm,
+      verifierLlm: plannerLlm,
+      embedding: new MockEmbedding(),
+      reviewPlanFirst: true,
+      persistToDb: true,
+      subagentRunnerOverride: async (state) => ({
+        summary: `Verified notes for ${state.specialist}: ${state.goal} [1]`,
+        chunks: [
+          {
+            content: `Primary source content for ${state.goal}`,
+            metadata: {
+              title: state.goal,
+              url: `https://example.com/${state.specialist}`,
+            },
+          },
+        ],
+        pagesRead: 2,
+        stepsUsed: 2,
+      }),
+    });
+
+    // Wait briefly for job to pause at awaiting_approval
+    await new Promise((r) => setTimeout(r, 60));
+    const active = getActiveJob(jobId);
+    assert.ok(active, 'Expected job to be registered while awaiting approval');
+
+    // Inject a steering instruction and approve an edited plan
+    active!.steer('Focus specifically on 2026 failover numbers');
+    const approved = active!.approvePlan({
+      title: 'Edited Cache Comparison Plan',
+      steps: [
+        {
+          id: 's1',
+          title: 'Research 2026 latency benchmarks',
+          specialist: 'web_researcher',
+          status: 'pending',
+        },
+        {
+          id: 's2',
+          title: 'Research failover architectures',
+          specialist: 'academic_analyst',
+          status: 'pending',
+        },
+      ],
+    });
+    assert.equal(approved, true);
+
+    const result = await runPromise;
+    assert.equal(result.status, 'completed');
+    assert.equal(result.plan?.title, 'Edited Cache Comparison Plan');
+    assert.equal(result.synthesisOutline, '1. Benchmarks\n2. Failover\n3. Recommendation');
+
+    // Deep mode mandatory verifier should have run automatically
+    assert.ok(
+      result.subagents.some((s) => s.specialist === 'fact_verifier'),
+      'Expected mandatory fact_verifier subagent in deep mode',
+    );
+    assert.ok(result.sources.length >= 2);
+    assert.ok(result.scratchpadNotes.length >= 3);
+
+    // Steering note should have reached planner messages
+    const sawSteer = plannerLlm.seenMessages.some((msgs) =>
+      msgs.some((m) => String(m.content || '').includes('2026 failover numbers')),
+    );
+    assert.equal(sawSteer, true);
+
+    // Verify DB persistence
+    const savedJob = await dbRepo.getResearchJob(jobId);
+    assert.equal(savedJob?.status, 'completed');
+    const savedSubs = await dbRepo.listResearchJobSubagents(jobId);
+    assert.equal(savedSubs.length, 3);
+    const savedArtifacts = await dbRepo.listResearchJobArtifacts(jobId);
+    assert.ok(savedArtifacts.length >= 3);
+
+    // Verify both plan and subagent_board UI blocks were emitted
+    const blocks = session.getAllBlocks();
+    assert.ok(blocks.some((b) => b.type === 'ui' && b.data.kind === 'plan'));
+    assert.ok(blocks.some((b) => b.type === 'ui' && b.data.kind === 'subagent_board'));
+  } finally {
+    await closeDbConnections();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

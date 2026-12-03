@@ -16,7 +16,7 @@ class Researcher {
   ): Promise<ResearcherOutput> {
     let actionOutput: ActionOutput[] = [];
     let maxIteration =
-      input.config.mode === 'speed'
+      input.config.mode === 'fast' || input.config.mode === 'speed'
         ? 2
         : input.config.mode === 'balanced'
           ? 6

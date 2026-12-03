@@ -430,6 +430,47 @@ function runSqliteMigrations() {
       createdAt TEXT NOT NULL,
       updatedAt TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS research_jobs (
+      id TEXT PRIMARY KEY,
+      chatId TEXT NOT NULL,
+      messageId TEXT NOT NULL,
+      userId TEXT,
+      status TEXT NOT NULL DEFAULT 'queued',
+      effort TEXT NOT NULL DEFAULT 'deep',
+      query TEXT NOT NULL,
+      configJson TEXT NOT NULL DEFAULT '{}',
+      planJson TEXT,
+      sourceRegistryJson TEXT NOT NULL DEFAULT '[]',
+      error TEXT,
+      createdAt TEXT NOT NULL,
+      updatedAt TEXT NOT NULL,
+      completedAt TEXT
+    );
+    CREATE TABLE IF NOT EXISTS research_job_subagents (
+      id TEXT PRIMARY KEY,
+      jobId TEXT NOT NULL,
+      specialist TEXT NOT NULL,
+      goal TEXT NOT NULL,
+      modelRole TEXT NOT NULL DEFAULT 'deepSubagent',
+      status TEXT NOT NULL DEFAULT 'queued',
+      stepsUsed INTEGER NOT NULL DEFAULT 0,
+      maxSteps INTEGER NOT NULL DEFAULT 5,
+      summary TEXT,
+      scratchpadKey TEXT,
+      startedAt TEXT,
+      finishedAt TEXT,
+      error TEXT
+    );
+    CREATE TABLE IF NOT EXISTS research_job_artifacts (
+      id TEXT PRIMARY KEY,
+      jobId TEXT NOT NULL,
+      key TEXT NOT NULL,
+      kind TEXT NOT NULL DEFAULT 'note',
+      contentText TEXT,
+      s3Key TEXT,
+      createdBy TEXT NOT NULL DEFAULT 'orchestrator',
+      createdAt TEXT NOT NULL
+    );
   `);
 
   const chatCols = db.prepare('PRAGMA table_info(chats)').all() as {
@@ -457,6 +498,12 @@ function runSqliteMigrations() {
     CREATE INDEX IF NOT EXISTS idx_research_chunks_collection ON research_chunks(collectionId);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_api_keys_hash ON api_keys(keyHash);
     CREATE INDEX IF NOT EXISTS idx_api_keys_user ON api_keys(userId);
+    CREATE INDEX IF NOT EXISTS idx_research_jobs_chat ON research_jobs(chatId);
+    CREATE INDEX IF NOT EXISTS idx_research_jobs_user ON research_jobs(userId);
+    CREATE INDEX IF NOT EXISTS idx_research_jobs_status ON research_jobs(status);
+    CREATE INDEX IF NOT EXISTS idx_research_job_subagents_job ON research_job_subagents(jobId);
+    CREATE INDEX IF NOT EXISTS idx_research_job_artifacts_job ON research_job_artifacts(jobId);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_research_job_artifacts_job_key ON research_job_artifacts(jobId, key);
   `);
 }
 
@@ -635,6 +682,50 @@ async function runPostgresMigrations() {
         updated_at TEXT NOT NULL
       );
 
+      CREATE TABLE IF NOT EXISTS research_jobs (
+        id TEXT PRIMARY KEY,
+        chat_id TEXT NOT NULL,
+        message_id TEXT NOT NULL,
+        user_id TEXT,
+        status TEXT NOT NULL DEFAULT 'queued',
+        effort TEXT NOT NULL DEFAULT 'deep',
+        query TEXT NOT NULL,
+        config_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+        plan_json JSONB,
+        source_registry_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+        error TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        completed_at TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS research_job_subagents (
+        id TEXT PRIMARY KEY,
+        job_id TEXT NOT NULL REFERENCES research_jobs(id) ON DELETE CASCADE,
+        specialist TEXT NOT NULL,
+        goal TEXT NOT NULL,
+        model_role TEXT NOT NULL DEFAULT 'deepSubagent',
+        status TEXT NOT NULL DEFAULT 'queued',
+        steps_used INTEGER NOT NULL DEFAULT 0,
+        max_steps INTEGER NOT NULL DEFAULT 5,
+        summary TEXT,
+        scratchpad_key TEXT,
+        started_at TEXT,
+        finished_at TEXT,
+        error TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS research_job_artifacts (
+        id TEXT PRIMARY KEY,
+        job_id TEXT NOT NULL REFERENCES research_jobs(id) ON DELETE CASCADE,
+        key TEXT NOT NULL,
+        kind TEXT NOT NULL DEFAULT 'note',
+        content_text TEXT,
+        s3_key TEXT,
+        created_by TEXT NOT NULL DEFAULT 'orchestrator',
+        created_at TEXT NOT NULL
+      );
+
       CREATE INDEX IF NOT EXISTS idx_chats_user_id ON chats(user_id);
       CREATE INDEX IF NOT EXISTS idx_chats_created_at ON chats(created_at DESC);
       CREATE INDEX IF NOT EXISTS idx_messages_chat_id ON messages(chat_id);
@@ -651,6 +742,12 @@ async function runPostgresMigrations() {
       CREATE INDEX IF NOT EXISTS idx_research_chunks_collection ON research_chunks(collection_id);
       CREATE INDEX IF NOT EXISTS idx_research_chunks_tsv ON research_chunks USING GIN (tsv);
       CREATE INDEX IF NOT EXISTS idx_api_keys_user ON api_keys(user_id);
+      CREATE INDEX IF NOT EXISTS idx_research_jobs_chat ON research_jobs(chat_id);
+      CREATE INDEX IF NOT EXISTS idx_research_jobs_user ON research_jobs(user_id);
+      CREATE INDEX IF NOT EXISTS idx_research_jobs_status ON research_jobs(status);
+      CREATE INDEX IF NOT EXISTS idx_research_job_subagents_job ON research_job_subagents(job_id);
+      CREATE INDEX IF NOT EXISTS idx_research_job_artifacts_job ON research_job_artifacts(job_id);
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_research_job_artifacts_job_key ON research_job_artifacts(job_id, key);
     `);
 
     // Add pg_trgm GIN index for fuzzy/substring lexical RAG search

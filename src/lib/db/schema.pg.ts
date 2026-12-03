@@ -206,3 +206,53 @@ export const mcpClientServersPg = pgTable('mcp_client_servers', {
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
 });
+
+export const researchJobsPg = pgTable('research_jobs', {
+  id: text('id').primaryKey(),
+  chatId: text('chat_id').notNull(),
+  messageId: text('message_id').notNull(),
+  userId: text('user_id'),
+  status: text('status').notNull().default('queued'),
+  effort: text('effort').notNull().default('deep'),
+  query: text('query').notNull(),
+  configJson: jsonb('config_json')
+    .$type<Record<string, any>>()
+    .notNull()
+    .default(sql`'{}'::jsonb`),
+  planJson: jsonb('plan_json').$type<Record<string, any> | null>(),
+  sourceRegistryJson: jsonb('source_registry_json')
+    .$type<Record<string, any>[]>()
+    .notNull()
+    .default(sql`'[]'::jsonb`),
+  error: text('error'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+  completedAt: text('completed_at'),
+});
+
+export const researchJobSubagentsPg = pgTable('research_job_subagents', {
+  id: text('id').primaryKey(),
+  jobId: text('job_id').notNull(),
+  specialist: text('specialist').notNull(),
+  goal: text('goal').notNull(),
+  modelRole: text('model_role').notNull().default('deepSubagent'),
+  status: text('status').notNull().default('queued'),
+  stepsUsed: integer('steps_used').notNull().default(0),
+  maxSteps: integer('max_steps').notNull().default(5),
+  summary: text('summary'),
+  scratchpadKey: text('scratchpad_key'),
+  startedAt: text('started_at'),
+  finishedAt: text('finished_at'),
+  error: text('error'),
+});
+
+export const researchJobArtifactsPg = pgTable('research_job_artifacts', {
+  id: text('id').primaryKey(),
+  jobId: text('job_id').notNull(),
+  key: text('key').notNull(),
+  kind: text('kind').notNull().default('note'),
+  contentText: text('content_text'),
+  s3Key: text('s3_key'),
+  createdBy: text('created_by').notNull().default('orchestrator'),
+  createdAt: text('created_at').notNull(),
+});

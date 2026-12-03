@@ -3,6 +3,7 @@ import { ArrowUp } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import TextareaAutosize from 'react-textarea-autosize';
 import AttachSmall from './MessageInputActions/AttachSmall';
+import Optimization from './MessageInputActions/Optimization';
 import PiiToggle from './MessageInputActions/PiiToggle';
 import ThinkingLevel from './MessageInputActions/ThinkingLevel';
 import VoiceInput from './MessageInputActions/VoiceInput';
@@ -81,6 +82,7 @@ const MessageInput = () => {
       />
       {mode === 'single' && (
         <div className="flex items-center space-x-1">
+          <Optimization placement="top" />
           <ThinkingLevel />
           <PiiToggle />
           <VoiceInput
@@ -102,6 +104,7 @@ const MessageInput = () => {
         <div className="flex flex-row items-center justify-between w-full pt-2">
           <div className="flex items-center space-x-1">
             <AttachSmall />
+            <Optimization placement="top" />
             <ThinkingLevel />
             <PiiToggle />
             <VoiceInput

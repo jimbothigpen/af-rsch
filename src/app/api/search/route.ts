@@ -11,7 +11,7 @@ import {
 } from '@/lib/search/executeSearch';
 
 interface ChatRequestBody {
-  optimizationMode?: 'speed' | 'balanced' | 'quality';
+  optimizationMode?: 'fast' | 'speed' | 'balanced' | 'quality' | 'deep';
   sources?: SearchSources[];
   chatModel?: ModelWithProvider;
   embeddingModel?: ModelWithProvider;
@@ -38,7 +38,7 @@ export const POST = async (req: Request) => {
       Array.isArray(body.sources) && body.sources.length > 0
         ? body.sources
         : ['web'];
-    const mode = body.optimizationMode || 'speed';
+    const mode = body.optimizationMode || 'fast';
     const streamEnabled = Boolean(body.stream);
     const responseFormat: SearchResponseFormat =
       body.responseFormat === 'metadata-only' ||

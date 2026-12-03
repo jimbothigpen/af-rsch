@@ -144,10 +144,78 @@ export type TraceBlock = {
   data: PipelineTraceData;
 };
 
+export type EffortMode = 'fast' | 'balanced' | 'quality' | 'deep';
+export type InputOptimizationMode = EffortMode | 'speed';
+
+export type ResearchPlanStepStatus =
+  | 'pending'
+  | 'running'
+  | 'completed'
+  | 'skipped'
+  | 'failed';
+
+export type ResearchPlanStep = {
+  id: string;
+  title: string;
+  specialist?: 'web_researcher' | 'academic_analyst' | 'kb_and_mcp' | 'fact_verifier';
+  status: ResearchPlanStepStatus;
+  note?: string;
+};
+
+export type ResearchPlanBlockData = {
+  kind: 'plan';
+  jobId: string;
+  title: string;
+  effort: EffortMode;
+  status:
+    | 'planning'
+    | 'awaiting_approval'
+    | 'running'
+    | 'verifying'
+    | 'synthesizing'
+    | 'completed'
+    | 'cancelled'
+    | 'failed';
+  awaitingApproval?: boolean;
+  steps: ResearchPlanStep[];
+};
+
+export type SubagentBoardItem = {
+  id: string;
+  specialist: 'web_researcher' | 'academic_analyst' | 'kb_and_mcp' | 'fact_verifier';
+  goal: string;
+  modelRole: string;
+  status: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
+  stepsUsed: number;
+  maxSteps: number;
+  currentActivity?: string;
+  pagesRead: number;
+  startedAt?: string;
+  finishedAt?: string;
+  summary?: string;
+  error?: string;
+};
+
+export type SubagentBoardBlockData = {
+  kind: 'subagent_board';
+  jobId: string;
+  maxConcurrency: number;
+  subagents: SubagentBoardItem[];
+};
+
+export type UIBlockData = ResearchPlanBlockData | SubagentBoardBlockData;
+
+export type UIBlock = {
+  id: string;
+  type: 'ui';
+  data: UIBlockData;
+};
+
 export type Block =
   | TextBlock
   | SourceBlock
   | SuggestionBlock
   | WidgetBlock
   | ResearchBlock
-  | TraceBlock;
+  | TraceBlock
+  | UIBlock;

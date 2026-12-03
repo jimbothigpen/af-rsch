@@ -207,3 +207,53 @@ export const mcpClientServers = sqliteTable('mcp_client_servers', {
   createdAt: text('createdAt').notNull(),
   updatedAt: text('updatedAt').notNull(),
 });
+
+export const researchJobs = sqliteTable('research_jobs', {
+  id: text('id').primaryKey(),
+  chatId: text('chatId').notNull(),
+  messageId: text('messageId').notNull(),
+  userId: text('userId'),
+  status: text('status').notNull().default('queued'),
+  effort: text('effort').notNull().default('deep'),
+  query: text('query').notNull(),
+  configJson: text('configJson', { mode: 'json' })
+    .$type<Record<string, any>>()
+    .notNull()
+    .default(sql`'{}'`),
+  planJson: text('planJson', { mode: 'json' }).$type<Record<string, any> | null>(),
+  sourceRegistryJson: text('sourceRegistryJson', { mode: 'json' })
+    .$type<Record<string, any>[]>()
+    .notNull()
+    .default(sql`'[]'`),
+  error: text('error'),
+  createdAt: text('createdAt').notNull(),
+  updatedAt: text('updatedAt').notNull(),
+  completedAt: text('completedAt'),
+});
+
+export const researchJobSubagents = sqliteTable('research_job_subagents', {
+  id: text('id').primaryKey(),
+  jobId: text('jobId').notNull(),
+  specialist: text('specialist').notNull(),
+  goal: text('goal').notNull(),
+  modelRole: text('modelRole').notNull().default('deepSubagent'),
+  status: text('status').notNull().default('queued'),
+  stepsUsed: integer('stepsUsed').notNull().default(0),
+  maxSteps: integer('maxSteps').notNull().default(5),
+  summary: text('summary'),
+  scratchpadKey: text('scratchpadKey'),
+  startedAt: text('startedAt'),
+  finishedAt: text('finishedAt'),
+  error: text('error'),
+});
+
+export const researchJobArtifacts = sqliteTable('research_job_artifacts', {
+  id: text('id').primaryKey(),
+  jobId: text('jobId').notNull(),
+  key: text('key').notNull(),
+  kind: text('kind').notNull().default('note'),
+  contentText: text('contentText'),
+  s3Key: text('s3Key'),
+  createdBy: text('createdBy').notNull().default('orchestrator'),
+  createdAt: text('createdAt').notNull(),
+});

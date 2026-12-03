@@ -48,16 +48,6 @@ const CLASSIFIER_SYSTEMONE_QUESTIONS = {
     instructions:
       'Does the user ask for forum opinions, community discussions, or user reviews?',
   },
-  showWeatherWidget: {
-    type: 'noul',
-    instructions:
-      'Is the user asking for current weather or a weather forecast for a location?',
-  },
-  showStockWidget: {
-    type: 'noul',
-    instructions:
-      'Is the user explicitly asking for a live stock market price or ticker quote of a publicly traded company?',
-  },
   showCalculationWidget: {
     type: 'noul',
     instructions:
@@ -89,8 +79,6 @@ export function mapSystemOneAnswersToClassification(
     personalSearch: readProb(answers.personalSearch) >= 0.6,
     academicSearch: readProb(answers.academicSearch) >= 0.55,
     discussionSearch: readProb(answers.discussionSearch) >= 0.55,
-    showWeatherWidget: readProb(answers.showWeatherWidget) >= 0.65,
-    showStockWidget: readProb(answers.showStockWidget) >= 0.75,
     showCalculationWidget: readProb(answers.showCalculationWidget) >= 0.65,
   };
 }

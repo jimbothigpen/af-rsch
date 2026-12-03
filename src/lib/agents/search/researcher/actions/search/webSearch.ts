@@ -65,6 +65,7 @@ const webSearchAction: ResearchAction<typeof actionSchema> = {
     let prompt = '';
 
     switch (config.mode) {
+      case 'fast':
       case 'speed':
         prompt = speedModePrompt;
         break;
@@ -72,6 +73,7 @@ const webSearchAction: ResearchAction<typeof actionSchema> = {
         prompt = balancedModePrompt;
         break;
       case 'quality':
+      case 'deep':
         prompt = qualityModePrompt;
         break;
       default:

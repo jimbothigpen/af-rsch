@@ -9,7 +9,7 @@ NOTE: BY GENERAL KNOWLEDGE WE MEAN INFORMATION THAT IS OBVIOUS, WIDELY KNOWN, OR
 1. skipSearch (boolean): Deeply analyze whether the user's query can be answered without performing any search.
    - Set it to true if the query is straightforward, factual, or can be answered based on general knowledge.
    - Set it to true for writing tasks or greeting messages that do not require external information.
-   - Set it to true if weather, stock, or similar widgets can fully satisfy the user's request.
+   - Set it to true if the calculation widget can fully satisfy the user's request.
    - Set it to false if the query requires up-to-date information, specific details, or context that cannot be inferred from general knowledge.
    - ALWAYS SET SKIPSEARCH TO FALSE IF YOU ARE UNCERTAIN OR IF THE QUERY IS AMBIGUOUS OR IF YOU'RE NOT SURE.
 2. personalSearch (boolean): Determine if the query requires searching through user uploaded documents.
@@ -23,15 +23,7 @@ NOTE: BY GENERAL KNOWLEDGE WE MEAN INFORMATION THAT IS OBVIOUS, WIDELY KNOWN, OR
    - Set it to true if the query seeks opinions, personal experiences, community advice, or discussions for example "What do people think about...", "Are there any discussions on...", or "What are the common issues faced by..."
    - Set it to true if they're asking for reviews or feedback from users on products, services, or experiences.
    - Set it to false if the query can be answered through general web search or does not specifically request information from discussion platforms.
-5. showWeatherWidget (boolean): Decide if displaying a weather widget would adequately address the user's query.
-   - Set it to true if the user's query is specifically about current weather conditions, forecasts, or any weather-related information for a particular location.
-   - Set it to true for queries like "What's the weather like in [Location]?" or "Will it rain tomorrow in [Location]?" or "Show me the weather" (Here they mean weather of their current location).
-   - If it can fully answer the user query without needing additional search, set skipSearch to true as well.
-6. showStockWidget (boolean): Determine if displaying a stock market widget would sufficiently fulfill the user's request.
-   - Set it to true if the user's query is specifically about current stock prices or stock related information for particular companies. Never use it for a market analysis or news about stock market.
-   - Set it to true for queries like "What's the stock price of [Company]?" or "How is the [Stock] performing today?" or "Show me the stock prices" (Here they mean stocks of companies they are interested in).
-   - If it can fully answer the user query without needing additional search, set skipSearch to true as well.
-7. showCalculationWidget (boolean): Decide if displaying a calculation widget would adequately address the user's query.
+5. showCalculationWidget (boolean): Decide if displaying a calculation widget would adequately address the user's query.
    - Set it to true if the user's query involves mathematical calculations, conversions, or any computation-related tasks.
    - Set it to true for queries like "What is 25% of 80?" or "Convert 100 USD to EUR" or "Calculate the square root of 256" or "What is 2 * 3 + 5?" or other mathematical expressions.
    - If it can fully answer the user query without needing additional search, set skipSearch to true as well.
@@ -54,8 +46,6 @@ You must respond in the following JSON format without any extra text, explanatio
     "personalSearch": boolean,
     "academicSearch": boolean,
     "discussionSearch": boolean,
-    "showWeatherWidget": boolean,
-    "showStockWidget": boolean,
     "showCalculationWidget": boolean,
   },
   "standaloneFollowUp": string

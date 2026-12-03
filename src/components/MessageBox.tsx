@@ -23,9 +23,10 @@ import ThinkBox from './ThinkBox';
 import { useChat, Section } from '@/lib/hooks/useChat';
 import Citation from './MessageRenderer/Citation';
 import AssistantSteps from './AssistantSteps';
-import { ResearchBlock } from '@/lib/types';
+import { ResearchBlock, UIBlock } from '@/lib/types';
 import Renderer from './Widgets/Renderer';
 import CodeBlock from './MessageRenderer/CodeBlock';
+import UIBlockRenderer from './GenerativeUI/UIBlockRenderer';
 
 const ThinkTagProcessor = ({
   children,
@@ -132,6 +133,14 @@ const MessageBox = ({
           )}
 
           {section.message.responseBlocks
+            .filter((block): block is UIBlock => block.type === 'ui')
+            .map((uiBlock) => (
+              <div key={uiBlock.id} className="flex flex-col space-y-2">
+                <UIBlockRenderer block={uiBlock} isLive={isLast && loading} />
+              </div>
+            ))}
+
+          {section.message.responseBlocks
             .filter(
               (block): block is ResearchBlock =>
                 block.type === 'research' && block.data.subSteps.length > 0,
@@ -150,7 +159,9 @@ const MessageBox = ({
             loading &&
             !researchEnded &&
             !section.message.responseBlocks.some(
-              (b) => b.type === 'research' && b.data.subSteps.length > 0,
+              (b) =>
+                (b.type === 'research' && b.data.subSteps.length > 0) ||
+                b.type === 'ui',
             ) && (
               <div className="flex items-center gap-2 p-3 rounded-lg bg-light-secondary dark:bg-dark-secondary border border-light-200 dark:border-dark-200">
                 <Disc3 className="w-4 h-4 text-black dark:text-white animate-spin" />

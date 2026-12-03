@@ -60,11 +60,25 @@ test('Phase 6: OpenAI /api/v1/models and resolveVirtualModel enforce scopes and 
   assert.equal(okRes.status, 200);
   const modelsJson = await okRes.json();
   const ids: string[] = modelsJson.data.map((m: any) => m.id);
-  assert.ok(ids.includes('af-rsch-speed'));
+  assert.ok(ids.includes('af-rsch-fast'));
   assert.ok(ids.includes('af-rsch-balanced'));
   assert.ok(ids.includes('af-rsch-quality'));
+  assert.ok(ids.includes('af-rsch-deep'));
   assert.ok(ids.includes('af-rsch-rag'));
   assert.ok(ids.includes('af-rsch-rag:infra-docs'));
+
+  assert.deepEqual(resolveVirtualModel('af-rsch-speed'), {
+    mode: 'fast',
+    sources: ['web'],
+  });
+  assert.deepEqual(resolveVirtualModel('af-rsch-fast'), {
+    mode: 'fast',
+    sources: ['web'],
+  });
+  assert.deepEqual(resolveVirtualModel('af-rsch-deep'), {
+    mode: 'deep',
+    sources: ['web', 'academic', 'research_kb'],
+  });
 
   assert.deepEqual(resolveVirtualModel('af-rsch-rag:infra-docs'), {
     mode: 'balanced',
@@ -301,8 +315,6 @@ test('Phase 6: System-1 /v1/systemone classifier parses noul probabilities and f
             personalSearch: { type: 'noul', noul: 0.05 },
             academicSearch: { type: 'noul', noul: 0.82 },
             discussionSearch: { type: 'noul', noul: 0.1 },
-            showWeatherWidget: { type: 'noul', noul: 0.01 },
-            showStockWidget: { type: 'noul', noul: 0.002 },
             showCalculationWidget: { type: 'noul', noul: 0.03 },
           },
         }),
@@ -341,7 +353,7 @@ test('Phase 6: System-1 /v1/systemone classifier parses noul probabilities and f
     assert.ok(out);
     assert.equal(out.classification.skipSearch, false);
     assert.equal(out.classification.academicSearch, true);
-    assert.equal(out.classification.showStockWidget, false);
+    assert.equal(out.classification.showCalculationWidget, false);
     assert.equal(
       out.standaloneFollowUp,
       'Find peer-reviewed studies on looped transformers',

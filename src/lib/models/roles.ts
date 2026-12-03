@@ -15,6 +15,9 @@ export type ModelRoleName =
   | 'extractor'
   | 'classifier'
   | 'utility'
+  | 'deepPlanner'
+  | 'deepSubagent'
+  | 'deepVerifier'
   | 'embedding'
   | 'reranker'
   | 'ocr'
@@ -25,6 +28,7 @@ export type ModelRoleName =
 
 export type RoleCategory =
   | 'core'
+  | 'deep'
   | 'retrieval'
   | 'vision'
   | 'audio'
@@ -75,10 +79,10 @@ export const ROLE_DEFINITIONS: RoleDefinition[] = [
   },
   {
     key: 'writerSpeed',
-    name: 'Writer (Speed Mode)',
+    name: 'Writer (Fast Mode)',
     category: 'core',
     env: 'AF_RSCH_ROLE_WRITER_SPEED',
-    description: 'Fast synthesis model for Speed mode.',
+    description: 'Fast synthesis model for Fast mode (also accepts AF_RSCH_ROLE_WRITER_FAST).',
     defaultFailOpen: true,
     placeholder: 'small-local, tiny-local',
   },
@@ -117,6 +121,36 @@ export const ROLE_DEFINITIONS: RoleDefinition[] = [
     description: 'Follow-up suggestions, media search queries, and widget extraction.',
     defaultFailOpen: true,
     placeholder: 'tiny-local, small-local',
+  },
+  {
+    key: 'deepPlanner',
+    name: 'Deep Research Planner',
+    category: 'deep',
+    env: 'AF_RSCH_ROLE_DEEP_PLANNER',
+    description:
+      'Lead orchestrator for task decomposition, async subagent dispatch, and gap analysis. Falls back to Writer (Quality) -> Researcher.',
+    defaultFailOpen: true,
+    placeholder: 'large-local, medium-local',
+  },
+  {
+    key: 'deepSubagent',
+    name: 'Deep Research Subagent',
+    category: 'deep',
+    env: 'AF_RSCH_ROLE_DEEP_SUBAGENT',
+    description:
+      'Tool-calling leaf researcher for parallel subagent loops (web, academic, scrape, KB/MCP). Falls back to Researcher -> Extractor.',
+    defaultFailOpen: true,
+    placeholder: 'small-local, medium-local',
+  },
+  {
+    key: 'deepVerifier',
+    name: 'Deep Research Fact Verifier',
+    category: 'deep',
+    env: 'AF_RSCH_ROLE_DEEP_VERIFIER',
+    description:
+      'Cross-checks claims, spots contradictions, and verifies citations before final synthesis. Falls back to Writer (Balanced) -> Researcher.',
+    defaultFailOpen: true,
+    placeholder: 'medium-local, small-local',
   },
   {
     key: 'embedding',
@@ -212,7 +246,10 @@ export function getModelRolesConfig(): ModelRolesConfig {
 
   for (const def of ROLE_DEFINITIONS) {
     const savedSlot = saved[def.key];
-    const envTargets = parseRoleTargetsEnv(getEnvOrFile(def.env));
+    const envRaw =
+      getEnvOrFile(def.env) ??
+      (def.key === 'writerSpeed' ? getEnvOrFile('AF_RSCH_ROLE_WRITER_FAST') : undefined);
+    const envTargets = parseRoleTargetsEnv(envRaw);
 
     const targets =
       savedSlot?.targets && savedSlot.targets.length > 0
@@ -383,9 +420,9 @@ export function resolveRoleLLM(
         const defaultRoleTimeout =
           role === 'classifier' || role === 'utility'
             ? 25_000
-            : role === 'extractor'
-              ? 35_000
-              : role === 'researcher'
+            : role === 'extractor' || role === 'deepSubagent'
+              ? 45_000
+              : role === 'researcher' || role === 'deepVerifier'
                 ? 60_000
                 : 90_000;
         const endpoint = resolveGatewayEndpoint(target, defaultRoleTimeout);
@@ -419,10 +456,29 @@ export function resolveRoleLLM(
   });
 }
 
+/**
+ * Walks an ordered list of preferred model roles and resolves the first enabled
+ * slot that has configured targets, falling back to `defaultLlm`.
+ */
+export function resolveRoleLLMChain(
+  roles: ModelRoleName[],
+  defaultLlm: BaseLLM<any>,
+  registry?: ModelRegistry,
+): { role: ModelRoleName | 'default'; llm: BaseLLM<any> } {
+  const cfg = getModelRolesConfig();
+  for (const role of roles) {
+    const slot = cfg[role];
+    if (slot?.enabled && slot.targets.length > 0) {
+      return { role, llm: resolveRoleLLM(role, defaultLlm, registry) };
+    }
+  }
+  return { role: 'default', llm: defaultLlm };
+}
+
 export function getWriterRoleForMode(
-  mode: 'speed' | 'balanced' | 'quality',
+  mode: 'fast' | 'speed' | 'balanced' | 'quality' | 'deep',
 ): ModelRoleName {
-  if (mode === 'quality') return 'writerQuality';
-  if (mode === 'speed') return 'writerSpeed';
+  if (mode === 'quality' || mode === 'deep') return 'writerQuality';
+  if (mode === 'fast' || mode === 'speed') return 'writerSpeed';
   return 'writerBalanced';
 }

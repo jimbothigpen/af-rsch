@@ -302,8 +302,6 @@ test('Phase 4: RAG collections ACLs, ingestion, deduplication, hybrid search, an
       personalSearch: false,
       academicSearch: false,
       discussionSearch: false,
-      showWeatherWidget: false,
-      showStockWidget: false,
       showCalculationWidget: false,
     },
     standaloneFollowUp: 'test',

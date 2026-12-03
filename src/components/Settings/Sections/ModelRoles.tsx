@@ -20,7 +20,7 @@ type RoleSlot = {
 type RoleDef = {
   key: string;
   name: string;
-  category: 'core' | 'retrieval' | 'vision' | 'audio' | 'privacy';
+  category: 'core' | 'deep' | 'retrieval' | 'vision' | 'audio' | 'privacy';
   env: string;
   description: string;
   placeholder: string;
@@ -28,6 +28,7 @@ type RoleDef = {
 
 const CATEGORY_LABELS: Record<RoleDef['category'], string> = {
   core: 'Core Search & Synthesis Pipeline',
+  deep: 'Deep Research & Subagent Orchestration',
   retrieval: 'Embeddings & Cross-Encoder Reranking',
   vision: 'OCR & Document Vision',
   audio: 'Voice (STT / Audio / TTS)',
@@ -36,6 +37,7 @@ const CATEGORY_LABELS: Record<RoleDef['category'], string> = {
 
 const CATEGORY_ORDER: RoleDef['category'][] = [
   'core',
+  'deep',
   'retrieval',
   'vision',
   'audio',

@@ -10,16 +10,19 @@ import { ingestReport } from '@/lib/rag/service';
 export type SearchResponseFormat = 'full' | 'metadata-only' | 'summary-only';
 
 export function resolveVirtualModel(model: string): {
-  mode: 'speed' | 'balanced' | 'quality';
+  mode: 'fast' | 'balanced' | 'quality' | 'deep';
   sources: SearchSources[];
   ragCollection?: string;
 } {
   const m = (model || 'af-rsch-balanced').trim();
-  if (m === 'af-rsch-speed') {
-    return { mode: 'speed', sources: ['web'] };
+  if (m === 'af-rsch-fast' || m === 'af-rsch-speed') {
+    return { mode: 'fast', sources: ['web'] };
   }
   if (m === 'af-rsch-quality') {
     return { mode: 'quality', sources: ['web', 'academic'] };
+  }
+  if (m === 'af-rsch-deep') {
+    return { mode: 'deep', sources: ['web', 'academic', 'research_kb'] };
   }
   if (m === 'af-rsch-rag') {
     return { mode: 'balanced', sources: ['research_kb'] };
@@ -37,7 +40,7 @@ export function resolveVirtualModel(model: string): {
 export type ExecuteSearchInput = {
   query: string;
   sources: SearchSources[];
-  mode?: 'speed' | 'balanced' | 'quality';
+  mode?: 'fast' | 'speed' | 'balanced' | 'quality' | 'deep';
   responseFormat?: SearchResponseFormat;
   chatModel?: ModelWithProvider;
   embeddingModel?: ModelWithProvider;

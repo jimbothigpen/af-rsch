@@ -14,6 +14,9 @@ import {
   chats,
   DBFile,
   messages,
+  researchJobArtifacts,
+  researchJobs,
+  researchJobSubagents,
   uploadChunks,
   uploadFiles,
   users,
@@ -23,6 +26,9 @@ import {
   appConfigPg,
   chatsPg,
   messagesPg,
+  researchJobArtifactsPg,
+  researchJobsPg,
+  researchJobSubagentsPg,
   uploadChunksPg,
   uploadFilesPg,
   usersPg,
@@ -87,6 +93,50 @@ export interface UserSessionRecord {
   id: string;
   userId: string;
   expiresAt: string;
+  createdAt: string;
+}
+
+export interface ResearchJobRecord {
+  id: string;
+  chatId: string;
+  messageId: string;
+  userId?: string | null;
+  status: string;
+  effort: string;
+  query: string;
+  configJson: Record<string, any>;
+  planJson?: Record<string, any> | null;
+  sourceRegistryJson: Record<string, any>[];
+  error?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  completedAt?: string | null;
+}
+
+export interface ResearchJobSubagentRecord {
+  id: string;
+  jobId: string;
+  specialist: string;
+  goal: string;
+  modelRole: string;
+  status: string;
+  stepsUsed: number;
+  maxSteps: number;
+  summary?: string | null;
+  scratchpadKey?: string | null;
+  startedAt?: string | null;
+  finishedAt?: string | null;
+  error?: string | null;
+}
+
+export interface ResearchJobArtifactRecord {
+  id: string;
+  jobId: string;
+  key: string;
+  kind: string;
+  contentText?: string | null;
+  s3Key?: string | null;
+  createdBy: string;
   createdAt: string;
 }
 
@@ -955,6 +1005,405 @@ export const dbRepo = {
         error: err instanceof Error ? err.message : String(err),
       };
     }
+  },
+
+  async createResearchJob(job: ResearchJobRecord): Promise<void> {
+    if (getDbBackend() === 'postgres') {
+      const db = getPgDb();
+      await db
+        .insert(researchJobsPg)
+        .values({
+          id: job.id,
+          chatId: job.chatId,
+          messageId: job.messageId,
+          userId: job.userId ?? null,
+          status: job.status,
+          effort: job.effort,
+          query: job.query,
+          configJson: job.configJson || {},
+          planJson: job.planJson ?? null,
+          sourceRegistryJson: job.sourceRegistryJson || [],
+          error: job.error ?? null,
+          createdAt: job.createdAt,
+          updatedAt: job.updatedAt,
+          completedAt: job.completedAt ?? null,
+        })
+        .onConflictDoNothing();
+      return;
+    }
+
+    const db = getSqliteDb();
+    await db
+      .insert(researchJobs)
+      .values({
+        id: job.id,
+        chatId: job.chatId,
+        messageId: job.messageId,
+        userId: job.userId ?? null,
+        status: job.status,
+        effort: job.effort,
+        query: job.query,
+        configJson: job.configJson || {},
+        planJson: job.planJson ?? null,
+        sourceRegistryJson: job.sourceRegistryJson || [],
+        error: job.error ?? null,
+        createdAt: job.createdAt,
+        updatedAt: job.updatedAt,
+        completedAt: job.completedAt ?? null,
+      })
+      .onConflictDoNothing()
+      .execute();
+  },
+
+  async updateResearchJob(
+    id: string,
+    patch: Partial<
+      Pick<
+        ResearchJobRecord,
+        'status' | 'planJson' | 'sourceRegistryJson' | 'error' | 'completedAt'
+      >
+    >,
+  ): Promise<void> {
+    const updatedAt = new Date().toISOString();
+    const values: Record<string, any> = { updatedAt };
+    if (patch.status !== undefined) values.status = patch.status;
+    if (patch.planJson !== undefined) values.planJson = patch.planJson;
+    if (patch.sourceRegistryJson !== undefined) {
+      values.sourceRegistryJson = patch.sourceRegistryJson;
+    }
+    if (patch.error !== undefined) values.error = patch.error;
+    if (patch.completedAt !== undefined) values.completedAt = patch.completedAt;
+
+    if (getDbBackend() === 'postgres') {
+      const db = getPgDb();
+      await db
+        .update(researchJobsPg)
+        .set(values)
+        .where(eq(researchJobsPg.id, id));
+      return;
+    }
+
+    const db = getSqliteDb();
+    await db
+      .update(researchJobs)
+      .set(values)
+      .where(eq(researchJobs.id, id))
+      .execute();
+  },
+
+  async getResearchJob(id: string): Promise<ResearchJobRecord | null> {
+    if (getDbBackend() === 'postgres') {
+      const db = getPgDb();
+      const rows = await db
+        .select()
+        .from(researchJobsPg)
+        .where(eq(researchJobsPg.id, id))
+        .limit(1);
+      const r = rows[0];
+      if (!r) return null;
+      return {
+        id: r.id,
+        chatId: r.chatId,
+        messageId: r.messageId,
+        userId: r.userId,
+        status: r.status,
+        effort: r.effort,
+        query: r.query,
+        configJson: r.configJson || {},
+        planJson: r.planJson ?? null,
+        sourceRegistryJson: r.sourceRegistryJson || [],
+        error: r.error,
+        createdAt: r.createdAt,
+        updatedAt: r.updatedAt,
+        completedAt: r.completedAt,
+      };
+    }
+
+    const db = getSqliteDb();
+    const r = await db.query.researchJobs.findFirst({
+      where: eq(researchJobs.id, id),
+    });
+    if (!r) return null;
+    return {
+      id: r.id,
+      chatId: r.chatId,
+      messageId: r.messageId,
+      userId: r.userId,
+      status: r.status,
+      effort: r.effort,
+      query: r.query,
+      configJson: r.configJson || {},
+      planJson: r.planJson ?? null,
+      sourceRegistryJson: r.sourceRegistryJson || [],
+      error: r.error,
+      createdAt: r.createdAt,
+      updatedAt: r.updatedAt,
+      completedAt: r.completedAt,
+    };
+  },
+
+  async listResearchJobsByChat(chatId: string): Promise<ResearchJobRecord[]> {
+    if (getDbBackend() === 'postgres') {
+      const db = getPgReadDb();
+      const rows = await db
+        .select()
+        .from(researchJobsPg)
+        .where(eq(researchJobsPg.chatId, chatId))
+        .orderBy(desc(researchJobsPg.createdAt));
+      return rows.map((r) => ({
+        id: r.id,
+        chatId: r.chatId,
+        messageId: r.messageId,
+        userId: r.userId,
+        status: r.status,
+        effort: r.effort,
+        query: r.query,
+        configJson: r.configJson || {},
+        planJson: r.planJson ?? null,
+        sourceRegistryJson: r.sourceRegistryJson || [],
+        error: r.error,
+        createdAt: r.createdAt,
+        updatedAt: r.updatedAt,
+        completedAt: r.completedAt,
+      }));
+    }
+
+    const db = getSqliteDb();
+    const rows = await db
+      .select()
+      .from(researchJobs)
+      .where(eq(researchJobs.chatId, chatId))
+      .orderBy(desc(researchJobs.createdAt));
+    return rows.map((r) => ({
+      id: r.id,
+      chatId: r.chatId,
+      messageId: r.messageId,
+      userId: r.userId,
+      status: r.status,
+      effort: r.effort,
+      query: r.query,
+      configJson: r.configJson || {},
+      planJson: r.planJson ?? null,
+      sourceRegistryJson: r.sourceRegistryJson || [],
+      error: r.error,
+      createdAt: r.createdAt,
+      updatedAt: r.updatedAt,
+      completedAt: r.completedAt,
+    }));
+  },
+
+  async upsertResearchJobSubagent(
+    sub: ResearchJobSubagentRecord,
+  ): Promise<void> {
+    if (getDbBackend() === 'postgres') {
+      const db = getPgDb();
+      await db
+        .insert(researchJobSubagentsPg)
+        .values({
+          id: sub.id,
+          jobId: sub.jobId,
+          specialist: sub.specialist,
+          goal: sub.goal,
+          modelRole: sub.modelRole,
+          status: sub.status,
+          stepsUsed: sub.stepsUsed,
+          maxSteps: sub.maxSteps,
+          summary: sub.summary ?? null,
+          scratchpadKey: sub.scratchpadKey ?? null,
+          startedAt: sub.startedAt ?? null,
+          finishedAt: sub.finishedAt ?? null,
+          error: sub.error ?? null,
+        })
+        .onConflictDoUpdate({
+          target: researchJobSubagentsPg.id,
+          set: {
+            status: sub.status,
+            stepsUsed: sub.stepsUsed,
+            maxSteps: sub.maxSteps,
+            summary: sub.summary ?? null,
+            scratchpadKey: sub.scratchpadKey ?? null,
+            startedAt: sub.startedAt ?? null,
+            finishedAt: sub.finishedAt ?? null,
+            error: sub.error ?? null,
+          },
+        });
+      return;
+    }
+
+    const db = getSqliteDb();
+    await db
+      .insert(researchJobSubagents)
+      .values({
+        id: sub.id,
+        jobId: sub.jobId,
+        specialist: sub.specialist,
+        goal: sub.goal,
+        modelRole: sub.modelRole,
+        status: sub.status,
+        stepsUsed: sub.stepsUsed,
+        maxSteps: sub.maxSteps,
+        summary: sub.summary ?? null,
+        scratchpadKey: sub.scratchpadKey ?? null,
+        startedAt: sub.startedAt ?? null,
+        finishedAt: sub.finishedAt ?? null,
+        error: sub.error ?? null,
+      })
+      .onConflictDoUpdate({
+        target: researchJobSubagents.id,
+        set: {
+          status: sub.status,
+          stepsUsed: sub.stepsUsed,
+          maxSteps: sub.maxSteps,
+          summary: sub.summary ?? null,
+          scratchpadKey: sub.scratchpadKey ?? null,
+          startedAt: sub.startedAt ?? null,
+          finishedAt: sub.finishedAt ?? null,
+          error: sub.error ?? null,
+        },
+      })
+      .execute();
+  },
+
+  async listResearchJobSubagents(
+    jobId: string,
+  ): Promise<ResearchJobSubagentRecord[]> {
+    if (getDbBackend() === 'postgres') {
+      const db = getPgDb();
+      const rows = await db
+        .select()
+        .from(researchJobSubagentsPg)
+        .where(eq(researchJobSubagentsPg.jobId, jobId));
+      return rows.map((r) => ({
+        id: r.id,
+        jobId: r.jobId,
+        specialist: r.specialist,
+        goal: r.goal,
+        modelRole: r.modelRole,
+        status: r.status,
+        stepsUsed: r.stepsUsed,
+        maxSteps: r.maxSteps,
+        summary: r.summary,
+        scratchpadKey: r.scratchpadKey,
+        startedAt: r.startedAt,
+        finishedAt: r.finishedAt,
+        error: r.error,
+      }));
+    }
+
+    const db = getSqliteDb();
+    const rows = await db
+      .select()
+      .from(researchJobSubagents)
+      .where(eq(researchJobSubagents.jobId, jobId));
+    return rows.map((r) => ({
+      id: r.id,
+      jobId: r.jobId,
+      specialist: r.specialist,
+      goal: r.goal,
+      modelRole: r.modelRole,
+      status: r.status,
+      stepsUsed: r.stepsUsed,
+      maxSteps: r.maxSteps,
+      summary: r.summary,
+      scratchpadKey: r.scratchpadKey,
+      startedAt: r.startedAt,
+      finishedAt: r.finishedAt,
+      error: r.error,
+    }));
+  },
+
+  async putResearchJobArtifact(
+    artifact: ResearchJobArtifactRecord,
+  ): Promise<void> {
+    if (getDbBackend() === 'postgres') {
+      const db = getPgDb();
+      await db
+        .insert(researchJobArtifactsPg)
+        .values({
+          id: artifact.id,
+          jobId: artifact.jobId,
+          key: artifact.key,
+          kind: artifact.kind,
+          contentText: artifact.contentText ?? null,
+          s3Key: artifact.s3Key ?? null,
+          createdBy: artifact.createdBy,
+          createdAt: artifact.createdAt,
+        })
+        .onConflictDoUpdate({
+          target: researchJobArtifactsPg.id,
+          set: {
+            kind: artifact.kind,
+            contentText: artifact.contentText ?? null,
+            s3Key: artifact.s3Key ?? null,
+            createdBy: artifact.createdBy,
+          },
+        });
+      return;
+    }
+
+    const db = getSqliteDb();
+    await db
+      .insert(researchJobArtifacts)
+      .values({
+        id: artifact.id,
+        jobId: artifact.jobId,
+        key: artifact.key,
+        kind: artifact.kind,
+        contentText: artifact.contentText ?? null,
+        s3Key: artifact.s3Key ?? null,
+        createdBy: artifact.createdBy,
+        createdAt: artifact.createdAt,
+      })
+      .onConflictDoUpdate({
+        target: researchJobArtifacts.id,
+        set: {
+          kind: artifact.kind,
+          contentText: artifact.contentText ?? null,
+          s3Key: artifact.s3Key ?? null,
+          createdBy: artifact.createdBy,
+        },
+      })
+      .execute();
+  },
+
+  async listResearchJobArtifacts(
+    jobId: string,
+  ): Promise<ResearchJobArtifactRecord[]> {
+    if (getDbBackend() === 'postgres') {
+      const db = getPgDb();
+      const rows = await db
+        .select()
+        .from(researchJobArtifactsPg)
+        .where(eq(researchJobArtifactsPg.jobId, jobId))
+        .orderBy(asc(researchJobArtifactsPg.createdAt));
+      return rows.map((r) => ({
+        id: r.id,
+        jobId: r.jobId,
+        key: r.key,
+        kind: r.kind,
+        contentText: r.contentText,
+        s3Key: r.s3Key,
+        createdBy: r.createdBy,
+        createdAt: r.createdAt,
+      }));
+    }
+
+    const db = getSqliteDb();
+    const rows = await db
+      .select()
+      .from(researchJobArtifacts)
+      .where(eq(researchJobArtifacts.jobId, jobId))
+      .orderBy(asc(researchJobArtifacts.createdAt));
+    return rows.map((r) => ({
+      id: r.id,
+      jobId: r.jobId,
+      key: r.key,
+      kind: r.kind,
+      contentText: r.contentText,
+      s3Key: r.s3Key,
+      createdBy: r.createdBy,
+      createdAt: r.createdAt,
+    }));
   },
 };
 

@@ -36,7 +36,11 @@ export const executeSearch = async (input: {
     },
   ]);
 
-  if (input.mode === 'speed' || input.mode === 'balanced') {
+  if (
+    input.mode === 'fast' ||
+    input.mode === 'speed' ||
+    input.mode === 'balanced'
+  ) {
     const searchResultsBlockId = crypto.randomUUID();
     let searchResultsEmitted = false;
 

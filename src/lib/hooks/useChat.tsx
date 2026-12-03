@@ -39,6 +39,7 @@ type ChatContext = {
   sources: string[];
   chatId: string | undefined;
   optimizationMode: string;
+  reviewPlanFirst: boolean;
   piiScrub: boolean;
   thinkingLevel: ThinkingLevelValue;
   isMessagesLoaded: boolean;
@@ -52,6 +53,7 @@ type ChatContext = {
   researchEnded: boolean;
   setResearchEnded: (ended: boolean) => void;
   setOptimizationMode: (mode: string) => void;
+  setReviewPlanFirst: (enabled: boolean) => void;
   setPiiScrub: (enabled: boolean) => void;
   setThinkingLevel: (level: ThinkingLevelValue) => void;
   setSources: (sources: string[]) => void;
@@ -258,7 +260,8 @@ export const chatContext = createContext<ChatContext>({
   messages: [],
   sections: [],
   notFound: false,
-  optimizationMode: '',
+  optimizationMode: 'fast',
+  reviewPlanFirst: false,
   piiScrub: false,
   thinkingLevel: 'auto',
   chatModelProvider: { key: '', providerId: '' },
@@ -270,6 +273,7 @@ export const chatContext = createContext<ChatContext>({
   setFiles: () => {},
   setSources: () => {},
   setOptimizationMode: () => {},
+  setReviewPlanFirst: () => {},
   setPiiScrub: () => {},
   setThinkingLevel: () => {},
   setChatModelProvider: () => {},
@@ -298,13 +302,26 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
   const [fileIds, setFileIds] = useState<string[]>([]);
 
   const [sources, setSources] = useState<string[]>(['web']);
-  const [optimizationMode, setOptimizationMode] = useState('speed');
+  const [optimizationMode, setOptimizationModeState] = useState('fast');
+  const [reviewPlanFirst, setReviewPlanFirstState] = useState<boolean>(false);
   const [piiScrub, setPiiScrubState] = useState<boolean>(false);
   const [thinkingLevel, setThinkingLevelState] =
     useState<ThinkingLevelValue>('auto');
 
   useEffect(() => {
     try {
+      const savedMode = localStorage.getItem('optimizationMode');
+      if (savedMode === 'speed' || savedMode === 'fast') {
+        setOptimizationModeState('fast');
+      } else if (
+        savedMode === 'balanced' ||
+        savedMode === 'quality' ||
+        savedMode === 'deep'
+      ) {
+        setOptimizationModeState(savedMode);
+      }
+      const savedReview = localStorage.getItem('reviewPlanFirst');
+      if (savedReview === 'true') setReviewPlanFirstState(true);
       const savedPii = localStorage.getItem('piiScrub');
       if (savedPii === 'true') setPiiScrubState(true);
       const savedThinking = localStorage.getItem('thinkingLevel');
@@ -321,6 +338,21 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
       // ignore storage errors
     }
   }, []);
+
+  const setOptimizationMode = (mode: string) => {
+    const normalized = mode === 'speed' ? 'fast' : mode;
+    setOptimizationModeState(normalized);
+    try {
+      localStorage.setItem('optimizationMode', normalized);
+    } catch {}
+  };
+
+  const setReviewPlanFirst = (enabled: boolean) => {
+    setReviewPlanFirstState(enabled);
+    try {
+      localStorage.setItem('reviewPlanFirst', String(enabled));
+    } catch {}
+  };
 
   const setPiiScrub = (enabled: boolean) => {
     setPiiScrubState(enabled);
@@ -670,7 +702,8 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
 
         if (
           (data.block.type === 'source' && data.block.data.length > 0) ||
-          data.block.type === 'text'
+          data.block.type === 'text' ||
+          data.block.type === 'ui'
         ) {
           setMessageAppeared(true);
         }
@@ -682,7 +715,7 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
             if (msg.messageId === messageId) {
               const updatedBlocks = msg.responseBlocks.map((block) => {
                 if (block.id === data.blockId) {
-                  const updatedBlock = { ...block };
+                  const updatedBlock = JSON.parse(JSON.stringify(block));
                   applyPatch(updatedBlock, data.patch);
                   return updatedBlock;
                 }
@@ -824,6 +857,7 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
         files: fileIds,
         sources: sources,
         optimizationMode: optimizationMode,
+        reviewPlanFirst: reviewPlanFirst,
         history: rewrite
           ? chatHistory.current.slice(
               0,
@@ -841,8 +875,6 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
         systemInstructions: localStorage.getItem('systemInstructions'),
         piiScrub,
         thinkingLevel,
-        enableStockWidget: localStorage.getItem('showStockWidget') === 'true',
-        enableWeatherWidget: localStorage.getItem('showWeatherWidget') !== 'false',
       }),
     });
 
@@ -892,12 +924,14 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
         messageAppeared,
         notFound,
         optimizationMode,
+        reviewPlanFirst,
         piiScrub,
         thinkingLevel,
         setFileIds,
         setFiles,
         setSources,
         setOptimizationMode,
+        setReviewPlanFirst,
         setPiiScrub,
         setThinkingLevel,
         rewrite,

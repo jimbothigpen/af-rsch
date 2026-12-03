@@ -17,14 +17,14 @@ export type SearchAgentConfig = {
   fileIds: string[];
   llm: BaseLLM<any>;
   embedding: BaseEmbedding<any>;
-  mode: 'speed' | 'balanced' | 'quality';
+  mode: 'fast' | 'speed' | 'balanced' | 'quality' | 'deep';
   systemInstructions: string;
   ragActor?: RagActor;
   ragCollection?: string;
+  userId?: string | null;
+  reviewPlanFirst?: boolean;
   piiScrub?: boolean;
   thinkingLevel?: 'auto' | 'off' | 'low' | 'medium' | 'high';
-  enableStockWidget?: boolean;
-  enableWeatherWidget?: boolean;
 };
 
 export type SearchAgentInput = {
@@ -68,8 +68,6 @@ export type ClassifierOutput = {
     personalSearch: boolean;
     academicSearch: boolean;
     discussionSearch: boolean;
-    showWeatherWidget: boolean;
-    showStockWidget: boolean;
     showCalculationWidget: boolean;
   };
   standaloneFollowUp: string;

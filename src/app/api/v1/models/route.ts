@@ -5,9 +5,10 @@ import { listAccessibleCollections } from '@/lib/rag/service';
 export const dynamic = 'force-dynamic';
 
 const BASE_MODELS = [
-  { id: 'af-rsch-speed', owned_by: 'af-rsch' },
+  { id: 'af-rsch-fast', owned_by: 'af-rsch' },
   { id: 'af-rsch-balanced', owned_by: 'af-rsch' },
   { id: 'af-rsch-quality', owned_by: 'af-rsch' },
+  { id: 'af-rsch-deep', owned_by: 'af-rsch' },
   { id: 'af-rsch-rag', owned_by: 'af-rsch' },
 ];
 

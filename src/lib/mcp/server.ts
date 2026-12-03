@@ -67,10 +67,10 @@ export function createAfRschMcpServer(ctx: {
           .default(['web'])
           .describe('Sources; default ["web"]'),
         mode: z
-          .enum(['speed', 'balanced', 'quality'])
+          .enum(['fast', 'speed', 'balanced', 'quality', 'deep'])
           .optional()
           .default('balanced')
-          .describe('Latency/depth tier; default "balanced"'),
+          .describe('Effort tier (fast|balanced|quality|deep; "speed" aliases "fast"); default "balanced"'),
         responseFormat: z
           .enum(['full', 'metadata-only', 'summary-only'])
           .optional()

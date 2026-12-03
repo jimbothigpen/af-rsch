@@ -322,7 +322,7 @@ const getQualityPrompt = (
 
 export const getResearcherPrompt = (
   actionDesc: string,
-  mode: 'speed' | 'balanced' | 'quality',
+  mode: 'fast' | 'speed' | 'balanced' | 'quality' | 'deep',
   i: number,
   maxIteration: number,
   fileIds: string[],
@@ -340,6 +340,7 @@ export const getResearcherPrompt = (
     .join('\n');
 
   switch (mode) {
+    case 'fast':
     case 'speed':
       prompt = getSpeedPrompt(actionDesc, i, maxIteration, fileDesc);
       break;
@@ -347,6 +348,7 @@ export const getResearcherPrompt = (
       prompt = getBalancedPrompt(actionDesc, i, maxIteration, fileDesc);
       break;
     case 'quality':
+    case 'deep':
       prompt = getQualityPrompt(actionDesc, i, maxIteration, fileDesc);
       break;
     default:

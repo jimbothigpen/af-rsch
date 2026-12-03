@@ -120,11 +120,11 @@ export const POST = async (req: NextRequest) => {
           },
           body: JSON.stringify({
             model: endpoint.modelKey,
-            state: 'User query: What is the weather in Tokyo?',
+            state: 'User query: What is the latest Linux kernel LTS release?',
             questions: {
-              showWeatherWidget: {
+              skipSearch: {
                 type: 'noul',
-                instructions: 'Is the user asking for current weather?',
+                instructions: 'Can this query be answered reliably without web search?',
               },
             },
           }),
