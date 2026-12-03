@@ -212,6 +212,7 @@ export interface DeepResearchOrchestratorInput {
   chatHistory: ChatTurnMessage[];
   effort: EffortMode;
   sources: SearchSources[];
+  mcpServerIds?: string[];
   fileIds: string[];
   classification: ClassifierOutput;
   plannerLlm: BaseLLM<any>;

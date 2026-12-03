@@ -40,6 +40,10 @@ export const chatsPg = pgTable('chats', {
     .$type<DBFile[]>()
     .notNull()
     .default(sql`'[]'::jsonb`),
+  mcpServerIds: jsonb('mcp_server_ids')
+    .$type<string[]>()
+    .notNull()
+    .default(sql`'[]'::jsonb`),
 });
 
 export const appConfigPg = pgTable('app_config', {
@@ -203,6 +207,9 @@ export const mcpClientServersPg = pgTable('mcp_client_servers', {
     .notNull()
     .default(sql`'[]'::jsonb`),
   timeoutMs: integer('timeout_ms').notNull().default(10000),
+  scope: text('scope').notNull().default('global_optional'),
+  ownerUserId: text('owner_user_id'),
+  defaultEnabled: boolean('default_enabled').notNull().default(false),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
 });

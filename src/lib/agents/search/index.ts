@@ -194,6 +194,7 @@ class SearchAgent {
                 chatHistory: cleanHistory,
                 effort,
                 sources: input.config.sources,
+                mcpServerIds: input.config.mcpServerIds,
                 fileIds: input.config.fileIds,
                 classification,
                 plannerLlm: plannerResolved.llm,

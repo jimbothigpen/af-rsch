@@ -1,0 +1,143 @@
+import { NextResponse } from 'next/server';
+import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
+import { dbRepo } from '@/lib/db';
+import {
+  createMcpClientServer,
+  isMcpServerAccessibleToActor,
+  listMcpClientServers,
+  McpClientServerRecord,
+  normalizeMcpScope,
+  redactMcpServer,
+} from '@/lib/mcp/client';
+
+function isActorAdmin(actor: { oidcEnabled: boolean; role: string }): boolean {
+  return !actor.oidcEnabled || actor.role === 'admin';
+}
+
+function serializeServerForActor(
+  srv: McpClientServerRecord,
+  actor: { userId?: string | null; oidcEnabled: boolean; role: string },
+  userOverrides: Record<string, boolean>,
+) {
+  const admin = isActorAdmin(actor);
+  const isOwner =
+    srv.scope === 'user' &&
+    ((!actor.oidcEnabled && !srv.ownerUserId) ||
+      Boolean(actor.userId && srv.ownerUserId === actor.userId));
+  const canEdit = admin || isOwner;
+  const redacted = redactMcpServer(srv);
+
+  const hasUserOverride = Object.prototype.hasOwnProperty.call(
+    userOverrides,
+    srv.id,
+  );
+  const userDefaultEnabled =
+    srv.scope === 'global_required'
+      ? true
+      : hasUserOverride
+        ? Boolean(userOverrides[srv.id])
+        : srv.defaultEnabled;
+
+  return {
+    id: redacted.id,
+    name: redacted.name,
+    url: canEdit ? redacted.url : '',
+    enabled: redacted.enabled,
+    scope: redacted.scope,
+    ownerUserId: canEdit ? redacted.ownerUserId : null,
+    defaultEnabled: redacted.defaultEnabled,
+    userDefaultEnabled,
+    effectiveDefault:
+      redacted.scope === 'global_required' ? true : userDefaultEnabled,
+    authHeaderName: canEdit ? redacted.authHeaderName : '',
+    authHeader: canEdit ? redacted.authHeader : '',
+    hasAuthHeader: canEdit ? redacted.hasAuthHeader : false,
+    allowedTools: redacted.allowedTools,
+    allowedGroups: admin ? redacted.allowedGroups : [],
+    timeoutMs: redacted.timeoutMs,
+    isOwner,
+    canEdit,
+    createdAt: redacted.createdAt,
+    updatedAt: redacted.updatedAt,
+  };
+}
+
+export async function GET(req: Request) {
+  const auth = await requireApiKeyOrSession(req);
+  if (!auth.ok) return auth.response;
+
+  const admin = isActorAdmin(auth.actor);
+  const all = await listMcpClientServers();
+
+  let userOverrides: Record<string, boolean> = {};
+  if (auth.actor.userId) {
+    const user = await dbRepo.findUserById(auth.actor.userId);
+    const raw = user?.preferences?.mcpDefaultServerIds;
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      userOverrides = raw as Record<string, boolean>;
+    }
+  }
+
+  const visible = all.filter((srv) => {
+    if (admin) {
+      // Admins see all global servers + their own personal servers
+      if (srv.scope !== 'user') return true;
+      return isMcpServerAccessibleToActor(srv, auth.actor, true);
+    }
+    // Regular users see enabled accessible global servers + all their own personal servers
+    if (srv.scope === 'user') {
+      return isMcpServerAccessibleToActor(srv, auth.actor, true);
+    }
+    return isMcpServerAccessibleToActor(srv, auth.actor, false);
+  });
+
+  return NextResponse.json({
+    servers: visible.map((srv) =>
+      serializeServerForActor(srv, auth.actor, userOverrides),
+    ),
+    isAdmin: admin,
+  });
+}
+
+export async function POST(req: Request) {
+  const auth = await requireApiKeyOrSession(req);
+  if (!auth.ok) return auth.response;
+
+  try {
+    const body = (await req.json()) || {};
+    const admin = isActorAdmin(auth.actor);
+    const requestedScope = normalizeMcpScope(body.scope);
+    const scope = admin ? requestedScope : 'user';
+
+    if (scope === 'user' && auth.actor.oidcEnabled && !auth.actor.userId) {
+      return NextResponse.json(
+        { error: 'Authenticated user required to add personal MCP servers' },
+        { status: 401 },
+      );
+    }
+
+    const created = await createMcpClientServer({
+      name: body.name,
+      url: body.url,
+      enabled: body.enabled,
+      authHeaderName: body.authHeaderName,
+      authHeader: body.authHeader,
+      allowedTools: body.allowedTools,
+      allowedGroups: admin && scope !== 'user' ? body.allowedGroups : [],
+      timeoutMs: body.timeoutMs,
+      scope,
+      ownerUserId: scope === 'user' ? auth.actor.userId ?? null : null,
+      defaultEnabled: body.defaultEnabled,
+    });
+
+    return NextResponse.json(
+      { server: serializeServerForActor(created, auth.actor, {}) },
+      { status: 201 },
+    );
+  } catch (err: any) {
+    return NextResponse.json(
+      { error: err?.message || 'Failed to add MCP server' },
+      { status: 400 },
+    );
+  }
+}

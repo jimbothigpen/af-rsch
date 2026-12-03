@@ -15,6 +15,7 @@ import type {
   SearchSources,
 } from '@/lib/agents/search/types';
 import type { RagActor } from '@/lib/rag/types';
+import type { NativeMcpToolset } from '@/lib/mcp/client';
 import ActionRegistry from '@/lib/agents/search/researcher/actions/registry';
 // Ensure all search actions are registered on import
 import '@/lib/agents/search/researcher/actions';
@@ -142,6 +143,7 @@ export interface SubagentCoordinatorOptions {
   verifierLlm: BaseLLM<any>;
   embedding: BaseEmbedding<any>;
   sources: SearchSources[];
+  nativeMcp?: NativeMcpToolset;
   fileIds: string[];
   classification: ClassifierOutput;
   ragActor?: RagActor;
@@ -694,8 +696,15 @@ export class SubagentCoordinator {
 
     // Build available ActionRegistry tools for this specialist
     const actionMode = this.opts.effort === 'fast' ? 'speed' : 'balanced';
+    const hasNativeMcp =
+      state.specialist === 'kb_and_mcp' &&
+      Boolean(this.opts.nativeMcp && this.opts.nativeMcp.tools.length > 0);
     const actionTools: Tool[] = [];
     for (const name of allowedActionNames) {
+      if (name === 'external_mcp_search' && hasNativeMcp) {
+        // Native MCP tools replace the heuristic wrapper
+        continue;
+      }
       const action = ActionRegistry.get(name);
       if (!action) continue;
       // Allow web_search/scrape_url even if classifier skipped, unless source explicitly disabled
@@ -713,6 +722,9 @@ export class SubagentCoordinator {
         description: action.getToolDescription({ mode: actionMode }),
         schema: action.schema,
       });
+    }
+    if (hasNativeMcp && this.opts.nativeMcp) {
+      actionTools.push(...this.opts.nativeMcp.tools);
     }
 
     // Ensure at least web_search + scrape_url if specialist tools ended up empty
@@ -948,6 +960,52 @@ export class SubagentCoordinator {
                 ? scrapedLines.join('\n\n---\n\n').slice(0, 12_000)
                 : 'No content could be scraped from the provided URLs.',
           });
+          continue;
+        }
+
+        // Native external MCP tool execution
+        if (this.opts.nativeMcp?.hasTool(tc.name)) {
+          try {
+            state.currentActivity = `Calling ${tc.name}`;
+            this.emitBoardUpdate();
+            const res = await this.opts.nativeMcp.executeTool(
+              tc.name,
+              tc.arguments || {},
+            );
+            const citedIds: number[] = [];
+            for (const chunk of res.chunks) {
+              const cid = this.opts.sourceRegistry.register(chunk);
+              citedIds.push(cid);
+              const title = chunk.metadata?.title || `MCP ${cid}`;
+              const excerpt = (chunk.content || '')
+                .replace(/\s+/g, ' ')
+                .slice(0, 900);
+              const line = `[${cid}] ${title}: ${excerpt}`;
+              if (collectedSnippets.length < 12) {
+                collectedSnippets.push(line);
+              }
+            }
+            if (collectedSnippets.length > 0 && !wroteNoteKey) {
+              state.summary = `Partial findings (${collectedSnippets.length} sources):\n${collectedSnippets.slice(0, 5).join('\n')}`.slice(0, 1200);
+            }
+            const prefix =
+              citedIds.length > 0
+                ? `[Citation ${citedIds.map((id) => `[${id}]`).join(', ')}]\n`
+                : '';
+            messages.push({
+              role: 'tool',
+              id: tc.id,
+              name: tc.name,
+              content: `${prefix}${res.content}`.slice(0, 10_000),
+            });
+          } catch (mcpErr: any) {
+            messages.push({
+              role: 'tool',
+              id: tc.id,
+              name: tc.name,
+              content: `MCP tool ${tc.name} failed: ${mcpErr?.message || String(mcpErr)}`,
+            });
+          }
           continue;
         }
 

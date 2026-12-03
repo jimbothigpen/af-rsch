@@ -10,9 +10,14 @@ import { mcpClientServers } from '../db/schema.sqlite';
 import { mcpClientServersPg } from '../db/schema.pg';
 import { decryptString, encryptString } from '../config/crypto';
 import { isRedactedSecret, REDACTED_SECRET } from '../config/secrets';
+import { cacheDel, cacheGet, cacheSet } from '../cache';
 import type { RagActor } from '../rag/types';
 import type { Chunk } from '../types';
+import type { Tool } from '../models/types';
 import { withTelemetrySpan } from '../telemetry/otel';
+import { jsonSchemaToZodObject } from './schemaToZod';
+
+export type McpServerScope = 'global_required' | 'global_optional' | 'user';
 
 export type McpClientServerRecord = {
   id: string;
@@ -24,6 +29,9 @@ export type McpClientServerRecord = {
   allowedTools: string[];
   allowedGroups: string[];
   timeoutMs: number;
+  scope: McpServerScope;
+  ownerUserId: string | null;
+  defaultEnabled: boolean;
   createdAt: string;
   updatedAt: string;
 };
@@ -32,6 +40,66 @@ export type RedactedMcpClientServer = Omit<McpClientServerRecord, 'authHeader'> 
   authHeader: string;
   hasAuthHeader: boolean;
 };
+
+export type McpDiscoveredTool = {
+  name: string;
+  description?: string;
+  inputSchema?: Record<string, any>;
+  annotations?: {
+    readOnlyHint?: boolean;
+    destructiveHint?: boolean;
+    idempotentHint?: boolean;
+    openWorldHint?: boolean;
+  };
+  isReadOnly: boolean;
+};
+
+export type NativeMcpToolResult = {
+  content: string;
+  chunks: Chunk[];
+  serverName: string;
+  remoteToolName: string;
+  error?: string;
+};
+
+export type NativeMcpToolset = {
+  servers: McpClientServerRecord[];
+  tools: Tool[];
+  descriptions: string;
+  hasTool: (toolName: string) => boolean;
+  executeTool: (
+    toolName: string,
+    args: Record<string, any>,
+  ) => Promise<NativeMcpToolResult>;
+};
+
+const MCP_TOOLS_CACHE_TTL_SECONDS = 300;
+const MAX_TOOLS_PER_SERVER = 25;
+const MAX_TOTAL_NATIVE_MCP_TOOLS = 50;
+
+const READ_TOOL_REGEX =
+  /(get|list|search|find|query|read|fetch|lookup|describe|inspect|show|count|check|status|stats|history|summary|view|resolve|tree|lint|sources|whoami|roster|inbox|outbox|guide|deps)/i;
+const WRITE_TOOL_REGEX =
+  /(create|update|delete|remove|add|set|put|post|patch|write|edit|modify|send|schedule|book|cancel|reset|drop|clear|trigger|exec|upsert|toggle|register|claim|release|close|open|revise|decide|withdraw|depend|undepend|rescope|store|handle|join|leave)/i;
+
+export function normalizeMcpScope(raw: unknown): McpServerScope {
+  if (raw === 'global_required' || raw === 'global_optional' || raw === 'user') {
+    return raw;
+  }
+  return 'global_optional';
+}
+
+export function isReadOnlyMcpTool(tool: {
+  name: string;
+  annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean };
+}): boolean {
+  if (tool.annotations?.readOnlyHint === true) return true;
+  if (tool.annotations?.readOnlyHint === false) return false;
+  if (tool.annotations?.destructiveHint === true) return false;
+  const name = String(tool.name || '');
+  if (WRITE_TOOL_REGEX.test(name)) return false;
+  return READ_TOOL_REGEX.test(name);
+}
 
 function mapRow(row: any): McpClientServerRecord {
   const enc = row.authHeaderEnc || '';
@@ -46,6 +114,9 @@ function mapRow(row: any): McpClientServerRecord {
     allowedTools: Array.isArray(row.allowedTools) ? row.allowedTools : [],
     allowedGroups: Array.isArray(row.allowedGroups) ? row.allowedGroups : [],
     timeoutMs: Number(row.timeoutMs ?? 10000),
+    scope: normalizeMcpScope(row.scope),
+    ownerUserId: row.ownerUserId ? String(row.ownerUserId) : null,
+    defaultEnabled: Boolean(row.defaultEnabled),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -125,6 +196,9 @@ export async function createMcpClientServer(input: {
   allowedTools?: string[] | string;
   allowedGroups?: string[] | string;
   timeoutMs?: number;
+  scope?: McpServerScope;
+  ownerUserId?: string | null;
+  defaultEnabled?: boolean;
 }): Promise<McpClientServerRecord> {
   const name = (input.name || '').trim();
   const url = (input.url || '').trim();
@@ -134,6 +208,7 @@ export async function createMcpClientServer(input: {
   const now = new Date().toISOString();
   const authHeader = (input.authHeader || '').trim();
   const authHeaderEnc = authHeader ? encryptString(authHeader) : null;
+  const scope = normalizeMcpScope(input.scope);
   const record = {
     id: crypto.randomUUID(),
     name,
@@ -142,11 +217,15 @@ export async function createMcpClientServer(input: {
     authHeaderName: (input.authHeaderName || 'Authorization').trim(),
     authHeaderEnc,
     allowedTools: parseList(input.allowedTools),
-    allowedGroups: parseList(input.allowedGroups),
+    allowedGroups: scope === 'user' ? [] : parseList(input.allowedGroups),
     timeoutMs: Math.max(
       1000,
       Math.min(60000, Math.round(Number(input.timeoutMs) || 10000)),
     ),
+    scope,
+    ownerUserId: scope === 'user' ? input.ownerUserId ?? null : null,
+    defaultEnabled:
+      scope === 'global_required' ? true : Boolean(input.defaultEnabled),
     createdAt: now,
     updatedAt: now,
   };
@@ -173,6 +252,8 @@ export async function updateMcpClientServer(
     allowedTools?: string[] | string;
     allowedGroups?: string[] | string;
     timeoutMs?: number;
+    scope?: McpServerScope;
+    defaultEnabled?: boolean;
   },
 ): Promise<McpClientServerRecord> {
   const existing = await getMcpClientServerById(id);
@@ -182,6 +263,9 @@ export async function updateMcpClientServer(
   if (patch.authHeader !== undefined && !isRedactedSecret(patch.authHeader)) {
     authHeader = patch.authHeader.trim();
   }
+
+  const nextScope =
+    patch.scope !== undefined ? normalizeMcpScope(patch.scope) : existing.scope;
 
   const next = {
     name: patch.name?.trim() || existing.name,
@@ -194,13 +278,23 @@ export async function updateMcpClientServer(
         ? parseList(patch.allowedTools)
         : existing.allowedTools,
     allowedGroups:
-      patch.allowedGroups !== undefined
-        ? parseList(patch.allowedGroups)
-        : existing.allowedGroups,
+      nextScope === 'user'
+        ? []
+        : patch.allowedGroups !== undefined
+          ? parseList(patch.allowedGroups)
+          : existing.allowedGroups,
     timeoutMs:
       patch.timeoutMs !== undefined
         ? Math.max(1000, Math.min(60000, Math.round(Number(patch.timeoutMs) || 10000)))
         : existing.timeoutMs,
+    scope: nextScope,
+    ownerUserId: nextScope === 'user' ? existing.ownerUserId : null,
+    defaultEnabled:
+      nextScope === 'global_required'
+        ? true
+        : patch.defaultEnabled !== undefined
+          ? Boolean(patch.defaultEnabled)
+          : existing.defaultEnabled,
     updatedAt: new Date().toISOString(),
   };
 
@@ -218,6 +312,7 @@ export async function updateMcpClientServer(
       .where(eq(mcpClientServers.id, id));
   }
 
+  await cacheDel(`mcp:tools:${id}`).catch(() => undefined);
   return (await getMcpClientServerById(id))!;
 }
 
@@ -225,23 +320,83 @@ export async function deleteMcpClientServer(id: string): Promise<void> {
   if (getDbBackend() === 'postgres') {
     const db = getPgDb();
     await db.delete(mcpClientServersPg).where(eq(mcpClientServersPg.id, id));
-    return;
+  } else {
+    const db = getSqliteDb();
+    await db.delete(mcpClientServers).where(eq(mcpClientServers.id, id));
   }
-  const db = getSqliteDb();
-  await db.delete(mcpClientServers).where(eq(mcpClientServers.id, id));
+  await cacheDel(`mcp:tools:${id}`).catch(() => undefined);
+}
+
+function matchesActorGroups(
+  srv: McpClientServerRecord,
+  actor: RagActor,
+): boolean {
+  if (!actor.oidcEnabled || actor.role === 'admin') return true;
+  if (srv.allowedGroups.length === 0) return true;
+  const allowed = new Set(srv.allowedGroups);
+  return (actor.groups || []).some((g) => allowed.has(g));
+}
+
+export function isMcpServerAccessibleToActor(
+  srv: McpClientServerRecord,
+  actor: RagActor,
+  includeDisabled = false,
+): boolean {
+  if (!includeDisabled && !srv.enabled) return false;
+  if (srv.scope === 'user') {
+    if (!actor.oidcEnabled) {
+      return !srv.ownerUserId || srv.ownerUserId === actor.userId;
+    }
+    return Boolean(actor.userId && srv.ownerUserId === actor.userId);
+  }
+  return matchesActorGroups(srv, actor);
 }
 
 export async function listAccessibleMcpServers(
   actor: RagActor,
+  includeDisabled = false,
 ): Promise<McpClientServerRecord[]> {
   const all = await listMcpClientServers();
-  return all.filter((s) => {
-    if (!s.enabled) return false;
-    if (!actor.oidcEnabled || actor.role === 'admin') return true;
-    if (s.allowedGroups.length === 0) return true;
-    const allowed = new Set(s.allowedGroups);
-    return (actor.groups || []).some((g) => allowed.has(g));
-  });
+  return all.filter((s) =>
+    isMcpServerAccessibleToActor(s, actor, includeDisabled),
+  );
+}
+
+export async function resolveEffectiveMcpServers(
+  actor: RagActor,
+  selectedServerIds?: string[],
+  includeAllFallback = false,
+): Promise<McpClientServerRecord[]> {
+  const accessible = await listAccessibleMcpServers(actor, false);
+  if (accessible.length === 0) return [];
+
+  const selectedSet = Array.isArray(selectedServerIds)
+    ? new Set(selectedServerIds.map((id) => String(id).trim()).filter(Boolean))
+    : null;
+
+  const effective: McpClientServerRecord[] = [];
+  for (const srv of accessible) {
+    if (srv.scope === 'global_required') {
+      effective.push(srv);
+      continue;
+    }
+    if (selectedSet !== null) {
+      if (selectedSet.has(srv.id)) {
+        effective.push(srv);
+      }
+      continue;
+    }
+    if (includeAllFallback && srv.defaultEnabled) {
+      effective.push(srv);
+    }
+  }
+
+  // Legacy fallback: caller passed sources:['mcp'] without mcpServerIds and no servers were marked defaultEnabled
+  if (effective.length === 0 && selectedSet === null && includeAllFallback) {
+    return accessible;
+  }
+
+  return effective;
 }
 
 async function parseMcpHttpResponse(res: Response): Promise<any> {
@@ -310,7 +465,91 @@ async function mcpJsonRpcCall(
   }
 }
 
+export async function discoverMcpServerTools(
+  server: {
+    id?: string;
+    url: string;
+    authHeaderName?: string;
+    authHeader?: string;
+    timeoutMs?: number;
+  },
+  forceRefresh = false,
+): Promise<McpDiscoveredTool[]> {
+  const cacheKey = server.id ? `mcp:tools:${server.id}` : null;
+  if (cacheKey && !forceRefresh) {
+    const cached = await cacheGet<McpDiscoveredTool[]>(cacheKey);
+    if (Array.isArray(cached)) {
+      return cached;
+    }
+  }
+
+  const init = await mcpJsonRpcCall(server, {
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'initialize',
+    params: {
+      protocolVersion: '2025-03-26',
+      capabilities: {},
+      clientInfo: { name: 'af-rsch-client', version: '1.0.0' },
+    },
+  });
+
+  const list = await mcpJsonRpcCall(
+    server,
+    { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} },
+    init.sessionId,
+  );
+
+  const rawTools: any[] = Array.isArray(list.json?.result?.tools)
+    ? list.json.result.tools
+    : [];
+
+  const discovered: McpDiscoveredTool[] = rawTools.map((t: any) => {
+    const annotations =
+      t?.annotations && typeof t.annotations === 'object'
+        ? {
+            readOnlyHint:
+              typeof t.annotations.readOnlyHint === 'boolean'
+                ? t.annotations.readOnlyHint
+                : undefined,
+            destructiveHint:
+              typeof t.annotations.destructiveHint === 'boolean'
+                ? t.annotations.destructiveHint
+                : undefined,
+            idempotentHint:
+              typeof t.annotations.idempotentHint === 'boolean'
+                ? t.annotations.idempotentHint
+                : undefined,
+            openWorldHint:
+              typeof t.annotations.openWorldHint === 'boolean'
+                ? t.annotations.openWorldHint
+                : undefined,
+          }
+        : undefined;
+    const name = String(t.name);
+    return {
+      name,
+      description: t.description ? String(t.description) : undefined,
+      inputSchema:
+        t.inputSchema && typeof t.inputSchema === 'object'
+          ? t.inputSchema
+          : undefined,
+      annotations,
+      isReadOnly: isReadOnlyMcpTool({ name, annotations }),
+    };
+  });
+
+  if (cacheKey) {
+    await cacheSet(cacheKey, discovered, MCP_TOOLS_CACHE_TTL_SECONDS).catch(
+      () => undefined,
+    );
+  }
+
+  return discovered;
+}
+
 export async function testExternalMcpServer(server: {
+  id?: string;
   url: string;
   authHeaderName?: string;
   authHeader?: string;
@@ -318,35 +557,12 @@ export async function testExternalMcpServer(server: {
 }): Promise<{
   ok: boolean;
   latencyMs: number;
-  tools?: Array<{ name: string; description?: string }>;
+  tools?: McpDiscoveredTool[];
   error?: string;
 }> {
   const started = Date.now();
   try {
-    const init = await mcpJsonRpcCall(server, {
-      jsonrpc: '2.0',
-      id: 1,
-      method: 'initialize',
-      params: {
-        protocolVersion: '2025-03-26',
-        capabilities: {},
-        clientInfo: { name: 'af-rsch-client', version: '1.0.0' },
-      },
-    });
-
-    const list = await mcpJsonRpcCall(
-      server,
-      { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} },
-      init.sessionId,
-    );
-
-    const tools = Array.isArray(list.json?.result?.tools)
-      ? list.json.result.tools.map((t: any) => ({
-          name: String(t.name),
-          description: t.description ? String(t.description) : undefined,
-        }))
-      : [];
-
+    const tools = await discoverMcpServerTools(server, true);
     return {
       ok: true,
       latencyMs: Date.now() - started,
@@ -359,6 +575,229 @@ export async function testExternalMcpServer(server: {
       error: err?.message || 'MCP connection failed',
     };
   }
+}
+
+function sanitizeToolSlug(input: string, maxLen: number): string {
+  const cleaned = input
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  return (cleaned || 'tool').slice(0, maxLen);
+}
+
+function extractMcpCallText(result: any): string {
+  const contentItems: any[] = Array.isArray(result?.content)
+    ? result.content
+    : [];
+  const parts: string[] = [];
+  for (const item of contentItems) {
+    if (item?.type === 'text' && typeof item.text === 'string') {
+      parts.push(item.text);
+    } else if (item?.type === 'resource' && item?.resource?.text) {
+      parts.push(String(item.resource.text));
+    }
+  }
+  if (parts.length > 0) {
+    return parts.join('\n').trim();
+  }
+  if (result?.structuredContent) {
+    try {
+      return JSON.stringify(result.structuredContent, null, 2);
+    } catch {
+      return String(result.structuredContent);
+    }
+  }
+  return '';
+}
+
+export async function buildNativeMcpTools(
+  actor: RagActor,
+  selectedServerIds?: string[],
+  includeAllFallback = false,
+): Promise<NativeMcpToolset> {
+  const empty: NativeMcpToolset = {
+    servers: [],
+    tools: [],
+    descriptions: '',
+    hasTool: () => false,
+    executeTool: async (toolName) => ({
+      content: `MCP tool ${toolName} not available`,
+      chunks: [],
+      serverName: '',
+      remoteToolName: toolName,
+      error: 'not_found',
+    }),
+  };
+
+  const servers = await resolveEffectiveMcpServers(
+    actor,
+    selectedServerIds,
+    includeAllFallback,
+  );
+  if (servers.length === 0) return empty;
+
+  const discoveredPerServer = await Promise.all(
+    servers.map(async (srv) => {
+      try {
+        const discovered = await discoverMcpServerTools(srv, false);
+        return { srv, discovered };
+      } catch (err) {
+        console.warn(
+          `[mcp] Tool discovery failed for "${srv.name}" (fail-open):`,
+          err instanceof Error ? err.message : err,
+        );
+        return { srv, discovered: [] as McpDiscoveredTool[] };
+      }
+    }),
+  );
+
+  const tools: Tool[] = [];
+  const descLines: string[] = [];
+  const registry = new Map<
+    string,
+    { srv: McpClientServerRecord; remoteTool: McpDiscoveredTool }
+  >();
+
+  for (const { srv, discovered } of discoveredPerServer) {
+    if (discovered.length === 0) continue;
+    const allowSet =
+      srv.allowedTools.length > 0 ? new Set(srv.allowedTools) : null;
+    const permitted = discovered
+      .filter((t) => (allowSet ? allowSet.has(t.name) : t.isReadOnly))
+      .slice(0, MAX_TOOLS_PER_SERVER);
+
+    const serverSlug = sanitizeToolSlug(srv.name, 16);
+    for (const remoteTool of permitted) {
+      if (tools.length >= MAX_TOTAL_NATIVE_MCP_TOOLS) break;
+      const toolSlug = sanitizeToolSlug(remoteTool.name, 38);
+      let fnName = `mcp__${serverSlug}__${toolSlug}`.slice(0, 64);
+      let suffix = 2;
+      while (registry.has(fnName)) {
+        fnName = `${fnName.slice(0, 60)}_${suffix++}`;
+      }
+
+      const description = `[MCP: ${srv.name}] ${
+        remoteTool.description || remoteTool.name
+      }`.slice(0, 500);
+
+      tools.push({
+        name: fnName,
+        description,
+        schema: jsonSchemaToZodObject(remoteTool.inputSchema),
+      });
+      descLines.push(`- ${fnName}: ${description}`);
+      registry.set(fnName, { srv, remoteTool });
+    }
+  }
+
+  const executeTool = async (
+    toolName: string,
+    args: Record<string, any>,
+  ): Promise<NativeMcpToolResult> => {
+    const entry = registry.get(toolName);
+    if (!entry) {
+      return {
+        content: `MCP tool "${toolName}" is not registered.`,
+        chunks: [],
+        serverName: '',
+        remoteToolName: toolName,
+        error: 'not_found',
+      };
+    }
+
+    const { srv, remoteTool } = entry;
+    return withTelemetrySpan(
+      'mcp.client.call',
+      {
+        'mcp.server': srv.name,
+        'mcp.tool': remoteTool.name,
+        'mcp.url': srv.url,
+      },
+      async () => {
+        try {
+          const init = await mcpJsonRpcCall(srv, {
+            jsonrpc: '2.0',
+            id: 1,
+            method: 'initialize',
+            params: {
+              protocolVersion: '2025-03-26',
+              capabilities: {},
+              clientInfo: { name: 'af-rsch-client', version: '1.0.0' },
+            },
+          });
+
+          const callRes = await mcpJsonRpcCall(
+            srv,
+            {
+              jsonrpc: '2.0',
+              id: 2,
+              method: 'tools/call',
+              params: {
+                name: remoteTool.name,
+                arguments: args && typeof args === 'object' ? args : {},
+              },
+            },
+            init.sessionId,
+          );
+
+          if (callRes.json?.error) {
+            const errMsg =
+              callRes.json.error?.message ||
+              JSON.stringify(callRes.json.error);
+            return {
+              content: `MCP error from ${srv.name}/${remoteTool.name}: ${errMsg}`,
+              chunks: [],
+              serverName: srv.name,
+              remoteToolName: remoteTool.name,
+              error: errMsg,
+            };
+          }
+
+          const rawText = extractMcpCallText(callRes.json?.result);
+          const trimmed = rawText.slice(0, 6000);
+          const chunks: Chunk[] = trimmed
+            ? [
+                {
+                  content: `[MCP:${srv.name}/${remoteTool.name}]\n${trimmed.slice(0, 3500)}`,
+                  metadata: {
+                    title: `${srv.name}: ${remoteTool.name}`,
+                    url: srv.url,
+                    mcpServer: srv.name,
+                    mcpTool: remoteTool.name,
+                  },
+                },
+              ]
+            : [];
+
+          return {
+            content:
+              trimmed ||
+              `Tool ${srv.name}/${remoteTool.name} returned empty output.`,
+            chunks,
+            serverName: srv.name,
+            remoteToolName: remoteTool.name,
+          };
+        } catch (err: any) {
+          const errMsg = err?.message || String(err);
+          return {
+            content: `MCP call to ${srv.name}/${remoteTool.name} failed: ${errMsg}`,
+            chunks: [],
+            serverName: srv.name,
+            remoteToolName: remoteTool.name,
+            error: errMsg,
+          };
+        }
+      },
+    );
+  };
+
+  return {
+    servers,
+    tools,
+    descriptions: descLines.join('\n'),
+    hasTool: (name: string) => registry.has(name),
+    executeTool,
+  };
 }
 
 function buildToolArguments(tool: any, query: string): Record<string, any> {
@@ -380,11 +819,16 @@ export async function queryExternalMcpServers(
   query: string,
   actor: RagActor,
   serverNameFilter?: string,
+  selectedServerIds?: string[],
 ): Promise<{
   chunks: Chunk[];
   errors: Array<{ server: string; error: string }>;
 }> {
-  const servers = await listAccessibleMcpServers(actor);
+  const servers = await resolveEffectiveMcpServers(
+    actor,
+    selectedServerIds,
+    true,
+  );
   const targetServers = serverNameFilter
     ? servers.filter(
         (s) => s.name.toLowerCase() === serverNameFilter.toLowerCase(),
@@ -405,6 +849,15 @@ export async function queryExternalMcpServers(
         { 'mcp.server': srv.name, 'mcp.url': srv.url },
         async () => {
           try {
+            const discovered = await discoverMcpServerTools(srv, false);
+            const allowSet =
+              srv.allowedTools.length > 0 ? new Set(srv.allowedTools) : null;
+            const selected = discovered
+              .filter((t) => (allowSet ? allowSet.has(t.name) : t.isReadOnly))
+              .slice(0, 2);
+
+            if (selected.length === 0) return;
+
             const init = await mcpJsonRpcCall(srv, {
               jsonrpc: '2.0',
               id: 1,
@@ -415,24 +868,6 @@ export async function queryExternalMcpServers(
                 clientInfo: { name: 'af-rsch-client', version: '1.0.0' },
               },
             });
-            const list = await mcpJsonRpcCall(
-              srv,
-              { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} },
-              init.sessionId,
-            );
-            const allTools: any[] = Array.isArray(list.json?.result?.tools)
-              ? list.json.result.tools
-              : [];
-            const allowSet =
-              srv.allowedTools.length > 0 ? new Set(srv.allowedTools) : null;
-            const selected = allTools
-              .filter((t) => {
-                if (allowSet) return allowSet.has(t.name);
-                return /(search|query|find|lookup|list|read|get)/i.test(
-                  String(t.name),
-                );
-              })
-              .slice(0, 2);
 
             for (const tool of selected) {
               const callRes = await mcpJsonRpcCall(
@@ -448,17 +883,7 @@ export async function queryExternalMcpServers(
                 },
                 init.sessionId,
               );
-              const contentItems: any[] = Array.isArray(
-                callRes.json?.result?.content,
-              )
-                ? callRes.json.result.content
-                : [];
-              const text = contentItems
-                .filter((c) => c?.type === 'text' && typeof c.text === 'string')
-                .map((c) => c.text)
-                .join('\n')
-                .trim();
-
+              const text = extractMcpCallText(callRes.json?.result);
               if (text) {
                 chunks.push({
                   content: `[MCP:${srv.name}/${tool.name}]\n${text.slice(0, 3500)}`,
@@ -472,7 +897,6 @@ export async function queryExternalMcpServers(
               }
             }
           } catch (err: any) {
-            // Strictly fail-open: record error and continue with other sources
             errors.push({
               server: srv.name,
               error: err?.message || String(err),

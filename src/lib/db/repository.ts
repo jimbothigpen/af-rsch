@@ -42,6 +42,7 @@ export interface ChatRecord {
   createdAt: string;
   sources: SearchSources[];
   files: DBFile[];
+  mcpServerIds?: string[];
 }
 
 export interface MessageRecord {
@@ -169,6 +170,7 @@ export const dbRepo = {
         createdAt: r.createdAt,
         sources: r.sources || [],
         files: r.files || [],
+        mcpServerIds: Array.isArray(r.mcpServerIds) ? r.mcpServerIds : [],
       }));
     }
 
@@ -187,6 +189,7 @@ export const dbRepo = {
       createdAt: r.createdAt,
       sources: r.sources || [],
       files: r.files || [],
+      mcpServerIds: Array.isArray(r.mcpServerIds) ? r.mcpServerIds : [],
     }));
   },
 
@@ -209,6 +212,7 @@ export const dbRepo = {
         createdAt: r.createdAt,
         sources: r.sources || [],
         files: r.files || [],
+        mcpServerIds: Array.isArray(r.mcpServerIds) ? r.mcpServerIds : [],
       };
     }
 
@@ -226,10 +230,14 @@ export const dbRepo = {
       createdAt: r.createdAt,
       sources: r.sources || [],
       files: r.files || [],
+      mcpServerIds: Array.isArray(r.mcpServerIds) ? r.mcpServerIds : [],
     };
   },
 
   async ensureChatExists(chat: ChatRecord): Promise<void> {
+    const mcpServerIds = Array.isArray(chat.mcpServerIds)
+      ? chat.mcpServerIds
+      : [];
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       await db
@@ -241,6 +249,7 @@ export const dbRepo = {
           createdAt: chat.createdAt,
           sources: chat.sources,
           files: chat.files,
+          mcpServerIds,
         })
         .onConflictDoNothing({ target: chatsPg.id });
       return;
@@ -256,8 +265,32 @@ export const dbRepo = {
         createdAt: chat.createdAt,
         sources: chat.sources,
         files: chat.files,
+        mcpServerIds,
       })
       .onConflictDoNothing({ target: chats.id });
+  },
+
+  async updateChatSources(
+    id: string,
+    sources: SearchSources[],
+    mcpServerIds?: string[],
+  ): Promise<void> {
+    if (getDbBackend() === 'postgres') {
+      const db = getPgDb();
+      const setObj: Record<string, any> = { sources };
+      if (mcpServerIds !== undefined) {
+        setObj.mcpServerIds = mcpServerIds;
+      }
+      await db.update(chatsPg).set(setObj).where(eq(chatsPg.id, id));
+      return;
+    }
+
+    const db = getSqliteDb();
+    const setObj: Record<string, any> = { sources };
+    if (mcpServerIds !== undefined) {
+      setObj.mcpServerIds = mcpServerIds;
+    }
+    await db.update(chats).set(setObj).where(eq(chats.id, id));
   },
 
   async deleteChatWithMessages(

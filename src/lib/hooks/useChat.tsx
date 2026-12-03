@@ -30,6 +30,15 @@ export type Section = {
 
 export type ThinkingLevelValue = 'auto' | 'off' | 'low' | 'medium' | 'high';
 
+export type McpServerSummary = {
+  id: string;
+  name: string;
+  scope: 'global_required' | 'global_optional' | 'user';
+  enabled: boolean;
+  effectiveDefault: boolean;
+  allowedTools: string[];
+};
+
 type ChatContext = {
   messages: Message[];
   sections: Section[];
@@ -37,6 +46,8 @@ type ChatContext = {
   files: File[];
   fileIds: string[];
   sources: string[];
+  mcpServers: McpServerSummary[];
+  mcpServerIds: string[];
   chatId: string | undefined;
   optimizationMode: string;
   reviewPlanFirst: boolean;
@@ -59,6 +70,8 @@ type ChatContext = {
   setPiiScrub: (enabled: boolean) => void;
   setThinkingLevel: (level: ThinkingLevelValue) => void;
   setSources: (sources: string[]) => void;
+  setMcpServerIds: (ids: string[]) => void;
+  refreshMcpServers: () => Promise<void>;
   setFiles: (files: File[]) => void;
   setFileIds: (fileIds: string[]) => void;
   sendMessage: (
@@ -187,6 +200,7 @@ const loadMessages = async (
   setIsMessagesLoaded: (loaded: boolean) => void,
   chatHistory: React.MutableRefObject<[string, string][]>,
   setSources: (sources: string[]) => void,
+  setMcpServerIds: (ids: string[]) => void,
   setNotFound: (notFound: boolean) => void,
   setFiles: (files: File[]) => void,
   setFileIds: (fileIds: string[]) => void,
@@ -263,6 +277,9 @@ const loadMessages = async (
 
   chatHistory.current = history;
   setSources(data.chat.sources);
+  if (Array.isArray(data.chat.mcpServerIds)) {
+    setMcpServerIds(data.chat.mcpServerIds);
+  }
   setIsMessagesLoaded(true);
 };
 
@@ -272,6 +289,8 @@ export const chatContext = createContext<ChatContext>({
   fileIds: [],
   files: [],
   sources: [],
+  mcpServers: [],
+  mcpServerIds: [],
   hasError: false,
   isMessagesLoaded: false,
   isReady: false,
@@ -293,6 +312,8 @@ export const chatContext = createContext<ChatContext>({
   setFileIds: () => {},
   setFiles: () => {},
   setSources: () => {},
+  setMcpServerIds: () => {},
+  refreshMcpServers: async () => {},
   setOptimizationMode: () => {},
   setReviewPlanFirst: () => {},
   setDisableTimeouts: () => {},
@@ -325,6 +346,49 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
   const [fileIds, setFileIds] = useState<string[]>([]);
 
   const [sources, setSources] = useState<string[]>(['web']);
+  const [mcpServers, setMcpServers] = useState<McpServerSummary[]>([]);
+  const [mcpServerIds, setMcpServerIds] = useState<string[]>([]);
+  const mcpDefaultsApplied = useRef(false);
+
+  const refreshMcpServers = async () => {
+    try {
+      const res = await fetch('/api/mcp-servers');
+      if (!res.ok) return;
+      const data = await res.json();
+      const list: McpServerSummary[] = (data.servers || [])
+        .filter((s: any) => s.enabled)
+        .map((s: any) => ({
+          id: String(s.id),
+          name: String(s.name),
+          scope: s.scope,
+          enabled: Boolean(s.enabled),
+          effectiveDefault: Boolean(s.effectiveDefault),
+          allowedTools: Array.isArray(s.allowedTools) ? s.allowedTools : [],
+        }));
+      setMcpServers(list);
+      if (!mcpDefaultsApplied.current && !params.chatId) {
+        mcpDefaultsApplied.current = true;
+        const defaultIds = list
+          .filter((s) => s.scope === 'global_required' || s.effectiveDefault)
+          .map((s) => s.id);
+        setMcpServerIds(defaultIds);
+      }
+    } catch {
+      // ignore fail-open
+    }
+  };
+
+  useEffect(() => {
+    refreshMcpServers();
+    const onChanged = () => {
+      refreshMcpServers();
+    };
+    window.addEventListener('af-rsch:mcp-servers-changed', onChanged);
+    return () => {
+      window.removeEventListener('af-rsch:mcp-servers-changed', onChanged);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [optimizationMode, setOptimizationModeState] = useState('auto');
   const [reviewPlanFirst, setReviewPlanFirstState] = useState<boolean>(false);
   const [disableTimeouts, setDisableTimeoutsState] = useState<boolean>(false);
@@ -631,6 +695,7 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
         setIsMessagesLoaded,
         chatHistory,
         setSources,
+        setMcpServerIds,
         setNotFound,
         setFiles,
         setFileIds,
@@ -892,7 +957,11 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
         },
         chatId: chatId!,
         files: fileIds,
-        sources: sources,
+        sources:
+          mcpServerIds.length > 0 && !sources.includes('mcp')
+            ? [...sources, 'mcp']
+            : sources,
+        mcpServerIds,
         optimizationMode: optimizationMode,
         reviewPlanFirst: reviewPlanFirst,
         disableTimeouts: disableTimeouts,
@@ -1057,6 +1126,8 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
         files,
         fileIds,
         sources,
+        mcpServers,
+        mcpServerIds,
         chatId,
         hasError,
         isMessagesLoaded,
@@ -1072,6 +1143,8 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
         setFileIds,
         setFiles,
         setSources,
+        setMcpServerIds,
+        refreshMcpServers,
         setOptimizationMode,
         setReviewPlanFirst,
         setDisableTimeouts,

@@ -105,6 +105,7 @@ export interface ParsedAgUiRun {
   effort: EffortMode;
   requestedAutoEffort?: boolean;
   sources: SearchSources[];
+  mcpServerIds?: string[];
   followUp: string;
   chatHistory: ChatTurnMessage[];
   systemInstructions: string;
@@ -410,6 +411,14 @@ export function parseAgUiRunInput(
       : normalizeEffortMode(String(requestedModeRaw));
 
   const sources = normalizeSources(forwarded.sources ?? state.sources);
+  const rawMcpServerIds = forwarded.mcpServerIds ?? state.mcpServerIds;
+  const mcpServerIds = Array.isArray(rawMcpServerIds)
+    ? Array.from(
+        new Set(
+          rawMcpServerIds.map((id: any) => String(id).trim()).filter(Boolean),
+        ),
+      )
+    : undefined;
 
   // Extract system / developer instructions and context entries
   const sysParts: string[] = [];
@@ -547,6 +556,7 @@ export function parseAgUiRunInput(
       effort,
       requestedAutoEffort,
       sources,
+      mcpServerIds,
       followUp,
       chatHistory,
       systemInstructions: sysParts.length > 0 ? sysParts.join('\n\n') : 'None',
@@ -1809,8 +1819,14 @@ export async function handleAgUiRunPost(
         title: input.followUp.slice(0, 120),
         createdAt: new Date().toISOString(),
         sources: input.sources,
+        mcpServerIds: input.mcpServerIds ?? [],
         files: [],
       });
+      await dbRepo.updateChatSources(
+        input.threadId,
+        input.sources,
+        input.mcpServerIds,
+      );
 
       const session = SessionManager.createSession();
       const messageId = input.runId;
@@ -1851,6 +1867,7 @@ export async function handleAgUiRunPost(
           llm,
           embedding,
           sources: input.sources,
+          mcpServerIds: input.mcpServerIds,
           mode: input.requestedAutoEffort ? 'auto' : input.effort,
           fileIds: [],
           systemInstructions: input.systemInstructions,

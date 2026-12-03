@@ -8,6 +8,8 @@ import { ToolCall } from '@/lib/models/types';
 import { normalizeUrl } from '@/lib/utils/urlSecurity';
 import UploadStore from '@/lib/uploads/store';
 import { rerankItems } from '@/lib/models/reranker';
+import { buildNativeMcpTools } from '@/lib/mcp/client';
+import { SYSTEM_ADMIN_ACTOR } from '@/lib/rag/service';
 
 class Researcher {
   async research(
@@ -22,20 +24,37 @@ class Researcher {
           ? 6
           : 25;
 
-    const availableTools = ActionRegistry.getAvailableActionTools({
+    const actor = input.config.ragActor || SYSTEM_ADMIN_ACTOR;
+    const nativeMcp = await buildNativeMcpTools(
+      actor,
+      input.config.mcpServerIds,
+      input.config.sources.includes('mcp'),
+    );
+
+    const baseTools = ActionRegistry.getAvailableActionTools({
       classification: input.classification,
       fileIds: input.config.fileIds,
       mode: input.config.mode,
       sources: input.config.sources,
     });
+    // Prefer native MCP tools over the heuristic external_mcp_search wrapper when mounted
+    const availableTools = [
+      ...(nativeMcp.tools.length > 0
+        ? baseTools.filter((t) => t.name !== 'external_mcp_search')
+        : baseTools),
+      ...nativeMcp.tools,
+    ];
 
+    const baseDescriptions = ActionRegistry.getAvailableActionsDescriptions({
+      classification: input.classification,
+      fileIds: input.config.fileIds,
+      mode: input.config.mode,
+      sources: input.config.sources,
+    });
     const availableActionsDescription =
-      ActionRegistry.getAvailableActionsDescriptions({
-        classification: input.classification,
-        fileIds: input.config.fileIds,
-        mode: input.config.mode,
-        sources: input.config.sources,
-      });
+      nativeMcp.descriptions
+        ? `${baseDescriptions}\n\nExternal MCP Tools (call directly with structured arguments):\n${nativeMcp.descriptions}`
+        : baseDescriptions;
 
     const researchBlockId = crypto.randomUUID();
 
@@ -170,16 +189,40 @@ class Researcher {
         tool_calls: finalToolCalls,
       });
 
-      const actionResults = await ActionRegistry.executeAll(finalToolCalls, {
-        llm: input.config.llm,
-        embedding: input.config.embedding,
-        session: session,
-        researchBlockId: researchBlockId,
-        fileIds: input.config.fileIds,
-        mode: input.config.mode,
-        ragActor: input.config.ragActor,
-        ragCollection: input.config.ragCollection,
-      });
+      const actionResults: ActionOutput[] = await Promise.all(
+        finalToolCalls.map(async (tc) => {
+          if (nativeMcp.hasTool(tc.name)) {
+            const res = await nativeMcp.executeTool(tc.name, tc.arguments || {});
+            return {
+              type: 'search_results' as const,
+              results:
+                res.chunks.length > 0
+                  ? res.chunks
+                  : [
+                      {
+                        content: res.content,
+                        metadata: {
+                          title: `${res.serverName || 'MCP'}: ${res.remoteToolName}`,
+                          mcpServer: res.serverName,
+                          mcpTool: res.remoteToolName,
+                        },
+                      },
+                    ],
+            };
+          }
+          const single = await ActionRegistry.executeAll([tc], {
+            llm: input.config.llm,
+            embedding: input.config.embedding,
+            session: session,
+            researchBlockId: researchBlockId,
+            fileIds: input.config.fileIds,
+            mode: input.config.mode,
+            ragActor: input.config.ragActor,
+            ragCollection: input.config.ragCollection,
+          });
+          return single[0];
+        }),
+      );
 
       actionOutput.push(...actionResults);
 

@@ -97,11 +97,11 @@ const sections = [
   {
     key: 'externalMcp',
     name: 'External MCP',
-    description: 'Connect external MCP servers as additional search sources.',
+    description: 'Configure global and personal MCP servers and default tools.',
     icon: Plug,
     component: ExternalMcp,
     dataAdd: 'externalMcp',
-    adminOnly: true,
+    adminOnly: false,
   },
   {
     key: 'infrastructure',

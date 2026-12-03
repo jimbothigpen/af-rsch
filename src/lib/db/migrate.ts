@@ -479,6 +479,26 @@ function runSqliteMigrations() {
   if (!chatCols.some((c) => c.name === 'userId')) {
     db.exec('ALTER TABLE chats ADD COLUMN userId TEXT;');
   }
+  if (!chatCols.some((c) => c.name === 'mcpServerIds')) {
+    db.exec("ALTER TABLE chats ADD COLUMN mcpServerIds TEXT DEFAULT '[]';");
+  }
+
+  const mcpCols = db.prepare('PRAGMA table_info(mcp_client_servers)').all() as {
+    name: string;
+  }[];
+  if (!mcpCols.some((c) => c.name === 'scope')) {
+    db.exec(
+      "ALTER TABLE mcp_client_servers ADD COLUMN scope TEXT NOT NULL DEFAULT 'global_optional';",
+    );
+  }
+  if (!mcpCols.some((c) => c.name === 'ownerUserId')) {
+    db.exec('ALTER TABLE mcp_client_servers ADD COLUMN ownerUserId TEXT;');
+  }
+  if (!mcpCols.some((c) => c.name === 'defaultEnabled')) {
+    db.exec(
+      'ALTER TABLE mcp_client_servers ADD COLUMN defaultEnabled INTEGER NOT NULL DEFAULT 0;',
+    );
+  }
 
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_chats_user_id ON chats(userId);
@@ -767,6 +787,28 @@ async function runPostgresMigrations() {
         err instanceof Error ? err.message : err,
       );
     }
+
+    // 3-tier MCP server columns & per-chat MCP selection
+    await client.query(`
+      ALTER TABLE chats
+      ADD COLUMN IF NOT EXISTS mcp_server_ids JSONB NOT NULL DEFAULT '[]'::jsonb;
+    `);
+    await client.query(`
+      ALTER TABLE mcp_client_servers
+      ADD COLUMN IF NOT EXISTS scope TEXT NOT NULL DEFAULT 'global_optional';
+    `);
+    await client.query(`
+      ALTER TABLE mcp_client_servers
+      ADD COLUMN IF NOT EXISTS owner_user_id TEXT;
+    `);
+    await client.query(`
+      ALTER TABLE mcp_client_servers
+      ADD COLUMN IF NOT EXISTS default_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+    `);
+    await client.query(`
+      CREATE INDEX IF NOT EXISTS idx_mcp_client_servers_owner
+      ON mcp_client_servers(owner_user_id);
+    `);
 
     // Add pgvector halfvec(2560) column + HNSW cosine index if vector extension is installed
     try {

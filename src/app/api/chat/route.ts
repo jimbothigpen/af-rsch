@@ -38,6 +38,7 @@ const bodySchema = z.object({
       'Optimization mode must be one of: auto, fast, balanced, quality, deep',
   }),
   sources: z.array(z.string()).optional().default([]),
+  mcpServerIds: z.array(z.string()).optional(),
   history: z
     .array(z.tuple([z.string(), z.string()]))
     .optional()
@@ -81,6 +82,7 @@ const ensureChatExists = async (input: {
   id: string;
   userId?: string | null;
   sources: SearchSources[];
+  mcpServerIds?: string[];
   query: string;
   fileIds: string[];
 }) => {
@@ -96,9 +98,15 @@ const ensureChatExists = async (input: {
       userId: input.userId ?? null,
       createdAt: new Date().toISOString(),
       sources: input.sources,
+      mcpServerIds: input.mcpServerIds ?? [],
       title: input.query,
       files,
     });
+    await dbRepo.updateChatSources(
+      input.id,
+      input.sources,
+      input.mcpServerIds,
+    );
   } catch (err) {
     console.error('Failed to check/save chat:', err);
   }
@@ -245,6 +253,7 @@ export const POST = async (req: Request) => {
       id: body.message.chatId,
       userId: auth.user?.id ?? null,
       sources: body.sources as SearchSources[],
+      mcpServerIds: body.mcpServerIds,
       fileIds: body.files,
       query: body.message.content,
     });
@@ -258,6 +267,7 @@ export const POST = async (req: Request) => {
         llm,
         embedding: embedding,
         sources: body.sources as SearchSources[],
+        mcpServerIds: body.mcpServerIds,
         mode: body.optimizationMode,
         fileIds: body.files,
         systemInstructions: body.systemInstructions || 'None',

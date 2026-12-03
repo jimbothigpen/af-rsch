@@ -36,6 +36,9 @@ export const chats = sqliteTable('chats', {
   files: text('files', { mode: 'json' })
     .$type<DBFile[]>()
     .default(sql`'[]'`),
+  mcpServerIds: text('mcpServerIds', { mode: 'json' })
+    .$type<string[]>()
+    .default(sql`'[]'`),
 });
 
 export const appConfig = sqliteTable('app_config', {
@@ -204,6 +207,11 @@ export const mcpClientServers = sqliteTable('mcp_client_servers', {
     .notNull()
     .default(sql`'[]'`),
   timeoutMs: integer('timeoutMs').notNull().default(10000),
+  scope: text('scope').notNull().default('global_optional'),
+  ownerUserId: text('ownerUserId'),
+  defaultEnabled: integer('defaultEnabled', { mode: 'boolean' })
+    .notNull()
+    .default(false),
   createdAt: text('createdAt').notNull(),
   updatedAt: text('updatedAt').notNull(),
 });

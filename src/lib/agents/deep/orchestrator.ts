@@ -10,6 +10,8 @@ import type {
 import type { Tool, ToolCall } from '@/lib/models/types';
 import dbRepo from '@/lib/db/repository';
 import formatChatHistoryAsString, { stripThinkingBlocks } from '@/lib/utils/formatHistory';
+import { buildNativeMcpTools } from '@/lib/mcp/client';
+import { SYSTEM_ADMIN_ACTOR } from '@/lib/rag/service';
 import { SourceRegistry } from './sourceRegistry';
 import { JobScratchpad } from './scratchpad';
 import { SubagentCoordinator } from './subagentCoordinator';
@@ -269,6 +271,12 @@ export class DeepResearchOrchestrator {
       emitOrUpdatePlanBlock(false);
     };
 
+    const nativeMcp = await buildNativeMcpTools(
+      input.ragActor || SYSTEM_ADMIN_ACTOR,
+      input.mcpServerIds,
+      input.sources.includes('mcp'),
+    );
+
     const coordinator = new SubagentCoordinator({
       jobId,
       effort: profile.effort,
@@ -283,6 +291,7 @@ export class DeepResearchOrchestrator {
       verifierLlm: input.verifierLlm,
       embedding: input.embedding,
       sources: input.sources,
+      nativeMcp,
       fileIds: input.fileIds,
       classification: input.classification,
       ragActor: input.ragActor,
@@ -394,10 +403,15 @@ export class DeepResearchOrchestrator {
       const tools = buildOrchestratorTools(profile);
       const today = new Date().toISOString().slice(0, 10);
       const enabledSourcesStr = input.sources.join(', ') || 'web';
+      const mcpHint =
+        nativeMcp.tools.length > 0
+          ? `Active External MCP servers: ${nativeMcp.servers.map((s) => s.name).join(', ')} (${nativeMcp.tools.length} native tools available to the kb_and_mcp specialist — spawn kb_and_mcp when the user's question benefits from these servers).`
+          : '';
 
       const systemPrompt = [
         `You are the Lead Research Orchestrator for Agent Fabric Research (effort=${profile.effort}, date=${today}).`,
         `Available sources: ${enabledSourcesStr}${input.fileIds.length > 0 ? ', uploaded_files' : ''}.`,
+        ...(mcpHint ? [mcpHint] : []),
         `Subagent budget: up to ${profile.maxSubagents} subagents total (max ${profile.maxConcurrency} concurrent, ${profile.maxSubagentSteps} steps each).`,
         'Workflow:',
         '1. Call create_plan with 2-5 focused, non-overlapping research steps.',
@@ -719,8 +733,12 @@ export class DeepResearchOrchestrator {
 
       // Guardrail 1: If planner never spawned a single subagent and wasn't cancelled, run a clean fallback subagent
       if (!cancelled && coordinator.getTotalSpawned() === 0) {
+        const hasKbOrMcp =
+          input.sources.includes('research_kb') ||
+          input.sources.includes('mcp') ||
+          nativeMcp.tools.length > 0;
         const fallbackSpecialist: SubagentSpecialist =
-          input.sources.includes('research_kb') && !input.sources.includes('web')
+          hasKbOrMcp && !input.sources.includes('web')
             ? 'kb_and_mcp'
             : input.sources.includes('academic') && !input.sources.includes('web')
               ? 'academic_analyst'

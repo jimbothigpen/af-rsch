@@ -14,6 +14,7 @@ export type SearchSources =
 
 export type SearchAgentConfig = {
   sources: SearchSources[];
+  mcpServerIds?: string[];
   fileIds: string[];
   llm: BaseLLM<any>;
   embedding: BaseEmbedding<any>;
