@@ -96,10 +96,11 @@ function createThinkStripper() {
 
 class APISearchAgent {
   async searchAsync(session: SessionManager, input: SearchAgentInput) {
-    const effort = normalizeEffortMode(input.config.mode);
+    const requestedAuto = input.config.mode === 'auto';
+    let effort = requestedAuto ? 'balanced' : normalizeEffortMode(input.config.mode);
     const requestedThinking = input.config.thinkingLevel || 'auto';
     const trace = new PipelineTraceCollector({
-      mode: effort,
+      mode: requestedAuto ? 'auto' : effort,
       sources: input.config.sources,
       piiScrub: Boolean(input.config.piiScrub),
       thinkingLevel: requestedThinking,
@@ -110,8 +111,6 @@ class APISearchAgent {
         const classifierLlm = resolveRoleLLM('classifier', input.config.llm);
         const utilityLlm = resolveRoleLLM('utility', input.config.llm);
         const researcherLlm = resolveRoleLLM('researcher', input.config.llm);
-        const writerRole = getWriterRoleForMode(effort);
-        const writerLlm = resolveRoleLLM(writerRole, input.config.llm);
 
         const cleanHistory = sanitizeChatHistory(input.chatHistory);
 
@@ -128,7 +127,17 @@ class APISearchAgent {
             }),
         );
 
-        if (effort === 'deep') {
+        if (requestedAuto) {
+          effort =
+            classification.recommendedEffortMode ??
+            (classification.classification.skipSearch ? 'fast' : 'balanced');
+          trace.setResolvedMode(effort);
+        }
+
+        const writerRole = getWriterRoleForMode(effort);
+        const writerLlm = resolveRoleLLM(writerRole, input.config.llm);
+
+        if (!requestedAuto && effort === 'deep') {
           classification.classification.skipSearch = false;
         }
 

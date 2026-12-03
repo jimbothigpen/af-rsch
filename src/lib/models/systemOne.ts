@@ -64,6 +64,21 @@ const CLASSIFIER_SYSTEMONE_QUESTIONS = {
     instructions:
       'Is this a complex, ambiguous, or deeply technical problem that benefits from extended high-effort reasoning?',
   },
+  needsComparisonOrSynthesis: {
+    type: 'noul',
+    instructions:
+      'Does answering this well require comparing multiple sources, options, specs, or synthesizing a structured recommendation rather than a quick single lookup?',
+  },
+  needsDeepResearch: {
+    type: 'noul',
+    instructions:
+      'Is this a complex, multi-faceted research question (e.g. architecture trade-offs, multi-domain technical analysis, or designing a detailed customized plan) that warrants multiple parallel specialist subagents and deep verification?',
+  },
+  needsExhaustivePlan: {
+    type: 'noul',
+    instructions:
+      'Does this require an exhaustive, deeply customized multi-constraint report or program with independent fact-verification across many sources, rather than a focused technical comparison?',
+  },
 } as const;
 
 function readProb(ans?: SystemOneNoulAnswer): number {
@@ -95,6 +110,19 @@ export function mapSystemOneThinkingLevel(
   return 'off';
 }
 
+export function mapSystemOneEffortMode(
+  answers: Record<string, SystemOneNoulAnswer>,
+): 'fast' | 'balanced' | 'quality' | 'deep' {
+  if (readProb(answers.skipSearch) >= 0.7) return 'fast';
+  const deepResearch = readProb(answers.needsDeepResearch);
+  const exhaustive = readProb(answers.needsExhaustivePlan);
+  const compare = readProb(answers.needsComparisonOrSynthesis);
+  if (deepResearch >= 0.7 && exhaustive >= 0.7) return 'deep';
+  if (deepResearch >= 0.65) return 'quality';
+  if (compare >= 0.45) return 'balanced';
+  return 'fast';
+}
+
 async function rewriteFollowUp(
   query: string,
   chatHistory: ChatTurnMessage[],
@@ -114,10 +142,10 @@ async function rewriteFollowUp(
         },
         {
           role: 'user',
-          content: `<history>\n${formatChatHistoryAsString(chatHistory, { maxTurns: 6, maxTurnChars: 600, maxTotalChars: 2400 })}\n</history>\n<query>${query}</query>`,
+          content: `<history>\n${formatChatHistoryAsString(chatHistory, { maxTurns: 6, maxTurnChars: 1200, maxTotalChars: 4000 })}\n</history>\n<query>${query}</query>`,
         },
       ],
-      options: { temperature: 0, maxTokens: 120 },
+      options: { temperature: 0, maxTokens: 200 },
     });
     const cleaned = (res.content || '').trim().replace(/^["']|["']$/g, '');
     return cleaned || query;
@@ -200,6 +228,7 @@ export async function classifyWithSystemOne(input: {
       recordTargetSuccess(key);
       const classification = mapSystemOneAnswersToClassification(data.answers);
       const recommendedThinkingLevel = mapSystemOneThinkingLevel(data.answers);
+      const recommendedEffortMode = mapSystemOneEffortMode(data.answers);
       const standaloneFollowUp = await rewriteFollowUp(
         input.query,
         input.chatHistory,
@@ -210,6 +239,7 @@ export async function classifyWithSystemOne(input: {
         classification,
         standaloneFollowUp,
         recommendedThinkingLevel,
+        recommendedEffortMode,
       };
     } catch (err) {
       recordTargetFailure(key);

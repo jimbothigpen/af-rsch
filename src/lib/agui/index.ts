@@ -63,6 +63,7 @@ import type {
 export type ThinkingLevel = 'auto' | 'off' | 'low' | 'medium' | 'high';
 
 export type AgUiPresetMode =
+  | 'auto'
   | 'fast'
   | 'balanced'
   | 'quality'
@@ -70,6 +71,7 @@ export type AgUiPresetMode =
   | 'web-search';
 
 export const VALID_AGUI_PRESETS: readonly AgUiPresetMode[] = [
+  'auto',
   'fast',
   'balanced',
   'quality',
@@ -101,6 +103,7 @@ export interface ParsedAgUiRun {
   protocolVersion: string;
   mode: 'research' | 'web-search';
   effort: EffortMode;
+  requestedAutoEffort?: boolean;
   sources: SearchSources[];
   followUp: string;
   chatHistory: ChatTurnMessage[];
@@ -397,9 +400,14 @@ export function parseAgUiRunInput(
     String(requestedModeRaw).toLowerCase() === 'web-search' ||
     String(requestedModeRaw).toLowerCase() === 'web_search';
 
+  const requestedAutoEffort =
+    !isWebSearch && String(requestedModeRaw).toLowerCase() === 'auto';
+
   const effort: EffortMode = isWebSearch
     ? 'fast'
-    : normalizeEffortMode(String(requestedModeRaw));
+    : requestedAutoEffort
+      ? 'balanced'
+      : normalizeEffortMode(String(requestedModeRaw));
 
   const sources = normalizeSources(forwarded.sources ?? state.sources);
 
@@ -537,6 +545,7 @@ export function parseAgUiRunInput(
       protocolVersion,
       mode: isWebSearch ? 'web-search' : 'research',
       effort,
+      requestedAutoEffort,
       sources,
       followUp,
       chatHistory,
@@ -1842,7 +1851,7 @@ export async function handleAgUiRunPost(
           llm,
           embedding,
           sources: input.sources,
-          mode: input.effort,
+          mode: input.requestedAutoEffort ? 'auto' : input.effort,
           fileIds: [],
           systemInstructions: input.systemInstructions,
           ragActor: auth.actor,

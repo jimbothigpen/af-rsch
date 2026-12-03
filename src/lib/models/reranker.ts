@@ -14,6 +14,9 @@ export interface RerankResult {
   score: number;
 }
 
+const MAX_RERANK_DOC_CHARS = 650;
+const MAX_RERANK_DOCS = 24;
+
 /**
  * Calls an OpenAI/vLLM/Cohere/Jina-compatible `/rerank` endpoint across the
  * configured `reranker` role fallback chain.
@@ -32,17 +35,21 @@ export async function rerankDocuments(
     return null;
   }
 
+  const trimmedDocs = documents
+    .slice(0, MAX_RERANK_DOCS)
+    .map((d) => (d.length > MAX_RERANK_DOC_CHARS ? d.slice(0, MAX_RERANK_DOC_CHARS) : d));
+
   const healthy = slot.targets.filter(
     (t) => !isCircuitOpen(circuitKey('reranker', t)),
   );
   const candidates = await prioritizeByLlamaSlotAvailability(
     healthy.length > 0 ? healthy : slot.targets,
-    (t) => resolveGatewayEndpoint(t, 8000),
+    (t) => resolveGatewayEndpoint(t, 15000),
   );
 
   for (const target of candidates) {
     const cKey = circuitKey('reranker', target);
-    const endpoint = resolveGatewayEndpoint(target, 8000);
+    const endpoint = resolveGatewayEndpoint(target, 15000);
     if (!endpoint) continue;
 
     try {
@@ -55,8 +62,8 @@ export async function rerankDocuments(
         body: JSON.stringify({
           model: endpoint.modelKey,
           query,
-          documents,
-          ...(topN ? { top_n: Math.min(topN, documents.length) } : {}),
+          documents: trimmedDocs,
+          ...(topN ? { top_n: Math.min(topN, trimmedDocs.length) } : {}),
         }),
         signal: AbortSignal.timeout(endpoint.timeoutMs),
       });

@@ -339,23 +339,29 @@ export function resetCircuitBreakers(): void {
 const NO_SLOTS_CACHE_MS = 10 * 60_000;
 const noSlotsOriginUntil = new Map<string, number>();
 
+export interface LlamaSlotLoad {
+  total: number;
+  busy: number;
+  free: number;
+}
+
 /**
- * Fast (~1-15ms) live slot-capacity probe for llama-server (`af-engn`) backends.
- * Returns `false` ONLY when the server explicitly reports all configured parallel slots
- * are currently processing (`is_processing === true`).
- * Strictly fail-open (`true`) for non-llama servers, sleeping models, or errors.
+ * Fast (~2-15ms) live slot-load probe for llama-server (`af-engn`) backends.
+ * Returns `{ total, busy, free }` when the server exposes `/slots?model=<id>`,
+ * or `null` for non-llama servers (cached for 10 min so 0ms overhead), sleeping
+ * models (250ms timeout), or errors.
  */
-export async function hasFreeLlamaSlot(
+export async function probeLlamaSlotLoad(
   baseURL: string,
   modelKey: string,
   headers?: Record<string, string>,
-): Promise<boolean> {
+): Promise<LlamaSlotLoad | null> {
   const origin = baseURL.replace(/\/v1\/?$/i, '').replace(/\/+$/, '');
-  if (!origin) return true;
+  if (!origin) return null;
 
   const skipUntil = noSlotsOriginUntil.get(origin);
   if (skipUntil && Date.now() < skipUntil) {
-    return true;
+    return null;
   }
 
   try {
@@ -368,30 +374,36 @@ export async function hasFreeLlamaSlot(
 
     if (res.status === 404 || res.status === 401 || res.status === 403 || res.status === 405) {
       noSlotsOriginUntil.set(origin, Date.now() + NO_SLOTS_CACHE_MS);
-      return true;
+      return null;
     }
     if (!res.ok) {
-      return true;
+      return null;
     }
 
     const slots = await res.json();
     if (!Array.isArray(slots) || slots.length === 0) {
       noSlotsOriginUntil.set(origin, Date.now() + NO_SLOTS_CACHE_MS);
-      return true;
+      return null;
     }
 
-    const hasFree = slots.some((s: any) => s && s.is_processing !== true);
-    return hasFree;
+    const busy = slots.filter((s: any) => s && s.is_processing === true).length;
+    const total = slots.length;
+    return { total, busy, free: Math.max(0, total - busy) };
   } catch {
-    // Timeout (e.g., sleeping model waking up) or network hiccup: fail open
-    return true;
+    // Timeout (e.g., sleeping standby model) or network hiccup: fail open
+    return null;
   }
 }
 
 /**
- * Reorders a healthy candidate list so candidates with free llama-server slots come first,
- * deferring saturated (all slots `is_processing: true`) nodes to the back without opening
- * their circuit breakers. Zero overhead when only 1 candidate exists or for non-llama servers.
+ * Least-busy / idle-first spreading + busy-overflow across direct `llama-server` nodes:
+ * - Probes primary #1 first. If completely idle (`busy === 0`), returns immediately
+ *   without probing further candidates (zero extra latency, never wakes standby nodes).
+ * - If #1 is already serving a request (`busy > 0`), checks subsequent direct llama-server
+ *   candidates to spread concurrent load onto an idle GPU (`busy === 0`) so each request
+ *   gets full single-stream VRAM bandwidth rather than halving tokens/sec on one GPU.
+ * - Saturated nodes (`free === 0`) are deferred behind available fallbacks (without
+ *   tripping their 180s circuit breaker).
  */
 export async function prioritizeByLlamaSlotAvailability<T>(
   candidates: T[],
@@ -399,33 +411,84 @@ export async function prioritizeByLlamaSlotAvailability<T>(
 ): Promise<T[]> {
   if (candidates.length <= 1) return candidates;
 
-  const ready: T[] = [];
-  const busy: T[] = [];
+  const firstInfo = getProbeInfo(candidates[0]);
+  if (!firstInfo) return candidates;
 
-  for (let i = 0; i < candidates.length; i++) {
+  const firstLoad = await probeLlamaSlotLoad(
+    firstInfo.baseURL,
+    firstInfo.modelKey,
+    firstInfo.headers,
+  );
+  // Non-llama backend, error, or completely idle primary: keep original order immediately
+  if (!firstLoad || firstLoad.busy === 0) {
+    return candidates;
+  }
+
+  // Primary has active work (busy > 0): inspect subsequent direct llama-server candidates
+  // to prefer an idle node (busy === 0) or least-busy node with free slots.
+  type Probed = { candidate: T; idx: number; load: LlamaSlotLoad | null; baseURL?: string; modelKey?: string };
+  const probed: Probed[] = [
+    {
+      candidate: candidates[0],
+      idx: 0,
+      load: firstLoad,
+      baseURL: firstInfo.baseURL,
+      modelKey: firstInfo.modelKey,
+    },
+  ];
+  const tailNonLlama: T[] = [];
+
+  for (let i = 1; i < candidates.length; i++) {
     const cand = candidates[i];
     const info = getProbeInfo(cand);
     if (!info) {
-      ready.push(cand);
-      // Once we have a viable primary candidate, keep remaining order without extra probes
-      for (let j = i + 1; j < candidates.length; j++) ready.push(candidates[j]);
-      break;
+      tailNonLlama.push(cand);
+      continue;
     }
-
-    const free = await hasFreeLlamaSlot(info.baseURL, info.modelKey, info.headers);
-    if (free) {
-      ready.push(cand);
-      for (let j = i + 1; j < candidates.length; j++) ready.push(candidates[j]);
+    const load = await probeLlamaSlotLoad(info.baseURL, info.modelKey, info.headers);
+    if (!load) {
+      // Non-llama fallback (e.g. OmniRoute / FastFlowLM / cloud) or sleeping standby
+      tailNonLlama.push(cand);
+      continue;
+    }
+    probed.push({
+      candidate: cand,
+      idx: i,
+      load,
+      baseURL: info.baseURL,
+      modelKey: info.modelKey,
+    });
+    if (load.busy === 0) {
+      // Found a completely idle direct GPU node — no need to wake/probe any further nodes!
+      for (let j = i + 1; j < candidates.length; j++) {
+        tailNonLlama.push(candidates[j]);
+      }
       break;
-    } else {
-      console.info(
-        `[slot-router] All parallel slots busy on ${info.baseURL} (${info.modelKey}); failing over to next candidate`,
-      );
-      busy.push(cand);
     }
   }
 
-  return [...ready, ...busy];
+  const withFree = probed
+    .filter((p) => (p.load?.free ?? 0) > 0)
+    .sort((a, b) => (a.load!.busy - b.load!.busy) || (a.idx - b.idx));
+  const saturated = probed
+    .filter((p) => (p.load?.free ?? 0) === 0)
+    .sort((a, b) => a.idx - b.idx);
+
+  if (withFree.length > 0 && withFree[0].idx !== 0) {
+    console.info(
+      `[slot-router] Spreading ${firstInfo.modelKey}: ${firstInfo.baseURL} busy=${firstLoad.busy}/${firstLoad.total} → ${withFree[0].baseURL} busy=${withFree[0].load!.busy}/${withFree[0].load!.total}`,
+    );
+  } else if (withFree.length === 0 && saturated.length > 0 && tailNonLlama.length > 0) {
+    console.info(
+      `[slot-router] All direct llama-server slots saturated for ${firstInfo.modelKey}; overflowing to fallback`,
+    );
+  }
+
+  return [
+    ...withFree.map((p) => p.candidate),
+    ...tailNonLlama,
+    ...saturated.map((p) => p.candidate),
+  ];
 }
 
 export interface ResolvedGatewayEndpoint {

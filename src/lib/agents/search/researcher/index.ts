@@ -67,7 +67,7 @@ class Researcher {
     for (let i = 0; i < maxIteration; i++) {
       const researcherPrompt = getResearcherPrompt(
         availableActionsDescription,
-        input.config.mode,
+        input.config.mode === 'auto' ? 'balanced' : input.config.mode,
         i,
         maxIteration,
         input.config.fileIds,

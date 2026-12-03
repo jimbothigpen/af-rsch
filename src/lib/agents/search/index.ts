@@ -26,9 +26,10 @@ import {
 
 class SearchAgent {
   async searchAsync(session: SessionManager, input: SearchAgentInput) {
-    const effort = normalizeEffortMode(input.config.mode);
+    const requestedAuto = input.config.mode === 'auto';
+    let effort = requestedAuto ? 'balanced' : normalizeEffortMode(input.config.mode);
     const trace = new PipelineTraceCollector({
-      mode: effort,
+      mode: requestedAuto ? 'auto' : effort,
       sources: input.config.sources,
       piiScrub: Boolean(input.config.piiScrub),
       thinkingLevel: input.config.thinkingLevel,
@@ -58,13 +59,6 @@ class SearchAgent {
         undefined,
         roleTimeoutOpts,
       );
-      const writerRole = getWriterRoleForMode(effort);
-      const writerLlm = resolveRoleLLM(
-        writerRole,
-        input.config.llm,
-        undefined,
-        roleTimeoutOpts,
-      );
       const cleanHistory = sanitizeChatHistory(input.chatHistory);
 
       const classification = await trace.runStage(
@@ -80,8 +74,23 @@ class SearchAgent {
           }),
       );
 
+      if (requestedAuto) {
+        effort =
+          classification.recommendedEffortMode ??
+          (classification.classification.skipSearch ? 'fast' : 'balanced');
+        trace.setResolvedMode(effort);
+      }
+
+      const writerRole = getWriterRoleForMode(effort);
+      const writerLlm = resolveRoleLLM(
+        writerRole,
+        input.config.llm,
+        undefined,
+        roleTimeoutOpts,
+      );
+
       // Deep mode always runs research when the user explicitly selected Deep effort
-      if (effort === 'deep') {
+      if (!requestedAuto && effort === 'deep') {
         classification.classification.skipSearch = false;
       }
 

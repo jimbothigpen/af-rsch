@@ -1,4 +1,4 @@
-import { ChevronDown, Microscope, Sliders, Star, Zap } from 'lucide-react';
+import { ChevronDown, Microscope, Sliders, Sparkles, Star, Zap } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
   Popover,
@@ -10,6 +10,12 @@ import { useChat } from '@/lib/hooks/useChat';
 import { AnimatePresence, motion } from 'motion/react';
 
 const OptimizationModes = [
+  {
+    key: 'auto',
+    title: 'Auto',
+    description: 'Automatically picks Fast, Balanced, Quality, or Deep via d3-mini.',
+    icon: <Sparkles size={16} className="text-sky-500 dark:text-sky-400" />,
+  },
   {
     key: 'fast',
     title: 'Fast',

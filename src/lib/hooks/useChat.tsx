@@ -214,12 +214,30 @@ const loadMessages = async (
   messages.forEach((msg) => {
     history.push(['human', msg.query]);
 
-    const textBlocks = msg.responseBlocks
+    const textParts: string[] = msg.responseBlocks
       .filter(
         (block): block is Block & { type: 'text' } => block.type === 'text',
       )
-      .map((block) => block.data)
-      .join('\n');
+      .map((block) => block.data);
+
+    // Include structured comparison tables / charts in assistant history so follow-ups
+    // referencing table rows (e.g. prices or specs) retain full thread context.
+    msg.responseBlocks.forEach((block) => {
+      if (block.type === 'ui' && block.data?.kind === 'comparison_table') {
+        const tbl = block.data;
+        const cols = (tbl.columns || []).map((c: any) => c.label || c.key);
+        const rows = (tbl.rows || []).slice(0, 12).map((r: any) =>
+          (tbl.columns || []).map((c: any) => String(r[c.key] ?? '')).join(' | '),
+        );
+        if (cols.length > 0 && rows.length > 0) {
+          textParts.push(
+            `[Table: ${tbl.title}]\n${cols.join(' | ')}\n${rows.join('\n')}`,
+          );
+        }
+      }
+    });
+
+    const textBlocks = textParts.join('\n\n');
 
     if (textBlocks) {
       history.push(['assistant', textBlocks]);
@@ -262,7 +280,7 @@ export const chatContext = createContext<ChatContext>({
   messages: [],
   sections: [],
   notFound: false,
-  optimizationMode: 'fast',
+  optimizationMode: 'auto',
   reviewPlanFirst: false,
   disableTimeouts: false,
   piiScrub: false,
@@ -307,7 +325,7 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
   const [fileIds, setFileIds] = useState<string[]>([]);
 
   const [sources, setSources] = useState<string[]>(['web']);
-  const [optimizationMode, setOptimizationModeState] = useState('fast');
+  const [optimizationMode, setOptimizationModeState] = useState('auto');
   const [reviewPlanFirst, setReviewPlanFirstState] = useState<boolean>(false);
   const [disableTimeouts, setDisableTimeoutsState] = useState<boolean>(false);
   const [piiScrub, setPiiScrubState] = useState<boolean>(false);
@@ -320,6 +338,7 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
       if (savedMode === 'speed' || savedMode === 'fast') {
         setOptimizationModeState('fast');
       } else if (
+        savedMode === 'auto' ||
         savedMode === 'balanced' ||
         savedMode === 'quality' ||
         savedMode === 'deep'

@@ -6,6 +6,8 @@ export class PipelineTraceCollector {
   readonly traceId: string;
   readonly rootSpanId: string;
   readonly piiScrubEnabled: boolean;
+  readonly requestedMode: string;
+  resolvedMode?: string;
   readonly requestedThinkingLevel?: 'auto' | 'off' | 'low' | 'medium' | 'high';
   thinkingLevel?: 'off' | 'low' | 'medium' | 'high';
   private readonly startedAtMs: number;
@@ -28,6 +30,8 @@ export class PipelineTraceCollector {
     this.traceId = newTraceId();
     this.rootSpanId = newSpanId();
     this.piiScrubEnabled = Boolean(meta.piiScrub);
+    this.requestedMode = meta.mode;
+    this.resolvedMode = meta.mode !== 'auto' ? meta.mode : undefined;
     this.requestedThinkingLevel = meta.thinkingLevel;
     this.thinkingLevel =
       meta.thinkingLevel && meta.thinkingLevel !== 'auto'
@@ -92,6 +96,10 @@ export class PipelineTraceCollector {
     }
   }
 
+  setResolvedMode(mode: string) {
+    this.resolvedMode = mode;
+  }
+
   setResolvedThinkingLevel(level: 'off' | 'low' | 'medium' | 'high') {
     this.thinkingLevel = level;
   }
@@ -119,7 +127,10 @@ export class PipelineTraceCollector {
 
     const data: PipelineTraceData = {
       traceId: this.traceId,
-      mode: this.meta.mode,
+      mode:
+        this.requestedMode === 'auto' && this.resolvedMode
+          ? `auto → ${this.resolvedMode}`
+          : this.resolvedMode || this.meta.mode,
       sources: this.meta.sources,
       totalDurationMs,
       stages: this.stages,

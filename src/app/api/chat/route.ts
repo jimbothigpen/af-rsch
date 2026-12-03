@@ -33,9 +33,9 @@ const embeddingModelSchema: z.ZodType<ModelWithProvider> = z.object({
 
 const bodySchema = z.object({
   message: messageSchema,
-  optimizationMode: z.enum(['fast', 'speed', 'balanced', 'quality', 'deep'], {
+  optimizationMode: z.enum(['auto', 'fast', 'speed', 'balanced', 'quality', 'deep'], {
     message:
-      'Optimization mode must be one of: fast, balanced, quality, deep',
+      'Optimization mode must be one of: auto, fast, balanced, quality, deep',
   }),
   sources: z.array(z.string()).optional().default([]),
   history: z

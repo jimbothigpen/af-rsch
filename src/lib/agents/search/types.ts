@@ -17,7 +17,7 @@ export type SearchAgentConfig = {
   fileIds: string[];
   llm: BaseLLM<any>;
   embedding: BaseEmbedding<any>;
-  mode: 'fast' | 'speed' | 'balanced' | 'quality' | 'deep';
+  mode: 'auto' | 'fast' | 'speed' | 'balanced' | 'quality' | 'deep';
   systemInstructions: string;
   ragActor?: RagActor;
   ragCollection?: string;
@@ -74,6 +74,7 @@ export type ClassifierOutput = {
   };
   standaloneFollowUp: string;
   recommendedThinkingLevel?: 'off' | 'low' | 'medium' | 'high';
+  recommendedEffortMode?: 'fast' | 'balanced' | 'quality' | 'deep';
 };
 
 export type AdditionalConfig = {

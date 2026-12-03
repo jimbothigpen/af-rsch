@@ -11,7 +11,7 @@ import {
 } from '@/lib/search/executeSearch';
 
 interface ChatRequestBody {
-  optimizationMode?: 'fast' | 'speed' | 'balanced' | 'quality' | 'deep';
+  optimizationMode?: 'auto' | 'fast' | 'speed' | 'balanced' | 'quality' | 'deep';
   sources?: SearchSources[];
   chatModel?: ModelWithProvider;
   embeddingModel?: ModelWithProvider;

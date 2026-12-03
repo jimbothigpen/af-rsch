@@ -145,7 +145,7 @@ export type TraceBlock = {
 };
 
 export type EffortMode = 'fast' | 'balanced' | 'quality' | 'deep';
-export type InputOptimizationMode = EffortMode | 'speed';
+export type InputOptimizationMode = EffortMode | 'auto' | 'speed';
 
 export type ResearchPlanStepStatus =
   | 'pending'

@@ -9,7 +9,7 @@ import type {
 } from '@/lib/types';
 import type { Tool, ToolCall } from '@/lib/models/types';
 import dbRepo from '@/lib/db/repository';
-import { stripThinkingBlocks } from '@/lib/utils/formatHistory';
+import formatChatHistoryAsString, { stripThinkingBlocks } from '@/lib/utils/formatHistory';
 import { SourceRegistry } from './sourceRegistry';
 import { JobScratchpad } from './scratchpad';
 import { SubagentCoordinator } from './subagentCoordinator';
@@ -405,6 +405,7 @@ export class DeepResearchOrchestrator {
         '3. Call wait_subagents (mode="any" for reactive steering or mode="all" to collect the batch).',
         '4. Read key scratchpad notes via read_scratchpad if needed, then optionally spawn a fact_verifier (or follow-up researcher) to verify claims and fill gaps.',
         '5. Call finish_research with a concise synthesisOutline once you have sufficient verified evidence.',
+        '6. When <prior_conversation> is provided, treat this as a continuation of that thread: incorporate the user constraints, prior answers, and any errors/corrections they point out directly into your plan and subagent goals so subagents never forget or repeat earlier findings.',
         profile.effort === 'balanced'
           ? 'Balanced effort: keep it crisp — 1-2 targeted subagents and finish quickly.'
           : profile.effort === 'quality'
@@ -412,11 +413,24 @@ export class DeepResearchOrchestrator {
             : 'Deep effort: conduct thorough multi-angle investigation, cross-check contradictions with fact_verifier, and synthesize a comprehensive outline.',
       ].join('\n');
 
+      const historyBlock =
+        input.chatHistory && input.chatHistory.length > 0
+          ? `<prior_conversation>\n${formatChatHistoryAsString(input.chatHistory, {
+              maxTurns: 8,
+              maxTurnChars: 2000,
+              maxTotalChars: 8000,
+            })}\n</prior_conversation>\n\n`
+          : '';
+
+      const userRequestContent = historyBlock
+        ? `${historyBlock}User follow-up:\n${input.query}\n\nSelf-contained research goal:\n${input.standaloneQuery || input.query}`
+        : `Research request:\n${input.standaloneQuery || input.query}`;
+
       const messages: Message[] = [
         { role: 'system', content: systemPrompt },
         {
           role: 'user',
-          content: `Research request:\n${input.standaloneQuery || input.query}`,
+          content: userRequestContent,
         },
       ];
 
