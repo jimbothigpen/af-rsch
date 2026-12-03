@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server';
-import { requireAuth } from '@/lib/auth/session';
-import { actorFromAuth, searchRag } from '@/lib/rag/service';
+import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
+import { searchRag } from '@/lib/rag/service';
 
 export async function POST(req: Request) {
-  const auth = await requireAuth(req);
+  const auth = await requireApiKeyOrSession(req, ['rag:read']);
   if (!auth.ok) return auth.response;
 
   try {
@@ -21,7 +21,7 @@ export async function POST(req: Request) {
         tags: Array.isArray(body?.tags) ? body.tags : undefined,
         topK: body?.topK ? Number(body.topK) : 8,
       },
-      actorFromAuth(auth),
+      auth.actor,
     );
     return NextResponse.json(result);
   } catch (err: any) {

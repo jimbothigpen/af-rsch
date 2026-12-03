@@ -41,7 +41,12 @@ import {
   webLookupToA2UISurface,
 } from '../a2ui';
 import { dbRepo } from '../db';
-import { hasScopes, requireApiKeyOrSession } from '../auth/apiKeys';
+import {
+  authenticateApiKey,
+  extractApiKeyFromRequest,
+  hasScopes,
+  requireApiKeyOrSession,
+} from '../auth/apiKeys';
 import type {
   Block,
   ChatTurnMessage,
@@ -1346,9 +1351,21 @@ export async function handleAgUiCapabilitiesGet(
   req: Request,
   presetMode?: AgUiPresetMode,
 ): Promise<Response> {
+  // If a caller presents an API key on discovery (e.g. Android "Save & Test Connection"),
+  // verify it so invalid/revoked keys fail fast with 401 instead of a false positive.
+  const presentedKey = extractApiKeyFromRequest(req);
+  if (presentedKey) {
+    const check = await authenticateApiKey(req);
+    if (!check.ok) {
+      return NextResponse.json(
+        { error: check.error },
+        { status: check.status, headers: check.headers },
+      );
+    }
+  }
   const origin = resolvePublicOrigin(req);
   return NextResponse.json(buildAgUiCapabilities(origin, presetMode), {
-    headers: { 'Cache-Control': 'public, max-age=60' },
+    headers: { 'Cache-Control': presentedKey ? 'no-store' : 'public, max-age=60' },
   });
 }
 

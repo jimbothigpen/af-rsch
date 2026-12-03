@@ -1,17 +1,16 @@
 import { NextResponse } from 'next/server';
-import { requireAuth } from '@/lib/auth/session';
+import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
 import {
-  actorFromAuth,
   createCollection,
   ensureDefaultCollection,
   listAccessibleCollections,
 } from '@/lib/rag/service';
 
 export async function GET(req: Request) {
-  const auth = await requireAuth(req);
+  const auth = await requireApiKeyOrSession(req, ['rag:read']);
   if (!auth.ok) return auth.response;
 
-  const actor = actorFromAuth(auth);
+  const actor = auth.actor;
   let collections = await listAccessibleCollections(actor);
   if (collections.length === 0) {
     await ensureDefaultCollection(actor);
@@ -21,7 +20,7 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const auth = await requireAuth(req);
+  const auth = await requireApiKeyOrSession(req, ['rag:write']);
   if (!auth.ok) return auth.response;
 
   try {
@@ -38,7 +37,7 @@ export async function POST(req: Request) {
             ? body.allowedGroups.split(',')
             : [],
       },
-      actorFromAuth(auth),
+      auth.actor,
     );
     return NextResponse.json({ collection }, { status: 201 });
   } catch (err: any) {

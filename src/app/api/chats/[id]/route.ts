@@ -1,17 +1,17 @@
 import { dbRepo } from '@/lib/db';
-import { requireAuth } from '@/lib/auth/session';
+import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
 
 export const GET = async (
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) => {
-  const auth = await requireAuth(req);
+  const auth = await requireApiKeyOrSession(req);
   if (!auth.ok) return auth.response;
 
   try {
     const { id } = await params;
 
-    const chatExists = await dbRepo.findChatById(id, auth.user?.id);
+    const chatExists = await dbRepo.findChatById(id, auth.actor.userId ?? undefined);
 
     if (!chatExists) {
       return Response.json({ message: 'Chat not found' }, { status: 404 });
@@ -39,13 +39,13 @@ export const DELETE = async (
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) => {
-  const auth = await requireAuth(req);
+  const auth = await requireApiKeyOrSession(req);
   if (!auth.ok) return auth.response;
 
   try {
     const { id } = await params;
 
-    const deleted = await dbRepo.deleteChatWithMessages(id, auth.user?.id);
+    const deleted = await dbRepo.deleteChatWithMessages(id, auth.actor.userId ?? undefined);
 
     if (!deleted) {
       return Response.json({ message: 'Chat not found' }, { status: 404 });

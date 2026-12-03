@@ -1,16 +1,12 @@
 import { NextResponse } from 'next/server';
-import { requireAuth } from '@/lib/auth/session';
-import {
-  actorFromAuth,
-  deleteCollection,
-  updateCollection,
-} from '@/lib/rag/service';
+import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
+import { deleteCollection, updateCollection } from '@/lib/rag/service';
 
 export async function PATCH(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const auth = await requireAuth(req);
+  const auth = await requireApiKeyOrSession(req, ['rag:write']);
   if (!auth.ok) return auth.response;
 
   try {
@@ -28,7 +24,7 @@ export async function PATCH(
             ? body.allowedGroups.split(',')
             : undefined,
       },
-      actorFromAuth(auth),
+      auth.actor,
     );
     return NextResponse.json({ collection });
   } catch (err: any) {
@@ -46,12 +42,12 @@ export async function DELETE(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const auth = await requireAuth(req);
+  const auth = await requireApiKeyOrSession(req, ['rag:write']);
   if (!auth.ok) return auth.response;
 
   try {
     const { id } = await params;
-    await deleteCollection(id, actorFromAuth(auth));
+    await deleteCollection(id, auth.actor);
     return NextResponse.json({ ok: true });
   } catch (err: any) {
     const msg = err?.message || 'Failed to delete collection';

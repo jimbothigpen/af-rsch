@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
-import { requireAuth } from '@/lib/auth/session';
+import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
 import {
-  actorFromAuth,
   ingestFile,
   ingestReport,
   ingestUrl,
@@ -10,7 +9,7 @@ import {
 } from '@/lib/rag/service';
 
 export async function GET(req: Request) {
-  const auth = await requireAuth(req);
+  const auth = await requireApiKeyOrSession(req, ['rag:read']);
   if (!auth.ok) return auth.response;
 
   const url = new URL(req.url);
@@ -21,7 +20,7 @@ export async function GET(req: Request) {
 
   const docs = await listAccessibleDocuments(
     { collectionId, kind, tag, limit: Math.min(500, Math.max(1, limit)) },
-    actorFromAuth(auth),
+    auth.actor,
   );
 
   // Return compact metadata list without full markdown payload unless requested
@@ -39,10 +38,10 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const auth = await requireAuth(req);
+  const auth = await requireApiKeyOrSession(req, ['rag:write']);
   if (!auth.ok) return auth.response;
 
-  const actor = actorFromAuth(auth);
+  const actor = auth.actor;
   const contentType = (req.headers.get('content-type') || '').toLowerCase();
 
   try {

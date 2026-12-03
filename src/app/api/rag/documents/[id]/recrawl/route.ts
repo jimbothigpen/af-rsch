@@ -1,17 +1,17 @@
 import { NextResponse } from 'next/server';
-import { requireAuth } from '@/lib/auth/session';
-import { actorFromAuth, recrawlDocument } from '@/lib/rag/service';
+import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
+import { recrawlDocument } from '@/lib/rag/service';
 
 export async function POST(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const auth = await requireAuth(req);
+  const auth = await requireApiKeyOrSession(req, ['rag:write']);
   if (!auth.ok) return auth.response;
 
   try {
     const { id } = await params;
-    const result = await recrawlDocument(id, actorFromAuth(auth));
+    const result = await recrawlDocument(id, auth.actor);
     return NextResponse.json(result);
   } catch (err: any) {
     const msg = err?.message || 'Recrawl failed';
