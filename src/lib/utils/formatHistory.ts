@@ -2,8 +2,12 @@ import { ChatTurnMessage } from '../types';
 
 export function stripThinkingBlocks(text: string): string {
   if (!text) return '';
-  return text
-    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+  let cleaned = text.replace(/<think>[\s\S]*?<\/think>/gi, '');
+  // Handle models whose prompt template injects <think> so the completion starts mid-thought and emits an orphan </think>
+  if (/<\/think>/i.test(cleaned) && !/<think>/i.test(cleaned)) {
+    cleaned = cleaned.replace(/^[\s\S]*?<\/think>\s*/i, '');
+  }
+  return cleaned
     .replace(/<think>[\s\S]*$/gi, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim();

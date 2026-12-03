@@ -30,6 +30,12 @@ class Researcher {
       input.config.mcpServerIds,
       input.config.sources.includes('mcp'),
     );
+    if (
+      (input.config.mode === 'fast' || input.config.mode === 'speed') &&
+      nativeMcp.tools.length > 0
+    ) {
+      maxIteration = 3;
+    }
 
     const baseTools = ActionRegistry.getAvailableActionTools({
       classification: input.classification,
@@ -192,15 +198,46 @@ class Researcher {
       const actionResults: ActionOutput[] = await Promise.all(
         finalToolCalls.map(async (tc) => {
           if (nativeMcp.hasTool(tc.name)) {
+            const researchBlock = session.getBlock(researchBlockId);
+            const argPreview = Object.entries(tc.arguments || {})
+              .slice(0, 3)
+              .map(([k, v]) => `${k}=${typeof v === 'string' ? v : JSON.stringify(v)}`)
+              .join(', ');
+            if (researchBlock && researchBlock.type === 'research') {
+              researchBlock.data.subSteps.push({
+                id: crypto.randomUUID(),
+                type: 'searching',
+                searching: [
+                  argPreview
+                    ? `MCP ${tc.name} (${argPreview.slice(0, 80)})`
+                    : `MCP ${tc.name}`,
+                ],
+              });
+              session.updateBlock(researchBlock.id, [
+                {
+                  op: 'replace',
+                  path: '/data/subSteps',
+                  value: researchBlock.data.subSteps,
+                },
+              ]);
+            }
             const res = await nativeMcp.executeTool(tc.name, tc.arguments || {});
+            const looksEmpty =
+              /\b0\s+(notes|results|items|matches)\b/i.test(res.content) ||
+              /"notes"\s*:\s*\[\s*\]/i.test(res.content);
+            const contentWithHint = looksEmpty
+              ? `${res.content}\n[Hint: 0 items matched. Consider retrying with a single broader keyword or enabling semantic/AI search if the tool supports it.]`
+              : res.content;
             return {
               type: 'search_results' as const,
               results:
                 res.chunks.length > 0
-                  ? res.chunks
+                  ? res.chunks.map((c, idx) =>
+                      idx === 0 ? { ...c, content: contentWithHint } : c,
+                    )
                   : [
                       {
-                        content: res.content,
+                        content: contentWithHint,
                         metadata: {
                           title: `${res.serverName || 'MCP'}: ${res.remoteToolName}`,
                           mcpServer: res.serverName,

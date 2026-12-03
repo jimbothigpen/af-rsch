@@ -94,6 +94,7 @@ class SearchAgent {
         classification.classification.skipSearch = false;
       }
 
+      let effectiveThinkingLevel: string = input.config.thinkingLevel || 'auto';
       if (
         !input.config.thinkingLevel ||
         input.config.thinkingLevel === 'auto'
@@ -105,6 +106,7 @@ class SearchAgent {
               : 'medium'
             : classification.recommendedThinkingLevel ??
               (classification.classification.skipSearch ? 'off' : 'low');
+        effectiveThinkingLevel = autoLevel;
         trace.setResolvedThinkingLevel(autoLevel);
       }
 
@@ -305,15 +307,27 @@ class SearchAgent {
 
     let responseBlockId = '';
     let totalOutputText = '';
+    let rawOutputText = '';
+
+    const normalizeStreamText = (raw: string): string => {
+      if (/<\/think>/i.test(raw) && !/<think>/i.test(raw)) {
+        return effectiveThinkingLevel === 'off'
+          ? raw.replace(/^[\s\S]*?<\/think>\s*/i, '')
+          : `<think>\n${raw}`;
+      }
+      return raw;
+    };
 
     await trace.runStage('writer', { model: writerRole }, async () => {
       for await (const chunk of answerStream) {
-        totalOutputText += chunk.contentChunk;
+        rawOutputText += chunk.contentChunk;
+        const normalized = normalizeStreamText(rawOutputText);
+        totalOutputText = normalized;
         if (!responseBlockId) {
           const block: TextBlock = {
             id: crypto.randomUUID(),
             type: 'text',
-            data: chunk.contentChunk,
+            data: normalized,
           };
 
           session.emitBlock(block);
@@ -326,7 +340,7 @@ class SearchAgent {
             continue;
           }
 
-          block.data += chunk.contentChunk;
+          block.data = normalized;
 
           session.updateBlock(block.id, [
             {
