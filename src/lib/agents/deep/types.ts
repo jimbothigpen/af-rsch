@@ -73,6 +73,14 @@ export function getConfiguredMaxConcurrency(): number {
   return Math.min(16, Math.max(1, parsed));
 }
 
+export function getConfiguredSubagentTimeoutMs(fallbackMs: number): number {
+  const raw = process.env.AF_RSCH_DEEP_SUBAGENT_TIMEOUT_MS;
+  if (!raw) return fallbackMs;
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isFinite(parsed) || parsed < 15_000) return fallbackMs;
+  return Math.min(3_600_000, parsed);
+}
+
 export function getEffortProfile(
   mode: InputOptimizationMode | string,
   maxConcurrencyOverride?: number,
@@ -95,8 +103,8 @@ export function getEffortProfile(
         runVerifier: false,
         emitPlanBlock: false,
         allowApprovalGate: false,
-        defaultSubagentTimeoutMs: 30_000,
-        maxTotalDurationMs: 60_000,
+        defaultSubagentTimeoutMs: getConfiguredSubagentTimeoutMs(90_000),
+        maxTotalDurationMs: 180_000,
       };
     case 'balanced':
       return {
@@ -109,8 +117,8 @@ export function getEffortProfile(
         runVerifier: false,
         emitPlanBlock: true,
         allowApprovalGate: false,
-        defaultSubagentTimeoutMs: 60_000,
-        maxTotalDurationMs: 180_000,
+        defaultSubagentTimeoutMs: getConfiguredSubagentTimeoutMs(240_000),
+        maxTotalDurationMs: 480_000,
       };
     case 'quality':
       return {
@@ -123,8 +131,8 @@ export function getEffortProfile(
         runVerifier: true,
         emitPlanBlock: true,
         allowApprovalGate: false,
-        defaultSubagentTimeoutMs: 90_000,
-        maxTotalDurationMs: 360_000,
+        defaultSubagentTimeoutMs: getConfiguredSubagentTimeoutMs(360_000),
+        maxTotalDurationMs: 900_000,
       };
     case 'deep':
       return {
@@ -137,8 +145,8 @@ export function getEffortProfile(
         runVerifier: true,
         emitPlanBlock: true,
         allowApprovalGate: true,
-        defaultSubagentTimeoutMs: 120_000,
-        maxTotalDurationMs: 900_000,
+        defaultSubagentTimeoutMs: getConfiguredSubagentTimeoutMs(600_000),
+        maxTotalDurationMs: 1_800_000,
       };
   }
 }
@@ -213,6 +221,8 @@ export interface DeepResearchOrchestratorInput {
   ragActor?: RagActor;
   ragCollection?: string;
   reviewPlanFirst?: boolean;
+  disableTimeouts?: boolean;
+  maxDurationSeconds?: number;
   maxConcurrency?: number;
   persistToDb?: boolean;
   /** Optional hook for unit tests to inject custom subagent execution */

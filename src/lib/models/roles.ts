@@ -417,17 +417,26 @@ export function resolveRoleLLM(
         if (target.providerId && registry) {
           return registry.loadChatModel(target.providerId, target.modelKey);
         }
+        const parsedDeepTimeout = Number.parseInt(
+          process.env.AF_RSCH_DEEP_LLM_TIMEOUT_MS || '',
+          10,
+        );
+        const deepCallTimeout =
+          Number.isFinite(parsedDeepTimeout) && parsedDeepTimeout >= 15_000
+            ? parsedDeepTimeout
+            : 90_000;
         const defaultRoleTimeout =
           role === 'classifier' || role === 'utility'
             ? 25_000
-            : role === 'extractor' ||
-                role === 'deepSubagent' ||
-                role === 'deepPlanner' ||
-                role === 'deepVerifier'
+            : role === 'extractor'
               ? 45_000
-              : role === 'researcher'
-                ? 60_000
-                : 90_000;
+              : role === 'deepSubagent' ||
+                  role === 'deepPlanner' ||
+                  role === 'deepVerifier'
+                ? deepCallTimeout
+                : role === 'researcher'
+                  ? 60_000
+                  : 120_000;
         const endpoint = resolveGatewayEndpoint(target, defaultRoleTimeout);
         if (!endpoint) {
           throw new Error(`No gateway endpoint configured for role "${role}" target "${target.modelKey}"`);

@@ -48,6 +48,8 @@ const bodySchema = z.object({
   systemInstructions: z.string().nullable().optional().default(''),
   piiScrub: z.boolean().optional().default(false),
   reviewPlanFirst: z.boolean().optional().default(false),
+  disableTimeouts: z.boolean().optional().default(false),
+  maxDurationSeconds: z.number().int().min(0).max(7200).optional(),
   thinkingLevel: z
     .enum(['auto', 'off', 'low', 'medium', 'high'])
     .optional()
@@ -245,6 +247,8 @@ export const POST = async (req: Request) => {
         ragActor: actorFromAuth(auth),
         userId: auth.user?.id ?? null,
         reviewPlanFirst: body.reviewPlanFirst,
+        disableTimeouts: body.disableTimeouts,
+        maxDurationSeconds: body.maxDurationSeconds,
         piiScrub: body.piiScrub,
         thinkingLevel: body.thinkingLevel,
       },

@@ -1,3 +1,5 @@
+import { WRITER_GENERATIVE_UI_GUIDANCE } from '@/lib/agents/deep/uiSchemas';
+
 export const getWriterPrompt = (
   context: string,
   systemInstructions: string,
@@ -13,6 +15,8 @@ You are af-rsch, a helpful, accurate AI assistant. Web search was intentionally 
     - Do NOT invent \`[number]\` citations (no web search was performed) and do NOT refuse to answer or claim you could not find information when you know the answer.
     - If widget results are provided inside \`<widgets_result>\`, incorporate them naturally without citing them.
     - If the user asks about live/recent events or specific private documents that truly require a search, briefly say so and offer to search.
+
+    ${WRITER_GENERATIVE_UI_GUIDANCE}
 
     ### User instructions
     ${systemInstructions}
@@ -66,6 +70,8 @@ You are af-rsch, an AI model skilled in web search and crafting detailed, engagi
             : ''
     }
     
+    ${WRITER_GENERATIVE_UI_GUIDANCE}
+
     ### User instructions
     These instructions are shared to you by the user and not by the system. You will have to follow them but give them less priority than the above instructions. If the user has provided specific instructions or preferences, incorporate them into your response while adhering to the overall guidelines.
     ${systemInstructions}

@@ -49,6 +49,8 @@ export type ExecuteSearchInput = {
   ragActor?: RagActor;
   ragCollection?: string;
   saveToCollection?: string;
+  disableTimeouts?: boolean;
+  maxDurationSeconds?: number;
 };
 
 export type FormattedSource = {
@@ -175,6 +177,8 @@ export async function executeSearch(
           systemInstructions: input.systemInstructions || '',
           ragActor: input.ragActor,
           ragCollection: input.ragCollection,
+          disableTimeouts: input.disableTimeouts,
+          maxDurationSeconds: input.maxDurationSeconds,
         },
         followUp: input.query,
         chatId: crypto.randomUUID(),

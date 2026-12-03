@@ -23,6 +23,8 @@ export type SearchAgentConfig = {
   ragCollection?: string;
   userId?: string | null;
   reviewPlanFirst?: boolean;
+  disableTimeouts?: boolean;
+  maxDurationSeconds?: number;
   piiScrub?: boolean;
   thinkingLevel?: 'auto' | 'off' | 'low' | 'medium' | 'high';
 };

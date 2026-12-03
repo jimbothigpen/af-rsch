@@ -215,6 +215,8 @@ class APISearchAgent {
                   ragActor: input.config.ragActor,
                   ragCollection: input.config.ragCollection,
                   reviewPlanFirst: false,
+                  disableTimeouts: Boolean(input.config.disableTimeouts),
+                  maxDurationSeconds: input.config.maxDurationSeconds,
                 }),
             );
           }

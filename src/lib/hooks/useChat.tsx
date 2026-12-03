@@ -40,6 +40,7 @@ type ChatContext = {
   chatId: string | undefined;
   optimizationMode: string;
   reviewPlanFirst: boolean;
+  disableTimeouts: boolean;
   piiScrub: boolean;
   thinkingLevel: ThinkingLevelValue;
   isMessagesLoaded: boolean;
@@ -54,6 +55,7 @@ type ChatContext = {
   setResearchEnded: (ended: boolean) => void;
   setOptimizationMode: (mode: string) => void;
   setReviewPlanFirst: (enabled: boolean) => void;
+  setDisableTimeouts: (enabled: boolean) => void;
   setPiiScrub: (enabled: boolean) => void;
   setThinkingLevel: (level: ThinkingLevelValue) => void;
   setSources: (sources: string[]) => void;
@@ -262,6 +264,7 @@ export const chatContext = createContext<ChatContext>({
   notFound: false,
   optimizationMode: 'fast',
   reviewPlanFirst: false,
+  disableTimeouts: false,
   piiScrub: false,
   thinkingLevel: 'auto',
   chatModelProvider: { key: '', providerId: '' },
@@ -274,6 +277,7 @@ export const chatContext = createContext<ChatContext>({
   setSources: () => {},
   setOptimizationMode: () => {},
   setReviewPlanFirst: () => {},
+  setDisableTimeouts: () => {},
   setPiiScrub: () => {},
   setThinkingLevel: () => {},
   setChatModelProvider: () => {},
@@ -304,6 +308,7 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
   const [sources, setSources] = useState<string[]>(['web']);
   const [optimizationMode, setOptimizationModeState] = useState('fast');
   const [reviewPlanFirst, setReviewPlanFirstState] = useState<boolean>(false);
+  const [disableTimeouts, setDisableTimeoutsState] = useState<boolean>(false);
   const [piiScrub, setPiiScrubState] = useState<boolean>(false);
   const [thinkingLevel, setThinkingLevelState] =
     useState<ThinkingLevelValue>('auto');
@@ -322,6 +327,8 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
       }
       const savedReview = localStorage.getItem('reviewPlanFirst');
       if (savedReview === 'true') setReviewPlanFirstState(true);
+      const savedNoTimeout = localStorage.getItem('disableTimeouts');
+      if (savedNoTimeout === 'true') setDisableTimeoutsState(true);
       const savedPii = localStorage.getItem('piiScrub');
       if (savedPii === 'true') setPiiScrubState(true);
       const savedThinking = localStorage.getItem('thinkingLevel');
@@ -351,6 +358,13 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
     setReviewPlanFirstState(enabled);
     try {
       localStorage.setItem('reviewPlanFirst', String(enabled));
+    } catch {}
+  };
+
+  const setDisableTimeouts = (enabled: boolean) => {
+    setDisableTimeoutsState(enabled);
+    try {
+      localStorage.setItem('disableTimeouts', String(enabled));
     } catch {}
   };
 
@@ -861,6 +875,7 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
         sources: sources,
         optimizationMode: optimizationMode,
         reviewPlanFirst: reviewPlanFirst,
+        disableTimeouts: disableTimeouts,
         history: rewrite
           ? chatHistory.current.slice(
               0,
@@ -928,6 +943,7 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
         notFound,
         optimizationMode,
         reviewPlanFirst,
+        disableTimeouts,
         piiScrub,
         thinkingLevel,
         setFileIds,
@@ -935,6 +951,7 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
         setSources,
         setOptimizationMode,
         setReviewPlanFirst,
+        setDisableTimeouts,
         setPiiScrub,
         setThinkingLevel,
         rewrite,

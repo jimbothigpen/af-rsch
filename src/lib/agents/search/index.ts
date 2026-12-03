@@ -5,7 +5,7 @@ import Researcher from './researcher';
 import { getWriterPrompt } from '@/lib/prompts/search/writer';
 import { WidgetExecutor } from './widgets';
 import { dbRepo } from '@/lib/db';
-import { SourceBlock, TextBlock, TraceBlock } from '@/lib/types';
+import { SourceBlock, TextBlock, TraceBlock, UIBlock } from '@/lib/types';
 import { getTokenCount } from '@/lib/utils/splitText';
 import {
   getWriterRoleForMode,
@@ -19,6 +19,7 @@ import {
 } from '@/lib/telemetry/traceCollector';
 import {
   DeepResearchOrchestrator,
+  extractRichUIBlocksFromMarkdown,
   normalizeEffortMode,
   type DeepResearchResult,
 } from '@/lib/agents/deep';
@@ -170,6 +171,8 @@ class SearchAgent {
                 ragActor: input.config.ragActor,
                 ragCollection: input.config.ragCollection,
                 reviewPlanFirst: Boolean(input.config.reviewPlanFirst),
+                disableTimeouts: Boolean(input.config.disableTimeouts),
+                maxDurationSeconds: input.config.maxDurationSeconds,
               }),
           );
         }
@@ -302,6 +305,34 @@ class SearchAgent {
         }
       }
     });
+
+    // Extract any validated ```af-ui ... ``` Generative UI blocks emitted by the Writer (all modes)
+    if (responseBlockId) {
+      const textBlock = session.getBlock(responseBlockId) as TextBlock | null;
+      if (textBlock && textBlock.data.includes('```af-ui')) {
+        const { cleanedText, uiBlocks } = extractRichUIBlocksFromMarkdown(
+          textBlock.data,
+        );
+        if (uiBlocks.length > 0) {
+          textBlock.data = cleanedText;
+          session.updateBlock(textBlock.id, [
+            {
+              op: 'replace',
+              path: '/data',
+              value: textBlock.data,
+            },
+          ]);
+          for (const uiData of uiBlocks) {
+            const uiBlock: UIBlock = {
+              id: crypto.randomUUID(),
+              type: 'ui',
+              data: uiData,
+            };
+            session.emitBlock(uiBlock);
+          }
+        }
+      }
+    }
 
     const traceData = trace.finish({
       sourceCount: resolvedFindings.length,

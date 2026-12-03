@@ -21,6 +21,7 @@ import '@/lib/agents/search/researcher/actions';
 import dbRepo from '@/lib/db/repository';
 import Scraper from '@/lib/scraper';
 import { stripThinkingBlocks } from '@/lib/utils/formatHistory';
+import { publishJobEvent } from './jobEvents';
 import { SourceRegistry } from './sourceRegistry';
 import { JobScratchpad } from './scratchpad';
 import type {
@@ -320,10 +321,14 @@ export class SubagentCoordinator {
     subagents: ReturnType<SubagentCoordinator['check']>;
   }> {
     const mode = params?.mode || 'all';
-    const timeoutMs = Math.max(
-      100,
-      Math.min(300_000, params?.timeoutMs ?? this.opts.defaultTimeoutMs),
-    );
+    const rawTimeout =
+      params?.timeoutMs !== undefined
+        ? params.timeoutMs
+        : this.opts.defaultTimeoutMs;
+    const disableWaitTimeout = rawTimeout === 0;
+    const timeoutMs = disableWaitTimeout
+      ? 0
+      : Math.max(100, Math.min(3_600_000, rawTimeout));
     const targetIds =
       params?.ids && params.ids.length > 0
         ? params.ids.filter((id) => this.subagents.has(id))
@@ -364,11 +369,13 @@ export class SubagentCoordinator {
         if (timer) clearTimeout(timer);
         this.waiters.delete(checkAndDone);
       };
-      timer = setTimeout(() => {
-        timedOut = true;
-        cleanup();
-        resolve();
-      }, timeoutMs);
+      if (!disableWaitTimeout) {
+        timer = setTimeout(() => {
+          timedOut = true;
+          cleanup();
+          resolve();
+        }, timeoutMs);
+      }
       this.waiters.add(checkAndDone);
     });
 
@@ -516,6 +523,10 @@ export class SubagentCoordinator {
         },
       ]);
     }
+    publishJobEvent(this.opts.jobId, 'subagent', {
+      maxConcurrency: this.opts.maxConcurrency,
+      subagents: items,
+    });
   }
 
   private async runSubagentLifecycle(
@@ -925,6 +936,9 @@ export class SubagentCoordinator {
               }
             }),
           );
+          if (collectedSnippets.length > 0 && !wroteNoteKey) {
+            state.summary = `Partial findings (${collectedSnippets.length} sources):\n${collectedSnippets.slice(0, 5).join('\n')}`.slice(0, 1200);
+          }
           messages.push({
             role: 'tool',
             id: tc.id,
@@ -965,6 +979,9 @@ export class SubagentCoordinator {
               if (collectedSnippets.length < 12) {
                 collectedSnippets.push(line);
               }
+            }
+            if (collectedSnippets.length > 0 && !wroteNoteKey) {
+              state.summary = `Partial findings (${collectedSnippets.length} sources):\n${collectedSnippets.slice(0, 5).join('\n')}`.slice(0, 1200);
             }
             if (tc.name === 'scrape_url') {
               state.pagesRead += (out.results || []).length;

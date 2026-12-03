@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import z from 'zod';
 import { requireAuth } from '@/lib/auth/session';
 import dbRepo from '@/lib/db/repository';
-import { getActiveJob } from '@/lib/agents/deep/jobControl';
+import { dispatchJobControl, getActiveJob } from '@/lib/agents/deep/jobControl';
 
 export const dynamic = 'force-dynamic';
 
@@ -92,39 +92,24 @@ export async function POST(
     return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
   }
 
-  if (!active) {
+  if (!active && !jobRecord) {
+    return NextResponse.json({ error: 'Research job not found' }, { status: 404 });
+  }
+
+  if (
+    !active &&
+    jobRecord &&
+    ['completed', 'failed', 'cancelled'].includes(jobRecord.status)
+  ) {
     return NextResponse.json(
       { error: 'Job is no longer actively running' },
       { status: 409 },
     );
   }
 
-  switch (body.action) {
-    case 'approve_plan': {
-      const ok = active.approvePlan(body.editedPlan);
-      return NextResponse.json({ ok, action: 'approve_plan' });
-    }
-    case 'cancel': {
-      active.cancelJob(body.reason || 'Cancelled by user');
-      return NextResponse.json({ ok: true, action: 'cancel' });
-    }
-    case 'cancel_subagent': {
-      const ok = active.cancelSubagent(
-        body.subagentId,
-        body.reason || 'Cancelled by user',
-      );
-      return NextResponse.json({ ok, action: 'cancel_subagent' });
-    }
-    case 'retry_subagent': {
-      const res = active.retrySubagent(body.subagentId);
-      return NextResponse.json(
-        { ...res, action: 'retry_subagent' },
-        { status: res.ok ? 200 : 400 },
-      );
-    }
-    case 'steer': {
-      active.steer(body.instruction);
-      return NextResponse.json({ ok: true, action: 'steer' });
-    }
-  }
+  const res = await dispatchJobControl(id, body);
+  return NextResponse.json(
+    { ...res, action: body.action },
+    { status: res.ok ? 200 : 400 },
+  );
 }

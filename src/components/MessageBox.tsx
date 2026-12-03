@@ -133,7 +133,12 @@ const MessageBox = ({
           )}
 
           {section.message.responseBlocks
-            .filter((block): block is UIBlock => block.type === 'ui')
+            .filter(
+              (block): block is UIBlock =>
+                block.type === 'ui' &&
+                (block.data.kind === 'plan' ||
+                  block.data.kind === 'subagent_board'),
+            )
             .map((uiBlock) => (
               <div key={uiBlock.id} className="flex flex-col space-y-2">
                 <UIBlockRenderer block={uiBlock} isLive={isLast && loading} />
@@ -200,7 +205,26 @@ const MessageBox = ({
                 >
                   {parsedMessage}
                 </Markdown>
+              </>
+            )}
 
+            {section.message.responseBlocks
+              .filter(
+                (block): block is UIBlock =>
+                  block.type === 'ui' &&
+                  block.data.kind !== 'plan' &&
+                  block.data.kind !== 'subagent_board',
+              )
+              .map((uiBlock) => (
+                <UIBlockRenderer
+                  key={uiBlock.id}
+                  block={uiBlock}
+                  isLive={isLast && loading}
+                />
+              ))}
+
+            {hasContent && (
+              <>
                 {loading && isLast ? null : (
                   <div className="flex flex-row items-center justify-between w-full text-black dark:text-white py-4">
                     <div className="flex flex-row items-center -ml-2">

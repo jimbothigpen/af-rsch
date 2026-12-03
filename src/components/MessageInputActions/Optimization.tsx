@@ -51,6 +51,8 @@ const Optimization = ({
     setOptimizationMode,
     reviewPlanFirst,
     setReviewPlanFirst,
+    disableTimeouts,
+    setDisableTimeouts,
   } = useChat();
 
   const normalizedMode =
@@ -73,10 +75,11 @@ const Optimization = ({
               <span className="text-xs font-medium text-black/70 dark:text-white/70 hidden sm:inline">
                 {activeMode.title}
               </span>
-              {normalizedMode === 'deep' && reviewPlanFirst && (
+              {((normalizedMode === 'deep' && reviewPlanFirst) ||
+                (normalizedMode !== 'fast' && disableTimeouts)) && (
                 <span
                   className="w-1.5 h-1.5 rounded-full bg-violet-500"
-                  title="Review plan first enabled"
+                  title="Custom deep-research options enabled"
                 />
               )}
               <ChevronDown
@@ -149,6 +152,26 @@ const Optimization = ({
                         checked={reviewPlanFirst}
                         onChange={setReviewPlanFirst}
                         className="group relative flex h-5 w-9 shrink-0 cursor-pointer rounded-full bg-light-200 dark:bg-white/15 p-0.5 transition-colors data-[checked]:bg-violet-500"
+                      >
+                        <span className="pointer-events-none inline-block size-4 translate-x-0 rounded-full bg-white shadow transition group-data-[checked]:translate-x-4" />
+                      </Switch>
+                    </div>
+                  )}
+
+                  {normalizedMode !== 'fast' && (
+                    <div className="pt-2 mt-1 border-t border-light-200 dark:border-dark-200 px-2 pb-1 flex items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-medium text-black dark:text-white">
+                          Disable timeouts
+                        </p>
+                        <p className="text-[11px] text-black/55 dark:text-white/55">
+                          Let long-horizon subagents run without wall-clock caps
+                        </p>
+                      </div>
+                      <Switch
+                        checked={disableTimeouts}
+                        onChange={setDisableTimeouts}
+                        className="group relative flex h-5 w-9 shrink-0 cursor-pointer rounded-full bg-light-200 dark:bg-white/15 p-0.5 transition-colors data-[checked]:bg-amber-500"
                       >
                         <span className="pointer-events-none inline-block size-4 translate-x-0 rounded-full bg-white shadow transition group-data-[checked]:translate-x-4" />
                       </Switch>

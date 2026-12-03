@@ -14,6 +14,8 @@ import { SourceRegistry } from './sourceRegistry';
 import { JobScratchpad } from './scratchpad';
 import { SubagentCoordinator } from './subagentCoordinator';
 import { registerActiveJob, unregisterActiveJob } from './jobControl';
+import { publishJobEvent } from './jobEvents';
+import { richUIBlockSchema, validateRichUIBlock } from './uiSchemas';
 import {
   getEffortProfile,
   type DeepResearchOrchestratorInput,
@@ -133,6 +135,16 @@ function buildOrchestratorTools(profile: EffortProfile): Tool[] {
       schema: writeScratchpadSchema,
     },
     {
+      name: 'render_ui_block',
+      description:
+        'Emit an interactive Generative UI block (comparison_table, chart, diagram, or artifact) directly into the answer stream when a visual meaningfully improves clarity.',
+      schema: z.object({
+        block: richUIBlockSchema.describe(
+          'Validated UI block object with kind: comparison_table | chart | diagram | artifact.',
+        ),
+      }),
+    },
+    {
       name: 'finish_research',
       description:
         'Finish research orchestration and hand curated findings + [1..N] sources to the final Writer.',
@@ -152,6 +164,19 @@ export class DeepResearchOrchestrator {
     input: DeepResearchOrchestratorInput,
   ): Promise<DeepResearchResult> {
     const profile = getEffortProfile(input.effort, input.maxConcurrency);
+    const timeoutsDisabled =
+      Boolean(input.disableTimeouts) || input.maxDurationSeconds === 0;
+    const effectiveTotalDurationMs = timeoutsDisabled
+      ? Number.POSITIVE_INFINITY
+      : typeof input.maxDurationSeconds === 'number' && input.maxDurationSeconds > 0
+        ? Math.max(15_000, input.maxDurationSeconds * 1000)
+        : profile.maxTotalDurationMs;
+    const effectiveSubagentTimeoutMs = timeoutsDisabled
+      ? 0
+      : typeof input.maxDurationSeconds === 'number' && input.maxDurationSeconds > 0
+        ? Math.min(profile.defaultSubagentTimeoutMs, effectiveTotalDurationMs)
+        : profile.defaultSubagentTimeoutMs;
+
     const jobId = input.jobId || `job_${crypto.randomBytes(6).toString('hex')}`;
     const persistToDb = input.persistToDb ?? true;
     const nowIso = new Date().toISOString();
@@ -223,6 +248,11 @@ export class DeepResearchOrchestrator {
           { op: 'replace', path: '/data', value: data },
         ]);
       }
+      publishJobEvent(jobId, 'plan', {
+        status,
+        awaitingApproval,
+        plan: currentPlan,
+      });
     };
 
     const syncPlanStepFromSubagent = (
@@ -245,7 +275,7 @@ export class DeepResearchOrchestrator {
       maxConcurrency: profile.maxConcurrency,
       maxSubagents: profile.maxSubagents,
       defaultMaxSteps: profile.maxSubagentSteps,
-      defaultTimeoutMs: profile.defaultSubagentTimeoutMs,
+      defaultTimeoutMs: effectiveSubagentTimeoutMs,
       session,
       sourceRegistry,
       scratchpad,
@@ -395,7 +425,7 @@ export class DeepResearchOrchestrator {
 
       for (let turn = 0; turn < profile.maxOrchestratorTurns; turn++) {
         if (cancelled) break;
-        if (Date.now() - startTime > profile.maxTotalDurationMs) break;
+        if (Date.now() - startTime > effectiveTotalDurationMs) break;
 
         // Inject any live steering messages from the user
         if (steeringQueue.length > 0) {
@@ -616,6 +646,37 @@ export class DeepResearchOrchestrator {
             continue;
           }
 
+          if (tc.name === 'render_ui_block') {
+            const candidate =
+              tc.arguments && typeof tc.arguments === 'object' && 'block' in tc.arguments
+                ? tc.arguments.block
+                : tc.arguments;
+            const validated = validateRichUIBlock(candidate);
+            if (validated.ok) {
+              const uiBlock: UIBlock = {
+                id: `ui_${validated.data.kind}_${crypto.randomBytes(4).toString('hex')}`,
+                type: 'ui',
+                data: validated.data,
+              };
+              session.emitBlock(uiBlock);
+              publishJobEvent(jobId, 'ui_block', { block: uiBlock });
+              messages.push({
+                role: 'tool',
+                id: tc.id,
+                name: tc.name,
+                content: JSON.stringify({ ok: true, id: uiBlock.id, kind: validated.data.kind }),
+              });
+            } else {
+              messages.push({
+                role: 'tool',
+                id: tc.id,
+                name: tc.name,
+                content: JSON.stringify({ ok: false, error: validated.error }),
+              });
+            }
+            continue;
+          }
+
           if (tc.name === 'finish_research') {
             const parsed = finishResearchSchema.safeParse(tc.arguments || {});
             synthesisOutline = parsed.success
@@ -678,7 +739,7 @@ export class DeepResearchOrchestrator {
       if (!cancelled && coordinator.getActiveCount() > 0) {
         await coordinator.wait({
           mode: 'all',
-          timeoutMs: profile.defaultSubagentTimeoutMs,
+          timeoutMs: effectiveSubagentTimeoutMs,
         });
       }
 
@@ -716,7 +777,10 @@ export class DeepResearchOrchestrator {
           await coordinator.wait({
             ids: [vRes.subagentId],
             mode: 'all',
-            timeoutMs: Math.min(60_000, profile.defaultSubagentTimeoutMs),
+            timeoutMs:
+              effectiveSubagentTimeoutMs === 0
+                ? 0
+                : Math.min(180_000, effectiveSubagentTimeoutMs),
           });
         }
       }
@@ -747,6 +811,12 @@ export class DeepResearchOrchestrator {
           sourceRegistryJson: sourceRegistry.toJSON(),
           completedAt: new Date().toISOString(),
         });
+        publishJobEvent(jobId, 'status', {
+          status: 'synthesizing',
+          sourceCount: sourceRegistry.size(),
+        });
+      } else {
+        publishJobEvent(jobId, 'cancelled', { status: 'cancelled' });
       }
 
       return {

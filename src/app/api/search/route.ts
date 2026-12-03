@@ -21,6 +21,8 @@ interface ChatRequestBody {
   systemInstructions?: string;
   responseFormat?: SearchResponseFormat;
   collection?: string;
+  disableTimeouts?: boolean;
+  maxDurationSeconds?: number;
 }
 
 export const POST = async (req: Request) => {
@@ -71,6 +73,8 @@ export const POST = async (req: Request) => {
         systemInstructions: body.systemInstructions || '',
         ragActor: auth.actor,
         ragCollection: body.collection,
+        disableTimeouts: Boolean(body.disableTimeouts),
+        maxDurationSeconds: body.maxDurationSeconds,
       },
       followUp: body.query,
       chatId: crypto.randomUUID(),

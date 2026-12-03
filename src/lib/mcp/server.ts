@@ -13,11 +13,20 @@ import {
 } from '@/lib/rag/service';
 import Scraper from '@/lib/scraper';
 import { executeSearch } from '@/lib/search/executeSearch';
+import {
+  dispatchJobControl,
+  getResearchJobSnapshot,
+  startAsyncResearchJob,
+} from '@/lib/agents/deep';
 import { getModelRolesConfig, ROLE_DEFINITIONS } from '@/lib/models/roles';
 import ModelRegistry from '@/lib/models/registry';
 
 export const MCP_TOOL_SCOPES: Record<string, ApiKeyScope[]> = {
   af_rsch_search: ['search'],
+  af_rsch_deep_start: ['search'],
+  af_rsch_deep_status: ['search'],
+  af_rsch_deep_result: ['search'],
+  af_rsch_deep_cancel: ['search'],
   af_rsch_scrape: ['scrape'],
   af_rsch_rag_search: ['rag:read'],
   af_rsch_rag_store: ['rag:write'],
@@ -84,6 +93,18 @@ export function createAfRschMcpServer(ctx: {
           .string()
           .optional()
           .describe('Collection slug/ID to save report'),
+        maxDurationSeconds: z
+          .number()
+          .int()
+          .min(0)
+          .max(7200)
+          .optional()
+          .describe('Custom max time in seconds (0 = disable timeouts)'),
+        disableTimeouts: z
+          .boolean()
+          .optional()
+          .default(false)
+          .describe('Disable per-subagent and orchestrator timeouts'),
       },
     },
     async (args) => {
@@ -102,6 +123,8 @@ export function createAfRschMcpServer(ctx: {
           ragActor: ctx.actor,
           ragCollection: args.collection,
           saveToCollection: args.saveToCollection,
+          maxDurationSeconds: args.maxDurationSeconds,
+          disableTimeouts: args.disableTimeouts,
         });
         return okJson(res);
       } catch (err: any) {
@@ -401,6 +424,181 @@ export function createAfRschMcpServer(ctx: {
       }
 
       return okJson({ roles, providers });
+    },
+  );
+
+  server.registerTool(
+    'af_rsch_deep_start',
+    {
+      description:
+        'Start async deep research job; returns jobId immediately without blocking.',
+      inputSchema: {
+        query: z.string().min(1).describe('Research question or topic'),
+        mode: z
+          .enum(['fast', 'speed', 'balanced', 'quality', 'deep'])
+          .optional()
+          .default('deep')
+          .describe('Effort tier; default "deep"'),
+        sources: z
+          .array(z.enum(['web', 'academic', 'discussions', 'research_kb', 'mcp']))
+          .optional()
+          .describe('Source channels; default ["web","academic"] for deep'),
+        maxDurationSeconds: z
+          .number()
+          .int()
+          .min(0)
+          .max(7200)
+          .optional()
+          .describe('Custom time budget in seconds (0 = disable timeouts)'),
+        disableTimeouts: z
+          .boolean()
+          .optional()
+          .default(false)
+          .describe('Disable per-subagent and orchestrator timeouts'),
+        saveToCollection: z
+          .string()
+          .optional()
+          .describe('Optional Research KB collection slug/ID to store report'),
+      },
+    },
+    async (args) => {
+      const needed: ApiKeyScope[] = args.saveToCollection
+        ? ['search', 'rag:write']
+        : ['search'];
+      const scopeErr = checkScope(needed);
+      if (scopeErr) return errText(scopeErr);
+
+      const started = await startAsyncResearchJob({
+        query: args.query,
+        mode: args.mode,
+        sources: args.sources,
+        maxDurationSeconds: args.maxDurationSeconds,
+        disableTimeouts: args.disableTimeouts,
+        saveToCollection: args.saveToCollection,
+        ragActor: ctx.actor,
+        userId: ctx.actor.userId ?? null,
+      });
+      return okJson(started);
+    },
+  );
+
+  server.registerTool(
+    'af_rsch_deep_status',
+    {
+      description:
+        'Poll durable status, plan progress, and subagent states for an async research job.',
+      inputSchema: {
+        jobId: z.string().min(1).describe('Job ID returned by af_rsch_deep_start'),
+      },
+    },
+    async (args) => {
+      const scopeErr = checkScope(['search']);
+      if (scopeErr) return errText(scopeErr);
+
+      const snap = await getResearchJobSnapshot(args.jobId);
+      if (!snap) return errText(`job not found: ${args.jobId}`);
+
+      const elapsedMs = Math.max(
+        0,
+        (snap.completedAt ? Date.parse(snap.completedAt) : Date.now()) -
+          Date.parse(snap.createdAt),
+      );
+
+      return okJson({
+        jobId: snap.jobId,
+        status: snap.status,
+        effort: snap.effort,
+        elapsedMs,
+        sourceCount: snap.sources.length,
+        plan: snap.plan,
+        subagents: snap.subagents.map((s) => ({
+          id: s.id,
+          specialist: s.specialist,
+          status: s.status,
+          stepsUsed: s.stepsUsed,
+          maxSteps: s.maxSteps,
+          error: s.error ?? undefined,
+        })),
+        error: snap.error ?? undefined,
+      });
+    },
+  );
+
+  server.registerTool(
+    'af_rsch_deep_result',
+    {
+      description:
+        'Fetch final report, citations, and UI artifacts for an async research job.',
+      inputSchema: {
+        jobId: z.string().min(1).describe('Job ID returned by af_rsch_deep_start'),
+        responseFormat: z
+          .enum(['full', 'summary-only', 'metadata-only'])
+          .optional()
+          .default('summary-only')
+          .describe('Output verbosity; default "summary-only"'),
+      },
+    },
+    async (args) => {
+      const scopeErr = checkScope(['search']);
+      if (scopeErr) return errText(scopeErr);
+
+      const snap = await getResearchJobSnapshot(args.jobId);
+      if (!snap) return errText(`job not found: ${args.jobId}`);
+
+      if (snap.status !== 'completed') {
+        return okJson({
+          jobId: snap.jobId,
+          status: snap.status,
+          error: snap.error ?? undefined,
+          ready: false,
+        });
+      }
+
+      if (args.responseFormat === 'metadata-only') {
+        return okJson({
+          jobId: snap.jobId,
+          status: snap.status,
+          ready: true,
+          sources: snap.sources,
+          uiBlockKinds: snap.uiBlocks.map((b) => b.kind),
+        });
+      }
+
+      return okJson({
+        jobId: snap.jobId,
+        status: snap.status,
+        ready: true,
+        report:
+          args.responseFormat === 'full'
+            ? snap.report
+            : (snap.report || '').slice(0, 12000),
+        sources: snap.sources,
+        uiBlocks: snap.uiBlocks,
+      });
+    },
+  );
+
+  server.registerTool(
+    'af_rsch_deep_cancel',
+    {
+      description: 'Cancel an active async research job and abort its running subagents.',
+      inputSchema: {
+        jobId: z.string().min(1).describe('Job ID to cancel'),
+        reason: z.string().optional().describe('Optional cancellation reason'),
+      },
+    },
+    async (args) => {
+      const scopeErr = checkScope(['search']);
+      if (scopeErr) return errText(scopeErr);
+
+      const snap = await getResearchJobSnapshot(args.jobId);
+      if (!snap) return errText(`job not found: ${args.jobId}`);
+
+      const res = await dispatchJobControl(args.jobId, {
+        action: 'cancel',
+        reason: args.reason || 'Cancelled via MCP af_rsch_deep_cancel',
+      });
+      return okJson({ jobId: args.jobId, cancelled: res.ok });
     },
   );
 

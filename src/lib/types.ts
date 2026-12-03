@@ -203,7 +203,62 @@ export type SubagentBoardBlockData = {
   subagents: SubagentBoardItem[];
 };
 
-export type UIBlockData = ResearchPlanBlockData | SubagentBoardBlockData;
+export type ComparisonTableBlockData = {
+  kind: 'comparison_table';
+  title: string;
+  subtitle?: string;
+  columns: {
+    key: string;
+    label: string;
+    align?: 'left' | 'center' | 'right';
+  }[];
+  rows: Record<string, string | number | boolean | null>[];
+  highlightColumn?: string;
+  footnote?: string;
+};
+
+export type ChartBlockData = {
+  kind: 'chart';
+  title: string;
+  subtitle?: string;
+  chartType: 'bar' | 'horizontal_bar' | 'line';
+  xLabel?: string;
+  yLabel?: string;
+  unit?: string;
+  series: {
+    name: string;
+    color?: string;
+    points: { label: string; value: number }[];
+  }[];
+};
+
+export type DiagramBlockData = {
+  kind: 'diagram';
+  title: string;
+  subtitle?: string;
+  diagramType?: 'flowchart' | 'sequence' | 'architecture' | 'state' | 'er' | 'other';
+  code: string;
+};
+
+export type ArtifactBlockData = {
+  kind: 'artifact';
+  title: string;
+  artifactType: 'markdown' | 'code' | 'json' | 'brief';
+  language?: string;
+  content: string;
+  filename?: string;
+};
+
+export type RichUIBlockData =
+  | ComparisonTableBlockData
+  | ChartBlockData
+  | DiagramBlockData
+  | ArtifactBlockData;
+
+export type UIBlockData =
+  | ResearchPlanBlockData
+  | SubagentBoardBlockData
+  | RichUIBlockData;
 
 export type UIBlock = {
   id: string;
