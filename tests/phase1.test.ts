@@ -202,6 +202,66 @@ test('dbRepo SQLite migrations, chats/messages ordering, appConfig, and uploads 
     assert.equal(msgs[0].messageId, 'm1');
     assert.equal(msgs[0].status, 'completed');
     assert.equal(msgs[1].messageId, 'm2');
+    assert.equal(msgs[0].agenticDigest, null);
+    assert.equal(await dbRepo.findMessageById('chat-2', 'm1'), null);
+    await dbRepo.updateMessageAgenticDigest('chat-1', 'm1', 'Digest [1]');
+    assert.equal(
+      (await dbRepo.findMessageById('chat-1', 'm1'))?.agenticDigest,
+      'Digest [1]',
+    );
+    assert.equal(
+      (await dbRepo.listMessagesByChatId('chat-1'))[0].agenticDigest,
+      'Digest [1]',
+    );
+    await dbRepo.createResearchJob({
+      id: 'job-1',
+      chatId: 'chat-1',
+      messageId: 'm1',
+      status: 'completed',
+      effort: 'deep',
+      query: 'first question',
+      configJson: {},
+      sourceRegistryJson: [],
+      createdAt: new Date().toISOString(),
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    });
+    const digestUpdateStartedAt = Date.now();
+    await dbRepo.updateResearchJobAgenticDigest('job-1', 'Deep digest');
+    const updatedJob = await dbRepo.getResearchJob('job-1');
+    assert.equal(updatedJob?.agenticDigest, 'Deep digest');
+    assert.ok(updatedJob);
+    assert.ok(Date.parse(updatedJob.updatedAt) >= digestUpdateStartedAt);
+    assert.ok(Date.parse(updatedJob.updatedAt) <= Date.now());
+    assert.equal(
+      (await dbRepo.listResearchJobsByChat('chat-1'))[0].updatedAt,
+      updatedJob.updatedAt,
+    );
+    assert.equal(
+      (await dbRepo.listResearchJobsByChat('chat-1'))[0].agenticDigest,
+      'Deep digest',
+    );
+    resetMigrationsState();
+    await runMigrations();
+    assert.equal(
+      (await dbRepo.findMessageById('chat-1', 'm1'))?.agenticDigest,
+      'Digest [1]',
+    );
+    await dbRepo.upsertMessageAnswering({
+      chatId: 'chat-1',
+      messageId: 'm1',
+      backendId: 'b1-rewrite',
+      query: 'first question',
+    });
+    const rewrittenMessage = await dbRepo.findMessageById('chat-1', 'm1');
+    assert.ok(rewrittenMessage);
+    assert.equal(rewrittenMessage.agenticDigest, null);
+    assert.equal(rewrittenMessage.status, 'answering');
+    assert.equal(rewrittenMessage.backendId, 'b1-rewrite');
+    assert.deepEqual(rewrittenMessage.responseBlocks, []);
+    const rewrittenMessages = await dbRepo.listMessagesByChatId('chat-1');
+    assert.equal(rewrittenMessages.length, 1);
+    assert.equal(rewrittenMessages[0].agenticDigest, null);
+    assert.equal(await dbRepo.findMessageById('chat-1', 'm2'), null);
 
     // appConfig persistence
     await dbRepo.setAppConfig('runtime_config', { version: 1, setupComplete: true });

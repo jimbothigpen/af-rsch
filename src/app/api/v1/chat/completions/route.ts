@@ -4,6 +4,7 @@ import {
   resolveDefaultModels,
   resolveVirtualModel,
 } from '@/lib/search/executeSearch';
+import { fallbackAgenticDigest } from '@/lib/agents/search/digest';
 import { ChatTurnMessage } from '@/lib/types';
 import { SearchSources } from '@/lib/agents/search/types';
 import SessionManager from '@/lib/session';
@@ -59,7 +60,37 @@ export async function POST(req: Request) {
     : [];
   if (messages.length === 0) {
     return Response.json(
-      { error: { message: 'messages required', type: 'invalid_request_error' } },
+      {
+        error: { message: 'messages required', type: 'invalid_request_error' },
+      },
+      { status: 400 },
+    );
+  }
+
+  if (
+    body?.format !== undefined &&
+    body.format !== 'brief' &&
+    body.format !== 'full'
+  ) {
+    return Response.json(
+      {
+        error: {
+          message: "format must be 'brief' or 'full'",
+          type: 'invalid_request_error',
+        },
+      },
+      { status: 400 },
+    );
+  }
+
+  if (body?.stream && body.format === 'brief') {
+    return Response.json(
+      {
+        error: {
+          message: "format 'brief' is not supported with stream: true",
+          type: 'invalid_request_error',
+        },
+      },
       { status: 400 },
     );
   }
@@ -126,6 +157,20 @@ export async function POST(req: Request) {
   const session = SessionManager.createSession();
   const agent = new APISearchAgent();
 
+  const wantBrief = body.format === 'brief';
+  let settleDigest: ((digest: string | null) => void) | undefined;
+  const digestSettled = wantBrief
+    ? new Promise<string | null>((resolve) => {
+        settleDigest = resolve;
+      })
+    : null;
+  let digestSettledOnce = false;
+  const onDigestSettled = (digest: string | null) => {
+    if (digestSettledOnce) return;
+    digestSettledOnce = true;
+    settleDigest?.(digest);
+  };
+
   const runSearch = () =>
     agent.searchAsync(session, {
       chatHistory: history,
@@ -141,13 +186,18 @@ export async function POST(req: Request) {
         systemInstructions: systemParts.join('\n\n'),
         ragActor: auth.actor,
         ragCollection: resolved.ragCollection,
+        ...(digestSettled ? { onDigestSettled } : {}),
       },
     });
 
   if (!streamRequested) {
     return withTelemetrySpan(
       'openai.chat.completions',
-      { 'af-rsch.model': modelName, 'af-rsch.mode': resolved.mode, stream: false },
+      {
+        'af-rsch.model': modelName,
+        'af-rsch.mode': resolved.mode,
+        stream: false,
+      },
       async () => {
         const result = await new Promise<{
           content: string;
@@ -168,7 +218,20 @@ export async function POST(req: Request) {
           runSearch();
         });
 
-        const fullText = `${result.content}${formatCitationsFooter(result.sources)}`;
+        let fullText: string;
+        if (wantBrief) {
+          let digest: string | null = null;
+          if (result.content.trim()) {
+            try {
+              digest = await digestSettled;
+            } catch {
+              digest = null;
+            }
+          }
+          fullText = digest || fallbackAgenticDigest(result.content);
+        } else {
+          fullText = `${result.content}${formatCitationsFooter(result.sources)}`;
+        }
         return Response.json({
           id: completionId,
           object: 'chat.completion',
@@ -197,7 +260,12 @@ export async function POST(req: Request) {
       },
     ).catch((err: any) =>
       Response.json(
-        { error: { message: err?.message || 'search failed', type: 'server_error' } },
+        {
+          error: {
+            message: err?.message || 'search failed',
+            type: 'server_error',
+          },
+        },
         { status: 500 },
       ),
     );
@@ -209,7 +277,10 @@ export async function POST(req: Request) {
       let foundSources: any[] = [];
       let sentRole = false;
 
-      const sendChunk = (delta: Record<string, any>, finishReason: string | null = null) => {
+      const sendChunk = (
+        delta: Record<string, any>,
+        finishReason: string | null = null,
+      ) => {
         const payload = {
           id: completionId,
           object: 'chat.completion.chunk',
@@ -217,7 +288,9 @@ export async function POST(req: Request) {
           model: modelName,
           choices: [{ index: 0, delta, finish_reason: finishReason }],
         };
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`));
+        controller.enqueue(
+          encoder.encode(`data: ${JSON.stringify(payload)}\n\n`),
+        );
       };
 
       session.subscribe((event: string, data: Record<string, any>) => {
@@ -242,7 +315,10 @@ export async function POST(req: Request) {
             controller.enqueue(encoder.encode('data: [DONE]\n\n'));
             controller.close();
           } else if (event === 'error') {
-            sendChunk({ content: `\n[Error: ${data?.data || 'search failed'}]` }, 'stop');
+            sendChunk(
+              { content: `\n[Error: ${data?.data || 'search failed'}]` },
+              'stop',
+            );
             controller.enqueue(encoder.encode('data: [DONE]\n\n'));
             controller.close();
           }

@@ -1,0 +1,339 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-rest-search-'));
+process.env.DATA_DIR = tmpDir;
+process.env.DB_BACKEND = 'sqlite';
+process.env.REDIS_ENABLED = 'false';
+process.env.S3_ENABLED = 'false';
+
+import BaseLLM from '../src/lib/models/base/llm';
+import BaseEmbedding from '../src/lib/models/base/embedding';
+import ModelRegistry from '../src/lib/models/registry';
+import { closeDbConnections } from '../src/lib/db/client';
+import { runMigrations } from '../src/lib/db/migrate';
+import { dbRepo } from '../src/lib/db/repository';
+import { fallbackAgenticDigest } from '../src/lib/agents/search/digest';
+
+const HUMAN_ANSWER = 'Human answer [1]';
+const RAW_SOURCES = [
+  {
+    content: 'Evidence body',
+    metadata: { title: 'Doc', url: 'https://example.com/a' },
+  },
+];
+
+class RestMockLLM extends BaseLLM<any> {
+  constructor() {
+    super({});
+  }
+  async generateObject(): Promise<any> {
+    throw new Error('not used');
+  }
+  async *streamText(): AsyncGenerator<any> {
+    throw new Error('not used');
+  }
+  async generateText(): Promise<any> {
+    throw new Error('not used');
+  }
+  async *streamObject(): AsyncGenerator<any> {
+    throw new Error('not used');
+  }
+}
+
+class MockEmbedding extends BaseEmbedding<any> {
+  async embedText(): Promise<number[][]> {
+    return [[0.1]];
+  }
+  async embedChunks(): Promise<number[][]> {
+    return [[0.1]];
+  }
+}
+
+function searchRequest(body: Record<string, unknown>): Request {
+  return new Request('http://localhost:3000/api/search', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+function deferredSearch(
+  session: import('../src/lib/session').default,
+  input: import('../src/lib/agents/search/types').SearchAgentInput,
+  digest: string | null,
+) {
+  return (async () => {
+    await new Promise((resolve) => setImmediate(resolve));
+    session.emit('data', { type: 'response', data: HUMAN_ANSWER });
+    session.emit('data', { type: 'searchResults', data: RAW_SOURCES });
+    session.emit('end', {});
+    if (input.config.onDigestSettled) {
+      setImmediate(() => input.config.onDigestSettled?.(digest));
+    }
+  })();
+}
+
+test('POST /api/search preserves default full, honors brief success/failure, and rejects brief streaming', async (t) => {
+  t.mock.method(ModelRegistry.prototype, 'getActiveProviders', async () => [
+    {
+      id: 'mock',
+      name: 'mock',
+      chatModels: [{ key: 'm' }],
+      embeddingModels: [{ key: 'e' }],
+    },
+  ]);
+  t.mock.method(
+    ModelRegistry.prototype,
+    'loadChatModel',
+    async () => new RestMockLLM(),
+  );
+  t.mock.method(
+    ModelRegistry.prototype,
+    'loadEmbeddingModel',
+    async () => new MockEmbedding({}),
+  );
+
+  const { default: APISearchAgent } =
+    await import('../src/lib/agents/search/api');
+  const { POST } = await import('../src/app/api/search/route');
+
+  await runMigrations();
+
+  let nextDigest: string | null = 'Terse digest [1]';
+  let lastConfig: any = null;
+  const searchSpy = t.mock.method(
+    APISearchAgent.prototype,
+    'searchAsync',
+    async (
+      session: import('../src/lib/session').default,
+      input: import('../src/lib/agents/search/types').SearchAgentInput,
+    ) => {
+      lastConfig = input.config;
+      return deferredSearch(session, input, nextDigest);
+    },
+  );
+
+  const defaultFull = await POST(
+    searchRequest({
+      query: 'q',
+      chatModel: { providerId: 'mock', key: 'm' },
+      embeddingModel: { providerId: 'mock', key: 'e' },
+    }),
+  );
+  assert.equal(defaultFull.status, 200);
+  const defaultBody = await defaultFull.json();
+  assert.equal(defaultBody.message, HUMAN_ANSWER);
+  assert.deepEqual(defaultBody.sources, RAW_SOURCES);
+  assert.equal(defaultBody.citations, undefined);
+  assert.equal(lastConfig?.onDigestSettled, undefined);
+
+  const briefOk = await POST(
+    searchRequest({
+      query: 'q',
+      format: 'brief',
+      chatModel: { providerId: 'mock', key: 'm' },
+      embeddingModel: { providerId: 'mock', key: 'e' },
+    }),
+  );
+  assert.equal(briefOk.status, 200);
+  const briefOkBody = await briefOk.json();
+  assert.equal(briefOkBody.message, 'Terse digest [1]');
+  assert.deepEqual(briefOkBody.citations, [
+    { title: 'Doc', url: 'https://example.com/a' },
+  ]);
+  assert.equal(briefOkBody.digestFallback, undefined);
+  assert.equal(briefOkBody.sources, undefined);
+  assert.equal(typeof lastConfig?.onDigestSettled, 'function');
+
+  nextDigest = null;
+  const briefFail = await POST(
+    searchRequest({
+      query: 'q',
+      format: 'brief',
+      chatModel: { providerId: 'mock', key: 'm' },
+      embeddingModel: { providerId: 'mock', key: 'e' },
+    }),
+  );
+  assert.equal(briefFail.status, 200);
+  const briefFailBody = await briefFail.json();
+  assert.equal(briefFailBody.message, fallbackAgenticDigest(HUMAN_ANSWER));
+  assert.equal(briefFailBody.digestFallback, true);
+  assert.deepEqual(briefFailBody.citations, [
+    { title: 'Doc', url: 'https://example.com/a' },
+  ]);
+
+  const callsBeforeInvalid = searchSpy.mock.callCount();
+  const invalidFormat = await POST(
+    searchRequest({ query: 'q', format: 'terse' }),
+  );
+  assert.equal(invalidFormat.status, 400);
+  assert.equal(searchSpy.mock.callCount(), callsBeforeInvalid);
+
+  const briefStream = await POST(
+    searchRequest({
+      query: 'q',
+      format: 'brief',
+      stream: true,
+      chatModel: { providerId: 'mock', key: 'm' },
+      embeddingModel: { providerId: 'mock', key: 'e' },
+    }),
+  );
+  assert.equal(briefStream.status, 400);
+  const briefStreamBody = await briefStream.json();
+  assert.match(briefStreamBody.error, /not supported with stream/);
+  assert.equal(searchSpy.mock.callCount(), callsBeforeInvalid);
+
+  const fullStream = await POST(
+    searchRequest({
+      query: 'q',
+      format: 'full',
+      stream: true,
+      chatModel: { providerId: 'mock', key: 'm' },
+      embeddingModel: { providerId: 'mock', key: 'e' },
+    }),
+  );
+  assert.equal(fullStream.status, 200);
+  assert.match(
+    fullStream.headers.get('content-type') || '',
+    /text\/event-stream/,
+  );
+  const streamText = await fullStream.text();
+  assert.match(streamText, /"type":"response"/);
+  assert.match(streamText, /Human answer/);
+  assert.match(streamText, /"type":"done"/);
+  assert.equal(lastConfig?.onDigestSettled, undefined);
+});
+
+test('POST /api/v1/chat/completions supports brief and rejects brief streaming', async (t) => {
+  t.mock.method(ModelRegistry.prototype, 'getActiveProviders', async () => [
+    {
+      id: 'mock',
+      name: 'mock',
+      chatModels: [{ key: 'm' }],
+      embeddingModels: [{ key: 'e' }],
+    },
+  ]);
+  t.mock.method(
+    ModelRegistry.prototype,
+    'loadChatModel',
+    async () => new RestMockLLM(),
+  );
+  t.mock.method(
+    ModelRegistry.prototype,
+    'loadEmbeddingModel',
+    async () => new MockEmbedding({}),
+  );
+
+  const { default: APISearchAgent } =
+    await import('../src/lib/agents/search/api');
+  const { POST } = await import('../src/app/api/v1/chat/completions/route');
+
+  let nextDigest: string | null = 'Terse digest [1]';
+  t.mock.method(
+    APISearchAgent.prototype,
+    'searchAsync',
+    async (
+      session: import('../src/lib/session').default,
+      input: import('../src/lib/agents/search/types').SearchAgentInput,
+    ) => deferredSearch(session, input, nextDigest),
+  );
+
+  const v1Request = (body: Record<string, unknown>) =>
+    new Request('http://localhost:3000/api/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'af-rsch-balanced',
+        messages: [{ role: 'user', content: 'q' }],
+        ...body,
+      }),
+    });
+
+  const full = await POST(v1Request({}));
+  assert.equal(full.status, 200);
+  const fullBody = await full.json();
+  assert.match(fullBody.choices[0].message.content, /Human answer \[1\]/);
+  assert.match(fullBody.choices[0].message.content, /Sources:/);
+
+  const briefOk = await POST(v1Request({ format: 'brief' }));
+  assert.equal(briefOk.status, 200);
+  const briefOkBody = await briefOk.json();
+  assert.equal(briefOkBody.choices[0].message.content, 'Terse digest [1]');
+
+  nextDigest = null;
+  const briefFail = await POST(v1Request({ format: 'brief' }));
+  assert.equal(briefFail.status, 200);
+  const briefFailBody = await briefFail.json();
+  assert.equal(
+    briefFailBody.choices[0].message.content,
+    fallbackAgenticDigest(HUMAN_ANSWER),
+  );
+
+  const briefStream = await POST(v1Request({ format: 'brief', stream: true }));
+  assert.equal(briefStream.status, 400);
+  const briefStreamBody = await briefStream.json();
+  assert.match(briefStreamBody.error.message, /not supported with stream/);
+
+  const invalid = await POST(v1Request({ format: 'terse' }));
+  assert.equal(invalid.status, 400);
+});
+
+test('GET /api/chats/[id] exposes nullable agenticDigest on messages', async () => {
+  const { GET } = await import('../src/app/api/chats/[id]/route');
+
+  await dbRepo.ensureChatExists({
+    id: 'chat-rest',
+    title: 'rest',
+    createdAt: new Date().toISOString(),
+    sources: ['web'],
+    files: [],
+  });
+  await dbRepo.upsertMessageAnswering({
+    chatId: 'chat-rest',
+    messageId: 'msg-with',
+    backendId: 'b1',
+    query: 'q1',
+  });
+  await dbRepo.updateMessageResult({
+    chatId: 'chat-rest',
+    messageId: 'msg-with',
+    status: 'completed',
+    responseBlocks: [{ id: 't1', type: 'text', data: HUMAN_ANSWER }],
+  });
+  await dbRepo.updateMessageAgenticDigest(
+    'chat-rest',
+    'msg-with',
+    'Stored digest [1]',
+  );
+  await dbRepo.upsertMessageAnswering({
+    chatId: 'chat-rest',
+    messageId: 'msg-without',
+    backendId: 'b2',
+    query: 'q2',
+  });
+  await dbRepo.updateMessageResult({
+    chatId: 'chat-rest',
+    messageId: 'msg-without',
+    status: 'completed',
+    responseBlocks: [{ id: 't2', type: 'text', data: 'Other answer' }],
+  });
+
+  const req = new Request('http://localhost:3000/api/chats/chat-rest');
+  const res = await GET(req, { params: Promise.resolve({ id: 'chat-rest' }) });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.chat.id, 'chat-rest');
+  const byId = new Map(body.messages.map((m: any) => [m.messageId, m]));
+  assert.equal(
+    (byId.get('msg-with') as any).agenticDigest,
+    'Stored digest [1]',
+  );
+  assert.equal((byId.get('msg-without') as any).agenticDigest, null);
+
+  await closeDbConnections();
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+});

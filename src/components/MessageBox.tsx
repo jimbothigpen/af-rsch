@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import Markdown, { MarkdownToJSX, RuleType } from 'markdown-to-jsx';
 import Copy from './MessageActions/Copy';
+import CopyAgenticDigest from './MessageActions/CopyAgenticDigest';
 import Rewrite from './MessageActions/Rewrite';
 import SaveToResearchKB from './MessageActions/SaveToResearchKB';
 import PipelineTrace from './MessageActions/PipelineTrace';
@@ -307,6 +308,9 @@ const MessageBox = ({
                         section={section}
                       />
                       <Copy initialMessage={parsedMessage} section={section} />
+                      {section.message.agenticDigest && (
+                        <CopyAgenticDigest digest={section.message.agenticDigest} />
+                      )}
                       <ReadAloud text={speechMessage || parsedMessage} />
                     </div>
                   </div>

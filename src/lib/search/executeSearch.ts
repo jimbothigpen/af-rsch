@@ -4,10 +4,13 @@ import SessionManager from '@/lib/session';
 import { ChatTurnMessage } from '@/lib/types';
 import { SearchSources } from '@/lib/agents/search/types';
 import APISearchAgent from '@/lib/agents/search/api';
+import { fallbackAgenticDigest } from '@/lib/agents/search/digest';
 import type { RagActor } from '@/lib/rag/types';
 import { ingestReport } from '@/lib/rag/service';
 
 export type SearchResponseFormat = 'full' | 'metadata-only' | 'summary-only';
+
+export type AgenticDigestFormat = 'brief' | 'full';
 
 export function resolveVirtualModel(model: string): {
   mode: 'fast' | 'balanced' | 'quality' | 'deep';
@@ -42,6 +45,7 @@ export type ExecuteSearchInput = {
   sources: SearchSources[];
   mode?: 'fast' | 'speed' | 'balanced' | 'quality' | 'deep';
   responseFormat?: SearchResponseFormat;
+  format?: AgenticDigestFormat;
   chatModel?: ModelWithProvider;
   embeddingModel?: ModelWithProvider;
   history?: ChatTurnMessage[];
@@ -62,8 +66,10 @@ export type FormattedSource = {
 
 export type ExecuteSearchOutput = {
   message?: string;
-  sources: FormattedSource[];
+  sources?: FormattedSource[];
+  citations?: { title: string; url: string }[];
   savedDocumentId?: string;
+  digestFallback?: boolean;
 };
 
 export function formatSearchSources(
@@ -135,6 +141,7 @@ export async function executeSearch(
   input: ExecuteSearchInput,
 ): Promise<ExecuteSearchOutput> {
   const format: SearchResponseFormat = input.responseFormat || 'full';
+  const wantDigest = input.format === 'brief';
   const mode = input.mode || 'balanced';
   const sources: SearchSources[] =
     input.sources && input.sources.length > 0 ? input.sources : ['web'];
@@ -146,6 +153,18 @@ export async function executeSearch(
 
   const session = SessionManager.createSession();
   const agent = new APISearchAgent();
+  let settleDigest: ((digest: string | null) => void) | undefined;
+  const digestSettled = wantDigest
+    ? new Promise<string | null>((resolve) => {
+        settleDigest = resolve;
+      })
+    : null;
+  let settled = false;
+  const onDigestSettled = (digest: string | null) => {
+    if (settled) return;
+    settled = true;
+    settleDigest?.(digest);
+  };
 
   const result = await new Promise<{ message: string; rawSources: any[] }>(
     (resolve, reject) => {
@@ -179,6 +198,7 @@ export async function executeSearch(
           ragCollection: input.ragCollection,
           disableTimeouts: input.disableTimeouts,
           maxDurationSeconds: input.maxDurationSeconds,
+          ...(wantDigest ? { onDigestSettled } : {}),
         },
         followUp: input.query,
         chatId: crypto.randomUUID(),
@@ -205,6 +225,43 @@ export async function executeSearch(
       input.ragActor,
     );
     savedDocumentId = saved.document.id;
+  }
+
+  if (input.format) {
+    const citations = (result.rawSources || [])
+      .filter((s) => s?.metadata?.url)
+      .map((s) => ({
+        title: String(s.metadata.title || s.metadata.url).slice(0, 160),
+        url: String(s.metadata.url),
+      }));
+    if (!wantDigest) {
+      return {
+        message: result.message,
+        citations,
+        ...(savedDocumentId ? { savedDocumentId } : {}),
+      };
+    }
+    let digest: string | null = null;
+    if (result.message.trim()) {
+      try {
+        digest = await digestSettled;
+      } catch {
+        digest = null;
+      }
+    }
+    if (digest) {
+      return {
+        message: digest,
+        citations,
+        ...(savedDocumentId ? { savedDocumentId } : {}),
+      };
+    }
+    return {
+      message: fallbackAgenticDigest(result.message),
+      citations,
+      digestFallback: true,
+      ...(savedDocumentId ? { savedDocumentId } : {}),
+    };
   }
 
   const formattedSources = formatSearchSources(result.rawSources, format);

@@ -4,6 +4,7 @@ import dbRepo from '@/lib/db/repository';
 import { getBlobStorage } from '@/lib/storage';
 import { classify } from '@/lib/agents/search/classifier';
 import Researcher from '@/lib/agents/search/researcher';
+import { triggerAgenticDigestAsync } from '@/lib/agents/search/digest';
 import { getWriterPrompt } from '@/lib/prompts/search/writer';
 import {
   getWriterRoleForMode,
@@ -430,6 +431,14 @@ async function runAsyncJobInBackground(
         })),
         uiBlocks: allUiBlocks,
         savedDocumentId,
+      });
+
+      triggerAgenticDigestAsync({
+        query: input.query,
+        humanAnswer: cleanedText,
+        sources: findings,
+        llm,
+        jobId,
       });
     } catch (err: any) {
       const errMsg = err instanceof Error ? err.message : String(err);

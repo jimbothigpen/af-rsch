@@ -53,6 +53,7 @@ export interface MessageRecord {
   query: string;
   createdAt: string;
   responseBlocks: Block[];
+  agenticDigest?: string | null;
   status: 'answering' | 'completed' | 'error';
 }
 
@@ -108,6 +109,7 @@ export interface ResearchJobRecord {
   configJson: Record<string, any>;
   planJson?: Record<string, any> | null;
   sourceRegistryJson: Record<string, any>[];
+  agenticDigest?: string | null;
   error?: string | null;
   createdAt: string;
   updatedAt: string;
@@ -331,6 +333,7 @@ export const dbRepo = {
         query: r.query,
         createdAt: r.createdAt,
         responseBlocks: r.responseBlocks || [],
+        agenticDigest: r.agenticDigest ?? null,
         status: r.status || 'answering',
       }));
     }
@@ -349,8 +352,145 @@ export const dbRepo = {
       query: r.query,
       createdAt: r.createdAt,
       responseBlocks: r.responseBlocks || [],
+      agenticDigest: r.agenticDigest ?? null,
       status: r.status || 'answering',
     }));
+  },
+
+  async findMessageById(
+    chatId: string,
+    messageId: string,
+  ): Promise<MessageRecord | null> {
+    if (getDbBackend() === 'postgres') {
+      const db = getPgReadDb();
+      const rows = await db
+        .select()
+        .from(messagesPg)
+        .where(
+          and(
+            eq(messagesPg.chatId, chatId),
+            eq(messagesPg.messageId, messageId),
+          ),
+        )
+        .limit(1);
+      const r = rows[0];
+      if (!r) return null;
+      return {
+        id: r.id,
+        messageId: r.messageId,
+        chatId: r.chatId,
+        backendId: r.backendId,
+        query: r.query,
+        createdAt: r.createdAt,
+        responseBlocks: r.responseBlocks || [],
+        agenticDigest: r.agenticDigest ?? null,
+        status: r.status || 'answering',
+      };
+    }
+
+    const db = getSqliteDb();
+    const rows = await db
+      .select()
+      .from(messages)
+      .where(
+        and(eq(messages.chatId, chatId), eq(messages.messageId, messageId)),
+      )
+      .limit(1);
+    const r = rows[0];
+    if (!r) return null;
+    return {
+      id: r.id,
+      messageId: r.messageId,
+      chatId: r.chatId,
+      backendId: r.backendId,
+      query: r.query,
+      createdAt: r.createdAt,
+      responseBlocks: r.responseBlocks || [],
+      agenticDigest: r.agenticDigest ?? null,
+      status: r.status || 'answering',
+    };
+  },
+
+  async updateMessageAgenticDigest(
+    chatId: string,
+    messageId: string,
+    digest: string,
+    expected?: { humanAnswer: string; backendId?: string },
+  ): Promise<void> {
+    const isPostgres = getDbBackend() === 'postgres';
+    const table = isPostgres ? messagesPg : messages;
+    let guard: ReturnType<typeof and> = undefined;
+    if (expected) {
+      const rows = isPostgres
+        ? await getPgDb().select().from(messagesPg).where(
+            and(eq(messagesPg.chatId, chatId), eq(messagesPg.messageId, messageId)),
+          ).limit(1)
+        : await getSqliteDb().select().from(messages).where(
+            and(eq(messages.chatId, chatId), eq(messages.messageId, messageId)),
+          ).limit(1);
+      const current = rows[0];
+      if (
+        !current || current.status !== 'completed' ||
+        (expected.backendId !== undefined && current.backendId !== expected.backendId) ||
+        (current.responseBlocks || []).filter((b) => b.type === 'text').map((b) => b.data).join('') !== expected.humanAnswer
+      ) return;
+      const snapshotBlocks = JSON.stringify(current.responseBlocks || []);
+      guard = and(
+        eq(table.status, 'completed'),
+        eq(table.backendId, current.backendId),
+        isPostgres
+          ? sql`${table.responseBlocks} = ${snapshotBlocks}::jsonb`
+          : sql`${table.responseBlocks} = ${snapshotBlocks}`,
+      );
+    }
+    if (isPostgres) {
+      const db = getPgDb();
+      await db
+        .update(messagesPg)
+        .set({ agenticDigest: digest })
+        .where(
+          and(
+            eq(messagesPg.chatId, chatId),
+            eq(messagesPg.messageId, messageId),
+            guard,
+          ),
+        );
+      return;
+    }
+
+    const db = getSqliteDb();
+    await db
+      .update(messages)
+      .set({ agenticDigest: digest })
+      .where(
+        and(
+          eq(messages.chatId, chatId),
+          eq(messages.messageId, messageId),
+          guard,
+        ),
+      )
+      .execute();
+  },
+
+  async updateResearchJobAgenticDigest(
+    jobId: string,
+    digest: string,
+  ): Promise<void> {
+    if (getDbBackend() === 'postgres') {
+      const db = getPgDb();
+      await db
+        .update(researchJobsPg)
+        .set({ agenticDigest: digest, updatedAt: new Date().toISOString() })
+        .where(eq(researchJobsPg.id, jobId));
+      return;
+    }
+
+    const db = getSqliteDb();
+    await db
+      .update(researchJobs)
+      .set({ agenticDigest: digest, updatedAt: new Date().toISOString() })
+      .where(eq(researchJobs.id, jobId))
+      .execute();
   },
 
   async upsertMessageAnswering(input: {
@@ -399,6 +539,7 @@ export const dbRepo = {
               status: 'answering',
               backendId: input.backendId,
               responseBlocks: [],
+              agenticDigest: null,
             })
             .where(
               and(
@@ -442,6 +583,7 @@ export const dbRepo = {
           status: 'answering',
           backendId: input.backendId,
           responseBlocks: [],
+          agenticDigest: null,
         })
         .where(
           and(
@@ -1056,6 +1198,7 @@ export const dbRepo = {
           configJson: job.configJson || {},
           planJson: job.planJson ?? null,
           sourceRegistryJson: job.sourceRegistryJson || [],
+          agenticDigest: job.agenticDigest ?? null,
           error: job.error ?? null,
           createdAt: job.createdAt,
           updatedAt: job.updatedAt,
@@ -1079,6 +1222,7 @@ export const dbRepo = {
         configJson: job.configJson || {},
         planJson: job.planJson ?? null,
         sourceRegistryJson: job.sourceRegistryJson || [],
+        agenticDigest: job.agenticDigest ?? null,
         error: job.error ?? null,
         createdAt: job.createdAt,
         updatedAt: job.updatedAt,
@@ -1145,6 +1289,7 @@ export const dbRepo = {
         configJson: r.configJson || {},
         planJson: r.planJson ?? null,
         sourceRegistryJson: r.sourceRegistryJson || [],
+        agenticDigest: r.agenticDigest ?? null,
         error: r.error,
         createdAt: r.createdAt,
         updatedAt: r.updatedAt,
@@ -1168,6 +1313,7 @@ export const dbRepo = {
       configJson: r.configJson || {},
       planJson: r.planJson ?? null,
       sourceRegistryJson: r.sourceRegistryJson || [],
+        agenticDigest: r.agenticDigest ?? null,
       error: r.error,
       createdAt: r.createdAt,
       updatedAt: r.updatedAt,
@@ -1194,6 +1340,7 @@ export const dbRepo = {
         configJson: r.configJson || {},
         planJson: r.planJson ?? null,
         sourceRegistryJson: r.sourceRegistryJson || [],
+        agenticDigest: r.agenticDigest ?? null,
         error: r.error,
         createdAt: r.createdAt,
         updatedAt: r.updatedAt,
@@ -1218,6 +1365,7 @@ export const dbRepo = {
       configJson: r.configJson || {},
       planJson: r.planJson ?? null,
       sourceRegistryJson: r.sourceRegistryJson || [],
+        agenticDigest: r.agenticDigest ?? null,
       error: r.error,
       createdAt: r.createdAt,
       updatedAt: r.updatedAt,

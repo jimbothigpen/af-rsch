@@ -13,6 +13,7 @@ import {
   resolveRoleLLMChain,
 } from '@/lib/models/roles';
 import FallbackLLM from '@/lib/models/fallbackLLM';
+import { triggerAgenticDigestAsync } from './digest';
 
 function describeUsedLlm(role: string, llm: any): string {
   if (llm instanceof FallbackLLM) {
@@ -431,11 +432,22 @@ class SearchAgent {
 
     session.emit('end', {});
 
+      const responseBlocks = session.getAllBlocks();
       await dbRepo.updateMessageResult({
         chatId: input.chatId,
         messageId: input.messageId,
         status: 'completed',
-        responseBlocks: session.getAllBlocks(),
+        responseBlocks,
+      });
+      triggerAgenticDigestAsync({
+        query: input.followUp,
+        humanAnswer: responseBlocks.filter((b) => b.type === 'text').map((b) => b.data).join(''),
+        sources: resolvedFindings,
+        llm: input.config.llm,
+        chatId: input.chatId,
+        messageId: input.messageId,
+        backendId: session.id,
+        jobId: deepResults?.jobId,
       });
     } catch (err: any) {
       const errMessage =

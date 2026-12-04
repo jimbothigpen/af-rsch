@@ -12,7 +12,10 @@ import {
   upsertNote,
 } from '@/lib/rag/service';
 import Scraper from '@/lib/scraper';
-import { executeSearch } from '@/lib/search/executeSearch';
+import {
+  executeSearch,
+  resolveDefaultModels,
+} from '@/lib/search/executeSearch';
 import { runWebLookup } from '@/lib/search/webLookup';
 import {
   dispatchJobControl,
@@ -21,6 +24,11 @@ import {
 } from '@/lib/agents/deep';
 import { getModelRolesConfig, ROLE_DEFINITIONS } from '@/lib/models/roles';
 import ModelRegistry from '@/lib/models/registry';
+import dbRepo from '@/lib/db/repository';
+import {
+  fallbackAgenticDigest,
+  generateAgenticDigest,
+} from '@/lib/agents/search/digest';
 
 export const MCP_TOOL_SCOPES: Record<string, ApiKeyScope[]> = {
   af_rsch_search: ['search'],
@@ -50,6 +58,50 @@ function errText(message: string) {
     isError: true,
     content: [{ type: 'text' as const, text: message }],
   };
+}
+
+function compactCitations(sources: { title?: string; url?: string }[]) {
+  return (sources || [])
+    .filter((s) => s?.url)
+    .map((s) => ({
+      title: String(s.title || '').slice(0, 160),
+      url: String(s.url),
+    }));
+}
+
+const deepDigestInFlight = new Map<string, Promise<string | null>>();
+
+async function ensureDeepJobDigest(
+  jobId: string,
+  query: string,
+  report: string,
+  sources: { title?: string; url?: string }[],
+): Promise<string | null> {
+  const existing = deepDigestInFlight.get(jobId);
+  if (existing) return existing;
+  const pending = (async () => {
+    try {
+      const job = await dbRepo.getResearchJob(jobId);
+      if (job?.agenticDigest) return job.agenticDigest;
+      const { llm } = await resolveDefaultModels();
+      const digest = await generateAgenticDigest({
+        query,
+        humanAnswer: report,
+        sources: (sources || []).map((s) => ({
+          content: '',
+          metadata: { title: s.title ?? '', url: s.url ?? '' },
+        })),
+        llm,
+      });
+      await dbRepo.updateResearchJobAgenticDigest(jobId, digest).catch(() => {});
+      return digest;
+    } catch {
+      console.warn('On-demand digest generation failed; using fallback');
+      return null;
+    }
+  })().finally(() => deepDigestInFlight.delete(jobId));
+  deepDigestInFlight.set(jobId, pending);
+  return pending;
 }
 
 export function createAfRschMcpServer(ctx: {
@@ -85,8 +137,11 @@ export function createAfRschMcpServer(ctx: {
         responseFormat: z
           .enum(['full', 'metadata-only', 'summary-only'])
           .optional()
-          .default('summary-only')
-          .describe('Output verbosity; default "summary-only"'),
+          .describe('Legacy verbosity (overrides nothing if format is set)'),
+        format: z
+          .enum(['brief', 'full'])
+          .optional()
+          .describe('Agentic Digest "brief" (default) or complete "full"'),
         collection: z
           .string()
           .optional()
@@ -117,11 +172,26 @@ export function createAfRschMcpServer(ctx: {
       if (scopeErr) return errText(scopeErr);
 
       try {
+        if (args.format === undefined && args.responseFormat !== undefined) {
+          const res = await executeSearch({
+            query: args.query,
+            sources: args.sources,
+            mode: args.mode,
+            responseFormat: args.responseFormat,
+            ragActor: ctx.actor,
+            ragCollection: args.collection,
+            saveToCollection: args.saveToCollection,
+            maxDurationSeconds: args.maxDurationSeconds,
+            disableTimeouts: args.disableTimeouts,
+          });
+          return okJson(res);
+        }
+
         const res = await executeSearch({
           query: args.query,
           sources: args.sources,
           mode: args.mode,
-          responseFormat: args.responseFormat,
+          format: args.format ?? 'brief',
           ragActor: ctx.actor,
           ragCollection: args.collection,
           saveToCollection: args.saveToCollection,
@@ -536,8 +606,11 @@ export function createAfRschMcpServer(ctx: {
         responseFormat: z
           .enum(['full', 'summary-only', 'metadata-only'])
           .optional()
-          .default('summary-only')
-          .describe('Output verbosity; default "summary-only"'),
+          .describe('Legacy verbosity (ignored when format is set)'),
+        format: z
+          .enum(['brief', 'full'])
+          .optional()
+          .describe('Agentic Digest "brief" (default) or complete "full"'),
       },
     },
     async (args) => {
@@ -556,26 +629,62 @@ export function createAfRschMcpServer(ctx: {
         });
       }
 
-      if (args.responseFormat === 'metadata-only') {
+      if (args.format === undefined && args.responseFormat !== undefined) {
+        if (args.responseFormat === 'metadata-only') {
+          return okJson({
+            jobId: snap.jobId,
+            status: snap.status,
+            ready: true,
+            sources: snap.sources,
+            uiBlockKinds: snap.uiBlocks.map((b) => b.kind),
+          });
+        }
         return okJson({
           jobId: snap.jobId,
           status: snap.status,
           ready: true,
+          report:
+            args.responseFormat === 'full'
+              ? snap.report
+              : (snap.report || '').slice(0, 12000),
           sources: snap.sources,
-          uiBlockKinds: snap.uiBlocks.map((b) => b.kind),
+          uiBlocks: snap.uiBlocks,
         });
       }
 
+      const format = args.format ?? 'brief';
+
+      if (format === 'full') {
+        return okJson({
+          jobId: snap.jobId,
+          status: snap.status,
+          ready: true,
+          report: snap.report,
+          citations: compactCitations(snap.sources),
+        });
+      }
+
+      const report = snap.report || '';
+      let digest: string | null = null;
+      try {
+        digest = report
+          ? await ensureDeepJobDigest(
+              snap.jobId,
+              snap.query,
+              report,
+              snap.sources,
+            )
+          : null;
+      } catch {
+        digest = null;
+      }
       return okJson({
         jobId: snap.jobId,
         status: snap.status,
         ready: true,
-        report:
-          args.responseFormat === 'full'
-            ? snap.report
-            : (snap.report || '').slice(0, 12000),
-        sources: snap.sources,
-        uiBlocks: snap.uiBlocks,
+        message: digest || fallbackAgenticDigest(report),
+        citations: compactCitations(snap.sources),
+        ...(digest ? {} : { digestFallback: true }),
       });
     },
   );

@@ -18,6 +18,7 @@ export const messages = sqliteTable('messages', {
   responseBlocks: text('responseBlocks', { mode: 'json' })
     .$type<Block[]>()
     .default(sql`'[]'`),
+  agenticDigest: text('agenticDigest'),
   status: text('status', { enum: ['answering', 'completed', 'error'] }).default(
     'answering',
   ),
@@ -233,6 +234,7 @@ export const researchJobs = sqliteTable('research_jobs', {
     .$type<Record<string, any>[]>()
     .notNull()
     .default(sql`'[]'`),
+  agenticDigest: text('agenticDigest'),
   error: text('error'),
   createdAt: text('createdAt').notNull(),
   updatedAt: text('updatedAt').notNull(),

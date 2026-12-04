@@ -410,7 +410,7 @@ export function resetCircuitBreakers(): void {
 }
 
 // Origins known NOT to support llama-server's GET /slots?model=<id> endpoint
-// (e.g. OmniRoute, FastFlowLM, cloud APIs) are cached for 10 minutes so we pay 0ms on them.
+// (e.g. OpenAI-compatible proxies, FastFlowLM, cloud APIs) are cached for 10 minutes so we pay 0ms on them.
 const NO_SLOTS_CACHE_MS = 10 * 60_000;
 const noSlotsOriginUntil = new Map<string, number>();
 
@@ -522,7 +522,7 @@ export async function prioritizeByLlamaSlotAvailability<T>(
     }
     const load = await probeLlamaSlotLoad(info.baseURL, info.modelKey, info.headers);
     if (!load) {
-      // Non-llama fallback (e.g. OmniRoute / FastFlowLM / cloud) or sleeping standby
+      // Non-llama fallback (e.g. OpenAI-compatible proxy / FastFlowLM / cloud) or sleeping standby
       tailNonLlama.push(cand);
       continue;
     }

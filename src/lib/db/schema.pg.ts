@@ -22,6 +22,7 @@ export const messagesPg = pgTable('messages', {
     .$type<Block[]>()
     .notNull()
     .default(sql`'[]'::jsonb`),
+  agenticDigest: text('agentic_digest'),
   status: text('status', { enum: ['answering', 'completed', 'error'] })
     .notNull()
     .default('answering'),
@@ -231,6 +232,7 @@ export const researchJobsPg = pgTable('research_jobs', {
     .$type<Record<string, any>[]>()
     .notNull()
     .default(sql`'[]'::jsonb`),
+  agenticDigest: text('agentic_digest'),
   error: text('error'),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),

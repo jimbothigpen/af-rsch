@@ -9,9 +9,16 @@ import {
   resolveDefaultModels,
   SearchResponseFormat,
 } from '@/lib/search/executeSearch';
+import { fallbackAgenticDigest } from '@/lib/agents/search/digest';
 
 interface ChatRequestBody {
-  optimizationMode?: 'auto' | 'fast' | 'speed' | 'balanced' | 'quality' | 'deep';
+  optimizationMode?:
+    | 'auto'
+    | 'fast'
+    | 'speed'
+    | 'balanced'
+    | 'quality'
+    | 'deep';
   sources?: SearchSources[];
   chatModel?: ModelWithProvider;
   embeddingModel?: ModelWithProvider;
@@ -20,6 +27,7 @@ interface ChatRequestBody {
   stream?: boolean;
   systemInstructions?: string;
   responseFormat?: SearchResponseFormat;
+  format?: 'brief' | 'full';
   collection?: string;
   disableTimeouts?: boolean;
   maxDurationSeconds?: number;
@@ -36,6 +44,24 @@ export const POST = async (req: Request) => {
       return Response.json({ error: 'query required' }, { status: 400 });
     }
 
+    if (
+      body.format !== undefined &&
+      body.format !== 'brief' &&
+      body.format !== 'full'
+    ) {
+      return Response.json(
+        { error: "format must be 'brief' or 'full'" },
+        { status: 400 },
+      );
+    }
+
+    if (body.stream && body.format === 'brief') {
+      return Response.json(
+        { error: "format 'brief' is not supported with stream: true" },
+        { status: 400 },
+      );
+    }
+
     const sources: SearchSources[] =
       Array.isArray(body.sources) && body.sources.length > 0
         ? body.sources
@@ -47,6 +73,8 @@ export const POST = async (req: Request) => {
       body.responseFormat === 'summary-only'
         ? body.responseFormat
         : 'full';
+    const wantBrief = body.format === 'brief';
+    const wantFull = body.format === 'full';
 
     const { llm, embedding } = await resolveDefaultModels(
       body.chatModel,
@@ -62,6 +90,20 @@ export const POST = async (req: Request) => {
     const session = SessionManager.createSession();
     const agent = new APISearchAgent();
 
+    let settleDigest: ((digest: string | null) => void) | undefined;
+    const digestSettled =
+      wantBrief && !streamEnabled
+        ? new Promise<string | null>((resolve) => {
+            settleDigest = resolve;
+          })
+        : null;
+    let digestSettledOnce = false;
+    const onDigestSettled = (digest: string | null) => {
+      if (digestSettledOnce) return;
+      digestSettledOnce = true;
+      settleDigest?.(digest);
+    };
+
     agent.searchAsync(session, {
       chatHistory: history,
       config: {
@@ -75,6 +117,7 @@ export const POST = async (req: Request) => {
         ragCollection: body.collection,
         disableTimeouts: Boolean(body.disableTimeouts),
         maxDurationSeconds: body.maxDurationSeconds,
+        ...(digestSettled ? { onDigestSettled } : {}),
       },
       followUp: body.query,
       chatId: crypto.randomUUID(),
@@ -85,8 +128,15 @@ export const POST = async (req: Request) => {
       return new Promise<Response>((resolve) => {
         let message = '';
         let rawSources: any[] = [];
+        let responded = false;
 
-        session.subscribe((event: string, data: Record<string, any>) => {
+        const respond = async (payloadStatus: number, body: any) => {
+          if (responded) return;
+          responded = true;
+          resolve(Response.json(body, { status: payloadStatus }));
+        };
+
+        session.subscribe(async (event: string, data: Record<string, any>) => {
           if (event === 'data') {
             if (data.type === 'response') {
               message += data.data;
@@ -96,26 +146,57 @@ export const POST = async (req: Request) => {
           }
 
           if (event === 'end') {
+            if (wantBrief) {
+              const citations = (rawSources || [])
+                .filter((s: any) => s?.metadata?.url)
+                .map((s: any) => ({
+                  title: String(s.metadata.title || s.metadata.url).slice(
+                    0,
+                    160,
+                  ),
+                  url: String(s.metadata.url),
+                }));
+              let digest: string | null = null;
+              if (message.trim() && digestSettled) {
+                try {
+                  digest = await digestSettled;
+                } catch {
+                  digest = null;
+                }
+              }
+              await respond(200, {
+                message: digest || fallbackAgenticDigest(message),
+                citations,
+                ...(digest ? {} : { digestFallback: true }),
+              });
+              return;
+            }
+            if (wantFull) {
+              const citations = (rawSources || [])
+                .filter((s: any) => s?.metadata?.url)
+                .map((s: any) => ({
+                  title: String(s.metadata.title || s.metadata.url).slice(
+                    0,
+                    160,
+                  ),
+                  url: String(s.metadata.url),
+                }));
+              await respond(200, { message, citations });
+              return;
+            }
             const formatted =
               responseFormat === 'full'
                 ? rawSources
                 : formatSearchSources(rawSources, responseFormat);
             if (responseFormat === 'metadata-only') {
-              resolve(Response.json({ sources: formatted }, { status: 200 }));
+              await respond(200, { sources: formatted });
             } else {
-              resolve(
-                Response.json({ message, sources: formatted }, { status: 200 }),
-              );
+              await respond(200, { message, sources: formatted });
             }
           }
 
           if (event === 'error') {
-            resolve(
-              Response.json(
-                { error: data?.data || 'search failed' },
-                { status: 500 },
-              ),
-            );
+            await respond(500, { error: data?.data || 'search failed' });
           }
         });
       });
@@ -147,7 +228,10 @@ export const POST = async (req: Request) => {
           if (event === 'data') {
             if (signal.aborted) return;
             try {
-              if (data.type === 'response' && responseFormat !== 'metadata-only') {
+              if (
+                data.type === 'response' &&
+                responseFormat !== 'metadata-only'
+              ) {
                 controller.enqueue(
                   encoder.encode(
                     JSON.stringify({

@@ -19,6 +19,7 @@ export interface Message extends BaseMessage {
   backendId: string;
   query: string;
   responseBlocks: Block[];
+  agenticDigest?: string | null;
   status: 'answering' | 'completed' | 'error';
 }
 

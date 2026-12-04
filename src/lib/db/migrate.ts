@@ -310,6 +310,7 @@ function runSqliteMigrations() {
       query TEXT NOT NULL,
       createdAt TEXT NOT NULL,
       responseBlocks TEXT DEFAULT '[]',
+      agenticDigest TEXT,
       status TEXT DEFAULT 'answering'
     );
     CREATE TABLE IF NOT EXISTS app_config (
@@ -441,6 +442,7 @@ function runSqliteMigrations() {
       configJson TEXT NOT NULL DEFAULT '{}',
       planJson TEXT,
       sourceRegistryJson TEXT NOT NULL DEFAULT '[]',
+      agenticDigest TEXT,
       error TEXT,
       createdAt TEXT NOT NULL,
       updatedAt TEXT NOT NULL,
@@ -472,6 +474,20 @@ function runSqliteMigrations() {
       createdAt TEXT NOT NULL
     );
   `);
+
+  const messageCols = db.prepare('PRAGMA table_info(messages)').all() as {
+    name: string;
+  }[];
+  if (!messageCols.some((c) => c.name === 'agenticDigest')) {
+    db.exec('ALTER TABLE messages ADD COLUMN agenticDigest TEXT;');
+  }
+
+  const researchJobCols = db.prepare('PRAGMA table_info(research_jobs)').all() as {
+    name: string;
+  }[];
+  if (!researchJobCols.some((c) => c.name === 'agenticDigest')) {
+    db.exec('ALTER TABLE research_jobs ADD COLUMN agenticDigest TEXT;');
+  }
 
   const chatCols = db.prepare('PRAGMA table_info(chats)').all() as {
     name: string;
@@ -566,6 +582,7 @@ async function runPostgresMigrations() {
         query TEXT NOT NULL,
         created_at TEXT NOT NULL,
         response_blocks JSONB NOT NULL DEFAULT '[]'::jsonb,
+        agentic_digest TEXT,
         status TEXT NOT NULL DEFAULT 'answering'
       );
 
@@ -713,6 +730,7 @@ async function runPostgresMigrations() {
         config_json JSONB NOT NULL DEFAULT '{}'::jsonb,
         plan_json JSONB,
         source_registry_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+        agentic_digest TEXT,
         error TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
@@ -787,6 +805,15 @@ async function runPostgresMigrations() {
         err instanceof Error ? err.message : err,
       );
     }
+
+    await client.query(`
+      ALTER TABLE messages
+      ADD COLUMN IF NOT EXISTS agentic_digest TEXT;
+    `);
+    await client.query(`
+      ALTER TABLE research_jobs
+      ADD COLUMN IF NOT EXISTS agentic_digest TEXT;
+    `);
 
     // 3-tier MCP server columns & per-chat MCP selection
     await client.query(`

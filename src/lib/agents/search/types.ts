@@ -28,6 +28,8 @@ export type SearchAgentConfig = {
   maxDurationSeconds?: number;
   piiScrub?: boolean;
   thinkingLevel?: 'auto' | 'off' | 'low' | 'medium' | 'high';
+  onDigest?: (digest: string) => void | Promise<void>;
+  onDigestSettled?: (digest: string | null) => void | Promise<void>;
 };
 
 export type SearchAgentInput = {

@@ -1,5 +1,6 @@
 import { ResearcherOutput, SearchAgentInput } from './types';
 import SessionManager from '@/lib/session';
+import { triggerAgenticDigestAsync } from './digest';
 import { classify } from './classifier';
 import Researcher from './researcher';
 import { getWriterPrompt } from '@/lib/prompts/search/writer';
@@ -96,6 +97,7 @@ function createThinkStripper() {
 
 class APISearchAgent {
   async searchAsync(session: SessionManager, input: SearchAgentInput) {
+    const { onDigest, onDigestSettled } = input.config;
     const requestedAuto = input.config.mode === 'auto';
     let effort = requestedAuto ? 'balanced' : normalizeEffortMode(input.config.mode);
     const requestedThinking = input.config.thinkingLevel || 'auto';
@@ -301,10 +303,12 @@ class APISearchAgent {
         });
 
         const stripper = createThinkStripper();
+        let humanAnswer = '';
         await trace.runStage('writer', { model: writerRole }, async () => {
           for await (const chunk of answerStream) {
             const clean = stripper.push(chunk.contentChunk);
             if (clean) {
+              humanAnswer += clean;
               session.emit('data', {
                 type: 'response',
                 data: clean,
@@ -313,6 +317,7 @@ class APISearchAgent {
           }
           const remaining = stripper.flush();
           if (remaining) {
+            humanAnswer += remaining;
             session.emit('data', {
               type: 'response',
               data: remaining,
@@ -325,6 +330,16 @@ class APISearchAgent {
         });
 
         session.emit('end', {});
+        if (onDigest || onDigestSettled) {
+          triggerAgenticDigestAsync({
+            query: input.followUp,
+            humanAnswer,
+            sources: resolvedFindings,
+            llm: input.config.llm,
+            onDigest,
+            onDigestSettled,
+          });
+        }
       } catch (err: any) {
         console.error('APISearchAgent error:', err);
         session.emit('error', {
