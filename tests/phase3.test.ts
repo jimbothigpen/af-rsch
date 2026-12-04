@@ -78,6 +78,7 @@ test('rerankItems fails open cleanly when reranker is disabled or unreachable', 
     { id: 1, text: 'alpha' },
     { id: 2, text: 'beta' },
     { id: 3, text: 'gamma' },
+    { id: 4, text: 'delta' },
   ];
   const res = await rerankItems('query', items, (i) => i.text, 2);
   assert.equal(res.reranked, false);

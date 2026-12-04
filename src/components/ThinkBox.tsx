@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ChevronDown, ChevronUp, BrainCircuit } from 'lucide-react';
 
 interface ThinkBoxProps {
@@ -9,15 +9,13 @@ interface ThinkBoxProps {
 }
 
 const ThinkBox = ({ content, thinkingEnded }: ThinkBoxProps) => {
-  const [isExpanded, setIsExpanded] = useState(true);
+  const [isExpanded, setIsExpanded] = useState(!thinkingEnded);
+  const [previousThinkingEnded, setPreviousThinkingEnded] = useState(thinkingEnded);
 
-  useEffect(() => {
-    if (thinkingEnded) {
-      setIsExpanded(false);
-    } else {
-      setIsExpanded(true);
-    }
-  }, [thinkingEnded]);
+  if (previousThinkingEnded !== thinkingEnded) {
+    setPreviousThinkingEnded(thinkingEnded);
+    setIsExpanded(!thinkingEnded);
+  }
 
   return (
     <div className="my-4 bg-light-secondary/50 dark:bg-dark-secondary/50 rounded-xl border border-light-200 dark:border-dark-200 overflow-hidden">

@@ -1,4 +1,5 @@
 import { WRITER_GENERATIVE_UI_GUIDANCE } from '@/lib/agents/deep/uiSchemas';
+import { withMeasurementUnits } from '@/lib/config/measurementUnits';
 
 export const getWriterPrompt = (
   context: string,
@@ -6,6 +7,7 @@ export const getWriterPrompt = (
   mode: 'fast' | 'speed' | 'balanced' | 'quality' | 'deep',
   searchSkipped = false,
 ) => {
+  systemInstructions = withMeasurementUnits(systemInstructions);
   if (searchSkipped) {
     return `
 You are af-rsch, a helpful, accurate AI assistant. Web search was intentionally skipped for this turn because the user's question can be answered directly from general knowledge, reasoning, or the conversation history.

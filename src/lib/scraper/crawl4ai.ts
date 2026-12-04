@@ -124,7 +124,7 @@ export class Crawl4AIScraper implements ScraperProvider {
         url,
         f: mode,
         q: null,
-        c: bypassCache ? '0' : '0',
+        c: bypassCache ? '1' : '0',
       }),
     });
 

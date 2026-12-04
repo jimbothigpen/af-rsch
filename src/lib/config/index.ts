@@ -70,6 +70,21 @@ class ConfigManager {
     ],
     personalization: [
       {
+        name: 'Measurement Units',
+        key: 'measurementUnits',
+        type: 'select',
+        required: false,
+        description:
+          'Choose consistent measurement units for answers and tool results.',
+        default: 'auto',
+        scope: 'client',
+        options: [
+          { name: 'Auto (match query)', value: 'auto' },
+          { name: 'Imperial (lb, mi, °F)', value: 'imperial' },
+          { name: 'Metric (kg, km, °C)', value: 'metric' },
+        ],
+      },
+      {
         name: 'System Instructions',
         key: 'systemInstructions',
         type: 'textarea',

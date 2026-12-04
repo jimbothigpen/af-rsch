@@ -1,12 +1,14 @@
 'use client';
 import { useTheme } from 'next-themes';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import Select from '../ui/Select';
+
+const subscribe = () => () => {};
 
 type Theme = 'dark' | 'light' | 'system';
 
 const ThemeSwitcher = ({ className }: { className?: string }) => {
-  const [mounted, setMounted] = useState(false);
+  const mounted = useSyncExternalStore(subscribe, () => true, () => false);
 
   const { theme, setTheme } = useTheme();
 
@@ -15,10 +17,6 @@ const ThemeSwitcher = ({ className }: { className?: string }) => {
   const handleThemeSwitch = (theme: Theme) => {
     setTheme(theme);
   };
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
 
   useEffect(() => {
     if (isTheme('system')) {

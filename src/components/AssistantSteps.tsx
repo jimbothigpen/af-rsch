@@ -9,7 +9,7 @@ import {
   BookSearch,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ResearchBlock, ResearchBlockSubStep } from '@/lib/types';
 import { useChat } from '@/lib/hooks/useChat';
 
@@ -61,18 +61,23 @@ const AssistantSteps = ({
   status: 'answering' | 'completed' | 'error';
   isLast: boolean;
 }) => {
-  const [isExpanded, setIsExpanded] = useState(
-    isLast && status === 'answering' ? true : false,
-  );
   const { researchEnded, loading } = useChat();
+  const [isExpanded, setIsExpanded] = useState(
+    isLast && status === 'answering' && !researchEnded,
+  );
+  const [previousProgress, setPreviousProgress] = useState({ researchEnded, status });
 
-  useEffect(() => {
+  if (
+    previousProgress.researchEnded !== researchEnded ||
+    previousProgress.status !== status
+  ) {
+    setPreviousProgress({ researchEnded, status });
     if (researchEnded && isLast) {
       setIsExpanded(false);
     } else if (status === 'answering' && isLast) {
       setIsExpanded(true);
     }
-  }, [researchEnded, status]);
+  }
 
   if (!block || block.data.subSteps.length === 0) return null;
 

@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { JSDOM } from 'jsdom';
 import { Readability } from '@mozilla/readability';
 import { Mutex } from 'async-mutex';
@@ -6,6 +7,22 @@ import {
   formatScrapedContent,
 } from './fetchScraper';
 import { ScrapeOptions, ScraperProvider, ScrapeResult } from './types';
+
+const CHROMIUM_CHANNEL = 'chromium-headless-shell';
+let chromiumAvailable: boolean | undefined;
+
+export function isPlaywrightAvailable(): boolean {
+  if (chromiumAvailable === undefined) {
+    try {
+      const { registry } = require('playwright-core/lib/server/registry/index');
+      const executable = registry.findExecutable(CHROMIUM_CHANNEL)?.executablePath();
+      chromiumAvailable = Boolean(executable && fs.existsSync(executable));
+    } catch {
+      chromiumAvailable = false;
+    }
+  }
+  return chromiumAvailable;
+}
 
 export class PlaywrightScraper implements ScraperProvider {
   readonly name = 'playwright' as const;
@@ -23,7 +40,7 @@ export class PlaywrightScraper implements ScraperProvider {
         const playwright = await import('playwright');
         this.browser = await playwright.chromium.launch({
           headless: true,
-          channel: 'chromium-headless-shell',
+          channel: CHROMIUM_CHANNEL,
           args: [
             '--no-sandbox',
             '--disable-setuid-sandbox',

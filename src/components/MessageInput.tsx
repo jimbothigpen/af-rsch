@@ -17,13 +17,11 @@ const MessageInput = () => {
   const [textareaRows, setTextareaRows] = useState(1);
   const [mode, setMode] = useState<'multi' | 'single'>('single');
 
-  useEffect(() => {
-    if (textareaRows >= 2 && message && mode === 'single') {
-      setMode('multi');
-    } else if (!message && mode === 'multi') {
-      setMode('single');
-    }
-  }, [textareaRows, mode, message]);
+  if (textareaRows >= 2 && message && mode === 'single') {
+    setMode('multi');
+  } else if (!message && mode === 'multi') {
+    setMode('single');
+  }
 
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
 

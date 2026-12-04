@@ -5,7 +5,10 @@ import { getActivePipelineTrace } from './telemetry/traceCollector';
 import { getScrapingConfig } from './scraper/config';
 import { Crawl4AIScraper } from './scraper/crawl4ai';
 import { FetchScraper } from './scraper/fetchScraper';
-import { PlaywrightScraper } from './scraper/playwrightScraper';
+import {
+  isPlaywrightAvailable,
+  PlaywrightScraper,
+} from './scraper/playwrightScraper';
 import {
   ScrapeOptions,
   ScraperBackend,
@@ -45,7 +48,9 @@ function getProviderOrder(
   }
 
   if (primary === 'crawl4ai') {
-    return [crawl4aiProvider, playwrightProvider, fetchProvider];
+    return isPlaywrightAvailable()
+      ? [crawl4aiProvider, playwrightProvider, fetchProvider]
+      : [crawl4aiProvider, fetchProvider];
   }
   if (primary === 'playwright') {
     return [playwrightProvider, fetchProvider];

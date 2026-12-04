@@ -15,7 +15,12 @@ import { useParams, usePathname, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
 import { getSuggestions } from '../actions';
 import { MinimalProvider } from '../models/types';
-import { getAutoMediaSearch } from '../config/clientRegistry';
+import {
+  getAutoMediaSearch,
+  getMeasurementUnits,
+  getSystemInstructions,
+} from '../config/clientRegistry';
+import { withMeasurementUnits } from '../config/measurementUnits';
 import { applyPatch } from 'rfc6902';
 import { Widget } from '@/components/ChatWindow';
 
@@ -979,7 +984,10 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
           key: embeddingModelProvider.key,
           providerId: embeddingModelProvider.providerId,
         },
-        systemInstructions: localStorage.getItem('systemInstructions'),
+        systemInstructions: withMeasurementUnits(
+          getSystemInstructions(),
+          getMeasurementUnits(),
+        ),
         piiScrub,
         thinkingLevel,
       }),
