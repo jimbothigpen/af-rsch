@@ -9,6 +9,7 @@ import { dbRepo } from '@/lib/db';
 import { checkRedisHealth } from '@/lib/cache';
 import { getBlobStorage } from '@/lib/storage';
 import { requireAdmin } from '@/lib/auth/session';
+import { logAuditEvent } from '@/lib/audit/logger';
 
 export const dynamic = 'force-dynamic';
 
@@ -62,6 +63,15 @@ export const POST = async (req: NextRequest) => {
     const body = (await req.json()) as Partial<BootstrapConfig>;
     saveBootstrapConfig(body);
 
+    logAuditEvent({
+      actor: auth.user,
+      authMethod: auth.oidcEnabled ? 'oidc_session' : 'local',
+      resource: '/api/admin/infra',
+      action: 'update',
+      summary: 'Updated infrastructure bootstrap configuration',
+      outcome: 'success',
+    });
+
     return NextResponse.json(
       {
         config: getRedactedBootstrapConfig(),
@@ -72,6 +82,14 @@ export const POST = async (req: NextRequest) => {
       { status: 200 },
     );
   } catch (err) {
+    logAuditEvent({
+      actor: auth.user,
+      authMethod: auth.oidcEnabled ? 'oidc_session' : 'local',
+      resource: '/api/admin/infra',
+      action: 'update',
+      summary: 'Failed to update infrastructure bootstrap configuration',
+      outcome: 'failure',
+    });
     console.error('Error saving infrastructure config:', err);
     return NextResponse.json(
       {

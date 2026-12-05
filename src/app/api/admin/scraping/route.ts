@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/auth/session';
+import { logAuditEvent } from '@/lib/audit/logger';
 import {
   getRedactedScrapingConfig,
   saveScrapingConfig,
@@ -22,11 +23,27 @@ export async function POST(req: Request) {
   try {
     const body = await req.json();
     const saved = saveScrapingConfig(body || {});
+    logAuditEvent({
+      actor: auth.user,
+      authMethod: auth.oidcEnabled ? 'oidc_session' : 'local',
+      resource: '/api/admin/scraping',
+      action: 'update',
+      summary: 'Updated scraping configuration',
+      outcome: 'success',
+    });
     return NextResponse.json({
       ok: true,
       scraping: redactConfigObject(saved),
     });
   } catch (err: any) {
+    logAuditEvent({
+      actor: auth.user,
+      authMethod: auth.oidcEnabled ? 'oidc_session' : 'local',
+      resource: '/api/admin/scraping',
+      action: 'update',
+      summary: 'Failed to update scraping configuration',
+      outcome: 'failure',
+    });
     return NextResponse.json(
       { error: err?.message || 'Failed to save scraping config' },
       { status: 400 },

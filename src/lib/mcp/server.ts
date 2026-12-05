@@ -25,6 +25,7 @@ import {
 import { getModelRolesConfig, ROLE_DEFINITIONS } from '@/lib/models/roles';
 import ModelRegistry from '@/lib/models/registry';
 import dbRepo from '@/lib/db/repository';
+import { logAuditEvent } from '@/lib/audit/logger';
 import {
   fallbackAgenticDigest,
   generateAgenticDigest,
@@ -93,7 +94,9 @@ async function ensureDeepJobDigest(
         })),
         llm,
       });
-      await dbRepo.updateResearchJobAgenticDigest(jobId, digest).catch(() => {});
+      await dbRepo
+        .updateResearchJobAgenticDigest(jobId, digest)
+        .catch(() => {});
       return digest;
     } catch {
       console.warn('On-demand digest generation failed; using fallback');
@@ -118,10 +121,31 @@ export function createAfRschMcpServer(ctx: {
     return check.ok ? null : `forbidden: missing scope "${check.missing}"`;
   };
 
+  const auditAuth = ctx.apiKey
+    ? 'api_key'
+    : ctx.actor.oidcEnabled
+      ? 'oidc_session'
+      : 'local';
+  const audit = (
+    action: string,
+    resource: string,
+    summary: string,
+    outcome: 'success' | 'failure',
+  ) =>
+    logAuditEvent({
+      actor: ctx.actor.userId,
+      authMethod: auditAuth,
+      resource,
+      action,
+      summary,
+      outcome,
+    });
+
   server.registerTool(
     'af_rsch_search',
     {
       description: 'AI web/KB search returning answer and sources.',
+      annotations: { readOnlyHint: true },
       inputSchema: {
         query: z.string().min(1).describe('Search query'),
         sources: z
@@ -133,7 +157,9 @@ export function createAfRschMcpServer(ctx: {
           .enum(['fast', 'speed', 'balanced', 'quality', 'deep'])
           .optional()
           .default('balanced')
-          .describe('Effort tier (fast|balanced|quality|deep; "speed" aliases "fast"); default "balanced"'),
+          .describe(
+            'Effort tier (fast|balanced|quality|deep; "speed" aliases "fast"); default "balanced"',
+          ),
         responseFormat: z
           .enum(['full', 'metadata-only', 'summary-only'])
           .optional()
@@ -209,6 +235,7 @@ export function createAfRschMcpServer(ctx: {
     'af_rsch_scrape',
     {
       description: 'Extract clean Markdown/PDF text from 1-3 URLs.',
+      annotations: { readOnlyHint: false },
       inputSchema: {
         urls: z
           .array(z.string().url())
@@ -258,6 +285,7 @@ export function createAfRschMcpServer(ctx: {
     'af_rsch_rag_search',
     {
       description: 'Hybrid vector+lexical+reranked search over Research KB.',
+      annotations: { readOnlyHint: true },
       inputSchema: {
         query: z.string().min(1).describe('Search query'),
         collection: z.string().optional().describe('Collection slug or ID'),
@@ -297,6 +325,7 @@ export function createAfRschMcpServer(ctx: {
     'af_rsch_rag_store',
     {
       description: 'Upsert Markdown document into Research KB.',
+      annotations: { readOnlyHint: false },
       inputSchema: {
         title: z.string().min(1).describe('Document title'),
         markdown: z.string().min(1).describe('Markdown content'),
@@ -325,6 +354,12 @@ export function createAfRschMcpServer(ctx: {
           },
           ctx.actor,
         );
+        audit(
+          'create',
+          '/api/rag/documents',
+          `Stored "${args.title}"`,
+          'success',
+        );
         return okJson({
           id: res.document.id,
           collectionId: res.document.collectionId,
@@ -334,6 +369,12 @@ export function createAfRschMcpServer(ctx: {
           updatedAt: res.document.updatedAt,
         });
       } catch (err: any) {
+        audit(
+          'create',
+          '/api/rag/documents',
+          `Failed to store "${args.title}"`,
+          'failure',
+        );
         return errText(err?.message || 'store failed');
       }
     },
@@ -344,6 +385,7 @@ export function createAfRschMcpServer(ctx: {
     {
       description:
         'Crawl and index URL into Research KB with optional auto-refresh.',
+      annotations: { readOnlyHint: false },
       inputSchema: {
         url: z.string().url().describe('http(s) URL to crawl'),
         collection: z
@@ -376,6 +418,12 @@ export function createAfRschMcpServer(ctx: {
           },
           ctx.actor,
         );
+        audit(
+          'create',
+          '/api/rag/documents',
+          `Ingested "${args.url}"`,
+          'success',
+        );
         return okJson({
           id: res.document.id,
           collectionId: res.document.collectionId,
@@ -387,6 +435,12 @@ export function createAfRschMcpServer(ctx: {
           nextCrawlAt: res.document.nextCrawlAt,
         });
       } catch (err: any) {
+        audit(
+          'create',
+          '/api/rag/documents',
+          `Failed to ingest "${args.url}"`,
+          'failure',
+        );
         return errText(err?.message || 'ingest failed');
       }
     },
@@ -396,6 +450,7 @@ export function createAfRschMcpServer(ctx: {
     'af_rsch_rag_list_collections',
     {
       description: 'List accessible Research KB collections.',
+      annotations: { readOnlyHint: true },
       inputSchema: {},
     },
     async () => {
@@ -419,6 +474,7 @@ export function createAfRschMcpServer(ctx: {
     'af_rsch_rag_get_document',
     {
       description: 'Fetch full Research KB document by ID.',
+      annotations: { readOnlyHint: true },
       inputSchema: {
         id: z.string().min(1).describe('Document ID'),
       },
@@ -447,6 +503,7 @@ export function createAfRschMcpServer(ctx: {
     'af_rsch_rag_delete_document',
     {
       description: 'Delete Research KB document by ID.',
+      annotations: { readOnlyHint: false, destructiveHint: true },
       inputSchema: {
         id: z.string().min(1).describe('Document ID'),
       },
@@ -457,8 +514,20 @@ export function createAfRschMcpServer(ctx: {
 
       try {
         await deleteAccessibleDocument(args.id, ctx.actor);
+        audit(
+          'delete',
+          '/api/rag/documents/[id]',
+          `Deleted "${args.id}"`,
+          'success',
+        );
         return okJson({ ok: true, id: args.id });
       } catch (err: any) {
+        audit(
+          'delete',
+          '/api/rag/documents/[id]',
+          `Failed to delete "${args.id}"`,
+          'failure',
+        );
         return errText(err?.message || 'delete failed');
       }
     },
@@ -468,6 +537,7 @@ export function createAfRschMcpServer(ctx: {
     'af_rsch_list_models',
     {
       description: 'List active model roles and configured providers.',
+      annotations: { readOnlyHint: true },
       inputSchema: {},
     },
     async () => {
@@ -481,7 +551,12 @@ export function createAfRschMcpServer(ctx: {
         targets: (rolesCfg[def.key]?.targets || []).map((t) => t.modelKey),
       }));
 
-      let providers: { id: string; name: string; chatCount: number; embeddingCount: number }[] = [];
+      let providers: {
+        id: string;
+        name: string;
+        chatCount: number;
+        embeddingCount: number;
+      }[] = [];
       try {
         const registry = new ModelRegistry();
         const active = await registry.getActiveProviders();
@@ -504,6 +579,7 @@ export function createAfRschMcpServer(ctx: {
     {
       description:
         'Start async deep research job; returns jobId immediately without blocking.',
+      annotations: { readOnlyHint: false },
       inputSchema: {
         query: z.string().min(1).describe('Research question or topic'),
         mode: z
@@ -512,7 +588,9 @@ export function createAfRschMcpServer(ctx: {
           .default('deep')
           .describe('Effort tier; default "deep"'),
         sources: z
-          .array(z.enum(['web', 'academic', 'discussions', 'research_kb', 'mcp']))
+          .array(
+            z.enum(['web', 'academic', 'discussions', 'research_kb', 'mcp']),
+          )
           .optional()
           .describe('Source channels; default ["web","academic"] for deep'),
         maxDurationSeconds: z
@@ -550,6 +628,12 @@ export function createAfRschMcpServer(ctx: {
         ragActor: ctx.actor,
         userId: ctx.actor.userId ?? null,
       });
+      audit(
+        'create',
+        '/api/deep/research',
+        `Started deep research job "${started.jobId}"`,
+        'success',
+      );
       return okJson(started);
     },
   );
@@ -559,8 +643,12 @@ export function createAfRschMcpServer(ctx: {
     {
       description:
         'Poll durable status, plan progress, and subagent states for an async research job.',
+      annotations: { readOnlyHint: true },
       inputSchema: {
-        jobId: z.string().min(1).describe('Job ID returned by af_rsch_deep_start'),
+        jobId: z
+          .string()
+          .min(1)
+          .describe('Job ID returned by af_rsch_deep_start'),
       },
     },
     async (args) => {
@@ -601,8 +689,12 @@ export function createAfRschMcpServer(ctx: {
     {
       description:
         'Fetch final report, citations, and UI artifacts for an async research job.',
+      annotations: { readOnlyHint: true },
       inputSchema: {
-        jobId: z.string().min(1).describe('Job ID returned by af_rsch_deep_start'),
+        jobId: z
+          .string()
+          .min(1)
+          .describe('Job ID returned by af_rsch_deep_start'),
         responseFormat: z
           .enum(['full', 'summary-only', 'metadata-only'])
           .optional()
@@ -692,7 +784,9 @@ export function createAfRschMcpServer(ctx: {
   server.registerTool(
     'af_rsch_deep_cancel',
     {
-      description: 'Cancel an active async research job and abort its running subagents.',
+      description:
+        'Cancel an active async research job and abort its running subagents.',
+      annotations: { readOnlyHint: false },
       inputSchema: {
         jobId: z.string().min(1).describe('Job ID to cancel'),
         reason: z.string().optional().describe('Optional cancellation reason'),
@@ -709,6 +803,12 @@ export function createAfRschMcpServer(ctx: {
         action: 'cancel',
         reason: args.reason || 'Cancelled via MCP af_rsch_deep_cancel',
       });
+      audit(
+        'cancel',
+        '/api/deep/research',
+        `Cancelled deep research job "${args.jobId}"`,
+        res.ok ? 'success' : 'failure',
+      );
       return okJson({ jobId: args.jobId, cancelled: res.ok });
     },
   );
@@ -718,6 +818,7 @@ export function createAfRschMcpServer(ctx: {
     {
       description:
         'Direct Google-style web search without synthesis, with brief result summary.',
+      annotations: { readOnlyHint: true },
       inputSchema: {
         query: z.string().min(1).describe('Search query'),
         limit: z
@@ -739,7 +840,9 @@ export function createAfRschMcpServer(ctx: {
         categories: z
           .array(z.string().min(1))
           .optional()
-          .describe('Optional SearXNG categories (e.g. ["general"], ["it"], ["science"])'),
+          .describe(
+            'Optional SearXNG categories (e.g. ["general"], ["it"], ["science"])',
+          ),
         timeRange: z
           .enum(['day', 'week', 'month', 'year'])
           .optional()
@@ -748,12 +851,16 @@ export function createAfRschMcpServer(ctx: {
           .boolean()
           .optional()
           .default(true)
-          .describe('Rerank results via cross-encoder (fail-open); default true'),
+          .describe(
+            'Rerank results via cross-encoder (fail-open); default true',
+          ),
         summarize: z
           .boolean()
           .optional()
           .default(true)
-          .describe('Include brief overview & per-result summaries; default true'),
+          .describe(
+            'Include brief overview & per-result summaries; default true',
+          ),
       },
     },
     async (args) => {

@@ -25,7 +25,9 @@ export const POST = async (req: NextRequest) => {
     const role = body.role;
     const slot = getModelRolesConfig()[role];
     const targets =
-      body.targets && body.targets.length > 0 ? body.targets : slot?.targets || [];
+      body.targets && body.targets.length > 0
+        ? body.targets
+        : slot?.targets || [];
 
     if (targets.length === 0) {
       return NextResponse.json(
@@ -35,11 +37,17 @@ export const POST = async (req: NextRequest) => {
     }
 
     if (role === 'reranker') {
-      const res = await rerankDocuments('test query', ['relevant doc', 'other'], 1);
+      const res = await rerankDocuments(
+        'test query',
+        ['relevant doc', 'other doc', 'third candidate', 'fourth candidate'],
+        1,
+      );
       return NextResponse.json({
         ok: Boolean(res && res.length > 0),
         latencyMs: Date.now() - start,
-        ...(res ? {} : { error: 'Reranker returned no results (failed open).' }),
+        ...(res
+          ? {}
+          : { error: 'Reranker returned no results (failed open).' }),
       });
     }
 
@@ -49,7 +57,9 @@ export const POST = async (req: NextRequest) => {
         ok: !res.degraded,
         latencyMs: Date.now() - start,
         redacted: res.redacted,
-        ...(res.degraded ? { error: 'PII guard unavailable (failed open).' } : {}),
+        ...(res.degraded
+          ? { error: 'PII guard unavailable (failed open).' }
+          : {}),
       });
     }
 
@@ -124,7 +134,8 @@ export const POST = async (req: NextRequest) => {
             questions: {
               skipSearch: {
                 type: 'noul',
-                instructions: 'Can this query be answered reliably without web search?',
+                instructions:
+                  'Can this query be answered reliably without web search?',
               },
             },
           }),

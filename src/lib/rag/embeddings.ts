@@ -11,7 +11,7 @@ import {
   resolveGatewayEndpoint,
 } from '../models/roles';
 
-const EMBED_BATCH_SIZE = 32;
+const EMBED_BATCH_SIZE = 16;
 
 async function embedViaRoleGateway(
   texts: string[],
@@ -25,13 +25,13 @@ async function embedViaRoleGateway(
   );
   const candidates = await prioritizeByLlamaSlotAvailability(
     healthy.length > 0 ? healthy : roleCfg.targets,
-    (t) => resolveGatewayEndpoint(t, t.timeoutMs || 20000),
+    (t) => resolveGatewayEndpoint(t, t.timeoutMs || 90000),
   );
 
   for (const target of candidates) {
     const key = circuitKey('embedding', target);
 
-    const endpoint = resolveGatewayEndpoint(target, target.timeoutMs || 20000);
+    const endpoint = resolveGatewayEndpoint(target, target.timeoutMs || 90000);
     if (!endpoint) continue;
 
     try {

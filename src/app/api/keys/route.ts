@@ -1,11 +1,8 @@
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth/session';
+import { logAuditEvent } from '@/lib/audit/logger';
 import { actorFromAuth } from '@/lib/rag/service';
-import {
-  API_KEY_SCOPES,
-  createApiKey,
-  listApiKeys,
-} from '@/lib/auth/apiKeys';
+import { API_KEY_SCOPES, createApiKey, listApiKeys } from '@/lib/auth/apiKeys';
 
 export async function GET(req: Request) {
   const auth = await requireAuth(req);
@@ -39,9 +36,25 @@ export async function POST(req: Request) {
       },
       actorFromAuth(auth),
     );
+    logAuditEvent({
+      actor: auth.user,
+      authMethod: auth.oidcEnabled ? 'oidc_session' : 'local',
+      resource: '/api/keys',
+      action: 'create',
+      summary: `Created API key "${body?.name || 'unnamed'}"`,
+      outcome: 'success',
+    });
     return NextResponse.json(result, { status: 201 });
   } catch (err: any) {
     const msg = err?.message || 'Failed to create API key';
+    logAuditEvent({
+      actor: auth.user,
+      authMethod: auth.oidcEnabled ? 'oidc_session' : 'local',
+      resource: '/api/keys',
+      action: 'create',
+      summary: 'Failed to create API key',
+      outcome: 'failure',
+    });
     const status = msg.startsWith('Forbidden') ? 403 : 400;
     return NextResponse.json({ error: msg }, { status });
   }

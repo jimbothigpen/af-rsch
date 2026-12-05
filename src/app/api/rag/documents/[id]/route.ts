@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
+import { logAuditEvent } from '@/lib/audit/logger';
 import {
   deleteAccessibleDocument,
   getAccessibleDocument,
@@ -27,12 +28,27 @@ export async function DELETE(
   const auth = await requireApiKeyOrSession(req, ['rag:write']);
   if (!auth.ok) return auth.response;
 
+  const { id } = await params;
+  const audit = (outcome: 'success' | 'failure') =>
+    logAuditEvent({
+      actor: auth.actor.userId,
+      authMethod: auth.apiKey
+        ? 'api_key'
+        : auth.actor.oidcEnabled
+          ? 'oidc_session'
+          : 'local',
+      resource: '/api/rag/documents/[id]',
+      action: 'delete',
+      summary: `${outcome === 'success' ? 'Deleted' : 'Failed to delete'} document "${id}"`,
+      outcome,
+    });
   try {
-    const { id } = await params;
     await deleteAccessibleDocument(id, auth.actor);
+    audit('success');
     return NextResponse.json({ ok: true });
   } catch (err: any) {
     const msg = err?.message || 'Failed to delete document';
+    audit('failure');
     const status = msg.startsWith('Forbidden')
       ? 403
       : msg.includes('not found')

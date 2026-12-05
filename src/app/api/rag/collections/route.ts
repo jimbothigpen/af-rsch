@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
+import { logAuditEvent } from '@/lib/audit/logger';
 import {
   createCollection,
   ensureDefaultCollection,
@@ -39,8 +40,32 @@ export async function POST(req: Request) {
       },
       auth.actor,
     );
+    logAuditEvent({
+      actor: auth.actor.userId,
+      authMethod: auth.apiKey
+        ? 'api_key'
+        : auth.actor.oidcEnabled
+          ? 'oidc_session'
+          : 'local',
+      resource: '/api/rag/collections',
+      action: 'create',
+      summary: `Created collection "${collection.name}"`,
+      outcome: 'success',
+    });
     return NextResponse.json({ collection }, { status: 201 });
   } catch (err: any) {
+    logAuditEvent({
+      actor: auth.actor.userId,
+      authMethod: auth.apiKey
+        ? 'api_key'
+        : auth.actor.oidcEnabled
+          ? 'oidc_session'
+          : 'local',
+      resource: '/api/rag/collections',
+      action: 'create',
+      summary: 'Failed to create collection',
+      outcome: 'failure',
+    });
     return NextResponse.json(
       { error: err?.message || 'Failed to create collection' },
       { status: 400 },

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
+import { logAuditEvent } from '@/lib/audit/logger';
 import { dbRepo } from '@/lib/db';
 import {
   deleteMcpClientServer,
@@ -21,8 +22,8 @@ export async function PATCH(
   const auth = await requireApiKeyOrSession(req);
   if (!auth.ok) return auth.response;
 
+  const { id } = await params;
   try {
-    const { id } = await params;
     const existing = await getMcpClientServerById(id);
     if (!existing) {
       return NextResponse.json(
@@ -36,7 +37,9 @@ export async function PATCH(
     const isOwner =
       existing.scope === 'user' &&
       ((!auth.actor.oidcEnabled && !existing.ownerUserId) ||
-        Boolean(auth.actor.userId && existing.ownerUserId === auth.actor.userId));
+        Boolean(
+          auth.actor.userId && existing.ownerUserId === auth.actor.userId,
+        ));
     const canEdit = admin || isOwner;
 
     // Personal default preference toggle on an accessible global_optional server
@@ -50,7 +53,12 @@ export async function PATCH(
         const prevMap =
           user?.preferences?.mcpDefaultServerIds &&
           typeof user.preferences.mcpDefaultServerIds === 'object'
-            ? { ...(user.preferences.mcpDefaultServerIds as Record<string, boolean>) }
+            ? {
+                ...(user.preferences.mcpDefaultServerIds as Record<
+                  string,
+                  boolean
+                >),
+              }
             : {};
         prevMap[id] = Boolean(body.userDefaultEnabled);
         await dbRepo.updateUserSettings(auth.actor.userId, {
@@ -101,8 +109,32 @@ export async function PATCH(
     }
 
     const updated = await updateMcpClientServer(id, patch);
+    logAuditEvent({
+      actor: auth.actor.userId,
+      authMethod: auth.apiKey
+        ? 'api_key'
+        : auth.actor.oidcEnabled
+          ? 'oidc_session'
+          : 'local',
+      resource: '/api/mcp-servers/[id]',
+      action: 'update',
+      summary: `Updated MCP server "${id}"`,
+      outcome: 'success',
+    });
     return NextResponse.json({ server: redactMcpServer(updated) });
   } catch (err: any) {
+    logAuditEvent({
+      actor: auth.actor.userId,
+      authMethod: auth.apiKey
+        ? 'api_key'
+        : auth.actor.oidcEnabled
+          ? 'oidc_session'
+          : 'local',
+      resource: '/api/mcp-servers/[id]',
+      action: 'update',
+      summary: `Failed to update MCP server "${id}"`,
+      outcome: 'failure',
+    });
     return NextResponse.json(
       { error: err?.message || 'Failed to update MCP server' },
       { status: 400 },
@@ -137,5 +169,17 @@ export async function DELETE(
   }
 
   await deleteMcpClientServer(id);
+  logAuditEvent({
+    actor: auth.actor.userId,
+    authMethod: auth.apiKey
+      ? 'api_key'
+      : auth.actor.oidcEnabled
+        ? 'oidc_session'
+        : 'local',
+    resource: '/api/mcp-servers/[id]',
+    action: 'delete',
+    summary: `Deleted MCP server "${id}"`,
+    outcome: 'success',
+  });
   return NextResponse.json({ ok: true });
 }

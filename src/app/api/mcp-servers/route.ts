@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
+import { logAuditEvent } from '@/lib/audit/logger';
 import { dbRepo } from '@/lib/db';
 import {
   createMcpClientServer,
@@ -126,8 +127,21 @@ export async function POST(req: Request) {
       allowedGroups: admin && scope !== 'user' ? body.allowedGroups : [],
       timeoutMs: body.timeoutMs,
       scope,
-      ownerUserId: scope === 'user' ? auth.actor.userId ?? null : null,
+      ownerUserId: scope === 'user' ? (auth.actor.userId ?? null) : null,
       defaultEnabled: body.defaultEnabled,
+    });
+
+    logAuditEvent({
+      actor: auth.actor.userId,
+      authMethod: auth.apiKey
+        ? 'api_key'
+        : auth.actor.oidcEnabled
+          ? 'oidc_session'
+          : 'local',
+      resource: '/api/mcp-servers',
+      action: 'create',
+      summary: `Created MCP server "${created.name}" (scope: ${scope})`,
+      outcome: 'success',
     });
 
     return NextResponse.json(
@@ -135,6 +149,18 @@ export async function POST(req: Request) {
       { status: 201 },
     );
   } catch (err: any) {
+    logAuditEvent({
+      actor: auth.actor.userId,
+      authMethod: auth.apiKey
+        ? 'api_key'
+        : auth.actor.oidcEnabled
+          ? 'oidc_session'
+          : 'local',
+      resource: '/api/mcp-servers',
+      action: 'create',
+      summary: 'Failed to create MCP server',
+      outcome: 'failure',
+    });
     return NextResponse.json(
       { error: err?.message || 'Failed to add MCP server' },
       { status: 400 },

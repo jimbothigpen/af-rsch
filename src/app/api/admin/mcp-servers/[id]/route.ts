@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/auth/session';
+import { logAuditEvent } from '@/lib/audit/logger';
 import {
   deleteMcpClientServer,
   redactMcpServer,
@@ -13,12 +14,28 @@ export async function PATCH(
   const auth = await requireAdmin(req);
   if (!auth.ok) return auth.response;
 
+  const { id } = await params;
   try {
-    const { id } = await params;
     const body = await req.json();
     const updated = await updateMcpClientServer(id, body || {});
+    logAuditEvent({
+      actor: auth.user,
+      authMethod: auth.oidcEnabled ? 'oidc_session' : 'local',
+      resource: '/api/admin/mcp-servers/[id]',
+      action: 'update',
+      summary: `Updated MCP server "${id}"`,
+      outcome: 'success',
+    });
     return NextResponse.json({ server: redactMcpServer(updated) });
   } catch (err: any) {
+    logAuditEvent({
+      actor: auth.user,
+      authMethod: auth.oidcEnabled ? 'oidc_session' : 'local',
+      resource: '/api/admin/mcp-servers/[id]',
+      action: 'update',
+      summary: `Failed to update MCP server "${id}"`,
+      outcome: 'failure',
+    });
     return NextResponse.json(
       { error: err?.message || 'Failed to update MCP server' },
       { status: 400 },
@@ -33,11 +50,27 @@ export async function DELETE(
   const auth = await requireAdmin(req);
   if (!auth.ok) return auth.response;
 
+  const { id } = await params;
   try {
-    const { id } = await params;
     await deleteMcpClientServer(id);
+    logAuditEvent({
+      actor: auth.user,
+      authMethod: auth.oidcEnabled ? 'oidc_session' : 'local',
+      resource: '/api/admin/mcp-servers/[id]',
+      action: 'delete',
+      summary: `Deleted MCP server "${id}"`,
+      outcome: 'success',
+    });
     return NextResponse.json({ ok: true });
   } catch (err: any) {
+    logAuditEvent({
+      actor: auth.user,
+      authMethod: auth.oidcEnabled ? 'oidc_session' : 'local',
+      resource: '/api/admin/mcp-servers/[id]',
+      action: 'delete',
+      summary: `Failed to delete MCP server "${id}"`,
+      outcome: 'failure',
+    });
     return NextResponse.json(
       { error: err?.message || 'Failed to delete MCP server' },
       { status: 400 },

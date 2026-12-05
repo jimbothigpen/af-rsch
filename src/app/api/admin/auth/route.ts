@@ -3,6 +3,7 @@ import { requireAdmin } from '@/lib/auth/session';
 import { getOidcConfig, OidcRuntimeConfig } from '@/lib/auth/config';
 import { mergeRedactedConfig, redactConfigObject } from '@/lib/config/secrets';
 import configManager from '@/lib/config';
+import { logAuditEvent } from '@/lib/audit/logger';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,6 +34,15 @@ export const POST = async (req: NextRequest) => {
 
     configManager.updateConfig('auth.oidc', merged);
 
+    logAuditEvent({
+      actor: auth.user,
+      authMethod: auth.oidcEnabled ? 'oidc_session' : 'local',
+      resource: '/api/admin/auth',
+      action: 'update',
+      summary: 'Updated OIDC authentication configuration',
+      outcome: 'success',
+    });
+
     return NextResponse.json(
       {
         oidc: redactConfigObject(getOidcConfig()),
@@ -41,6 +51,14 @@ export const POST = async (req: NextRequest) => {
       { status: 200 },
     );
   } catch (err) {
+    logAuditEvent({
+      actor: auth.user,
+      authMethod: auth.oidcEnabled ? 'oidc_session' : 'local',
+      resource: '/api/admin/auth',
+      action: 'update',
+      summary: 'Failed to update OIDC authentication configuration',
+      outcome: 'failure',
+    });
     console.error('Error saving OIDC config:', err);
     return NextResponse.json(
       { error: 'failed_to_save_oidc_config' },

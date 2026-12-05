@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
+import { logAuditEvent } from '@/lib/audit/logger';
 import {
   ingestFile,
   ingestReport,
@@ -43,6 +44,24 @@ export async function POST(req: Request) {
 
   const actor = auth.actor;
   const contentType = (req.headers.get('content-type') || '').toLowerCase();
+  const auditAuth = auth.apiKey
+    ? 'api_key'
+    : actor.oidcEnabled
+      ? 'oidc_session'
+      : 'local';
+  const audit = (
+    action: string,
+    summary: string,
+    outcome: 'success' | 'failure',
+  ) =>
+    logAuditEvent({
+      actor: actor.userId,
+      authMethod: auditAuth,
+      resource: '/api/rag/documents',
+      action,
+      summary,
+      outcome,
+    });
 
   try {
     if (contentType.includes('multipart/form-data')) {
@@ -70,6 +89,7 @@ export async function POST(req: Request) {
         },
         actor,
       );
+      audit('create', `Ingested file "${file.name}"`, 'success');
       return NextResponse.json(result, { status: 201 });
     }
 
@@ -92,6 +112,7 @@ export async function POST(req: Request) {
         },
         actor,
       );
+      audit('create', `Ingested URL ${body?.url}`, 'success');
       return NextResponse.json(result, { status: 201 });
     }
 
@@ -108,6 +129,11 @@ export async function POST(req: Request) {
         },
         actor,
       );
+      audit(
+        'create',
+        `Ingested report "${body?.title || 'untitled'}"`,
+        'success',
+      );
       return NextResponse.json(result, { status: 201 });
     }
 
@@ -123,9 +149,11 @@ export async function POST(req: Request) {
       },
       actor,
     );
+    audit('create', `Stored note "${body?.title || 'untitled'}"`, 'success');
     return NextResponse.json(result, { status: 201 });
   } catch (err: any) {
     const msg = err?.message || 'Failed to ingest document';
+    audit('create', 'Failed to ingest document', 'failure');
     const status = msg.startsWith('Forbidden') ? 403 : 400;
     return NextResponse.json({ error: msg }, { status });
   }

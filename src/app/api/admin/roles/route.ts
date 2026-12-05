@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/auth/session';
+import { logAuditEvent } from '@/lib/audit/logger';
 import {
   getModelRolesConfig,
   ModelRoleName,
@@ -32,6 +33,14 @@ export const POST = async (req: NextRequest) => {
       roles?: Partial<Record<ModelRoleName, Partial<RoleSlotConfig>>>;
     };
     const updated = saveModelRolesConfig(body.roles || {});
+    logAuditEvent({
+      actor: auth.user,
+      authMethod: auth.oidcEnabled ? 'oidc_session' : 'local',
+      resource: '/api/admin/roles',
+      action: 'update',
+      summary: 'Updated model role configuration',
+      outcome: 'success',
+    });
     return NextResponse.json(
       {
         roles: updated,
@@ -40,6 +49,14 @@ export const POST = async (req: NextRequest) => {
       { status: 200 },
     );
   } catch (err) {
+    logAuditEvent({
+      actor: auth.user,
+      authMethod: auth.oidcEnabled ? 'oidc_session' : 'local',
+      resource: '/api/admin/roles',
+      action: 'update',
+      summary: 'Failed to update model role configuration',
+      outcome: 'failure',
+    });
     console.error('Error saving model roles:', err);
     return NextResponse.json(
       { error: 'failed_to_save_model_roles' },
