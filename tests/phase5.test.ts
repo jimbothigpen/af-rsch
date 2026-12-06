@@ -248,6 +248,39 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
       );
     }
 
+    const expectedAnnotations: Record<
+      string,
+      { readOnlyHint: boolean; destructiveHint?: boolean }
+    > = {
+      af_rsch_search: { readOnlyHint: true },
+      af_rsch_web_search: { readOnlyHint: true },
+      af_rsch_deep_status: { readOnlyHint: true },
+      af_rsch_deep_result: { readOnlyHint: true },
+      af_rsch_rag_search: { readOnlyHint: true },
+      af_rsch_rag_list_collections: { readOnlyHint: true },
+      af_rsch_rag_get_document: { readOnlyHint: true },
+      af_rsch_list_models: { readOnlyHint: true },
+      af_rsch_rag_delete_document: {
+        readOnlyHint: false,
+        destructiveHint: true,
+      },
+      af_rsch_rag_store: { readOnlyHint: false },
+      af_rsch_rag_ingest_url: { readOnlyHint: false },
+      af_rsch_deep_start: { readOnlyHint: false },
+      af_rsch_deep_cancel: { readOnlyHint: false },
+      af_rsch_scrape: { readOnlyHint: false },
+    };
+    assert.equal(Object.keys(expectedAnnotations).length, 14);
+    for (const t of tools) {
+      const expected = expectedAnnotations[t.name];
+      assert.ok(expected, `unexpected tool ${t.name}`);
+      assert.deepEqual(
+        t.annotations,
+        expected,
+        `tool ${t.name} annotations mismatch`,
+      );
+    }
+
     // Scope gate: read-only key cannot call af_rsch_rag_store -> HTTP 403
     const forbidden = await POST(
       mcpRequest(
