@@ -1,3 +1,5 @@
+@import '@agent-fabric/core/styles.css';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -9,66 +11,6 @@
 
   .overflow-hidden-scrollable::-webkit-scrollbar {
     display: none;
-  }
-
-  * {
-    scrollbar-width: thin;
-    scrollbar-color: #e4e4dc transparent; /* light-200 */
-  }
-
-  *::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
-  }
-
-  *::-webkit-scrollbar-track {
-    background: transparent;
-  }
-
-  *::-webkit-scrollbar-thumb {
-    background: #e4e4dc; /* light-200 */
-    border-radius: 3px;
-    transition: background 0.2s ease;
-  }
-
-  *::-webkit-scrollbar-thumb:hover {
-    background: #d3d3c8; /* light-300 */
-  }
-
-  @media (prefers-color-scheme: dark) {
-    * {
-      scrollbar-color: #232323 transparent; /* dark-200 */
-    }
-
-    *::-webkit-scrollbar-thumb {
-      background: #232323; /* dark-200 */
-    }
-
-    *::-webkit-scrollbar-thumb:hover {
-      background: #333333; /* dark-300 */
-    }
-  }
-
-  :root.dark *,
-  html.dark *,
-  body.dark * {
-    scrollbar-color: #232323 transparent; /* dark-200 */
-  }
-
-  :root.dark *::-webkit-scrollbar-thumb,
-  html.dark *::-webkit-scrollbar-thumb,
-  body.dark *::-webkit-scrollbar-thumb {
-    background: #232323; /* dark-200 */
-  }
-
-  :root.dark *::-webkit-scrollbar-thumb:hover,
-  html.dark *::-webkit-scrollbar-thumb:hover,
-  body.dark *::-webkit-scrollbar-thumb:hover {
-    background: #333333; /* dark-300 */
-  }
-
-  html {
-    scroll-behavior: smooth;
   }
 }
 

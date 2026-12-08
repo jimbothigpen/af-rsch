@@ -1,10 +1,5 @@
 import type { Config } from 'tailwindcss';
-// Direct ESM entry: the package `exports` map only exposes an `import` condition
-// for `./tailwind`, which Next's CJS `require`-based Tailwind loader cannot resolve.
-import {
-  afColors,
-  afPreset,
-} from './node_modules/@agent-fabric/core/dist/tailwind/index.js';
+import { afColors, afPreset } from '@agent-fabric/core/tailwind';
 
 const lightScale = {
   50: afColors.light.primary,
@@ -21,6 +16,9 @@ const darkScale = {
 };
 
 const config: Config = {
+  // af-core types its theme colors as `Record<string, unknown>`, which Tailwind's
+  // stricter `ResolvableTo<RecursiveKeyValuePair>` preset type rejects.
+  presets: [afPreset as unknown as Partial<Config>],
   content: [
     './src/pages/**/*.{js,ts,jsx,tsx,mdx}',
     './src/components/**/*.{js,ts,jsx,tsx,mdx}',
@@ -30,17 +28,11 @@ const config: Config = {
   darkMode: 'class',
   theme: {
     extend: {
-      ...afPreset.theme.extend,
-      fontFamily: {
-        sans: ['var(--font-montserrat)', 'Arial', 'sans-serif'],
-        mono: afPreset.theme.extend.fontFamily.mono,
-      },
       borderColor: {
         light: lightScale,
         dark: darkScale,
       },
       colors: {
-        ...afPreset.theme.extend.colors,
         dark: {
           primary: afColors.dark.primary,
           secondary: afColors.dark.secondary,
