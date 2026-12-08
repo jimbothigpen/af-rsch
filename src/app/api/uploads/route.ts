@@ -1,9 +1,12 @@
 import { NextResponse } from 'next/server';
 import ModelRegistry from '@/lib/models/registry';
 import UploadManager from '@/lib/uploads/manager';
-import { requireAuth } from '@/lib/auth/session';
+import { enforceCsrf, requireAuth } from '@/lib/auth/session';
 
 export async function POST(req: Request) {
+  const csrf = enforceCsrf(req);
+  if (csrf) return csrf;
+
   const auth = await requireAuth(req);
   if (!auth.ok) return auth.response;
 

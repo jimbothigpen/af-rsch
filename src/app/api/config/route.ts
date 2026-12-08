@@ -2,7 +2,7 @@ import configManager from '@/lib/config';
 import ModelRegistry from '@/lib/models/registry';
 import { NextRequest, NextResponse } from 'next/server';
 import { ConfigModelProvider } from '@/lib/config/types';
-import { requireAdmin, requireAuth } from '@/lib/auth/session';
+import { requireAdmin, requireAuth, enforceCsrf } from '@/lib/auth/session';
 
 type SaveConfigBody = {
   key: string;
@@ -55,6 +55,9 @@ export const GET = async (req: NextRequest) => {
 };
 
 export const POST = async (req: NextRequest) => {
+  const csrf = enforceCsrf(req);
+  if (csrf) return csrf;
+
   const auth = await requireAdmin(req);
   if (!auth.ok) return auth.response;
 

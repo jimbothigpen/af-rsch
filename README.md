@@ -70,7 +70,7 @@ An AI-powered research, synthesis, direct web search, and knowledge-base platfor
   - **S3-Compatible Object Storage:** Path-style S3 (Ceph RGW, MinIO, AWS S3) for uploads, RAG snapshots, and large scratchpad blobs with local filesystem fallback.
 - **Pluggable Scraping & Lean Primary Docker Image:**
   - External **Crawl4AI** integration (`fit_markdown` / `raw_markdown`, Bearer auth, Redis scrape cache, remote PDF extraction) with fail-open fallback to optional Playwright or HTTP Fetch + Readability.
-  - Primary `Dockerfile` builds a lean `node:24-slim` standalone image (no bundled SearXNG, Python, or Chromium). Full all-in-one image remains available as `Dockerfile.full`.
+  - Primary `Dockerfile` builds a lean `node:26-slim` standalone image (no bundled SearXNG, Python, or Chromium). Full all-in-one image remains available as `Dockerfile.full`.
 - **Multi-User OIDC SSO, RBAC & OTLP Telemetry:**
   - Zero-dependency WebCrypto OIDC Authorization Code + PKCE (`S256`) with JWKS verification, group-to-role mapping (`OIDC_ROLE_MAPPING=admins:admin`), and per-user data isolation.
   - Fail-open OTLP/HTTP trace export (Langfuse and standard OTel collectors) + collapsible per-answer **Pipeline Trace** drawer and **PII Redacted** badge.

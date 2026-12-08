@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import z from 'zod';
-import { requireAuth } from '@/lib/auth/session';
+import { enforceCsrf, requireAuth } from '@/lib/auth/session';
 import dbRepo from '@/lib/db/repository';
 import { dispatchJobControl, getActiveJob } from '@/lib/agents/deep/jobControl';
 
@@ -56,6 +56,9 @@ export async function POST(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
+  const csrf = enforceCsrf(req);
+  if (csrf) return csrf;
+
   const auth = await requireAuth(req);
   if (!auth.ok) return auth.response;
 

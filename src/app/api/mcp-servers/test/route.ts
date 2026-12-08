@@ -1,3 +1,4 @@
+import { enforceCsrf } from '@/lib/auth/session';
 import { NextResponse } from 'next/server';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
 import { isRedactedSecret } from '@/lib/config/secrets';
@@ -11,6 +12,9 @@ function isActorAdmin(actor: { oidcEnabled: boolean; role: string }): boolean {
 }
 
 export async function POST(req: Request) {
+  const csrf = enforceCsrf(req);
+  if (csrf) return csrf;
+
   const auth = await requireApiKeyOrSession(req);
   if (!auth.ok) return auth.response;
 

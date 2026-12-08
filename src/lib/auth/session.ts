@@ -1,5 +1,11 @@
 import crypto from 'node:crypto';
 import { cookies } from 'next/headers';
+import {
+assertCsrf,
+CsrfError,
+createActor,
+normalizeTenantId,
+} from '@agent-fabric/core/auth';
 import { NextResponse } from 'next/server';
 import { cacheDel, cacheGet, cacheSet, isRedisEnabled } from '../cache';
 import { dbRepo, UserRecord } from '../db/repository';
@@ -17,6 +23,8 @@ export type AuthUser = {
   role: 'admin' | 'user';
   preferences: Record<string, any>;
   personalization: Record<string, any>;
+  /** Tenant scope; defaults to `'default'`. */
+  tenantId: string;
 };
 
 export interface AuthContext {
@@ -38,6 +46,12 @@ function hashToken(rawToken: string): string {
 }
 
 function toAuthUser(u: UserRecord): AuthUser {
+  const actor = createActor({
+    subject: u.id,
+    tenantId: normalizeTenantId((u as { tenantId?: string | null }).tenantId),
+    authMethod: 'oidc_session',
+    roles: [u.role],
+  });
   return {
     id: u.id,
     username: u.username,
@@ -47,14 +61,19 @@ function toAuthUser(u: UserRecord): AuthUser {
     role: u.role,
     preferences: u.preferences || {},
     personalization: u.personalization || {},
+    tenantId: actor.tenantId,
   };
 }
 
 export async function createAuthSession(user: UserRecord): Promise<{
   rawToken: string;
   expiresAt: Date;
+  tenantId: string;
 }> {
   const cfg = getOidcConfig();
+  const tenantId = normalizeTenantId(
+    (user as { tenantId?: string | null }).tenantId,
+  );
   const ttlSeconds = cfg.sessionTtlSeconds;
   const rawToken = crypto.randomBytes(32).toString('base64url');
   const sessionId = hashToken(rawToken);
@@ -78,7 +97,7 @@ export async function createAuthSession(user: UserRecord): Promise<{
     );
   }
 
-  return { rawToken, expiresAt };
+  return { rawToken, expiresAt, tenantId };
 }
 
 export async function destroyAuthSession(rawToken: string): Promise<void> {
@@ -195,6 +214,32 @@ export async function requireAdmin(req?: Request): Promise<
     };
   }
   return auth;
+}
+
+/**
+* Enforces CSRF for cookie-authenticated mutation requests.
+*
+* Bearer-authenticated requests bypass the check automatically, and requests
+* without the session cookie are allowed (single-user/local mode and tests).
+* Returns a 403 `Response` on rejection, or `null` when the request may
+* proceed.
+*/
+export function enforceCsrf(req: Request): Response | null {
+try {
+assertCsrf(req, {
+sessionCookieName: SESSION_COOKIE_NAME,
+publicUrl: getOidcConfig().publicUrl || undefined,
+});
+return null;
+} catch (err) {
+if (err instanceof CsrfError) {
+return NextResponse.json(
+{ error: 'csrf_rejected', message: err.message },
+{ status: 403 },
+);
+}
+throw err;
+}
 }
 
 const localTxFallback = new Map<string, OidcTransaction>();

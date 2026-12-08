@@ -8,7 +8,7 @@ import {
 import { dbRepo } from '@/lib/db';
 import { checkRedisHealth } from '@/lib/cache';
 import { getBlobStorage } from '@/lib/storage';
-import { requireAdmin } from '@/lib/auth/session';
+import { requireAdmin, enforceCsrf } from '@/lib/auth/session';
 import { logAuditEvent } from '@/lib/audit/logger';
 
 export const dynamic = 'force-dynamic';
@@ -46,6 +46,9 @@ export const GET = async (req: NextRequest) => {
 };
 
 export const POST = async (req: NextRequest) => {
+  const csrf = enforceCsrf(req);
+  if (csrf) return csrf;
+
   const auth = await requireAdmin(req);
   if (!auth.ok) return auth.response;
 

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { requireAuth } from '@/lib/auth/session';
+import { requireAuth, enforceCsrf } from '@/lib/auth/session';
 import { logAuditEvent } from '@/lib/audit/logger';
 import { actorFromAuth } from '@/lib/rag/service';
 import { API_KEY_SCOPES, createApiKey, listApiKeys } from '@/lib/auth/apiKeys';
@@ -21,6 +21,9 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  const csrf = enforceCsrf(req);
+  if (csrf) return csrf;
+
   const auth = await requireAuth(req);
   if (!auth.ok) return auth.response;
 

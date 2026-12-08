@@ -1,4 +1,11 @@
 import configManager from '../config';
+import {
+  CooldownTracker,
+  getErrorStatus,
+  getRetryAfterMs,
+  isSaturationStatus,
+  parseRetryAfter as coreParseRetryAfter,
+} from '@agent-fabric/core/ai';
 import { getEnvOrFile } from '../config/env';
 import { getConfiguredModelProviders } from '../config/serverRegistry';
 import { normalizeBaseURL, parseCustomHeaders } from './providers/openai';
@@ -304,109 +311,117 @@ export function saveModelRolesConfig(
   return getModelRolesConfig();
 }
 
-// Simple per-target in-process circuit breaker:
+// Simple per-target in-process circuit breaker, backed by the shared
+// @agent-fabric/core CooldownTracker:
 // - Hard failures (timeout, connection refused, 500/404/401): 180s cooldown
-// - Transient busy/rate-limit (503/429): honors Retry-After header (clamped 500ms..180s), or 5s default
+// - Transient busy/rate-limit (503/429): honors Retry-After (clamped), else 5s
 const CIRCUIT_COOLDOWN_MS = 180_000;
 const TRANSIENT_BUSY_COOLDOWN_MS = 5_000;
 const circuitOpenUntil = new Map<string, number>();
+const cooldownTrackers = new Map<string, CooldownTracker>();
+
+function cooldownTrackerFor(key: string): CooldownTracker {
+let tracker = cooldownTrackers.get(key);
+if (!tracker) {
+tracker = new CooldownTracker();
+cooldownTrackers.set(key, tracker);
+}
+return tracker;
+}
 
 export function circuitKey(role: string, target: RoleTarget): string {
-  return `${role}:${target.providerId || 'default'}:${target.modelKey}`;
+return `${role}:${target.providerId || 'default'}:${target.modelKey}`;
 }
 
 export function isCircuitOpen(key: string): boolean {
-  const until = circuitOpenUntil.get(key);
-  if (!until) return false;
-  if (Date.now() >= until) {
-    circuitOpenUntil.delete(key);
-    return false;
-  }
-  return true;
+const until = circuitOpenUntil.get(key);
+if (!until) return false;
+if (Date.now() >= until) {
+circuitOpenUntil.delete(key);
+return false;
+}
+return true;
 }
 
 export function parseRetryAfterMs(value?: string | null): number | null {
-  if (!value) return null;
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  const secs = Number(trimmed);
-  if (Number.isFinite(secs) && secs >= 0) {
-    return Math.min(CIRCUIT_COOLDOWN_MS, Math.max(500, Math.round(secs * 1000)));
-  }
-  const dateMs = Date.parse(trimmed);
-  if (Number.isFinite(dateMs)) {
-    const delta = dateMs - Date.now();
-    if (delta > 0) {
-      return Math.min(CIRCUIT_COOLDOWN_MS, Math.max(500, delta));
-    }
-  }
-  return null;
+if (!value) return null;
+const parsed = coreParseRetryAfter(value);
+if (parsed === undefined) return null;
+return Math.min(CIRCUIT_COOLDOWN_MS, Math.max(500, parsed));
 }
 
 export function createHttpStatusError(res: Response): Error & {
-  status: number;
-  retryAfterMs?: number;
+status: number;
+retryAfterMs?: number;
 } {
-  const err = new Error(`HTTP ${res.status}`) as Error & {
-    status: number;
-    retryAfterMs?: number;
-  };
-  err.status = res.status;
-  const ra = parseRetryAfterMs(res.headers.get('retry-after'));
-  if (ra !== null) {
-    err.retryAfterMs = ra;
-  }
-  return err;
+const err = new Error(`HTTP ${res.status}`) as Error & {
+status: number;
+retryAfterMs?: number;
+};
+err.status = res.status;
+const ra = parseRetryAfterMs(res.headers.get('retry-after'));
+if (ra !== null) {
+err.retryAfterMs = ra;
+}
+return err;
 }
 
 export function extractCooldownMsFromError(err: unknown): number {
-  if (typeof err === 'number' && Number.isFinite(err) && err >= 0) {
-    return Math.min(CIRCUIT_COOLDOWN_MS, err);
-  }
-  if (err && typeof err === 'object') {
-    const anyErr = err as any;
-    if (typeof anyErr.retryAfterMs === 'number' && Number.isFinite(anyErr.retryAfterMs)) {
-      return Math.min(CIRCUIT_COOLDOWN_MS, Math.max(500, anyErr.retryAfterMs));
-    }
-    // Check OpenAI SDK / fetch Headers object or plain header map
-    const headers = anyErr.headers ?? anyErr.response?.headers;
-    if (headers) {
-      const rawRa =
-        typeof headers.get === 'function'
-          ? headers.get('retry-after')
-          : headers['retry-after'] ?? headers['Retry-After'];
-      const parsed = parseRetryAfterMs(typeof rawRa === 'string' ? rawRa : null);
-      if (parsed !== null) {
-        return parsed;
-      }
-    }
-    const status = Number(anyErr.status ?? anyErr.statusCode ?? anyErr.response?.status);
-    if (status === 503 || status === 429) {
-      return TRANSIENT_BUSY_COOLDOWN_MS;
-    }
-    const msg = typeof anyErr.message === 'string' ? anyErr.message : '';
-    if (/\b(503|429)\b/.test(msg)) {
-      return TRANSIENT_BUSY_COOLDOWN_MS;
-    }
-  }
-  return CIRCUIT_COOLDOWN_MS;
+if (typeof err === 'number' && Number.isFinite(err) && err >= 0) {
+return Math.min(CIRCUIT_COOLDOWN_MS, err);
+}
+if (err && typeof err === 'object') {
+const retryAfterMs = getRetryAfterMs(err);
+if (typeof retryAfterMs === 'number' && Number.isFinite(retryAfterMs)) {
+return Math.min(CIRCUIT_COOLDOWN_MS, Math.max(500, retryAfterMs));
+}
+if (isSaturationStatus(getErrorStatus(err))) {
+return TRANSIENT_BUSY_COOLDOWN_MS;
+}
+const msg =
+typeof (err as { message?: unknown }).message === 'string'
+? String((err as { message?: unknown }).message)
+: '';
+if (/\b(503|429)\b/.test(msg)) {
+return TRANSIENT_BUSY_COOLDOWN_MS;
+}
+}
+return CIRCUIT_COOLDOWN_MS;
 }
 
 export function recordTargetFailure(key: string, errOrCooldownMs?: unknown): number {
-  const cooldownMs =
-    errOrCooldownMs !== undefined
-      ? extractCooldownMsFromError(errOrCooldownMs)
-      : CIRCUIT_COOLDOWN_MS;
-  circuitOpenUntil.set(key, Date.now() + cooldownMs);
-  return cooldownMs;
+const status =
+typeof errOrCooldownMs === 'object' && errOrCooldownMs !== null
+? getErrorStatus(errOrCooldownMs)
+: undefined;
+
+if (typeof errOrCooldownMs !== 'number' && isSaturationStatus(status)) {
+const retryAfterMs = getRetryAfterMs(errOrCooldownMs);
+const decision = cooldownTrackerFor(key).recordFailure(
+status as number,
+retryAfterMs,
+);
+const cooldownMs = decision?.cooldownMs ?? TRANSIENT_BUSY_COOLDOWN_MS;
+circuitOpenUntil.set(key, Date.now() + cooldownMs);
+return cooldownMs;
+}
+
+const cooldownMs =
+errOrCooldownMs !== undefined
+? extractCooldownMsFromError(errOrCooldownMs)
+: CIRCUIT_COOLDOWN_MS;
+circuitOpenUntil.set(key, Date.now() + cooldownMs);
+return cooldownMs;
 }
 
 export function recordTargetSuccess(key: string): void {
-  circuitOpenUntil.delete(key);
+cooldownTrackerFor(key).recordSuccess();
+circuitOpenUntil.delete(key);
 }
 
 export function resetCircuitBreakers(): void {
-  circuitOpenUntil.clear();
+circuitOpenUntil.clear();
+cooldownTrackers.clear();
 }
 
 // Origins known NOT to support llama-server's GET /slots?model=<id> endpoint

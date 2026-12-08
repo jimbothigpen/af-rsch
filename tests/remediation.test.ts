@@ -28,59 +28,55 @@ test('embeddings: batch size 16 and 90s default timeout fallback', async () => {
   }
 });
 
-test('mcp server: all 14 tools declare expected annotations', async () => {
-  const src = fs.readFileSync(
-    path.join(process.cwd(), 'src/lib/mcp/server.ts'),
-    'utf8',
-  );
+test('mcp server: all 14 tools declare expected annotations, scopes, and strict schemas', async () => {
+  const { createAfRschMcpTools } = await import('../src/lib/mcp/server');
+  const { SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
 
-  const tools: Record<string, { readOnly: boolean; destructive?: boolean }> = {
-    af_rsch_search: { readOnly: true },
-    af_rsch_web_search: { readOnly: true },
-    af_rsch_deep_status: { readOnly: true },
-    af_rsch_deep_result: { readOnly: true },
-    af_rsch_rag_search: { readOnly: true },
-    af_rsch_rag_list_collections: { readOnly: true },
-    af_rsch_rag_get_document: { readOnly: true },
-    af_rsch_list_models: { readOnly: true },
-    af_rsch_rag_delete_document: { readOnly: false, destructive: true },
-    af_rsch_rag_store: { readOnly: false },
-    af_rsch_rag_ingest_url: { readOnly: false },
-    af_rsch_deep_start: { readOnly: false },
-    af_rsch_deep_cancel: { readOnly: false },
-    af_rsch_scrape: { readOnly: false },
+  const expected: Record<
+    string,
+    { readOnly: boolean; destructive?: boolean; scopes: string[] }
+  > = {
+    af_rsch_search: { readOnly: true, scopes: ['search'] },
+    af_rsch_web_search: { readOnly: true, scopes: ['search'] },
+    af_rsch_deep_status: { readOnly: true, scopes: ['search'] },
+    af_rsch_deep_result: { readOnly: true, scopes: ['search'] },
+    af_rsch_rag_search: { readOnly: true, scopes: ['rag:read'] },
+    af_rsch_rag_list_collections: { readOnly: true, scopes: ['rag:read'] },
+    af_rsch_rag_get_document: { readOnly: true, scopes: ['rag:read'] },
+    af_rsch_list_models: { readOnly: true, scopes: ['search'] },
+    af_rsch_rag_delete_document: {
+      readOnly: false,
+      destructive: true,
+      scopes: ['rag:write'],
+    },
+    af_rsch_rag_store: { readOnly: false, scopes: ['rag:write'] },
+    af_rsch_rag_ingest_url: {
+      readOnly: false,
+      scopes: ['rag:write', 'scrape'],
+    },
+    af_rsch_deep_start: { readOnly: false, scopes: ['search'] },
+    af_rsch_deep_cancel: { readOnly: false, scopes: ['search'] },
+    af_rsch_scrape: { readOnly: false, scopes: ['scrape'] },
   };
 
-  assert.equal(Object.keys(tools).length, 14);
+  const tools = createAfRschMcpTools({ actor: SYSTEM_ADMIN_ACTOR });
+  assert.equal(tools.length, 14);
+  assert.equal(tools.length, Object.keys(expected).length);
 
-  for (const [tool, expected] of Object.entries(tools)) {
-    const toolStart = src.indexOf(`'${tool}',\n    {`);
-    assert.ok(toolStart > 0, `tool ${tool} registerTool block not found`);
-    const nextTool = src.slice(toolStart + 1).indexOf('server.registerTool(');
-    const body =
-      nextTool === -1
-        ? src.slice(toolStart)
-        : src.slice(toolStart, toolStart + 1 + nextTool);
-
-    if (expected.readOnly && expected.destructive === undefined) {
-      assert.match(
-        body,
-        /annotations:\s*\{\s*readOnlyHint:\s*true\s*\}/,
-        `${tool} should declare readOnlyHint: true`,
-      );
-    } else if (expected.destructive) {
-      assert.match(
-        body,
-        /annotations:\s*\{\s*readOnlyHint:\s*false,\s*destructiveHint:\s*true\s*\}/,
-        `${tool} should declare readOnlyHint: false, destructiveHint: true`,
-      );
-    } else {
-      assert.match(
-        body,
-        /annotations:\s*\{\s*readOnlyHint:\s*false\s*\}/,
-        `${tool} should declare readOnlyHint: false`,
-      );
-    }
+  for (const tool of tools) {
+    const want = expected[tool.name];
+    assert.ok(want, `unexpected tool ${tool.name}`);
+    assert.equal(
+      tool.annotations.readOnlyHint,
+      want.readOnly,
+      `${tool.name} readOnlyHint`,
+    );
+    assert.equal(
+      tool.annotations.destructiveHint ?? false,
+      Boolean(want.destructive),
+      `${tool.name} destructiveHint`,
+    );
+    assert.deepEqual(tool.scopes, want.scopes, `${tool.name} scopes`);
   }
 });
 

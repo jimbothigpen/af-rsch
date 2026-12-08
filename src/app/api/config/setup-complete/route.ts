@@ -1,8 +1,11 @@
 import configManager from '@/lib/config';
 import { NextRequest } from 'next/server';
-import { requireAdmin } from '@/lib/auth/session';
+import { requireAdmin, enforceCsrf } from '@/lib/auth/session';
 
 export const POST = async (req: NextRequest) => {
+  const csrf = enforceCsrf(req);
+  if (csrf) return csrf;
+
   const auth = await requireAdmin(req);
   if (!auth.ok) return auth.response;
 

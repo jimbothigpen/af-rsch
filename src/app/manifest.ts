@@ -8,7 +8,7 @@ export default function manifest(): MetadataRoute.Manifest {
     start_url: '/',
     display: 'standalone',
     background_color: '#0a0a0a',
-    theme_color: '#0a0a0a',
+    theme_color: '#38bdf8',
     screenshots: [
       {
         src: '/screenshots/p1.png',
@@ -33,20 +33,22 @@ export default function manifest(): MetadataRoute.Manifest {
     ],
     icons: [
       {
-        src: '/icon-50.png',
-        sizes: '50x50',
-        type: 'image/png' as const,
-      },
-      {
-        src: '/icon-100.png',
-        sizes: '100x100',
-        type: 'image/png',
-      },
-      {
-        src: '/icon.png',
-        sizes: '440x440',
-        type: 'image/png',
+        src: '/favicon.svg',
+        sizes: 'any',
+        type: 'image/svg+xml',
         purpose: 'any',
+      },
+      {
+        src: '/icons/icon-192.png',
+        sizes: '192x192',
+        type: 'image/png',
+        purpose: 'maskable',
+      },
+      {
+        src: '/icons/icon-512.png',
+        sizes: '512x512',
+        type: 'image/png',
+        purpose: 'maskable',
       },
     ],
   };

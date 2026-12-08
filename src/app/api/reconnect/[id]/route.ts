@@ -1,10 +1,13 @@
 import SessionManager from '@/lib/session';
-import { requireAuth } from '@/lib/auth/session';
+import { enforceCsrf, requireAuth } from '@/lib/auth/session';
 
 export const POST = async (
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) => {
+  const csrf = enforceCsrf(req);
+  if (csrf) return csrf;
+
   const auth = await requireAuth(req);
   if (!auth.ok) return auth.response;
 

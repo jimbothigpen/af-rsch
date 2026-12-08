@@ -516,6 +516,44 @@ function runSqliteMigrations() {
     );
   }
 
+  // Phase 2 core: additive tenant_id on core tables + audit_logs
+  const TENANT_TABLES = [
+    'chats',
+    'app_config',
+    'users',
+    'api_keys',
+    'research_collections',
+    'research_documents',
+    'upload_files',
+    'mcp_client_servers',
+  ];
+  for (const table of TENANT_TABLES) {
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all() as {
+      name: string;
+    }[];
+    if (!cols.some((c) => c.name === 'tenant_id')) {
+      db.exec(
+        `ALTER TABLE ${table} ADD COLUMN tenant_id TEXT NOT NULL DEFAULT 'default';`,
+      );
+    }
+  }
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS audit_logs (
+      id TEXT PRIMARY KEY,
+      actor TEXT,
+      auth_method TEXT,
+      resource_type TEXT,
+      resource_id TEXT,
+      action TEXT NOT NULL,
+      summary TEXT,
+      detail TEXT,
+      tenant_id TEXT NOT NULL DEFAULT 'default',
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS audit_logs_created_at_idx ON audit_logs(created_at);
+  `);
+
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_chats_user_id ON chats(userId);
     CREATE INDEX IF NOT EXISTS idx_chats_created_at ON chats(createdAt);
@@ -835,6 +873,37 @@ async function runPostgresMigrations() {
     await client.query(`
       CREATE INDEX IF NOT EXISTS idx_mcp_client_servers_owner
       ON mcp_client_servers(owner_user_id);
+    `);
+
+    // Phase 2 core: additive tenant_id on core tables + audit_logs
+    for (const table of [
+      'chats',
+      'app_config',
+      'users',
+      'api_keys',
+      'research_collections',
+      'research_documents',
+      'upload_files',
+      'mcp_client_servers',
+    ]) {
+      await client.query(
+        `ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default';`,
+      );
+    }
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS audit_logs (
+        id TEXT PRIMARY KEY,
+        actor TEXT,
+        auth_method TEXT,
+        resource_type TEXT,
+        resource_id TEXT,
+        action TEXT NOT NULL,
+        summary TEXT,
+        detail TEXT,
+        tenant_id TEXT NOT NULL DEFAULT 'default',
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS audit_logs_created_at_idx ON audit_logs(created_at);
     `);
 
     // Add pgvector halfvec(2560) column + HNSW cosine index if vector extension is installed

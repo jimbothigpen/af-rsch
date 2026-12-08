@@ -6,7 +6,7 @@ import SessionManager from '@/lib/session';
 import { ChatTurnMessage } from '@/lib/types';
 import { SearchSources } from '@/lib/agents/search/types';
 import { dbRepo } from '@/lib/db';
-import { requireAuth } from '@/lib/auth/session';
+import { enforceCsrf, requireAuth } from '@/lib/auth/session';
 import { actorFromAuth } from '@/lib/rag/service';
 import UploadManager from '@/lib/uploads/manager';
 
@@ -113,6 +113,9 @@ const ensureChatExists = async (input: {
 };
 
 export const POST = async (req: Request) => {
+  const csrf = enforceCsrf(req);
+  if (csrf) return csrf;
+
   const auth = await requireAuth(req);
   if (!auth.ok) return auth.response;
 

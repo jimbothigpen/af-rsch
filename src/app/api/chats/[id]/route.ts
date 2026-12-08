@@ -1,3 +1,4 @@
+import { enforceCsrf } from '@/lib/auth/session';
 import { dbRepo } from '@/lib/db';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
 
@@ -39,6 +40,9 @@ export const DELETE = async (
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) => {
+  const csrf = enforceCsrf(req);
+  if (csrf) return csrf;
+
   const auth = await requireApiKeyOrSession(req);
   if (!auth.ok) return auth.response;
 

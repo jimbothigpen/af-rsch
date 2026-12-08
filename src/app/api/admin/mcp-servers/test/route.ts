@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { requireAdmin } from '@/lib/auth/session';
+import { requireAdmin, enforceCsrf } from '@/lib/auth/session';
 import {
   getMcpClientServerById,
   testExternalMcpServer,
@@ -7,6 +7,9 @@ import {
 import { isRedactedSecret } from '@/lib/config/secrets';
 
 export async function POST(req: Request) {
+  const csrf = enforceCsrf(req);
+  if (csrf) return csrf;
+
   const auth = await requireAdmin(req);
   if (!auth.ok) return auth.response;
 

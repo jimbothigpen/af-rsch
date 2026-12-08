@@ -1,6 +1,10 @@
 import crypto from 'node:crypto';
 import { desc, eq } from 'drizzle-orm';
 import {
+getEnvAfKeysClient,
+normalizeTenantId,
+} from '@agent-fabric/core/auth';
+import {
   getDbBackend,
   getPgDb,
   getPgReadDb,
@@ -51,6 +55,8 @@ export type ApiKeyRecord = {
   lastUsedAt: string | null;
   revokedAt: string | null;
   createdAt: string;
+  /** Tenant scope; defaults to `'default'`. */
+  tenantId?: string;
 };
 
 export type PublicApiKey = Omit<ApiKeyRecord, 'keyHash'>;
@@ -85,6 +91,7 @@ function mapKeyRow(row: any): ApiKeyRecord {
     lastUsedAt: row.lastUsedAt ?? null,
     revokedAt: row.revokedAt ?? null,
     createdAt: row.createdAt,
+    tenantId: normalizeTenantId(row.tenantId),
   };
 }
 
@@ -240,6 +247,7 @@ export async function createApiKey(
     lastUsedAt: null,
     revokedAt: null,
     createdAt: nowIso,
+    tenantId: normalizeTenantId(actor.tenantId),
   };
 
   if (getDbBackend() === 'postgres') {
@@ -358,6 +366,97 @@ export type ApiKeyAuthResult =
       headers?: Record<string, string>;
     };
 
+const AF_CENTRAL_KEY_PREFIX = 'af_live_';
+
+/**
+* Authenticates an `af_live_*` bearer token by introspecting it against
+* af-keys. A central revocation or kill-switch always wins, even when local
+* grants exist. Central scopes/grants are merged with any additive local
+* grants persisted on `api_keys`.
+*/
+async function authenticateCentralApiKey(
+  token: string,
+  requiredScopes?: ApiKeyScope[],
+): Promise<ApiKeyAuthResult> {
+  const client = getEnvAfKeysClient();
+  if (!client) {
+    return { ok: false, status: 401, error: 'invalid api key' };
+  }
+
+  const introspection = await client.introspect(token);
+
+  // Central kill-switch always wins — check before consulting local grants.
+  if (introspection.killSwitch) {
+    return {
+      ok: false,
+      status: 403,
+      error: 'api key disabled by central kill-switch',
+    };
+  }
+  if (!introspection.active) {
+    return { ok: false, status: 401, error: 'invalid api key' };
+  }
+
+  const local = await findByHash(hashApiKey(token));
+  if (local?.revokedAt) {
+    return { ok: false, status: 401, error: 'api key revoked' };
+  }
+
+  const centralGrants = [
+    ...(introspection.grants ?? []),
+    ...(introspection.scopes ?? []),
+  ];
+  const merged = Array.from(
+    new Set([...centralGrants, ...(local?.scopes ?? [])]),
+  );
+  const validSet = new Set<string>(API_KEY_SCOPES);
+  const scopes = merged.filter((s): s is ApiKeyScope => validSet.has(s));
+
+  const scopeCheck = hasScopes(scopes, requiredScopes);
+  if (!scopeCheck.ok) {
+    return {
+      ok: false,
+      status: 403,
+      error: `missing scope: ${scopeCheck.missing}`,
+    };
+  }
+
+  const tenantId = normalizeTenantId(
+    introspection.tenantId ?? local?.tenantId,
+  );
+
+  const oidcEnabled = getOidcConfig().enabled;
+  const actor: RagActor = oidcEnabled
+    ? {
+        userId: local?.userId ?? null,
+        groups: [],
+        role: scopes.includes('admin') ? 'admin' : 'user',
+        oidcEnabled: true,
+        tenantId,
+      }
+    : { ...SYSTEM_ADMIN_ACTOR, tenantId };
+
+  const apiKey: PublicApiKey = {
+    id: local?.id ?? `af_keys:${introspection.subject ?? hashApiKey(token)}`,
+    userId: local?.userId ?? null,
+    name: local?.name ?? 'af-keys',
+    keyPrefix: token.slice(0, 18),
+    scopes,
+    rateLimitRpm: local?.rateLimitRpm ?? 0,
+    expiresAt: introspection.expiresAt ?? local?.expiresAt ?? null,
+    lastUsedAt: local?.lastUsedAt ?? null,
+    revokedAt: null,
+    createdAt: local?.createdAt ?? new Date().toISOString(),
+    tenantId,
+  };
+
+  if (local) {
+    touchLastUsed(local.id).catch(() => undefined);
+  }
+
+  return { ok: true, apiKey, actor };
+}
+
 export async function authenticateApiKey(
   req: Request,
   requiredScopes?: ApiKeyScope[],
@@ -365,6 +464,10 @@ export async function authenticateApiKey(
   const token = extractApiKeyFromRequest(req);
   if (!token) {
     return { ok: false, status: 401, error: 'missing api key' };
+  }
+
+  if (token.startsWith(AF_CENTRAL_KEY_PREFIX)) {
+    return authenticateCentralApiKey(token, requiredScopes);
   }
 
   const hash = hashApiKey(token);
@@ -427,6 +530,7 @@ export async function authenticateApiKey(
             ? 'admin'
             : 'user',
         oidcEnabled: true,
+        tenantId: normalizeTenantId(rec.tenantId),
       };
     } else {
       actor = {
@@ -434,6 +538,7 @@ export async function authenticateApiKey(
         groups: [],
         role: rec.scopes.includes('admin') ? 'admin' : 'user',
         oidcEnabled: true,
+        tenantId: normalizeTenantId(rec.tenantId),
       };
     }
   }

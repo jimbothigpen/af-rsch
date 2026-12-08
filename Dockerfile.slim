@@ -1,11 +1,13 @@
-FROM node:24.5.0-slim AS builder
+FROM node:26.14.0-slim AS builder
 
-RUN apt-get update && apt-get install -y python3 python3-pip sqlite3 && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3 make g++ python3-pip sqlite3 \
+    && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /home/af-rsch
 
-COPY package.json yarn.lock ./
-RUN yarn install --frozen-lockfile --network-timeout 600000
+COPY package.json package-lock.json .npmrc ./
+RUN npm ci --no-audit --no-fund
 
 COPY tsconfig.json next.config.mjs next-env.d.ts postcss.config.js drizzle.config.ts tailwind.config.ts ./
 COPY src ./src
@@ -13,16 +15,16 @@ COPY public ./public
 COPY drizzle ./drizzle
 
 RUN mkdir -p /home/af-rsch/data
-RUN yarn build
+RUN npm run build
 
-FROM node:24.5.0-slim
+FROM node:26.14.0-slim
 
 RUN apt-get update && apt-get install -y python3 python3-pip sqlite3 && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /home/af-rsch
 
 COPY --from=builder /home/af-rsch/public ./public
-COPY --from=builder /home/af-rsch/.next/static ./public/_next/static
+COPY --from=builder /home/af-rsch/.next/static ./.next/static
 
 COPY --from=builder /home/af-rsch/.next/standalone ./
 COPY --from=builder /home/af-rsch/data ./data
@@ -30,9 +32,11 @@ COPY drizzle ./drizzle
 
 RUN mkdir /home/af-rsch/uploads
 
-RUN yarn add playwright
-RUN yarn playwright install --with-deps --only-shell chromium
+RUN npx playwright install --with-deps --only-shell chromium
+
+COPY entrypoint.sh ./entrypoint.sh
+RUN chmod +x ./entrypoint.sh
 
 EXPOSE 3000
 
-CMD ["node", "server.js"]
+CMD ["/home/af-rsch/entrypoint.sh"]

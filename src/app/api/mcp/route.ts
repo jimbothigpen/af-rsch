@@ -1,90 +1,254 @@
-import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
-import { authenticateApiKey, hasScopes } from '@/lib/auth/apiKeys';
-import { createAfRschMcpServer, MCP_TOOL_SCOPES } from '@/lib/mcp/server';
+import {
+createMcpHandler,
+createSkillProvider,
+type McpAuthContext,
+type McpHandler,
+} from '@agent-fabric/core/mcp';
+import { normalizeTenantId } from '@agent-fabric/core/auth';
+import packageJson from '../../../../package.json';
+import {
+authenticateApiKey,
+hasScopes,
+type ApiKeyScope,
+} from '@/lib/auth/apiKeys';
+import type { RagActor } from '@/lib/rag/types';
+import { createAfRschMcpTools, MCP_TOOL_SCOPES } from '@/lib/mcp/server';
+import { writeAuditLog } from '@/lib/audit/logger';
 
 export const dynamic = 'force-dynamic';
 
-export async function POST(req: Request) {
-  const auth = await authenticateApiKey(req);
-  if (!auth.ok) {
-    return Response.json(
-      { error: auth.error },
-      { status: auth.status, headers: auth.headers },
-    );
-  }
+const SKILLS = [
+{
+name: 'af-rsch-search',
+description:
+'Run AI web, academic, discussions, and research-KB searches returning a synthesized answer with citations.',
+body: [
+'# af-rsch-search',
+'',
+'Use `af_rsch_search` for synthesized answers with citations and',
+'`af_rsch_web_search` for a raw Google-style result list.',
+'',
+'- `af_rsch_search`: pass `query`; optionally `sources`, `mode`, and',
+'  `saveToCollection` (requires the `rag:write` scope).',
+'- `af_rsch_web_search`: pass `query`; tune `limit`, `categories`, `timeRange`.',
+'- `af_rsch_scrape`: extract clean Markdown/PDF text from up to 3 URLs.',
+].join('\n'),
+},
+{
+name: 'af-rsch-rag',
+description:
+'Search, store, ingest, list, fetch, and delete documents in the af-rsch Research Knowledge Base.',
+body: [
+'# af-rsch-rag',
+'',
+'The Research KB tools operate over hybrid vector + lexical + reranked search.',
+'',
+'- `af_rsch_rag_search`: hybrid search over the KB.',
+'- `af_rsch_rag_store`: upsert a Markdown document.',
+'- `af_rsch_rag_ingest_url`: crawl and index a URL with optional auto-refresh.',
+'- `af_rsch_rag_list_collections`: list accessible collections.',
+'- `af_rsch_rag_get_document`: fetch a full document by id.',
+'- `af_rsch_rag_delete_document`: delete a document by id.',
+].join('\n'),
+},
+{
+name: 'af-rsch-deep-research',
+description:
+'Start, poll, fetch, and cancel durable async deep-research jobs with subagent traces.',
+body: [
+'# af-rsch-deep-research',
+'',
+'Deep research runs asynchronously. Start a job, then poll or fetch its result.',
+'',
+'- `af_rsch_deep_start`: start a job; returns a `jobId` immediately.',
+'- `af_rsch_deep_status`: poll durable status, plan, and subagent states.',
+'- `af_rsch_deep_result`: fetch the final report, digest, and citations.',
+'- `af_rsch_deep_cancel`: cancel an active job and abort its subagents.',
+].join('\n'),
+},
+];
 
-  let parsedBody: any;
-  try {
-    parsedBody = await req.json();
-  } catch {
-    return Response.json({ error: 'invalid json' }, { status: 400 });
-  }
+type AuthState = {
+context: McpAuthContext;
+actor: RagActor;
+};
 
-  // Enforce per-tool scopes at HTTP level before dispatching tools/call
-  const calls = Array.isArray(parsedBody) ? parsedBody : [parsedBody];
-  for (const rpc of calls) {
-    if (rpc?.method === 'tools/call') {
-      const toolName = String(rpc?.params?.name || '');
-      const required = MCP_TOOL_SCOPES[toolName];
-      if (required) {
-        const extra =
-          toolName === 'af_rsch_search' && rpc?.params?.arguments?.saveToCollection
-            ? (['rag:write'] as const)
-            : [];
-        const check = hasScopes(auth.apiKey.scopes, [...required, ...extra]);
-        if (!check.ok) {
-          return Response.json(
-            { error: `missing scope: ${check.missing}` },
-            { status: 403 },
-          );
-        }
-      }
-    }
-  }
+const authCache = new WeakMap<Request, AuthState>();
 
-  const server = createAfRschMcpServer({
-    apiKey: auth.apiKey,
-    actor: auth.actor,
-  });
+async function resolveAuth(req: Request): Promise<AuthState | null> {
+const cached = authCache.get(req);
+if (cached) return cached;
 
-  const transport = new WebStandardStreamableHTTPServerTransport({
-    sessionIdGenerator: undefined,
-    enableJsonResponse: true,
-  });
+const auth = await authenticateApiKey(req);
+if (!auth.ok) return null;
 
-  try {
-    await server.connect(transport);
-    const response = await transport.handleRequest(req, { parsedBody });
-    return response;
-  } finally {
-    await server.close().catch(() => undefined);
-  }
+const context: McpAuthContext = {
+subject: auth.actor.userId ?? auth.apiKey.id,
+scopes: auth.apiKey.scopes,
+authMethod: 'api_key',
+tenantId: normalizeTenantId(auth.actor.tenantId),
+};
+const state: AuthState = { context, actor: auth.actor };
+authCache.set(req, state);
+return state;
 }
 
-export async function GET(req: Request) {
-  const auth = await authenticateApiKey(req);
-  if (!auth.ok) {
-    return Response.json(
-      { error: auth.error },
-      { status: auth.status, headers: auth.headers },
-    );
-  }
-  return Response.json(
-    { error: 'stateless endpoint; use POST' },
-    { status: 405, headers: { Allow: 'POST' } },
-  );
+function unauthorized(): Response {
+return new Response(
+JSON.stringify({
+error: 'unauthorized',
+message: 'Missing or invalid bearer token',
+}),
+{
+status: 401,
+headers: {
+'www-authenticate': 'Bearer',
+'content-type': 'application/json; charset=utf-8',
+'cache-control': 'no-store',
+},
+},
+);
 }
 
-export async function DELETE(req: Request) {
-  const auth = await authenticateApiKey(req);
-  if (!auth.ok) {
-    return Response.json(
-      { error: auth.error },
-      { status: auth.status, headers: auth.headers },
-    );
-  }
-  return Response.json(
-    { error: 'stateless endpoint; no sessions' },
-    { status: 405, headers: { Allow: 'POST' } },
-  );
+function methodNotAllowed(): Response {
+return new Response(
+JSON.stringify({
+error: 'method_not_allowed',
+message: 'Only POST is supported on the MCP endpoint.',
+}),
+{
+status: 405,
+headers: {
+allow: 'POST',
+'content-type': 'application/json; charset=utf-8',
+'cache-control': 'no-store',
+},
+},
+);
+}
+
+type ParsedCall = {
+missing: ApiKeyScope | null;
+fullReport: boolean;
+};
+
+async function inspectCalls(req: Request, scopes: readonly string[]): Promise<ParsedCall> {
+let parsed: unknown;
+try {
+parsed = await req.clone().json();
+} catch {
+return { missing: null, fullReport: false };
+}
+const calls = Array.isArray(parsed) ? parsed : [parsed];
+let missing: ApiKeyScope | null = null;
+let fullReport = false;
+for (const rpc of calls as Array<Record<string, any>>) {
+if (rpc?.method !== 'tools/call') continue;
+const toolName = String(rpc?.params?.name || '');
+if (toolName === 'af_rsch_deep_result') {
+const fmt = rpc?.params?.arguments?.format;
+const legacy = rpc?.params?.arguments?.responseFormat;
+if (fmt === 'full' || (fmt === undefined && legacy === 'full')) {
+fullReport = true;
+}
+}
+const required = MCP_TOOL_SCOPES[toolName];
+if (!required || required.length === 0) continue;
+const extra: ApiKeyScope[] =
+toolName === 'af_rsch_search' &&
+rpc?.params?.arguments?.saveToCollection
+? ['rag:write']
+: [];
+const check = hasScopes(scopes as ApiKeyScope[], [...required, ...extra]);
+if (!check.ok && !missing) missing = check.missing;
+}
+return { missing, fullReport };
+}
+
+let skillsPromise: ReturnType<typeof createSkillProvider> | null = null;
+function getSkills() {
+if (!skillsPromise) {
+skillsPromise = createSkillProvider({ skills: SKILLS });
+}
+return skillsPromise;
+}
+
+// Deep-research "full" reports legitimately exceed the 24k default budget; the
+// complete-report path gets a larger deterministic bound instead of truncating.
+const FULL_REPORT_MAX_OUTPUT_CHARS = 200_000;
+const DEFAULT_MAX_OUTPUT_CHARS = 24000;
+
+async function buildHandler(
+actor: RagActor,
+maxOutputChars: number,
+authMethod?: string,
+): Promise<McpHandler> {
+const skills = await getSkills();
+return createMcpHandler({
+name: 'af-rsch',
+version: packageJson.version,
+authenticate: async (req) => (await resolveAuth(req))?.context ?? null,
+tools: createAfRschMcpTools({ actor, authMethod }),
+skills,
+maxOutputChars,
+onAudit: (event) => {
+void writeAuditLog({
+actor: event.subject ?? null,
+authMethod: event.authMethod ?? null,
+resourceType: `mcp:${event.tool}`,
+action: event.ok ? 'call' : 'error',
+summary: `MCP tool ${event.tool} ${event.ok ? 'succeeded' : 'failed'}`,
+detail: {
+tool: event.tool,
+scopes: event.scopes,
+durationMs: event.durationMs,
+outputChars: event.outputChars,
+truncated: event.truncated,
+error: event.error,
+},
+tenantId: event.tenantId,
+});
+},
+});
+}
+
+export async function POST(req: Request): Promise<Response> {
+const state = await resolveAuth(req);
+if (!state) return unauthorized();
+
+const { missing, fullReport } = await inspectCalls(
+req,
+state.context.scopes,
+);
+if (missing) {
+return Response.json(
+{ error: `missing scope: ${missing}` },
+{ status: 403 },
+);
+}
+
+try {
+const handler = await buildHandler(
+state.actor,
+fullReport ? FULL_REPORT_MAX_OUTPUT_CHARS : DEFAULT_MAX_OUTPUT_CHARS,
+state.context.authMethod,
+);
+return await handler(req);
+} catch (err) {
+return Response.json(
+{
+error: 'mcp_error',
+message: err instanceof Error ? err.message : 'MCP request failed',
+},
+{ status: 500 },
+);
+}
+}
+
+export async function GET(): Promise<Response> {
+return methodNotAllowed();
+}
+
+export async function DELETE(): Promise<Response> {
+return methodNotAllowed();
 }

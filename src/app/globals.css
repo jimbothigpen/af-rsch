@@ -13,7 +13,7 @@
 
   * {
     scrollbar-width: thin;
-    scrollbar-color: #e8edf1 transparent; /* light-200 */
+    scrollbar-color: #e4e4dc transparent; /* light-200 */
   }
 
   *::-webkit-scrollbar {
@@ -26,45 +26,45 @@
   }
 
   *::-webkit-scrollbar-thumb {
-    background: #e8edf1; /* light-200 */
+    background: #e4e4dc; /* light-200 */
     border-radius: 3px;
     transition: background 0.2s ease;
   }
 
   *::-webkit-scrollbar-thumb:hover {
-    background: #d0d7de; /* light-300 */
+    background: #d3d3c8; /* light-300 */
   }
 
   @media (prefers-color-scheme: dark) {
     * {
-      scrollbar-color: #21262d transparent; /* dark-200 */
+      scrollbar-color: #232323 transparent; /* dark-200 */
     }
 
     *::-webkit-scrollbar-thumb {
-      background: #21262d; /* dark-200 */
+      background: #232323; /* dark-200 */
     }
 
     *::-webkit-scrollbar-thumb:hover {
-      background: #30363d; /* dark-300 */
+      background: #333333; /* dark-300 */
     }
   }
 
   :root.dark *,
   html.dark *,
   body.dark * {
-    scrollbar-color: #21262d transparent; /* dark-200 */
+    scrollbar-color: #232323 transparent; /* dark-200 */
   }
 
   :root.dark *::-webkit-scrollbar-thumb,
   html.dark *::-webkit-scrollbar-thumb,
   body.dark *::-webkit-scrollbar-thumb {
-    background: #21262d; /* dark-200 */
+    background: #232323; /* dark-200 */
   }
 
   :root.dark *::-webkit-scrollbar-thumb:hover,
   html.dark *::-webkit-scrollbar-thumb:hover,
   body.dark *::-webkit-scrollbar-thumb:hover {
-    background: #30363d; /* dark-300 */
+    background: #333333; /* dark-300 */
   }
 
   html {

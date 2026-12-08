@@ -10,7 +10,7 @@ import { mergeRedactedConfig } from '@/lib/config/secrets';
 import { createPgPoolConfig } from '@/lib/db/client';
 import { testRedisConfig } from '@/lib/cache';
 import { testS3Config } from '@/lib/storage';
-import { requireAdmin } from '@/lib/auth/session';
+import { requireAdmin, enforceCsrf } from '@/lib/auth/session';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,6 +20,9 @@ type TestBody = {
 };
 
 export const POST = async (req: NextRequest) => {
+  const csrf = enforceCsrf(req);
+  if (csrf) return csrf;
+
   const auth = await requireAdmin(req);
   if (!auth.ok) return auth.response;
 

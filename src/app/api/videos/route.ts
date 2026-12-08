@@ -2,7 +2,7 @@ import handleVideoSearch from '@/lib/agents/media/video';
 import ModelRegistry from '@/lib/models/registry';
 import { ModelWithProvider } from '@/lib/models/types';
 import { resolveRoleLLM } from '@/lib/models/roles';
-import { requireAuth } from '@/lib/auth/session';
+import { enforceCsrf, requireAuth } from '@/lib/auth/session';
 
 interface VideoSearchBody {
   query: string;
@@ -11,6 +11,9 @@ interface VideoSearchBody {
 }
 
 export const POST = async (req: Request) => {
+  const csrf = enforceCsrf(req);
+  if (csrf) return csrf;
+
   const auth = await requireAuth(req);
   if (!auth.ok) return auth.response;
 

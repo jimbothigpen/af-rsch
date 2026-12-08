@@ -60,6 +60,8 @@ export type RagActor = {
   groups: string[];
   role: 'admin' | 'user';
   oidcEnabled: boolean;
+  /** Tenant scope; defaults to `'default'`. */
+  tenantId?: string;
 };
 
 export type RagSearchHit = {

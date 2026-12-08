@@ -1,6 +1,7 @@
 import { Dialog, DialogPanel } from '@headlessui/react';
 import {
   ArrowLeft,
+  Bot,
   BrainCog,
   ChevronLeft,
   Database,
@@ -29,6 +30,7 @@ import ApiKeys from './Sections/ApiKeys';
 import ExternalMcp from './Sections/ExternalMcp';
 import Select from '@/components/ui/Select';
 import Personalization from './Sections/Personalization';
+import ConfigAssistantSection from './ConfigAssistantSection';
 
 const sections = [
   {
@@ -119,6 +121,15 @@ const sections = [
     icon: Shield,
     component: Authentication,
     dataAdd: 'authentication',
+    adminOnly: true,
+  },
+  {
+    key: 'configAssistant',
+    name: 'Config Assistant',
+    description: 'Describe a settings change and confirm the exact diff before applying.',
+    icon: Bot,
+    component: ConfigAssistantSection,
+    dataAdd: 'configAssistant',
     adminOnly: true,
   },
 ];
@@ -271,7 +282,11 @@ const SettingsDialogue = ({
                     <div className="flex-1 overflow-y-auto">
                       <selectedSection.component
                         fields={config.fields[selectedSection.dataAdd]}
-                        values={config.values[selectedSection.dataAdd]}
+                        values={
+                          selectedSection.key === 'configAssistant'
+                            ? config.values
+                            : config.values[selectedSection.dataAdd]
+                        }
                       />
                     </div>
                   </div>

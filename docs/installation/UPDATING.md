@@ -2,7 +2,7 @@
 
 ## Lean Docker Image (Recommended)
 
-The primary `Dockerfile` builds a lean app-only `node:24-slim` image without bundled SearXNG or Chromium.
+The primary `Dockerfile` builds a lean app-only `node:26-slim` image without bundled SearXNG or Chromium.
 
 ```bash
 git pull origin master

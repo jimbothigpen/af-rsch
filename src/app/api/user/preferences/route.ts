@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireAuth } from '@/lib/auth/session';
+import { requireAuth, enforceCsrf } from '@/lib/auth/session';
 import { dbRepo } from '@/lib/db/repository';
 
 export const dynamic = 'force-dynamic';
@@ -23,6 +23,9 @@ export const GET = async (req: NextRequest) => {
 };
 
 export const POST = async (req: NextRequest) => {
+  const csrf = enforceCsrf(req);
+  if (csrf) return csrf;
+
   const auth = await requireAuth(req);
   if (!auth.ok) return auth.response;
   if (!auth.user) {

@@ -40,6 +40,7 @@ export const chats = sqliteTable('chats', {
   mcpServerIds: text('mcpServerIds', { mode: 'json' })
     .$type<string[]>()
     .default(sql`'[]'`),
+  tenantId: text('tenant_id').notNull().default('default'),
 });
 
 export const appConfig = sqliteTable('app_config', {
@@ -47,6 +48,7 @@ export const appConfig = sqliteTable('app_config', {
   value: text('value', { mode: 'json' }).$type<Record<string, any>>().notNull(),
   version: integer('version').notNull().default(1),
   updatedAt: text('updatedAt').notNull(),
+  tenantId: text('tenant_id').notNull().default('default'),
 });
 
 export const uploadFiles = sqliteTable('upload_files', {
@@ -59,6 +61,7 @@ export const uploadFiles = sqliteTable('upload_files', {
   localPath: text('localPath'),
   embeddingModel: text('embeddingModel'),
   createdAt: text('createdAt').notNull(),
+  tenantId: text('tenant_id').notNull().default('default'),
 });
 
 export const uploadChunks = sqliteTable('upload_chunks', {
@@ -94,6 +97,7 @@ export const users = sqliteTable('users', {
     .default(sql`'{}'`),
   createdAt: text('createdAt').notNull(),
   lastLoginAt: text('lastLoginAt').notNull(),
+  tenantId: text('tenant_id').notNull().default('default'),
 });
 
 export const userSessions = sqliteTable('user_sessions', {
@@ -123,6 +127,7 @@ export const researchCollections = sqliteTable('research_collections', {
     .default(sql`'[]'`),
   createdAt: text('createdAt').notNull(),
   updatedAt: text('updatedAt').notNull(),
+  tenantId: text('tenant_id').notNull().default('default'),
 });
 
 export const researchDocuments = sqliteTable('research_documents', {
@@ -162,6 +167,7 @@ export const researchDocuments = sqliteTable('research_documents', {
   crawlError: text('crawlError'),
   createdAt: text('createdAt').notNull(),
   updatedAt: text('updatedAt').notNull(),
+  tenantId: text('tenant_id').notNull().default('default'),
 });
 
 export const researchChunks = sqliteTable('research_chunks', {
@@ -190,6 +196,7 @@ export const apiKeys = sqliteTable('api_keys', {
   lastUsedAt: text('lastUsedAt'),
   revokedAt: text('revokedAt'),
   createdAt: text('createdAt').notNull(),
+  tenantId: text('tenant_id').notNull().default('default'),
 });
 
 export const mcpClientServers = sqliteTable('mcp_client_servers', {
@@ -215,6 +222,20 @@ export const mcpClientServers = sqliteTable('mcp_client_servers', {
     .default(false),
   createdAt: text('createdAt').notNull(),
   updatedAt: text('updatedAt').notNull(),
+  tenantId: text('tenant_id').notNull().default('default'),
+});
+
+export const auditLogs = sqliteTable('audit_logs', {
+  id: text('id').primaryKey(),
+  actor: text('actor'),
+  authMethod: text('auth_method'),
+  resourceType: text('resource_type'),
+  resourceId: text('resource_id'),
+  action: text('action').notNull(),
+  summary: text('summary'),
+  detail: text('detail'),
+  tenantId: text('tenant_id').notNull().default('default'),
+  createdAt: text('created_at').notNull(),
 });
 
 export const researchJobs = sqliteTable('research_jobs', {

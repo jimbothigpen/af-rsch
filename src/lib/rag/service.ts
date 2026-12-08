@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { DEFAULT_TENANT_ID, normalizeTenantId } from '@agent-fabric/core/auth';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -34,18 +35,26 @@ export const SYSTEM_ADMIN_ACTOR: RagActor = {
   groups: [],
   role: 'admin',
   oidcEnabled: false,
+  tenantId: DEFAULT_TENANT_ID,
 };
 
 export function actorFromAuth(auth: {
-  user: { id: string; groups: string[]; role: 'admin' | 'user' } | null;
+  user: {
+    id: string;
+    groups: string[];
+    role: 'admin' | 'user';
+    tenantId?: string | null;
+  } | null;
   oidcEnabled: boolean;
 }): RagActor {
+  const tenantId = normalizeTenantId(auth.user?.tenantId);
   if (!auth.oidcEnabled || !auth.user) {
     return {
       userId: auth.user?.id ?? null,
       groups: auth.user?.groups ?? [],
       role: auth.oidcEnabled ? 'user' : 'admin',
       oidcEnabled: auth.oidcEnabled,
+      tenantId,
     };
   }
   return {
@@ -53,6 +62,7 @@ export function actorFromAuth(auth: {
     groups: auth.user.groups || [],
     role: auth.user.role,
     oidcEnabled: true,
+    tenantId,
   };
 }
 

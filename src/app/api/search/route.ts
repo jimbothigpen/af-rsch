@@ -4,6 +4,7 @@ import { ChatTurnMessage } from '@/lib/types';
 import { SearchSources } from '@/lib/agents/search/types';
 import APISearchAgent from '@/lib/agents/search/api';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
+import { enforceCsrf } from '@/lib/auth/session';
 import {
   formatSearchSources,
   resolveDefaultModels,
@@ -34,6 +35,9 @@ interface ChatRequestBody {
 }
 
 export const POST = async (req: Request) => {
+  const csrf = enforceCsrf(req);
+  if (csrf) return csrf;
+
   const auth = await requireApiKeyOrSession(req, ['search']);
   if (!auth.ok) return auth.response;
 

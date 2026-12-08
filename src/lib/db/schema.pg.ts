@@ -45,6 +45,7 @@ export const chatsPg = pgTable('chats', {
     .$type<string[]>()
     .notNull()
     .default(sql`'[]'::jsonb`),
+  tenantId: text('tenant_id').notNull().default('default'),
 });
 
 export const appConfigPg = pgTable('app_config', {
@@ -52,6 +53,7 @@ export const appConfigPg = pgTable('app_config', {
   value: jsonb('value').$type<Record<string, any>>().notNull(),
   version: integer('version').notNull().default(1),
   updatedAt: text('updated_at').notNull(),
+  tenantId: text('tenant_id').notNull().default('default'),
 });
 
 export const uploadFilesPg = pgTable('upload_files', {
@@ -64,6 +66,7 @@ export const uploadFilesPg = pgTable('upload_files', {
   localPath: text('local_path'),
   embeddingModel: text('embedding_model'),
   createdAt: text('created_at').notNull(),
+  tenantId: text('tenant_id').notNull().default('default'),
 });
 
 export const uploadChunksPg = pgTable('upload_chunks', {
@@ -99,6 +102,7 @@ export const usersPg = pgTable('users', {
     .default(sql`'{}'::jsonb`),
   createdAt: text('created_at').notNull(),
   lastLoginAt: text('last_login_at').notNull(),
+  tenantId: text('tenant_id').notNull().default('default'),
 });
 
 export const userSessionsPg = pgTable('user_sessions', {
@@ -123,6 +127,7 @@ export const researchCollectionsPg = pgTable('research_collections', {
     .default(sql`'[]'::jsonb`),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
+  tenantId: text('tenant_id').notNull().default('default'),
 });
 
 export const researchDocumentsPg = pgTable('research_documents', {
@@ -162,6 +167,7 @@ export const researchDocumentsPg = pgTable('research_documents', {
   crawlError: text('crawl_error'),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
+  tenantId: text('tenant_id').notNull().default('default'),
 });
 
 export const researchChunksPg = pgTable('research_chunks', {
@@ -190,6 +196,7 @@ export const apiKeysPg = pgTable('api_keys', {
   lastUsedAt: text('last_used_at'),
   revokedAt: text('revoked_at'),
   createdAt: text('created_at').notNull(),
+  tenantId: text('tenant_id').notNull().default('default'),
 });
 
 export const mcpClientServersPg = pgTable('mcp_client_servers', {
@@ -213,6 +220,20 @@ export const mcpClientServersPg = pgTable('mcp_client_servers', {
   defaultEnabled: boolean('default_enabled').notNull().default(false),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
+  tenantId: text('tenant_id').notNull().default('default'),
+});
+
+export const auditLogsPg = pgTable('audit_logs', {
+  id: text('id').primaryKey(),
+  actor: text('actor'),
+  authMethod: text('auth_method'),
+  resourceType: text('resource_type'),
+  resourceId: text('resource_id'),
+  action: text('action').notNull(),
+  summary: text('summary'),
+  detail: text('detail'),
+  tenantId: text('tenant_id').notNull().default('default'),
+  createdAt: text('created_at').notNull(),
 });
 
 export const researchJobsPg = pgTable('research_jobs', {

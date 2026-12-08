@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { requireAdmin } from '@/lib/auth/session';
+import { requireAdmin, enforceCsrf } from '@/lib/auth/session';
 import Scraper, {
   Crawl4AIScraper,
   getScrapingConfig,
@@ -9,6 +9,9 @@ import { mergeRedactedConfig } from '@/lib/config/secrets';
 import { validateScrapeUrl } from '@/lib/utils/urlSecurity';
 
 export async function POST(req: Request) {
+  const csrf = enforceCsrf(req);
+  if (csrf) return csrf;
+
   const auth = await requireAdmin(req);
   if (!auth.ok) return auth.response;
 

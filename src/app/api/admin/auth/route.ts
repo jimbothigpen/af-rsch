@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireAdmin } from '@/lib/auth/session';
+import { requireAdmin, enforceCsrf } from '@/lib/auth/session';
 import { getOidcConfig, OidcRuntimeConfig } from '@/lib/auth/config';
 import { mergeRedactedConfig, redactConfigObject } from '@/lib/config/secrets';
 import configManager from '@/lib/config';
@@ -21,6 +21,9 @@ export const GET = async (req: NextRequest) => {
 };
 
 export const POST = async (req: NextRequest) => {
+  const csrf = enforceCsrf(req);
+  if (csrf) return csrf;
+
   const auth = await requireAdmin(req);
   if (!auth.ok) return auth.response;
 
