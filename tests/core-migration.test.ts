@@ -105,7 +105,7 @@ test('af_live_* keys introspect centrally, merge additive local grants, and inhe
     assert.equal(calls.length, 1);
     assert.equal(calls[0].url, 'https://af-keys.example/api/keys/introspect');
     assert.equal(calls[0].authorization, 'Bearer introspect-secret');
-    assert.deepEqual(calls[0].body, { token });
+    assert.deepEqual(calls[0].body, { token, service: 'af-rsch' });
   } finally {
     globalThis.fetch = originalFetch;
     delete process.env.AF_KEYS_URL;

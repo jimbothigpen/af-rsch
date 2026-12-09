@@ -411,7 +411,7 @@ async function authenticateCentralApiKey(
   token: string,
   requiredScopes?: ApiKeyScope[],
 ): Promise<ApiKeyAuthResult> {
-  const client = getEnvAfKeysClient();
+  const client = getEnvAfKeysClient(undefined, { service: 'af-rsch' });
   if (!client) {
     return { ok: false, status: 401, error: 'invalid api key' };
   }

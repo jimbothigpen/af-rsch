@@ -84,10 +84,10 @@ test('redactConfigObject masks password/secret fields and mergeRedactedConfig pr
 
 test('SSRF validator blocks private IPs, localhost, metadata, and non-http protocols', async () => {
   assert.equal(isPrivateOrReservedIp('127.0.0.1'), true);
-  assert.equal(isPrivateOrReservedIp('10.0.0.5'), true);
+  assert.equal(isPrivateOrReservedIp('10.0.0.5'), true); // af-verify-scrub-ignore: synthetic RFC 1918 SSRF fixture
   assert.equal(isPrivateOrReservedIp('169.254.169.254'), true);
-  assert.equal(isPrivateOrReservedIp('172.16.0.1'), true);
-  assert.equal(isPrivateOrReservedIp('192.168.1.10'), true);
+  assert.equal(isPrivateOrReservedIp('172.16.0.1'), true); // af-verify-scrub-ignore: synthetic RFC 1918 SSRF fixture
+  assert.equal(isPrivateOrReservedIp('192.168.1.10'), true); // af-verify-scrub-ignore: synthetic RFC 1918 SSRF fixture
   assert.equal(isPrivateOrReservedIp('::1'), true);
   assert.equal(isPrivateOrReservedIp('::ffff:127.0.0.1'), true);
   assert.equal(isPrivateOrReservedIp('93.184.216.34'), false);
@@ -103,10 +103,10 @@ test('SSRF validator blocks private IPs, localhost, metadata, and non-http proto
   assert.equal((await validateScrapeUrl('https://93.184.216.34/docs')).allowed, true);
 
   // Explicit allowlist permits internal host when configured
-  process.env.SCRAPER_ALLOWED_INTERNAL_HOSTS = 'internal.example.local';
+  process.env.SCRAPER_ALLOWED_INTERNAL_HOSTS = 'internal.example';
   try {
     assert.equal(
-      (await validateScrapeUrl('https://internal.example.local/page')).allowed,
+      (await validateScrapeUrl('https://internal.example/page')).allowed,
       true,
     );
   } finally {

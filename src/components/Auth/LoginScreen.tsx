@@ -23,6 +23,7 @@ const LoginCard = () => {
     <CoreLoginScreen
       service="af-rsch"
       oidcEnabled={true}
+      localEnabled={false}
       onOidcLogin={() => {
         window.location.href = '/api/auth/login';
       }}
