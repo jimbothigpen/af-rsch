@@ -1,1 +1,8 @@
 **/node_modules
+work/
+.agents/
+opencode.json
+AGENTS.md
+android/
+.git/
+data/
