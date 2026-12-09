@@ -1,0 +1,6 @@
+{
+  "name": "af-rsch",
+  "version": "0.5.2",
+  "description": "Agent Fabric research, web scraping, deep research, and hybrid RAG MCP server",
+  "mcpServers": "./.mcp.json"
+}

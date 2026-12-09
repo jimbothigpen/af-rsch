@@ -228,6 +228,7 @@ class APISearchAgent {
                   reviewPlanFirst: false,
                   disableTimeouts: Boolean(input.config.disableTimeouts),
                   maxDurationSeconds: input.config.maxDurationSeconds,
+                  domains: input.config.domains,
                 }),
             );
           }

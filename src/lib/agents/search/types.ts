@@ -30,6 +30,11 @@ export type SearchAgentConfig = {
   thinkingLevel?: 'auto' | 'off' | 'low' | 'medium' | 'high';
   onDigest?: (digest: string) => void | Promise<void>;
   onDigestSettled?: (digest: string | null) => void | Promise<void>;
+  /**
+   * Domain allowlist/denylist applied to every SearXNG web search. Entries
+   * prefixed with "-" are excluded (e.g. ["github.com", "-reddit.com"]).
+   */
+  domains?: string[];
 };
 
 export type SearchAgentInput = {
@@ -86,6 +91,7 @@ export type AdditionalConfig = {
   session: SessionManager;
   ragActor?: RagActor;
   ragCollection?: string;
+  domains?: string[];
 };
 
 export type ResearcherInput = {

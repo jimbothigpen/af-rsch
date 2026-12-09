@@ -45,6 +45,7 @@ const socialSearchAction: ResearchAction<typeof schema> = {
       embedding: additionalConfig.embedding,
       mode: additionalConfig.mode,
       queries: input.queries,
+      domains: additionalConfig.domains,
       researchBlock: researchBlock,
       session: additionalConfig.session,
       searchConfig: {

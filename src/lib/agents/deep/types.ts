@@ -226,6 +226,11 @@ export interface DeepResearchOrchestratorInput {
   maxDurationSeconds?: number;
   maxConcurrency?: number;
   persistToDb?: boolean;
+  /**
+   * Domain allowlist/denylist applied to every SearXNG web search. Entries
+   * prefixed with "-" are excluded (e.g. ["github.com", "-reddit.com"]).
+   */
+  domains?: string[];
   /** Optional hook for unit tests to inject custom subagent execution */
   subagentRunnerOverride?: (
     state: SubagentState,

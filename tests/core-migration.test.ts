@@ -113,6 +113,215 @@ test('af_live_* keys introspect centrally, merge additive local grants, and inhe
   }
 });
 
+test('canonical af-keys scopes expand for local, central, MCP, AG-UI, and A2A authentication', async () => {
+  await ensureDb();
+  const { authenticateApiKey, expandScopes, hashApiKey, hasScopes } = await import(
+    '../src/lib/auth/apiKeys'
+  );
+
+  assert.deepEqual(expandScopes(['rsch:rag:write', 'custom:scope']), [
+    'rsch:rag:write',
+    'rag:write',
+    'rag:read',
+    'custom:scope',
+  ]);
+  assert.ok(hasScopes(['rsch:search:read'], ['search', 'scrape']).ok);
+  assert.ok(hasScopes(['rsch:research:run'], ['agui', 'a2a', 'openai']).ok);
+  assert.ok(hasScopes(['rsch:*'], ['admin', 'rag:write']).ok);
+
+  const localToken = 'af_rsch_live_canonical_local';
+  await getSqliteDb().insert(apiKeys).values({
+    id: 'canonical-local',
+    userId: null,
+    name: 'canonical-local',
+    keyPrefix: localToken.slice(0, 18),
+    keyHash: hashApiKey(localToken),
+    scopes: ['rsch:research:run'],
+    rateLimitRpm: 1000,
+    expiresAt: null,
+    lastUsedAt: null,
+    revokedAt: null,
+    createdAt: new Date().toISOString(),
+    tenantId: 'default',
+  });
+
+  const localAuth = await authenticateApiKey(
+    new Request('http://localhost/api/mcp', { headers: { authorization: `Bearer ${localToken}` } }),
+    ['search', 'agui', 'a2a'],
+  );
+  assert.ok(localAuth.ok);
+  if (localAuth.ok) assert.ok(localAuth.apiKey.scopes.includes('openai'));
+
+  const { POST: mcpPost } = await import('../src/app/api/mcp/route');
+  const mcpResponse = await mcpPost(mcpRpc(localToken, 'tools/list', {}));
+  assert.equal(mcpResponse.status, 200);
+
+  const { authorizeAgUiRequest } = await import('../src/lib/agui');
+  const aguiAuth = await authorizeAgUiRequest(
+    new Request('http://localhost/api/ag-ui', { headers: { authorization: `Bearer ${localToken}` } }),
+  );
+  assert.ok(aguiAuth.ok);
+
+  const { POST: a2aPost } = await import('../src/app/api/a2a/route');
+  const a2aResponse = await a2aPost(
+    new Request('http://localhost/api/a2a', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${localToken}`, 'content-type': 'application/json' },
+      body: 'not json',
+    }),
+  );
+  assert.equal(a2aResponse.status, 400);
+
+  process.env.AF_KEYS_URL = 'https://af-keys.example';
+  process.env.AF_KEYS_INTROSPECT_TOKEN = 'introspect-secret';
+  const originalFetch = globalThis.fetch;
+  const canonicalScopes = [
+    ['rsch:search:read', ['search', 'scrape']],
+    ['rsch:rag:read', ['rag:read']],
+    ['rsch:rag:write', ['rag:write', 'rag:read']],
+    ['rsch:research:run', ['search', 'agui', 'a2a', 'openai']],
+    ['rsch:config:write', ['admin']],
+  ] as const;
+  globalThis.fetch = (async (input: any, init?: any) => {
+    if (String(input) !== 'https://af-keys.example/api/keys/introspect') {
+      return originalFetch(input, init);
+    }
+    const { token } = JSON.parse(init.body);
+    const scope = token.slice('af_live_canonical_'.length);
+    return new Response(JSON.stringify({ active: true, scopes: [scope] }), {
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof fetch;
+  try {
+    for (const [canonical, required] of canonicalScopes) {
+      const auth = await authenticateApiKey(
+        new Request('http://localhost/api/mcp', {
+          headers: { authorization: `Bearer af_live_canonical_${canonical}` },
+        }),
+        [...required],
+      );
+      assert.ok(auth.ok, `${canonical} should grant ${required.join(', ')}`);
+      if (auth.ok) {
+        for (const scope of required) assert.ok(auth.apiKey.scopes.includes(scope));
+      }
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+    delete process.env.AF_KEYS_URL;
+    delete process.env.AF_KEYS_INTROSPECT_TOKEN;
+  }
+});
+
+test('expandScopes: admin and rsch:config:write grant every scope, preserving the original grant', async () => {
+  const { expandScopes, API_KEY_SCOPES, hasScopes } = await import(
+    '../src/lib/auth/apiKeys'
+  );
+  for (const grant of ['admin', 'rsch:config:write', 'rsch:*', '*']) {
+    const expanded = expandScopes([grant]);
+    assert.ok(expanded.includes(grant), `${grant} must preserve the original grant`);
+    for (const scope of API_KEY_SCOPES) {
+      assert.ok(expanded.includes(scope), `${grant} must grant ${scope}`);
+    }
+  }
+  assert.ok(hasScopes(['admin'], ['search', 'scrape', 'rag:write']).ok);
+  assert.ok(hasScopes(['rsch:config:write'], ['search', 'rag:write']).ok);
+  // Non-wildcard canonical grants are unchanged.
+  assert.deepEqual(expandScopes(['rsch:rag:read']), ['rsch:rag:read', 'rag:read']);
+  assert.ok(!expandScopes(['search']).includes('admin'));
+});
+
+test('POST /api/mcp accepts an admin and rsch:config:write key on af_rsch_search (createMcpHandler parity)', async (t) => {
+  await ensureDb();
+  const { hashApiKey } = await import('../src/lib/auth/apiKeys');
+  const { POST } = await import('../src/app/api/mcp/route');
+  const BaseLLM = (await import('../src/lib/models/base/llm')).default;
+  const BaseEmbedding = (await import('../src/lib/models/base/embedding')).default;
+  const ModelRegistry = (await import('../src/lib/models/registry')).default;
+  const APISearchAgent = (await import('../src/lib/agents/search/api')).default;
+
+  class MockLLM extends BaseLLM<any> {
+    constructor() {
+      super({});
+    }
+    async generateText(): Promise<any> {
+      return { content: '', toolCalls: [], additionalInfo: {} };
+    }
+    async *streamText(): AsyncGenerator<any> {
+      yield { contentChunk: 'answer', toolCallChunk: [], done: false };
+      yield { contentChunk: '', toolCallChunk: [], done: true };
+    }
+    async generateObject(): Promise<any> {
+      return {};
+    }
+    async *streamObject(): AsyncGenerator<any> {
+      yield {};
+    }
+  }
+  class MockEmbedding extends BaseEmbedding<any> {
+    constructor() {
+      super({});
+    }
+    async embedText(): Promise<number[][]> {
+      return [[0.1]];
+    }
+    async embedChunks(): Promise<number[][]> {
+      return [[0.1]];
+    }
+  }
+
+  t.mock.method(ModelRegistry.prototype, 'getActiveProviders', async () => [
+    {
+      id: 'mock',
+      name: 'mock',
+      chatModels: [{ key: 'm' }],
+      embeddingModels: [{ key: 'e' }],
+    },
+  ]);
+  t.mock.method(ModelRegistry.prototype, 'loadChatModel', async () => new MockLLM());
+  t.mock.method(
+    ModelRegistry.prototype,
+    'loadEmbeddingModel',
+    async () => new MockEmbedding(),
+  );
+  t.mock.method(APISearchAgent.prototype, 'searchAsync', async (session: any) => {
+    session.emit('data', { type: 'response', data: 'answer' });
+    session.emit('data', { type: 'searchResults', data: [] });
+    session.emit('end', {});
+  });
+
+  for (const grant of ['admin', 'rsch:config:write']) {
+    const token = `af_rsch_live_${grant}`;
+    await getSqliteDb()
+      .insert(apiKeys)
+      .values({
+        id: `mcp-grant-${grant}`,
+        userId: null,
+        name: `mcp-${grant}`,
+        keyPrefix: token.slice(0, 18),
+        keyHash: hashApiKey(token),
+        scopes: [grant],
+        rateLimitRpm: 1000,
+        expiresAt: null,
+        lastUsedAt: null,
+        revokedAt: null,
+        createdAt: new Date().toISOString(),
+        tenantId: 'default',
+      });
+
+    const res = await POST(
+      mcpRpc(token, 'tools/call', {
+        name: 'af_rsch_search',
+        arguments: { query: 'hello', mode: 'fast', sources: ['web'], format: 'full' },
+      }),
+    );
+    assert.equal(res.status, 200, `${grant} key must pass the af_rsch_search scope gate`);
+    const body: any = await res.json();
+    assert.ok(body.result.content, `${grant} key should return tool result content`);
+    const text = body.result.content[0].text;
+    assert.ok(!/Missing required scope/i.test(text), `${grant} key must not hit createMcpHandler scope rejection`);
+  }
+});
+
 test('central killSwitch=true wins over additive local grants', async () => {
   await ensureDb();
   const { authenticateApiKey, hashApiKey } = await import('../src/lib/auth/apiKeys');

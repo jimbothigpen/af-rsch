@@ -9,18 +9,33 @@ import z from 'zod';
 import Scraper from '@/lib/scraper';
 import { resolveRoleLLM } from '@/lib/models/roles';
 import { rerankItems } from '@/lib/models/reranker';
+import {
+  buildDomainQuery,
+  matchesDomainFilter,
+  parseDomainFilter,
+} from '@/lib/search/webLookup';
 import { splitText } from '@/lib/utils/splitText';
 
 export const executeSearch = async (input: {
   queries: string[];
   mode: SearchAgentConfig['mode'];
   searchConfig?: SearxngSearchOptions;
+  domains?: string[];
   researchBlock: ResearchBlock;
   session: InstanceType<typeof SessionManager>;
   llm: BaseLLM<any>;
   embedding: BaseEmbedding<any>;
 }) => {
   const researchBlock = input.researchBlock;
+  // Strictly honor the domain allowlist/denylist: append `site:`/`-site:`
+  // operators so every SearXNG query is filtered server-side (even when the
+  // upstream engine ignores `site:` operators, results are post-filtered by
+  // URL matching in the same way as `runWebLookup`).
+  const domainFilter = parseDomainFilter(input.domains);
+  const domainQuery = buildDomainQuery(domainFilter);
+  const queries = domainQuery
+    ? input.queries.map((q) => `${q} ${domainQuery}`)
+    : input.queries;
 
   researchBlock.data.subSteps.push({
     id: crypto.randomUUID(),
@@ -50,6 +65,9 @@ export const executeSearch = async (input: {
       const res = await searchSearxng(q, {
         ...(input.searchConfig ? input.searchConfig : {}),
       });
+      const domainFilteredResults = res.results.filter((r) =>
+        matchesDomainFilter(r.url, domainFilter),
+      );
 
       let resultChunks: Chunk[] = [];
 
@@ -58,7 +76,7 @@ export const executeSearch = async (input: {
 
         resultChunks = (
           await Promise.all(
-            res.results.map(async (r) => {
+            domainFilteredResults.map(async (r) => {
               const content = r.content || r.title;
               const chunkEmbedding = (
                 await input.embedding.embedText([content])
@@ -77,7 +95,7 @@ export const executeSearch = async (input: {
           )
         ).filter((c) => c.metadata.similarity > 0.5);
       } catch (err) {
-        resultChunks = res.results.map((r) => {
+        resultChunks = domainFilteredResults.map((r) => {
           const content = r.content || r.title;
 
           return {
@@ -131,7 +149,7 @@ export const executeSearch = async (input: {
       }
     };
 
-    await Promise.all(input.queries.map(search));
+    await Promise.all(queries.map(search));
 
     results.sort((a, b) => b.metadata.similarity - a.metadata.similarity);
 
@@ -192,10 +210,13 @@ export const executeSearch = async (input: {
       const res = await searchSearxng(q, {
         ...(input.searchConfig ? input.searchConfig : {}),
       });
+      const domainFilteredResults = res.results.filter((r) =>
+        matchesDomainFilter(r.url, domainFilter),
+      );
 
       let resultChunks: Chunk[] = [];
 
-      resultChunks = res.results.map((r) => {
+      resultChunks = domainFilteredResults.map((r) => {
         const content = r.content || r.title;
 
         return {
@@ -248,7 +269,7 @@ export const executeSearch = async (input: {
       }
     };
 
-    await Promise.all(input.queries.map(search));
+    await Promise.all(queries.map(search));
 
     const pickerPrompt = `
       Assistant is an AI search result picker. Assistant's task is to pick 2-3 of the most relevant search results based off the query which can be then scraped for information to answer the query.

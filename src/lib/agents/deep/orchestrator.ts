@@ -298,6 +298,7 @@ export class DeepResearchOrchestrator {
       ragCollection: input.ragCollection,
       persistToDb,
       subagentRunnerOverride: input.subagentRunnerOverride,
+      domains: input.domains,
       onStateChange: (s) => {
         syncPlanStepFromSubagent(s.planStepId, s.status);
       },
@@ -318,6 +319,7 @@ export class DeepResearchOrchestrator {
             maxConcurrency: profile.maxConcurrency,
             maxSubagents: profile.maxSubagents,
             reviewPlanFirst: Boolean(input.reviewPlanFirst),
+            domains: input.domains ?? null,
           },
           planJson: null,
           sourceRegistryJson: [],

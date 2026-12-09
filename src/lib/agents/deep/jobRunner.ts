@@ -44,6 +44,11 @@ export interface StartAsyncResearchJobInput {
   disableTimeouts?: boolean;
   maxDurationSeconds?: number;
   maxConcurrency?: number;
+  /**
+   * Domain allowlist/denylist applied to every SearXNG web search. Entries
+   * prefixed with "-" are excluded (e.g. ["github.com", "-reddit.com"]).
+   */
+  domains?: string[];
 }
 
 export interface AsyncJobSnapshot {
@@ -108,6 +113,7 @@ export async function startAsyncResearchJob(
       disableTimeouts: Boolean(input.disableTimeouts),
       maxDurationSeconds: input.maxDurationSeconds ?? null,
       saveToCollection: input.saveToCollection ?? null,
+      domains: input.domains ?? null,
     },
     planJson: null,
     sourceRegistryJson: [],
@@ -215,6 +221,7 @@ async function runAsyncJobInBackground(
               llm: researcherLlm,
               embedding,
               mode: 'fast',
+              domains: input.domains,
               systemInstructions: input.systemInstructions || 'None',
               ragActor: input.ragActor,
               ragCollection: input.ragCollection,
@@ -264,6 +271,7 @@ async function runAsyncJobInBackground(
             disableTimeouts: Boolean(input.disableTimeouts),
             maxDurationSeconds: input.maxDurationSeconds,
             maxConcurrency: input.maxConcurrency,
+            domains: input.domains,
           });
           findings = deepRes.sources;
           scratchpadNotes = deepRes.scratchpadNotes;

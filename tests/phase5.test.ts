@@ -242,8 +242,10 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
     const tools: any[] = listJson.result.tools;
     assert.equal(tools.length, 14);
     for (const t of tools) {
+      // Coupled-parameter guardrails (format/responseFormat/maxDurationSeconds/saveToCollection)
+      // intentionally lengthen these descriptions; keep the cap at 100.
       assert.ok(
-        t.description && t.description.length <= 85,
+        t.description && t.description.length <= 100,
         `tool ${t.name} description too verbose (${t.description?.length} chars)`,
       );
     }

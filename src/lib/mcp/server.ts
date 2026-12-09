@@ -12,6 +12,7 @@ searchRag,
 upsertNote,
 } from '@/lib/rag/service';
 import Scraper from '@/lib/scraper';
+import type { ScraperBackend } from '@/lib/scraper';
 import {
 executeSearch,
 resolveDefaultModels,
@@ -30,6 +31,7 @@ import {
 fallbackAgenticDigest,
 generateAgenticDigest,
 } from '@/lib/agents/search/digest';
+import { extractExcerpts, MAX_LINKS, type Excerpt } from '@/lib/mcp/excerpts';
 
 export const MCP_TOOL_SCOPES: Record<string, ApiKeyScope[]> = {
 af_rsch_search: ['search'],
@@ -51,6 +53,18 @@ af_rsch_list_models: ['search'],
 export type McpBaseContext = {
 actor: RagActor;
 authMethod?: string;
+};
+
+export type ScrapeToolResult = {
+url: string;
+title: string;
+backend: ScraperBackend | 'blocked' | 'error';
+cached: boolean;
+markdown: string;
+error?: string;
+excerpts?: Excerpt[];
+links?: string[];
+metadata?: Record<string, unknown>;
 };
 
 function compactCitations(sources: { title?: string; url?: string }[]) {
@@ -163,11 +177,13 @@ mode: z
 responseFormat: z
 .enum(['full', 'metadata-only', 'summary-only'])
 .optional()
-.describe('Legacy verbosity (overrides nothing if format is set)'),
+.describe('Legacy verbosity; ignored when `format` is set. Do not pass both `format` and `responseFormat`.'),
 format: z
 .enum(['brief', 'full'])
 .optional()
-.describe('Agentic Digest "brief" (default) or complete "full"'),
+.describe(
+        'Agentic Digest "brief" (default) or complete "full". Supersedes legacy `responseFormat` (do not pass both; `responseFormat` is ignored when `format` is set).',
+      ),
 collection: z
 .string()
 .optional()
@@ -175,19 +191,26 @@ collection: z
 saveToCollection: z
 .string()
 .optional()
-.describe('Collection slug/ID to save report'),
+.describe('Collection slug/ID to save report (also requires rag:write scope)'),
 maxDurationSeconds: z
 .number()
 .int()
 .min(0)
 .max(7200)
 .optional()
-.describe('Custom max time in seconds (0 = disable timeouts)'),
+.describe('Wall-clock cap in seconds; 0 disables all timeouts (equivalent to `disableTimeouts: true`)'),
 disableTimeouts: z
 .boolean()
 .optional()
 .default(false)
-.describe('Disable per-subagent and orchestrator timeouts'),
+.describe('Disable per-subagent and orchestrator timeouts; same effect as `maxDurationSeconds: 0`'),
+domains: z
+.array(z.string().min(1))
+.max(10)
+.optional()
+.describe(
+'Domain allowlist/denylist (prefix "-" to exclude, e.g. ["github.com", "-reddit.com"])',
+),
 })
 .strict(),
 handler: async (args, context) => {
@@ -204,6 +227,7 @@ ragCollection: args.collection,
 saveToCollection: args.saveToCollection,
 maxDurationSeconds: args.maxDurationSeconds,
 disableTimeouts: args.disableTimeouts,
+domains: args.domains,
 });
 }
 return await executeSearch({
@@ -216,6 +240,7 @@ ragCollection: args.collection,
 saveToCollection: args.saveToCollection,
 maxDurationSeconds: args.maxDurationSeconds,
 disableTimeouts: args.disableTimeouts,
+domains: args.domains,
 });
 } catch (err: any) {
 throw new Error(err?.message || 'search failed');
@@ -226,7 +251,7 @@ throw new Error(err?.message || 'search failed');
 af_rsch_scrape: (base) =>
 defineTool({
 name: 'af_rsch_scrape',
-description: 'Extract clean Markdown/PDF text from 1-3 URLs.',
+description: 'Extract Markdown, links, or query-focused excerpts from 1-3 URLs.',
 annotations: { readOnlyHint: false },
 scopes: ['scrape'],
 inputSchema: z
@@ -246,6 +271,21 @@ bypassCache: z
 .optional()
 .default(false)
 .describe('Skip cache; default false'),
+query: z
+.string()
+.min(1)
+.optional()
+.describe('Optional query to extract top relevant excerpts instead of full page'),
+includeLinks: z
+.boolean()
+.optional()
+.default(false)
+.describe('Include extracted page links; default false'),
+includeMetadata: z
+.boolean()
+.optional()
+.default(false)
+.describe('Include page metadata; default false'),
 })
 .strict(),
 handler: async (args) => {
@@ -255,17 +295,33 @@ const r = await Scraper.scrapeRich(url, {
 markdownMode: args.markdownMode,
 bypassCache: args.bypassCache,
 });
-return {
+const isError = r.backend === 'error' || r.backend === 'blocked';
+const result: ScrapeToolResult = {
 url,
 title: r.title,
 backend: r.backend,
 cached: Boolean(r.cached),
-markdown: r.markdown,
-error:
-r.backend === 'error' || r.backend === 'blocked'
-? r.metadata.fallbackReason || r.markdown
-: undefined,
+markdown: r.markdown ?? '',
+error: isError ? r.metadata.fallbackReason || r.markdown : undefined,
 };
+if (args.query && !isError) {
+const excerpted = await extractExcerpts(result.markdown, args.query);
+result.excerpts = excerpted.excerpts;
+result.markdown = excerpted.markdown;
+}
+if (args.includeLinks) {
+// `links` is a top-level ScrapeResult field; some backends also surface it under metadata.
+const links = r.links ?? (r.metadata as { links?: unknown[] })?.links ?? [];
+result.links = (Array.isArray(links) ? (links as string[]) : []).slice(0, MAX_LINKS);
+}
+if (args.includeMetadata) {
+const metadata = { ...(r.metadata as Record<string, unknown>) };
+// Avoid duplicating the (potentially huge) links array unless it was explicitly requested.
+if (!args.includeLinks && metadata.links) delete metadata.links;
+const { rawHtml, pdfBuffer, ...safeMetadata } = metadata;
+result.metadata = safeMetadata;
+}
+return result;
 }),
 );
 return { results };
@@ -594,11 +650,18 @@ disableTimeouts: z
 .boolean()
 .optional()
 .default(false)
-.describe('Disable per-subagent and orchestrator timeouts'),
+.describe('Disable per-subagent and orchestrator timeouts; same effect as `maxDurationSeconds: 0`'),
 saveToCollection: z
 .string()
 .optional()
 .describe('Optional Research KB collection slug/ID to store report'),
+domains: z
+.array(z.string().min(1))
+.max(10)
+.optional()
+.describe(
+'Domain allowlist/denylist (prefix "-" to exclude, e.g. ["github.com", "-reddit.com"])',
+),
 })
 .strict(),
 handler: async (args, context) => {
@@ -611,6 +674,7 @@ sources: args.sources,
 maxDurationSeconds: args.maxDurationSeconds,
 disableTimeouts: args.disableTimeouts,
 saveToCollection: args.saveToCollection,
+domains: args.domains,
 ragActor: actor,
 userId: actor.userId ?? null,
 });
@@ -685,11 +749,15 @@ jobId: z
 responseFormat: z
 .enum(['full', 'summary-only', 'metadata-only'])
 .optional()
-.describe('Legacy verbosity (ignored when format is set)'),
+.describe(
+'Legacy verbosity; ignored when `format` is set. Do not pass both `format` and `responseFormat`.',
+),
 format: z
 .enum(['brief', 'full'])
 .optional()
-.describe('Agentic Digest "brief" (default) or complete "full"'),
+.describe(
+        'Agentic Digest "brief" (default) or complete "full". Supersedes legacy `responseFormat` (do not pass both; `responseFormat` is ignored when `format` is set).',
+      ),
 })
 .strict(),
 handler: async (args) => {
@@ -848,6 +916,13 @@ summarize: z
 .describe(
 'Include brief overview & per-result summaries; default true',
 ),
+domains: z
+.array(z.string().min(1))
+.max(10)
+.optional()
+.describe(
+'Domain allowlist/denylist (prefix "-" to exclude, e.g. ["github.com", "-reddit.com"])',
+),
 })
 .strict(),
 handler: async (args) => {
@@ -860,6 +935,7 @@ categories: args.categories,
 timeRange: args.timeRange,
 rerank: args.rerank,
 summarize: args.summarize,
+domains: args.domains,
 });
 } catch (err: any) {
 throw new Error(err?.message || 'web search failed');

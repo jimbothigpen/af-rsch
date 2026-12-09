@@ -23,7 +23,6 @@ const LoginCard = () => {
     <CoreLoginScreen
       service="af-rsch"
       oidcEnabled={true}
-      oidcLabel="Sign in with SSO (OIDC)"
       onOidcLogin={() => {
         window.location.href = '/api/auth/login';
       }}

@@ -8,6 +8,75 @@ import { repairJson } from '@toolsycc/json-repair';
 
 export type WebLookupTimeRange = 'day' | 'week' | 'month' | 'year';
 
+export interface DomainFilter {
+  includes: string[];
+  excludes: string[];
+}
+
+/**
+ * Splits a `domains` array into positive (include) and negative (`-`-prefixed,
+ * exclude) entries. Each positive entry permits an exact domain or any
+ * subdomain of it.
+ */
+export function parseDomainFilter(
+  domains: string[] | undefined,
+): DomainFilter {
+  const includes: string[] = [];
+  const excludes: string[] = [];
+  const seenIncludes = new Set<string>();
+  const seenExcludes = new Set<string>();
+  for (const raw of domains ?? []) {
+    const domain = (raw || '').trim();
+    if (!domain) continue;
+    if (domain.startsWith('-')) {
+      const negated = domain.slice(1).trim();
+      if (negated && !seenExcludes.has(negated)) {
+        seenExcludes.add(negated);
+        excludes.push(negated.toLowerCase());
+      }
+    } else if (!seenIncludes.has(domain)) {
+      seenIncludes.add(domain);
+      includes.push(domain.toLowerCase());
+    }
+  }
+  return { includes, excludes };
+}
+
+/**
+ * Builds the SearXNG `site:` / `-site:` query operators that encode a domain
+ * allowlist/denylist. Multiple include entries are OR'd (SearXNG treats
+ * repeated `site:` operators as an implicit OR). Excludes are ANDed with the
+ * include set via `-site:`.
+ */
+export function buildDomainQuery(filter: DomainFilter): string {
+  const parts: string[] = [];
+  if (filter.includes.length > 0) {
+    parts.push(filter.includes.map((d) => `site:${d}`).join(' '));
+  }
+  if (filter.excludes.length > 0) {
+    parts.push(filter.excludes.map((d) => `-site:${d}`).join(' '));
+  }
+  return parts.join(' ');
+}
+
+/**
+ * Returns true when the URL's domain matches the filter. Subdomain matches
+ * are honored (e.g. `docs.github.com` matches include `github.com`). When no
+ * positive entries are provided, the result is true unless the URL is
+ * explicitly excluded.
+ */
+export function matchesDomainFilter(url: string, filter: DomainFilter): boolean {
+  const host = extractDomain(url);
+  for (const e of filter.excludes) {
+    if (host === e || host.endsWith(`.${e}`)) return false;
+  }
+  if (filter.includes.length === 0) return true;
+  for (const i of filter.includes) {
+    if (host === i || host.endsWith(`.${i}`)) return true;
+  }
+  return false;
+}
+
 export interface WebLookupInput {
   query: string;
   limit?: number;
@@ -19,6 +88,13 @@ export interface WebLookupInput {
   summarize?: boolean;
   rerank?: boolean;
   piiScrub?: boolean;
+  /**
+   * Domain allowlist/denylist applied to every SearXNG web search. Entries
+   * prefixed with "-" are excluded, e.g. `['github.com', '-reddit.com']`.
+   * Enforced via SearXNG `site:`/`-site:` operators and post-filtering on
+   * result URLs.
+   */
+  domains?: string[];
   /** Optional dependency injection for unit tests */
   searchFn?: (
     query: string,
@@ -181,7 +257,10 @@ export async function runWebLookup(
   }
 
   const doSearch = input.searchFn || searchSearxng;
-  const raw = await doSearch(query, {
+  const domainFilter = parseDomainFilter(input.domains);
+  const domainQuery = buildDomainQuery(domainFilter);
+  const effectiveQuery = domainQuery ? `${query} ${domainQuery}`.trim() : query;
+  const raw = await doSearch(effectiveQuery, {
     ...(input.categories && input.categories.length > 0
       ? { categories: input.categories }
       : {}),
@@ -200,6 +279,9 @@ export async function runWebLookup(
 
   for (const r of raw.results || []) {
     if (!r?.url) continue;
+    // Strictly enforce the domain allowlist/denylist even when an upstream
+    // engine ignores `site:` / `-site:` operators.
+    if (!matchesDomainFilter(r.url, domainFilter)) continue;
     const canon = normalizeSourceUrl(r.url);
     if (seenUrls.has(canon)) continue;
     seenUrls.add(canon);

@@ -55,6 +55,11 @@ export type ExecuteSearchInput = {
   saveToCollection?: string;
   disableTimeouts?: boolean;
   maxDurationSeconds?: number;
+  /**
+   * Domain allowlist/denylist applied to every SearXNG web search. Entries
+   * prefixed with "-" are excluded (e.g. ["github.com", "-reddit.com"]).
+   */
+  domains?: string[];
 };
 
 export type FormattedSource = {
@@ -198,6 +203,7 @@ export async function executeSearch(
           ragCollection: input.ragCollection,
           disableTimeouts: input.disableTimeouts,
           maxDurationSeconds: input.maxDurationSeconds,
+          domains: input.domains,
           ...(wantDigest ? { onDigestSettled } : {}),
         },
         followUp: input.query,

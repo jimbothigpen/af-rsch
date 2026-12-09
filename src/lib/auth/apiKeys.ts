@@ -33,6 +33,38 @@ export const API_KEY_SCOPES = [
 
 export type ApiKeyScope = (typeof API_KEY_SCOPES)[number];
 
+const CANONICAL_SCOPE_EXPANSIONS: Readonly<Record<string, readonly ApiKeyScope[]>> = {
+  'rsch:search:read': ['search', 'scrape'],
+  'rsch:research:run': ['search', 'scrape', 'agui', 'a2a', 'openai'],
+  'rsch:rag:read': ['rag:read'],
+  'rsch:rag:write': ['rag:write', 'rag:read'],
+  'rsch:config:write': ['admin'],
+};
+
+/** Expands af-keys canonical grants to the legacy scopes enforced by af-rsch. */
+export function expandScopes(scopes: readonly string[]): string[] {
+  const expanded = new Set<string>();
+  for (const scope of scopes) {
+    const normalized = String(scope).trim();
+    if (!normalized) continue;
+    const canonical = CANONICAL_SCOPE_EXPANSIONS[normalized];
+    const isWildcard = normalized === 'rsch:*' || normalized === '*';
+    if (isWildcard || normalized === 'admin' || canonical?.includes('admin')) {
+      // `admin` and admin-granting canonical scopes (e.g. `rsch:config:write`)
+      // as well as the wildcards expand to every scope, so `hasScopes` and
+      // `createMcpHandler`'s literal `auth.scopes.includes(scope)` agree.
+      expanded.add(normalized);
+      for (const legacyScope of API_KEY_SCOPES) expanded.add(legacyScope);
+    } else {
+      expanded.add(normalized);
+    }
+    for (const legacyScope of canonical ?? []) {
+      expanded.add(legacyScope);
+    }
+  }
+  return [...expanded];
+}
+
 export const DEFAULT_USER_SCOPES: ApiKeyScope[] = [
   'search',
   'scrape',
@@ -49,7 +81,7 @@ export type ApiKeyRecord = {
   name: string;
   keyPrefix: string;
   keyHash: string;
-  scopes: ApiKeyScope[];
+  scopes: string[];
   rateLimitRpm: number;
   expiresAt: string | null;
   lastUsedAt: string | null;
@@ -340,13 +372,14 @@ export async function revokeOrDeleteApiKey(
 }
 
 export function hasScopes(
-  keyScopes: ApiKeyScope[],
-  required?: ApiKeyScope[],
+  keyScopes: readonly string[],
+  required?: readonly ApiKeyScope[],
 ): { ok: true } | { ok: false; missing: ApiKeyScope } {
   if (!required || required.length === 0) return { ok: true };
-  if (keyScopes.includes('admin')) return { ok: true };
+  const expandedScopes = expandScopes(keyScopes);
+  if (expandedScopes.includes('admin')) return { ok: true };
   for (const s of required) {
-    if (!keyScopes.includes(s)) {
+    if (!expandedScopes.includes(s)) {
       return { ok: false, missing: s };
     }
   }
@@ -409,8 +442,7 @@ async function authenticateCentralApiKey(
   const merged = Array.from(
     new Set([...centralGrants, ...(local?.scopes ?? [])]),
   );
-  const validSet = new Set<string>(API_KEY_SCOPES);
-  const scopes = merged.filter((s): s is ApiKeyScope => validSet.has(s));
+  const scopes = expandScopes(merged);
 
   const scopeCheck = hasScopes(scopes, requiredScopes);
   if (!scopeCheck.ok) {
@@ -484,7 +516,8 @@ export async function authenticateApiKey(
     return { ok: false, status: 401, error: 'api key expired' };
   }
 
-  const scopeCheck = hasScopes(rec.scopes, requiredScopes);
+  const scopes = expandScopes(rec.scopes);
+  const scopeCheck = hasScopes(scopes, requiredScopes);
   if (!scopeCheck.ok) {
     return {
       ok: false,
@@ -524,7 +557,7 @@ export async function authenticateApiKey(
       actor = {
         userId: rec.userId,
         groups: owner?.groups || [],
-        role: rec.scopes.includes('admin')
+        role: scopes.includes('admin')
           ? 'admin'
           : owner?.role === 'admin'
             ? 'admin'
@@ -536,7 +569,7 @@ export async function authenticateApiKey(
       actor = {
         userId: null,
         groups: [],
-        role: rec.scopes.includes('admin') ? 'admin' : 'user',
+        role: scopes.includes('admin') ? 'admin' : 'user',
         oidcEnabled: true,
         tenantId: normalizeTenantId(rec.tenantId),
       };
@@ -547,7 +580,7 @@ export async function authenticateApiKey(
 
   return {
     ok: true,
-    apiKey: toPublicKey(rec),
+    apiKey: { ...toPublicKey(rec), scopes },
     actor,
   };
 }

@@ -257,6 +257,7 @@ class Researcher {
             mode: input.config.mode,
             ragActor: input.config.ragActor,
             ragCollection: input.config.ragCollection,
+            domains: input.config.domains,
           });
           return single[0];
         }),

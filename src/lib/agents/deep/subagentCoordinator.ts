@@ -149,6 +149,11 @@ export interface SubagentCoordinatorOptions {
   ragActor?: RagActor;
   ragCollection?: string;
   persistToDb?: boolean;
+  /**
+   * Domain allowlist/denylist applied to every SearXNG web search. Entries
+   * prefixed with "-" are excluded (e.g. ["github.com", "-reddit.com"]).
+   */
+  domains?: string[];
   onStateChange?: (state: SubagentState) => void;
   subagentRunnerOverride?: (
     state: SubagentState,
@@ -1023,6 +1028,7 @@ export class SubagentCoordinator {
             researchBlockId: virtualBlockId,
             fileIds: this.opts.fileIds,
             mode: actionMode,
+            domains: this.opts.domains,
           });
 
           if (out.type === 'search_results') {
