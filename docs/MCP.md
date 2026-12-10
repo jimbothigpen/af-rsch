@@ -24,15 +24,14 @@ Auth: `Authorization: Bearer af_rsch_live_<token>` or `X-API-Key: af_rsch_live_<
 
 | Tool | Scope(s) | Purpose |
 | :--- | :--- | :--- |
-| `af_rsch_search` | `search` (`+ rag:write` if `saveToCollection`) | AI web/KB search returning answer and sources |
-| `af_rsch_scrape` | `scrape` | Extract clean Markdown/PDF text from 1–3 URLs |
-| `af_rsch_rag_search` | `rag:read` | Hybrid vector + lexical + reranked Research KB search |
-| `af_rsch_rag_store` | `rag:write` | Upsert Markdown document into Research KB |
-| `af_rsch_rag_ingest_url` | `rag:write`, `scrape` | Crawl and index URL with optional auto-refresh interval |
-| `af_rsch_rag_list_collections` | `rag:read` | List accessible Research KB collections |
-| `af_rsch_rag_get_document` | `rag:read` | Fetch full Research KB document by ID |
-| `af_rsch_rag_delete_document` | `rag:write` | Delete Research KB document by ID |
-| `af_rsch_list_models` | `search` | List active model roles and configured providers |
+| `research_search` | `search` (`+ rag:write` if `saveToCollection`) | AI web/KB search returning answer and sources |
+| `web_fetch` | `scrape` | Extract clean Markdown/PDF text from 1–3 URLs |
+| `rag_search` | `rag:read` | Hybrid vector + lexical + reranked Research KB search |
+| `rag_store` | `rag:write` | Upsert Markdown document into Research KB |
+| `rag_ingest_url` | `rag:write`, `scrape` | Crawl and index URL with optional auto-refresh interval |
+| `rag_list_collections` | `rag:read` | List accessible Research KB collections |
+| `rag_get_document` | `rag:read` | Fetch full Research KB document by ID |
+| `rag_delete_document` | `rag:write` | Delete Research KB document by ID |
 
 ### HTTP Error Codes
 - `401` — Missing, invalid, revoked, or expired API key.

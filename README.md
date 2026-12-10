@@ -31,7 +31,7 @@ An AI-powered research, synthesis, direct web search, and knowledge-base platfor
   - Unified `Montserrat` typography, shared page headers and layout rails across **Home**, **Search**, **Library**, **Research**, and **Settings**, plus quick **Light / Dark** theme toggles in the sidebar, home view, and mobile headers.
   - Full **Progressive Web App (PWA)** support (`manifest.json`, icons, network-first `sw.js`, home-screen shortcuts, and Android **Web Share Target** `/share` so shared URLs/text launch directly into Research).
 
-### Direct Google-Like Web Search (`/search`, `/api/web-search`, `af_rsch_web_search`)
+### Direct Google-Like Web Search (`/search`, `/api/web-search`, `web_search`)
 - Clean ranked links via SearXNG with canonical URL deduplication, fail-open cross-encoder reranking (`/v1/rerank`), and an optional single-pass `utility` LLM brief overview + per-result summaries (no full essay synthesis).
 - Configurable result count (`1–30`, default `10`, persisted in UI), category tabs (`All`, `Tech / IT`, `Science`, `Files`), time-range filter, pagination, related queries, and one-click *"Research this with AI →"* handoff.
 
@@ -50,7 +50,7 @@ An AI-powered research, synthesis, direct web search, and knowledge-base platfor
 - **A2A Protocol (`/.well-known/agent.json`, `/.well-known/agent-card.json`, `/api/a2a`):**
   - JSON-RPC 2.0 `message/send`, `message/stream`, `tasks/get`, `tasks/cancel`, and `tasks/resubscribe` backed by durable Redis SSE job streams.
 - **Stateless Streamable HTTP MCP Server (`/api/mcp`) & External MCP Client:**
-  - **14 terse, token-efficient MCP tools**: `af_rsch_search`, `af_rsch_web_search`, `af_rsch_scrape`, `af_rsch_deep_start`, `af_rsch_deep_status`, `af_rsch_deep_result`, `af_rsch_deep_cancel`, `af_rsch_rag_*` (6 knowledge-base tools), and `af_rsch_list_models`.
+  - **13 terse, token-efficient MCP tools**: `research_search`, `web_search`, `web_fetch`, `research_start`, `research_status`, `research_result`, `research_cancel`, and `rag_*` (6 knowledge-base tools). Model listing is REST-only.
   - **Scoped SHA-256 API Keys:** Fine-grained scopes (`search`, `scrape`, `rag:read`, `rag:write`, `openai`, `a2a`, `agui`, `admin`) with sliding-window RPM rate limits and one-time reveal in Settings → **API Keys & MCP**.
   - **External MCP Client:** Configure external Streamable HTTP MCP servers in **Settings → External MCP** as fail-open search sources.
 - **OpenAI-Compatible API (`/api/v1/models`, `/api/v1/chat/completions`):**

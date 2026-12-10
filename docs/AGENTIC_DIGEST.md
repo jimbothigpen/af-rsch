@@ -28,7 +28,7 @@ Preserve `af-rsch`'s rich, narrative, visual research reports for **human reader
 
 ## 5. MCP & API Surface (`format: 'brief' | 'full'`)
 - **`src/lib/mcp/server.ts` (`/api/mcp`):**
-  - `af_rsch_search` and `af_rsch_deep_result` accept optional `format: 'brief' | 'full'` (default: **`'brief'`**).
+  - `research_search` and `research_result` accept optional `format: 'brief' | 'full'` (default: **`'brief'`**).
   - When `format === 'brief'`: return `agenticDigest` (generating on-demand once if missing and caching back to DB, or falling back cleanly if generation fails) + compact `citations[]`.
   - When `format === 'full'`: return the complete human-facing Markdown answer + `citations[]`.
 - **`src/app/api/v1/*` & `src/app/api/search/route.ts`:**

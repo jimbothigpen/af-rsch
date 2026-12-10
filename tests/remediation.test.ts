@@ -28,7 +28,7 @@ test('embeddings: batch size 16 and 90s default timeout fallback', async () => {
   }
 });
 
-test('mcp server: all 14 tools declare expected annotations, scopes, and strict schemas', async () => {
+test('mcp server: all 13 tools declare expected annotations, scopes, and strict schemas', async () => {
   const { createAfRschMcpTools } = await import('../src/lib/mcp/server');
   const { SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
 
@@ -36,31 +36,30 @@ test('mcp server: all 14 tools declare expected annotations, scopes, and strict 
     string,
     { readOnly: boolean; destructive?: boolean; scopes: string[] }
   > = {
-    af_rsch_search: { readOnly: true, scopes: ['search'] },
-    af_rsch_web_search: { readOnly: true, scopes: ['search'] },
-    af_rsch_deep_status: { readOnly: true, scopes: ['search'] },
-    af_rsch_deep_result: { readOnly: true, scopes: ['search'] },
-    af_rsch_rag_search: { readOnly: true, scopes: ['rag:read'] },
-    af_rsch_rag_list_collections: { readOnly: true, scopes: ['rag:read'] },
-    af_rsch_rag_get_document: { readOnly: true, scopes: ['rag:read'] },
-    af_rsch_list_models: { readOnly: true, scopes: ['search'] },
-    af_rsch_rag_delete_document: {
+    research_search: { readOnly: true, scopes: ['search'] },
+    web_search: { readOnly: true, scopes: ['search'] },
+    research_status: { readOnly: true, scopes: ['search'] },
+    research_result: { readOnly: true, scopes: ['search'] },
+    rag_search: { readOnly: true, scopes: ['rag:read'] },
+    rag_list_collections: { readOnly: true, scopes: ['rag:read'] },
+    rag_get_document: { readOnly: true, scopes: ['rag:read'] },
+        rag_delete_document: {
       readOnly: false,
       destructive: true,
       scopes: ['rag:write'],
     },
-    af_rsch_rag_store: { readOnly: false, scopes: ['rag:write'] },
-    af_rsch_rag_ingest_url: {
+    rag_store: { readOnly: false, scopes: ['rag:write'] },
+    rag_ingest_url: {
       readOnly: false,
       scopes: ['rag:write', 'scrape'],
     },
-    af_rsch_deep_start: { readOnly: false, scopes: ['search'] },
-    af_rsch_deep_cancel: { readOnly: false, scopes: ['search'] },
-    af_rsch_scrape: { readOnly: false, scopes: ['scrape'] },
+    research_start: { readOnly: false, scopes: ['search'] },
+    research_cancel: { readOnly: false, scopes: ['search'] },
+    web_fetch: { readOnly: false, scopes: ['scrape'] },
   };
 
   const tools = createAfRschMcpTools({ actor: SYSTEM_ADMIN_ACTOR });
-  assert.equal(tools.length, 14);
+  assert.equal(tools.length, 13);
   assert.equal(tools.length, Object.keys(expected).length);
 
   for (const tool of tools) {

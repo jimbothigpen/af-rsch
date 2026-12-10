@@ -25,13 +25,13 @@ description:
 body: [
 '# af-rsch-search',
 '',
-'Use `af_rsch_search` for synthesized answers with citations and',
-'`af_rsch_web_search` for a raw Google-style result list.',
+'Use `research_search` for synthesized answers with citations and',
+'`web_search` for a raw Google-style result list.',
 '',
-'- `af_rsch_search`: pass `query`; optionally `sources`, `mode`, and',
+'- `research_search`: pass `query`; optionally `sources`, `mode`, and',
 '  `saveToCollection` (requires the `rag:write` scope).',
-'- `af_rsch_web_search`: pass `query`; tune `limit`, `categories`, `timeRange`.',
-'- `af_rsch_scrape`: extract clean Markdown/PDF text from up to 3 URLs.',
+'- `web_search`: pass `query`; tune `limit`, `categories`, `timeRange`.',
+'- `web_fetch`: extract clean Markdown/PDF text from up to 3 URLs.',
 ].join('\n'),
 },
 {
@@ -43,12 +43,12 @@ body: [
 '',
 'The Research KB tools operate over hybrid vector + lexical + reranked search.',
 '',
-'- `af_rsch_rag_search`: hybrid search over the KB.',
-'- `af_rsch_rag_store`: upsert a Markdown document.',
-'- `af_rsch_rag_ingest_url`: crawl and index a URL with optional auto-refresh.',
-'- `af_rsch_rag_list_collections`: list accessible collections.',
-'- `af_rsch_rag_get_document`: fetch a full document by id.',
-'- `af_rsch_rag_delete_document`: delete a document by id.',
+'- `rag_search`: hybrid search over the KB.',
+'- `rag_store`: upsert a Markdown document.',
+'- `rag_ingest_url`: crawl and index a URL with optional auto-refresh.',
+'- `rag_list_collections`: list accessible collections.',
+'- `rag_get_document`: fetch a full document by id.',
+'- `rag_delete_document`: delete a document by id.',
 ].join('\n'),
 },
 {
@@ -60,10 +60,10 @@ body: [
 '',
 'Deep research runs asynchronously. Start a job, then poll or fetch its result.',
 '',
-'- `af_rsch_deep_start`: start a job; returns a `jobId` immediately.',
-'- `af_rsch_deep_status`: poll durable status, plan, and subagent states.',
-'- `af_rsch_deep_result`: fetch the final report, digest, and citations.',
-'- `af_rsch_deep_cancel`: cancel an active job and abort its subagents.',
+'- `research_start`: start a job; returns a `jobId` immediately.',
+'- `research_status`: poll durable status, plan, and subagent states.',
+'- `research_result`: fetch the final report, digest, and citations.',
+'- `research_cancel`: cancel an active job and abort its subagents.',
 ].join('\n'),
 },
 ];
@@ -145,7 +145,7 @@ let fullReport = false;
 for (const rpc of calls as Array<Record<string, any>>) {
 if (rpc?.method !== 'tools/call') continue;
 const toolName = String(rpc?.params?.name || '');
-if (toolName === 'af_rsch_deep_result') {
+if (toolName === 'research_result') {
 const fmt = rpc?.params?.arguments?.format;
 const legacy = rpc?.params?.arguments?.responseFormat;
 if (fmt === 'full' || (fmt === undefined && legacy === 'full')) {
@@ -155,7 +155,7 @@ fullReport = true;
 const required = MCP_TOOL_SCOPES[toolName];
 if (!required || required.length === 0) continue;
 const extra: ApiKeyScope[] =
-toolName === 'af_rsch_search' &&
+toolName === 'research_search' &&
 rpc?.params?.arguments?.saveToCollection
 ? ['rag:write']
 : [];

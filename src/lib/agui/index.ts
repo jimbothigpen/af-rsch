@@ -1595,7 +1595,7 @@ export async function handleAgUiRunPost(
           type: EventType.TOOL_CALL_START,
           timestamp: Date.now(),
           toolCallId: tcId,
-          toolCallName: 'af_rsch_web_search',
+          toolCallName: 'web_search',
         });
         emitEvent({
           type: EventType.TOOL_CALL_ARGS,

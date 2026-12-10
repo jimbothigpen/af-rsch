@@ -240,7 +240,7 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
     assert.equal(listRes.status, 200);
     const listJson = await listRes.json();
     const tools: any[] = listJson.result.tools;
-    assert.equal(tools.length, 14);
+    assert.equal(tools.length, 13);
     for (const t of tools) {
       // Coupled-parameter guardrails (format/responseFormat/maxDurationSeconds/saveToCollection)
       // intentionally lengthen these descriptions; keep the cap at 100.
@@ -254,25 +254,24 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
       string,
       { readOnlyHint: boolean; destructiveHint?: boolean }
     > = {
-      af_rsch_search: { readOnlyHint: true },
-      af_rsch_web_search: { readOnlyHint: true },
-      af_rsch_deep_status: { readOnlyHint: true },
-      af_rsch_deep_result: { readOnlyHint: true },
-      af_rsch_rag_search: { readOnlyHint: true },
-      af_rsch_rag_list_collections: { readOnlyHint: true },
-      af_rsch_rag_get_document: { readOnlyHint: true },
-      af_rsch_list_models: { readOnlyHint: true },
-      af_rsch_rag_delete_document: {
+      research_search: { readOnlyHint: true },
+      web_search: { readOnlyHint: true },
+      research_status: { readOnlyHint: true },
+      research_result: { readOnlyHint: true },
+      rag_search: { readOnlyHint: true },
+      rag_list_collections: { readOnlyHint: true },
+      rag_get_document: { readOnlyHint: true },
+          rag_delete_document: {
         readOnlyHint: false,
         destructiveHint: true,
       },
-      af_rsch_rag_store: { readOnlyHint: false },
-      af_rsch_rag_ingest_url: { readOnlyHint: false },
-      af_rsch_deep_start: { readOnlyHint: false },
-      af_rsch_deep_cancel: { readOnlyHint: false },
-      af_rsch_scrape: { readOnlyHint: false },
+      rag_store: { readOnlyHint: false },
+      rag_ingest_url: { readOnlyHint: false },
+      research_start: { readOnlyHint: false },
+      research_cancel: { readOnlyHint: false },
+      web_fetch: { readOnlyHint: false },
     };
-    assert.equal(Object.keys(expectedAnnotations).length, 14);
+    assert.equal(Object.keys(expectedAnnotations).length, 13);
     for (const t of tools) {
       const expected = expectedAnnotations[t.name];
       assert.ok(expected, `unexpected tool ${t.name}`);
@@ -283,7 +282,7 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
       );
     }
 
-    // Scope gate: read-only key cannot call af_rsch_rag_store -> HTTP 403
+    // Scope gate: read-only key cannot call rag_store -> HTTP 403
     const forbidden = await POST(
       mcpRequest(
         {
@@ -291,7 +290,7 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
           id: 3,
           method: 'tools/call',
           params: {
-            name: 'af_rsch_rag_store',
+            name: 'rag_store',
             arguments: { title: 'Blocked', markdown: 'Should fail' },
           },
         },
@@ -300,7 +299,7 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
     );
     assert.equal(forbidden.status, 403);
 
-    // Round-trip: af_rsch_rag_ingest_url -> af_rsch_rag_store -> af_rsch_rag_search -> af_rsch_rag_get_document -> af_rsch_scrape -> af_rsch_list_models -> af_rsch_rag_delete_document
+    // Round-trip: rag_ingest_url -> rag_store -> rag_search -> rag_get_document -> web_fetch -> rag_delete_document
     const ingestRes = await POST(
       mcpRequest(
         {
@@ -308,7 +307,7 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
           id: 4,
           method: 'tools/call',
           params: {
-            name: 'af_rsch_rag_ingest_url',
+            name: 'rag_ingest_url',
             arguments: { url: testUrl, tags: ['pgvector'] },
           },
         },
@@ -328,7 +327,7 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
           id: 5,
           method: 'tools/call',
           params: {
-            name: 'af_rsch_rag_store',
+            name: 'rag_store',
             arguments: {
               title: 'MCP Note',
               markdown: '# MCP Note\n\nStateless Streamable HTTP scales cleanly.',
@@ -351,7 +350,7 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
           id: 6,
           method: 'tools/call',
           params: {
-            name: 'af_rsch_rag_search',
+            name: 'rag_search',
             arguments: { query: 'halfvec 2560 dimensions', topK: 5 },
           },
         },
@@ -371,7 +370,7 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
           id: 7,
           method: 'tools/call',
           params: {
-            name: 'af_rsch_rag_get_document',
+            name: 'rag_get_document',
             arguments: { id: storePayload.id },
           },
         },
@@ -388,7 +387,7 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
           id: 8,
           method: 'tools/call',
           params: {
-            name: 'af_rsch_scrape',
+            name: 'web_fetch',
             arguments: { urls: [testUrl] },
           },
         },
@@ -400,22 +399,11 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
     );
     assert.equal(scrapePayload.results.length, 1);
 
-    const modelsRes = await POST(
-      mcpRequest(
-        {
-          jsonrpc: '2.0',
-          id: 9,
-          method: 'tools/call',
-          params: { name: 'af_rsch_list_models', arguments: {} },
-        },
-        fullToken,
-      ),
+    // af_rsch_list_models is REST-only now; it must not appear in MCP tools/list.
+    assert.ok(
+      !tools.some((t: any) => t.name === 'af_rsch_list_models'),
+      'af_rsch_list_models must not be exposed over MCP',
     );
-    const modelsPayload = JSON.parse(
-      (await modelsRes.json()).result.content[0].text,
-    );
-    assert.ok(Array.isArray(modelsPayload.roles));
-    assert.ok(modelsPayload.roles.length >= 10);
 
     const delRes = await POST(
       mcpRequest(
@@ -424,7 +412,7 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
           id: 10,
           method: 'tools/call',
           params: {
-            name: 'af_rsch_rag_delete_document',
+            name: 'rag_delete_document',
             arguments: { id: storePayload.id },
           },
         },

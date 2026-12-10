@@ -298,13 +298,13 @@ test('Phase 8: A2A Agent Card, state mapping, message parsing, and /api/a2a + /a
     assert.ok(sseText.includes('event: done'));
     assert.ok(sseText.includes(jobId));
 
-    // 6. Verify MCP server exposes all 4 new af_rsch_deep_* tools + af_rsch_web_search
+    // 6. Verify MCP server exposes all 4 new af_rsch_deep_* tools + web_search
     const { MCP_TOOL_SCOPES } = await import('../src/lib/mcp/server');
-    assert.ok(MCP_TOOL_SCOPES.af_rsch_deep_start);
-    assert.ok(MCP_TOOL_SCOPES.af_rsch_deep_status);
-    assert.ok(MCP_TOOL_SCOPES.af_rsch_deep_result);
-    assert.ok(MCP_TOOL_SCOPES.af_rsch_deep_cancel);
-    assert.ok(MCP_TOOL_SCOPES.af_rsch_web_search);
+    assert.ok(MCP_TOOL_SCOPES.research_start);
+    assert.ok(MCP_TOOL_SCOPES.research_status);
+    assert.ok(MCP_TOOL_SCOPES.research_result);
+    assert.ok(MCP_TOOL_SCOPES.research_cancel);
+    assert.ok(MCP_TOOL_SCOPES.web_search);
   } finally {
     await closeDbConnections();
     fs.rmSync(tmpDir, { recursive: true, force: true });

@@ -23,8 +23,6 @@ dispatchJobControl,
 getResearchJobSnapshot,
 startAsyncResearchJob,
 } from '@/lib/agents/deep';
-import { getModelRolesConfig, ROLE_DEFINITIONS } from '@/lib/models/roles';
-import ModelRegistry from '@/lib/models/registry';
 import dbRepo from '@/lib/db/repository';
 import { logAuditEvent } from '@/lib/audit/logger';
 import {
@@ -34,20 +32,19 @@ generateAgenticDigest,
 import { extractExcerpts, MAX_LINKS, type Excerpt } from '@/lib/mcp/excerpts';
 
 export const MCP_TOOL_SCOPES: Record<string, ApiKeyScope[]> = {
-af_rsch_search: ['search'],
-af_rsch_web_search: ['search'],
-af_rsch_deep_start: ['search'],
-af_rsch_deep_status: ['search'],
-af_rsch_deep_result: ['search'],
-af_rsch_deep_cancel: ['search'],
-af_rsch_scrape: ['scrape'],
-af_rsch_rag_search: ['rag:read'],
-af_rsch_rag_store: ['rag:write'],
-af_rsch_rag_ingest_url: ['rag:write', 'scrape'],
-af_rsch_rag_list_collections: ['rag:read'],
-af_rsch_rag_get_document: ['rag:read'],
-af_rsch_rag_delete_document: ['rag:write'],
-af_rsch_list_models: ['search'],
+research_search: ['search'],
+web_search: ['search'],
+research_start: ['search'],
+research_status: ['search'],
+research_result: ['search'],
+research_cancel: ['search'],
+web_fetch: ['scrape'],
+rag_search: ['rag:read'],
+rag_store: ['rag:write'],
+rag_ingest_url: ['rag:write', 'scrape'],
+rag_list_collections: ['rag:read'],
+rag_get_document: ['rag:read'],
+rag_delete_document: ['rag:write'],
 };
 
 export type McpBaseContext = {
@@ -153,9 +150,9 @@ return definition as unknown as McpToolDefinition;
 }
 
 const toolFactories: Record<string, ToolFactory> = {
-af_rsch_search: (base) =>
+research_search: (base) =>
 defineTool({
-name: 'af_rsch_search',
+name: 'research_search',
 description: 'AI web/KB search returning answer and sources.',
 annotations: { readOnlyHint: true },
 scopes: ['search'],
@@ -248,9 +245,9 @@ throw new Error(err?.message || 'search failed');
 },
 }),
 
-af_rsch_scrape: (base) =>
+web_fetch: (base) =>
 defineTool({
-name: 'af_rsch_scrape',
+name: 'web_fetch',
 description: 'Extract Markdown, links, or query-focused excerpts from 1-3 URLs.',
 annotations: { readOnlyHint: false },
 scopes: ['scrape'],
@@ -328,9 +325,9 @@ return { results };
 },
 }),
 
-af_rsch_rag_search: (base) =>
+rag_search: (base) =>
 defineTool({
-name: 'af_rsch_rag_search',
+name: 'rag_search',
 description: 'Hybrid vector+lexical+reranked search over Research KB.',
 annotations: { readOnlyHint: true },
 scopes: ['rag:read'],
@@ -367,9 +364,9 @@ throw new Error(err?.message || 'rag search failed');
 },
 }),
 
-af_rsch_rag_store: (base) =>
+rag_store: (base) =>
 defineTool({
-name: 'af_rsch_rag_store',
+name: 'rag_store',
 description: 'Upsert Markdown document into Research KB.',
 annotations: { readOnlyHint: false },
 scopes: ['rag:write'],
@@ -427,9 +424,9 @@ throw new Error(err?.message || 'store failed');
 },
 }),
 
-af_rsch_rag_ingest_url: (base) =>
+rag_ingest_url: (base) =>
 defineTool({
-name: 'af_rsch_rag_ingest_url',
+name: 'rag_ingest_url',
 description:
 'Crawl and index URL into Research KB with optional auto-refresh.',
 annotations: { readOnlyHint: false },
@@ -494,9 +491,9 @@ throw new Error(err?.message || 'ingest failed');
 },
 }),
 
-af_rsch_rag_list_collections: (base) =>
+rag_list_collections: (base) =>
 defineTool({
-name: 'af_rsch_rag_list_collections',
+name: 'rag_list_collections',
 description: 'List accessible Research KB collections.',
 annotations: { readOnlyHint: true },
 scopes: ['rag:read'],
@@ -516,9 +513,9 @@ documentCount: c.documentCount ?? 0,
 },
 }),
 
-af_rsch_rag_get_document: (base) =>
+rag_get_document: (base) =>
 defineTool({
-name: 'af_rsch_rag_get_document',
+name: 'rag_get_document',
 description: 'Fetch full Research KB document by ID.',
 annotations: { readOnlyHint: true },
 scopes: ['rag:read'],
@@ -545,9 +542,9 @@ updatedAt: res.document.updatedAt,
 },
 }),
 
-af_rsch_rag_delete_document: (base) =>
+rag_delete_document: (base) =>
 defineTool({
-name: 'af_rsch_rag_delete_document',
+name: 'rag_delete_document',
 description: 'Delete Research KB document by ID.',
 annotations: { readOnlyHint: false, destructiveHint: true },
 scopes: ['rag:write'],
@@ -580,47 +577,9 @@ throw new Error(err?.message || 'delete failed');
 },
 }),
 
-af_rsch_list_models: (base) =>
+research_start: (base) =>
 defineTool({
-name: 'af_rsch_list_models',
-description: 'List active model roles and configured providers.',
-annotations: { readOnlyHint: true },
-scopes: ['search'],
-inputSchema: z.object({}).strict(),
-handler: async () => {
-const rolesCfg = getModelRolesConfig();
-const roles = ROLE_DEFINITIONS.map((def) => ({
-role: def.key,
-enabled: rolesCfg[def.key]?.enabled ?? false,
-targets: (rolesCfg[def.key]?.targets || []).map((t) => t.modelKey),
-}));
-
-let providers: {
-id: string;
-name: string;
-chatCount: number;
-embeddingCount: number;
-}[] = [];
-try {
-const registry = new ModelRegistry();
-const active = await registry.getActiveProviders();
-providers = active.map((p) => ({
-id: p.id,
-name: p.name,
-chatCount: p.chatModels?.length ?? 0,
-embeddingCount: p.embeddingModels?.length ?? 0,
-}));
-} catch {
-// fail-open
-}
-
-return { roles, providers };
-},
-}),
-
-af_rsch_deep_start: (base) =>
-defineTool({
-name: 'af_rsch_deep_start',
+name: 'research_start',
 description:
 'Start async deep research job; returns jobId immediately without blocking.',
 annotations: { readOnlyHint: false },
@@ -688,9 +647,9 @@ return started;
 },
 }),
 
-af_rsch_deep_status: (base) =>
+research_status: (base) =>
 defineTool({
-name: 'af_rsch_deep_status',
+name: 'research_status',
 description:
 'Poll durable status, plan progress, and subagent states for an async research job.',
 annotations: { readOnlyHint: true },
@@ -700,7 +659,7 @@ inputSchema: z
 jobId: z
 .string()
 .min(1)
-.describe('Job ID returned by af_rsch_deep_start'),
+.describe('Job ID returned by research_start'),
 })
 .strict(),
 handler: async (args) => {
@@ -733,9 +692,9 @@ error: snap.error ?? undefined,
 },
 }),
 
-af_rsch_deep_result: (base) =>
+research_result: (base) =>
 defineTool({
-name: 'af_rsch_deep_result',
+name: 'research_result',
 description:
 'Fetch final report, citations, and UI artifacts for an async research job.',
 annotations: { readOnlyHint: true },
@@ -745,7 +704,7 @@ inputSchema: z
 jobId: z
 .string()
 .min(1)
-.describe('Job ID returned by af_rsch_deep_start'),
+.describe('Job ID returned by research_start'),
 responseFormat: z
 .enum(['full', 'summary-only', 'metadata-only'])
 .optional()
@@ -833,9 +792,9 @@ citations: compactCitations(snap.sources),
 },
 }),
 
-af_rsch_deep_cancel: (base) =>
+research_cancel: (base) =>
 defineTool({
-name: 'af_rsch_deep_cancel',
+name: 'research_cancel',
 description:
 'Cancel an active async research job and abort its running subagents.',
 annotations: { readOnlyHint: false },
@@ -854,7 +813,7 @@ if (!snap) throw new Error(`job not found: ${args.jobId}`);
 
 const res = await dispatchJobControl(args.jobId, {
 action: 'cancel',
-reason: args.reason || 'Cancelled via MCP af_rsch_deep_cancel',
+reason: args.reason || 'Cancelled via MCP research_cancel',
 });
 audit(
 'cancel',
@@ -866,9 +825,9 @@ return { jobId: args.jobId, cancelled: res.ok };
 },
 }),
 
-af_rsch_web_search: (base) =>
+web_search: (base) =>
 defineTool({
-name: 'af_rsch_web_search',
+name: 'web_search',
 description:
 'Direct Google-style web search without synthesis, with brief result summary.',
 annotations: { readOnlyHint: true },
