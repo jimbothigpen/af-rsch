@@ -15,8 +15,10 @@ const AUTH_ERROR_MESSAGES: Record<string, string> = {
 const LoginCard = () => {
   const searchParams = useSearchParams();
   const authError = searchParams?.get('authError');
-  const [oidcEnabled, setOidcEnabled] = useState(true);
-  const [localEnabled, setLocalEnabled] = useState(false);
+  const [capabilities, setCapabilities] = useState<{
+    oidcEnabled?: boolean;
+    localEnabled?: boolean;
+  }>({});
   const [busy, setBusy] = useState(false);
   const [loginError, setLoginError] = useState<string | undefined>(undefined);
 
@@ -26,8 +28,12 @@ const LoginCard = () => {
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (cancelled || !data) return;
-        if (typeof data.oidcEnabled === 'boolean') setOidcEnabled(data.oidcEnabled);
-        if (typeof data.localEnabled === 'boolean') setLocalEnabled(data.localEnabled);
+        setCapabilities({
+          oidcEnabled:
+            typeof data.oidcEnabled === 'boolean' ? data.oidcEnabled : undefined,
+          localEnabled:
+            typeof data.localEnabled === 'boolean' ? data.localEnabled : undefined,
+        });
       })
       .catch(() => undefined);
     return () => {
@@ -76,8 +82,8 @@ const LoginCard = () => {
   return (
     <CoreLoginScreen
       service="af-rsch"
-      oidcEnabled={oidcEnabled}
-      localEnabled={localEnabled}
+      oidcEnabled={capabilities.oidcEnabled}
+      localEnabled={capabilities.localEnabled}
       onOidcLogin={() => {
         window.location.href = '/api/auth/login';
       }}

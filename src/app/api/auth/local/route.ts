@@ -5,6 +5,7 @@ import { dbRepo } from '@/lib/db/repository';
 import {
   LOCAL_ISSUER,
   getLocalAdminConfig,
+  isLocalAuthEnabled,
   verifyLocalAdmin,
 } from '@/lib/auth/local';
 import {
@@ -35,8 +36,7 @@ export async function POST(req: NextRequest) {
   const csrf = enforceCsrf(req);
   if (csrf) return csrf;
 
-  const cfg = getLocalAdminConfig();
-  if (!cfg) {
+  if (!isLocalAuthEnabled()) {
     return noStore({ error: 'local_auth_disabled' }, 404);
   }
 
@@ -70,7 +70,8 @@ export async function POST(req: NextRequest) {
   }
 
   const ok = await verifyLocalAdmin(username, password);
-  if (!ok) {
+  const cfg = getLocalAdminConfig();
+  if (!ok || !cfg) {
     return noStore({ error: 'invalid_credentials' }, 401);
   }
 

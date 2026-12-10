@@ -1,4 +1,5 @@
 import { getScrapingConfig } from './config';
+import { fetchWithUrlValidation } from '../utils/urlSecurity';
 import {
   extractPdfFromBuffer,
   formatScrapedContent,
@@ -74,9 +75,8 @@ export class Crawl4AIScraper implements ScraperProvider {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const res = await fetch(url, {
+      const res = await fetchWithUrlValidation(url, {
         method: 'GET',
-        redirect: 'follow',
         signal: controller.signal,
       });
       if (!res.ok) return null;

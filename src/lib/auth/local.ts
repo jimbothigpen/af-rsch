@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { verifyPassword } from '@agent-fabric/core/auth';
-import { getEnvOrFile } from '../config/env';
+import { getEnvBool, getEnvOrFile } from '../config/env';
 
 export interface LocalAdminConfig {
   username: string;
@@ -21,8 +21,17 @@ export function getLocalAdminConfig(): LocalAdminConfig | null {
   };
 }
 
-export function isLocalAuthEnabled(): boolean {
+export function hasLocalAdminCredentials(): boolean {
   return getLocalAdminConfig() !== null;
+}
+
+/**
+ * Local break-glass sign-in is ON by default; set `LOCAL_LOGIN_ENABLED=false`
+ * to disable it. Credentials are still read from `LOCAL_ADMIN_*`; a missing
+ * credential set means login attempts fail (401) rather than being hidden.
+ */
+export function isLocalAuthEnabled(): boolean {
+  return getEnvBool('LOCAL_LOGIN_ENABLED', true);
 }
 
 /**

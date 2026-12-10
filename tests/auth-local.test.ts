@@ -13,6 +13,7 @@ process.env.S3_ENABLED = 'false';
 delete process.env.OIDC_ENABLED;
 
 const ENV_KEYS = [
+  'LOCAL_LOGIN_ENABLED',
   'LOCAL_ADMIN_USERNAME',
   'LOCAL_ADMIN_PASSWORD',
   'LOCAL_ADMIN_PASSWORD_HASH',
@@ -43,31 +44,39 @@ function postLocal(body: unknown, ip = '192.0.2.1') {
   return POST(req as never);
 }
 
-test('local auth config: disabled without env credentials', async () => {
+test('local auth config: break-glass enabled by default, opt-out via LOCAL_LOGIN_ENABLED=false', async () => {
   clearLocalEnv();
   const { getLocalAdminConfig, isLocalAuthEnabled, verifyLocalAdmin } = await import(
     '../src/lib/auth/local'
   );
   assert.equal(getLocalAdminConfig(), null);
-  assert.equal(isLocalAuthEnabled(), false);
+  assert.equal(isLocalAuthEnabled(), true);
   assert.equal(await verifyLocalAdmin('admin', 'whatever'), false);
+
+  process.env.LOCAL_LOGIN_ENABLED = 'false';
+  assert.equal(isLocalAuthEnabled(), false);
+  process.env.LOCAL_LOGIN_ENABLED = 'true';
+  assert.equal(isLocalAuthEnabled(), true);
+  clearLocalEnv();
 });
 
-test('local auth config: enabled by plaintext or hash, username-only is not enough', async () => {
-  const { getLocalAdminConfig, isLocalAuthEnabled } = await import('../src/lib/auth/local');
+test('local auth config: credentials present by plaintext or hash, username-only is not enough', async () => {
+  const { getLocalAdminConfig, hasLocalAdminCredentials } = await import(
+    '../src/lib/auth/local'
+  );
 
   clearLocalEnv();
   process.env.LOCAL_ADMIN_USERNAME = 'admin';
-  assert.equal(isLocalAuthEnabled(), false);
+  assert.equal(hasLocalAdminCredentials(), false);
 
   process.env.LOCAL_ADMIN_PASSWORD_HASH = 'scrypt$16384$8$1$c2FsdA==$aGFzaA==';
-  assert.equal(isLocalAuthEnabled(), true);
+  assert.equal(hasLocalAdminCredentials(), true);
   assert.equal(getLocalAdminConfig()?.passwordHash, process.env.LOCAL_ADMIN_PASSWORD_HASH);
 
   clearLocalEnv();
   process.env.LOCAL_ADMIN_USERNAME = 'admin';
   process.env.LOCAL_ADMIN_PASSWORD = 's3cret-pass';
-  assert.equal(isLocalAuthEnabled(), true);
+  assert.equal(hasLocalAdminCredentials(), true);
   assert.equal(getLocalAdminConfig()?.password, 's3cret-pass');
 });
 
@@ -93,27 +102,40 @@ test('verifyLocalAdmin: scrypt hash verification', async () => {
   clearLocalEnv();
 });
 
-test('capabilities route: reports localEnabled and is no-store', async () => {
+test('capabilities route: defaults localEnabled to true, respects LOCAL_LOGIN_ENABLED=false', async () => {
   const { GET } = await import('../src/app/api/auth/capabilities/route');
 
   clearLocalEnv();
   const off = await GET();
   assert.equal(off.headers.get('cache-control')?.includes('no-store'), true);
-  const offBody = await off.json();
-  assert.equal(offBody.localEnabled, false);
+  assert.equal((await off.json()).localEnabled, true);
 
+  process.env.LOCAL_LOGIN_ENABLED = 'false';
+  const disabled = await GET();
+  assert.equal((await disabled.json()).localEnabled, false);
+
+  clearLocalEnv();
   setPlaintextEnv();
   const on = await GET();
-  const onBody = await on.json();
-  assert.equal(onBody.localEnabled, true);
+  assert.equal((await on.json()).localEnabled, true);
   clearLocalEnv();
 });
 
-test('local route: 404 when local auth is disabled', async () => {
+test('local route: 404 when LOCAL_LOGIN_ENABLED=false', async () => {
   clearLocalEnv();
+  process.env.LOCAL_LOGIN_ENABLED = 'false';
   const res = await postLocal({ username: 'admin', password: 'x' }, '192.0.2.2');
   assert.equal(res.status, 404);
   assert.equal((await res.json()).error, 'local_auth_disabled');
+  clearLocalEnv();
+});
+
+test('local route: 401 (not 404) when enabled but credentials are unset', async () => {
+  clearLocalEnv();
+  const res = await postLocal({ username: 'admin', password: 'x' }, '192.0.2.6');
+  assert.equal(res.status, 401);
+  assert.equal((await res.json()).error, 'invalid_credentials');
+  assert.equal(res.headers.get('set-cookie'), null);
 });
 
 test('local route: rejects bad credentials with 401 and no cookie', async () => {

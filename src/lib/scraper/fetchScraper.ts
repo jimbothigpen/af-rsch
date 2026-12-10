@@ -3,6 +3,7 @@ import { Readability } from '@mozilla/readability';
 import { PDFParse } from 'pdf-parse';
 import { CanvasFactory } from 'pdf-parse/worker';
 import { extractTextWithOcr } from '../models/specialists';
+import { fetchWithUrlValidation } from '../utils/urlSecurity';
 import { ScrapeOptions, ScraperProvider, ScrapeResult } from './types';
 
 const DEFAULT_USER_AGENT =
@@ -96,9 +97,8 @@ export class FetchScraper implements ScraperProvider {
     const timer = setTimeout(() => controller.abort(), timeoutMs);
 
     try {
-      const res = await fetch(url, {
+      const res = await fetchWithUrlValidation(url, {
         method: 'GET',
-        redirect: 'follow',
         signal: controller.signal,
         headers: {
           'User-Agent': DEFAULT_USER_AGENT,

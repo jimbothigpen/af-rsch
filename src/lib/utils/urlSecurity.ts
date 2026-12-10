@@ -194,3 +194,59 @@ export async function validateScrapeUrl(rawUrl: string): Promise<{
 
   return { allowed: true, normalizedUrl: parsed.toString() };
 }
+
+/** Maximum redirect hops followed by {@link fetchWithUrlValidation}. */
+export const MAX_REDIRECT_HOPS = 5;
+
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+/**
+ * Fetches `rawUrl` with `redirect: 'manual'` and re-validates every hop through
+ * {@link validateScrapeUrl} before following it. Blocks redirects that point at
+ * private, loopback, link-local, or cloud-metadata ranges (SSRF via redirect),
+ * and refuses chains longer than `maxRedirects`.
+ *
+ * Every call validates the start URL too, so callers must not rely on any
+ * earlier one-time validation remaining valid.
+ */
+export async function fetchWithUrlValidation(
+  rawUrl: string,
+  init: RequestInit = {},
+  opts: { maxRedirects?: number } = {},
+): Promise<Response> {
+  const maxRedirects = opts.maxRedirects ?? MAX_REDIRECT_HOPS;
+  let currentUrl = rawUrl;
+
+  for (let hop = 0; ; hop += 1) {
+    const check = await validateScrapeUrl(currentUrl);
+    if (!check.allowed) {
+      throw new Error(
+        `Blocked URL "${currentUrl}": ${check.reason ?? 'destination not allowed'}`,
+      );
+    }
+
+    const res = await fetch(check.normalizedUrl ?? currentUrl, {
+      ...init,
+      redirect: 'manual',
+    });
+
+    if (!REDIRECT_STATUSES.has(res.status)) return res;
+
+    const location = res.headers.get('location');
+    if (!location) return res;
+
+    try {
+      await res.body?.cancel();
+    } catch {
+      // body already consumed or unsupported
+    }
+
+    if (hop >= maxRedirects) {
+      throw new Error(
+        `Blocked redirect chain: more than ${maxRedirects} hops from "${rawUrl}"`,
+      );
+    }
+
+    currentUrl = new URL(location, currentUrl).toString();
+  }
+}
