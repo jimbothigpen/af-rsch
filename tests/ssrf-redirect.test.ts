@@ -183,6 +183,33 @@ test('isPrivateOrReservedIp: IPv6 embedded IPv4 forms are blocked', async () => 
   assert.equal(isPrivateOrReservedIp('not-an-ip'), true);
 });
 
+test('isPrivateOrReservedIp: NAT64 embedded IPv4 is unwrapped, not blanket-blocked', async () => {
+  const { isPrivateOrReservedIp } = await import('../src/lib/utils/urlSecurity');
+
+  assert.equal(isPrivateOrReservedIp('64:ff9b::808:808'), false, '8.8.8.8 via NAT64 must be allowed');
+  assert.equal(isPrivateOrReservedIp('64:ff9b::a9fe:a9fe'), true, 'metadata via NAT64 must be blocked');
+  assert.equal(isPrivateOrReservedIp('64:ff9b::7f00:1'), true, 'loopback via NAT64 must be blocked');
+  assert.equal(isPrivateOrReservedIp('64:ff9b::a00:1'), true, 'RFC 1918 via NAT64 must be blocked');
+  assert.equal(isPrivateOrReservedIp('64:ff9b:1:808:808::'), false, '8.8.8.8 via local-use NAT64 must be allowed');
+  assert.equal(isPrivateOrReservedIp('64:ff9b:1:a9fe:a9fe::'), true, 'metadata via local-use NAT64 must be blocked');
+  assert.equal(isPrivateOrReservedIp('64:ff9b:1::808:808'), true, 'local-use NAT64 with 0.0.0.0 embedded is blocked');
+  assert.equal(isPrivateOrReservedIp('64:ff9b:2::808:808'), true, 'other 64:ff9b::/32 ranges stay blocked');
+});
+
+test('isPrivateOrReservedIp: IPv4-translated, site-local, and Teredo ranges are blocked', async () => {
+  const { isPrivateOrReservedIp } = await import('../src/lib/utils/urlSecurity');
+
+  assert.equal(isPrivateOrReservedIp('::ffff:0:0:0'), true); // ::ffff:0:0:0/96, IPv4 0.0.0.0
+  assert.equal(isPrivateOrReservedIp('::ffff:0:1.2.3.4'), false, 'public IPv4 via translated prefix allowed');
+  assert.equal(isPrivateOrReservedIp('::ffff:0:7f00:1'), true, 'loopback via translated prefix blocked');
+  assert.equal(isPrivateOrReservedIp('::ffff:0:a9fe:a9fe'), true);
+  assert.equal(isPrivateOrReservedIp('fec0::1'), true); // fec0::/10 site-local
+  assert.equal(isPrivateOrReservedIp('feff::1'), true);
+  assert.equal(isPrivateOrReservedIp('2001::1'), true); // 2001::/32 Teredo
+  assert.equal(isPrivateOrReservedIp('2001:0:4136:e378:8000:63bf:3fff:fdd2'), true);
+  assert.equal(isPrivateOrReservedIp('2001:db8::1'), false, '2001:db8::/32 documentation is not Teredo');
+});
+
 test('validateScrapeUrl: bracketed IPv6 literals bypassing IPv4 checks are blocked', async () => {
   const { validateScrapeUrl } = await import('../src/lib/utils/urlSecurity');
 
@@ -193,6 +220,8 @@ test('validateScrapeUrl: bracketed IPv6 literals bypassing IPv4 checks are block
     'http://[64:ff9b::a9fe:a9fe]/',
     'http://[::1]/',
     'http://[fe80::1]/',
+    'http://[fec0::1]/',
+    'http://[2001::1]/',
     'http://[fd00::1]/',
     'http://[2002:a9fe:a9fe::1]/',
   ]) {
@@ -201,6 +230,7 @@ test('validateScrapeUrl: bracketed IPv6 literals bypassing IPv4 checks are block
   }
 
   assert.equal((await validateScrapeUrl('http://[2606:2800:220:1::1]/')).allowed, true);
+  assert.equal((await validateScrapeUrl('http://[64:ff9b::808:808]/')).allowed, true);
 });
 
 test('validateScrapeUrl: DNS answers pointing at IPv6 embedded IPv4 are blocked', async (t) => {

@@ -140,13 +140,13 @@ Vane replaces its single `chatModel` with `ModelRoles` (`src/lib/models/roles.ts
 
 ### 6.1 SSRF Protections (interim scope)
 
-- **Target validation (`src/lib/utils/urlSecurity.ts`):** `validateScrapeUrl` allows only `http:`/`https:`, rejects `localhost`/`.internal` hosts, and checks the hostname plus every DNS answer against private, loopback, link-local, CGNAT, multicast, and cloud-metadata ranges. IPv6 is parsed to bytes, so IPv4-mapped (`::ffff:0:0/96`), IPv4-compatible (`::/96`), NAT64 (`64:ff9b::/96`, `64:ff9b:1::/48`), and 6to4 (`2002::/16`) embeddings are unwrapped and re-checked as IPv4. `SCRAPER_ALLOW_INTERNAL_URLS` / `SCRAPER_ALLOWED_INTERNAL_HOSTS` are the only bypasses.
+- **Target validation (`src/lib/utils/urlSecurity.ts`):** `validateScrapeUrl` allows only `http:`/`https:`, rejects `localhost`/`.internal` hosts, and checks the hostname plus every DNS answer against private, loopback, link-local, CGNAT, multicast, and cloud-metadata ranges. IPv6 is parsed to bytes, so IPv4-mapped (`::ffff:0:0/96`), IPv4-compatible (`::/96`), NAT64 (`64:ff9b::/96`, `64:ff9b:1::/48`), and 6to4 (`2002::/16`) embeddings are unwrapped and re-checked as IPv4, while IPv4-translated (`::ffff:0:0:0/96`), deprecated site-local (`fec0::/10`), and Teredo (`2001::/32`) ranges are blocked outright. `SCRAPER_ALLOW_INTERNAL_URLS` / `SCRAPER_ALLOWED_INTERNAL_HOSTS` are the only bypasses.
 - **Redirect handling (`fetchWithUrlValidation`):** the built-in fetch path uses `redirect: 'manual'`, follows at most 5 hops, and re-validates every `Location` target (including relative targets) before each request; a redirect into private space aborts the scrape.
 - **Known interim limits (being closed in follow-up work):**
-- DNS-rebinding/TOCTOU: a hostname is resolved once for validation and re-resolved by the HTTP client, so the two answers can differ. Deferred to `@agent-fabric/core` `safeFetch` (0.1.11).
-- Crawl4AI (`/md`, `/crawl`) follows redirects inside the Crawl4AI service; only the start URL is validated there.
-- Playwright `page.goto` redirects and subresource loads are not validated; only the start URL is checked.
-- The built-in fetch path is becoming the default scraper backend, which narrows the Crawl4AI/Playwright exposure.
+  - DNS-rebinding/TOCTOU: a hostname is resolved once for validation and re-resolved by the HTTP client, so the two answers can differ. Deferred to `@agent-fabric/core` `safeFetch` (0.1.11).
+  - Crawl4AI (`/md`, `/crawl`) follows redirects inside the Crawl4AI service; only the start URL is validated there.
+  - Playwright `page.goto` redirects and subresource loads are not validated; only the start URL is checked.
+  - The built-in fetch path is becoming the default scraper backend, which narrows the Crawl4AI/Playwright exposure.
 
 ---
 

@@ -1,5 +1,7 @@
 # af-rsch (Agent Fabric Research)
 
+Based on Perplexica (now Vane) by ItzCrazyKns, MIT licensed.
+
 An AI-powered research, synthesis, direct web search, and knowledge-base platform built for both single-node SQLite simplicity and HA self-hosted production deployments. Combines a 4-tier effort-driven Deep Research orchestrator with non-blocking specialist subagents, live inline Generative UI, a Web-Research RAG Knowledge Base, direct reranked Google-style web search, and full multi-protocol interoperability (**AG-UI v1.0**, **A2UI v0.8**, **A2A**, **MCP**, and **OpenAI-compatible** APIs).
 
 ---

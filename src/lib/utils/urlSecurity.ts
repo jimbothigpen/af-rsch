@@ -10,14 +10,15 @@ import { getEnvBool, getEnvOrFile } from '../config/env';
  *    boundary: protocol allowlist (http/https), hostname/DNS resolution against
  *    private/loopback/link-local/metadata ranges (IPv4 and IPv6, including
  *    IPv4-mapped/`::ffff:`, IPv4-compatible `::`, NAT64 `64:ff9b::/96` and
- *    `64:ff9b:1::/48`, and 6to4 `2002::/16`), plus an explicit internal
+ *    `64:ff9b:1::/48` (embedded IPv4 unwrapped and re-checked), and 6to4
+ *    `2002::/16`), plus an explicit internal
  *    allowlist (`SCRAPER_ALLOW_INTERNAL_URLS` / `SCRAPER_ALLOWED_INTERNAL_HOSTS`).
  * 2. `fetchWithUrlValidation` — the built-in fetch path validates the start URL
  *    and every redirect hop (max 5) before following it.
  *
  * Known interim limits (not fixed here by design):
  * - DNS-rebinding / TOCTOU: `validateScrapeUrl` resolves a hostname and then the
- *   fetch re-resolves independently, so an attacker-controller DNS answer could
+ *   fetch re-resolves independently, so an attacker-controlled DNS answer could
  *   change between the check and the connect. Deferred to
  *   `@agent-fabric/core` `safeFetch` (0.1.11).
  * - Crawl4AI (`/md` and `/crawl`) performs its own redirect following inside the
@@ -163,7 +164,8 @@ export function isPrivateOrReservedIp(ip: string): boolean {
   if (allZero(bytes)) return true; // :: unspecified
   if (allZero(bytes.slice(0, 15)) && bytes[15] === 1) return true; // ::1 loopback
 
-  // IPv4-mapped ::ffff:0:0/96 (accepts dotted and hex forms after normalization)
+  // IPv4-mapped ::ffff:0:0/96 — byte check, covers both dotted and hex forms
+  // after normalization.
   if (allZero(bytes.slice(0, 10)) && bytes[10] === 0xff && bytes[11] === 0xff) {
     return isPrivateIpv4(bytes.slice(12) as [number, number, number, number]);
   }
@@ -173,9 +175,24 @@ export function isPrivateOrReservedIp(ip: string): boolean {
     return isPrivateIpv4(bytes.slice(12) as [number, number, number, number]);
   }
 
-  // NAT64: 64:ff9b::/96 well-known and 64:ff9b:1::/48 local-use prefixes
-  if (bytes[0] === 0x00 && bytes[1] === 0x64 && bytes[2] === 0xff && bytes[3] === 0x9b) {
-    return true;
+  // IPv4-translated ::ffff:0:0:0/96 — ffff at bytes 8..9, IPv4 in the last 32 bits
+  if (allZero(bytes.slice(0, 8)) && bytes[8] === 0xff && bytes[9] === 0xff) {
+    return isPrivateIpv4(bytes.slice(12) as [number, number, number, number]);
+  }
+
+  // NAT64: 64:ff9b::/96 well-known prefix (IPv4 in last 32 bits) and
+  // 64:ff9b:1::/48 local-use prefix (IPv4 in bits 48..79). Unwrap and run
+  // the IPv4 private/reserved check; other 64:ff9b::/32 ranges block outright.
+  const nat64 =
+    bytes[0] === 0x00 && bytes[1] === 0x64 && bytes[2] === 0xff && bytes[3] === 0x9b;
+  if (nat64) {
+    if (allZero(bytes.slice(4, 12))) {
+      return isPrivateIpv4(bytes.slice(12) as [number, number, number, number]);
+    }
+    if (bytes[4] === 0x00 && bytes[5] === 0x01) {
+      return isPrivateIpv4(bytes.slice(6, 10) as [number, number, number, number]);
+    }
+    return true; // other 64:ff9b::/32 ranges: block
   }
 
   // 6to4 2002::/16 embeds the IPv4 address in bits 16..47
@@ -185,9 +202,13 @@ export function isPrivateOrReservedIp(ip: string): boolean {
 
   if ((bytes[0] & 0xfe) === 0xfc) return true; // fc00::/7 unique local
   if (bytes[0] === 0xfe && (bytes[1] & 0xc0) === 0x80) return true; // fe80::/10 link-local
+  if (bytes[0] === 0xfe && (bytes[1] & 0xc0) === 0xc0) return true; // fec0::/10 site-local
   if (bytes[0] === 0xff) return true; // ff00::/8 multicast
   if (bytes[0] === 0x01 && bytes[1] === 0x00 && allZero(bytes.slice(2, 8))) {
     return true; // 100::/64 discard-only
+  }
+  if (bytes[0] === 0x20 && bytes[1] === 0x01 && allZero(bytes.slice(2, 4))) {
+    return true; // 2001::/32 Teredo
   }
 
   return false;
