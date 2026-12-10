@@ -160,6 +160,10 @@ test('isPrivateOrReservedIp: IPv6 embedded IPv4 forms are blocked', async () => 
     '64:ff9b::a9fe:a9fe',
     '64:ff9b::7f00:1',
     '64:ff9b:1::a9fe:a9fe',
+    '192.0.0.192',
+    '192.0.2.1',
+    '198.51.100.1',
+    '203.0.113.1',
     '2002:a9fe:a9fe::1',
     '2002:7f00:1::',
     '::1',
@@ -183,16 +187,29 @@ test('isPrivateOrReservedIp: IPv6 embedded IPv4 forms are blocked', async () => 
   assert.equal(isPrivateOrReservedIp('not-an-ip'), true);
 });
 
-test('isPrivateOrReservedIp: NAT64 embedded IPv4 is unwrapped, not blanket-blocked', async () => {
+test('isPrivateOrReservedIp: NAT64 well-known /96 is unwrapped, local-use /48 is blanket-blocked', async () => {
   const { isPrivateOrReservedIp } = await import('../src/lib/utils/urlSecurity');
 
+  // 64:ff9b::/96 well-known prefix: IPv4 in the last 32 bits, unwrap and re-check.
   assert.equal(isPrivateOrReservedIp('64:ff9b::808:808'), false, '8.8.8.8 via NAT64 must be allowed');
   assert.equal(isPrivateOrReservedIp('64:ff9b::a9fe:a9fe'), true, 'metadata via NAT64 must be blocked');
   assert.equal(isPrivateOrReservedIp('64:ff9b::7f00:1'), true, 'loopback via NAT64 must be blocked');
   assert.equal(isPrivateOrReservedIp('64:ff9b::a00:1'), true, 'RFC 1918 via NAT64 must be blocked');
-  assert.equal(isPrivateOrReservedIp('64:ff9b:1:808:808::'), false, '8.8.8.8 via local-use NAT64 must be allowed');
-  assert.equal(isPrivateOrReservedIp('64:ff9b:1:a9fe:a9fe::'), true, 'metadata via local-use NAT64 must be blocked');
-  assert.equal(isPrivateOrReservedIp('64:ff9b:1::808:808'), true, 'local-use NAT64 with 0.0.0.0 embedded is blocked');
+
+  // 64:ff9b:1::/48 local-use prefix: RFC 6052 places the IPv4 at a
+  // prefix-length-dependent offset, so no single unwrap is safe -> block all.
+  for (const ip of [
+    '64:ff9b:1:abcd::a9fe:a9fe', // /96 layout
+    '64:ff9b:1:abcd:0:0:7f00:1', // /96 layout, loopback
+    '64:ff9b:1:abcd:a9:fea9:fe00:0', // /64 layout
+    '64:ff9b:1:808:808::', // /48-adjacent layout, 8.8.8.8
+    '64:ff9b:1::a9fe:a9fe',
+    '64:ff9b:1::808:808',
+    '64:ff9b:1:a9fe:a9fe::',
+  ]) {
+    assert.equal(isPrivateOrReservedIp(ip), true, `${ip} must be blocked (local-use NAT64)`);
+  }
+
   assert.equal(isPrivateOrReservedIp('64:ff9b:2::808:808'), true, 'other 64:ff9b::/32 ranges stay blocked');
 });
 
@@ -231,6 +248,15 @@ test('validateScrapeUrl: bracketed IPv6 literals bypassing IPv4 checks are block
 
   assert.equal((await validateScrapeUrl('http://[2606:2800:220:1::1]/')).allowed, true);
   assert.equal((await validateScrapeUrl('http://[64:ff9b::808:808]/')).allowed, true);
+
+  for (const url of [
+    'http://[64:ff9b:1:abcd::a9fe:a9fe]/',
+    'http://[64:ff9b:1:abcd:0:0:7f00:1]/',
+    'http://[64:ff9b:1:abcd:a9:fea9:fe00:0]/',
+  ]) {
+    const check = await validateScrapeUrl(url);
+    assert.equal(check.allowed, false, `${url} must be blocked (local-use NAT64)`);
+  }
 });
 
 test('validateScrapeUrl: DNS answers pointing at IPv6 embedded IPv4 are blocked', async (t) => {

@@ -9,8 +9,9 @@ import { getEnvBool, getEnvOrFile } from '../config/env';
  * 1. `validateScrapeUrl` — one-time per-target checks at the ingestion/search
  *    boundary: protocol allowlist (http/https), hostname/DNS resolution against
  *    private/loopback/link-local/metadata ranges (IPv4 and IPv6, including
- *    IPv4-mapped/`::ffff:`, IPv4-compatible `::`, NAT64 `64:ff9b::/96` and
- *    `64:ff9b:1::/48` (embedded IPv4 unwrapped and re-checked), and 6to4
+ *    IPv4-mapped/`::ffff:`, IPv4-compatible `::`, NAT64 `64:ff9b::/96`
+ *    (embedded IPv4 unwrapped and re-checked; `64:ff9b:1::/48` and other
+ *    `64:ff9b::/32` ranges blocked outright), and 6to4
  *    `2002::/16`), plus an explicit internal
  *    allowlist (`SCRAPER_ALLOW_INTERNAL_URLS` / `SCRAPER_ALLOWED_INTERNAL_HOSTS`).
  * 2. `fetchWithUrlValidation` — the built-in fetch path validates the start URL
@@ -92,13 +93,17 @@ function parseIpv4(ip: string): [number, number, number, number] | null {
   return [parts[0], parts[1], parts[2], parts[3]];
 }
 
-function isPrivateIpv4([a, b]: [number, number, number, number]): boolean {
+function isPrivateIpv4([a, b, c, d]: [number, number, number, number]): boolean {
   if (a === 0) return true; // 0.0.0.0/8
   if (a === 10) return true; // RFC 1918 /8
   if (a === 127) return true; // 127.0.0.0/8 loopback
   if (a === 169 && b === 254) return true; // 169.254.0.0/16 link-local / cloud metadata
   if (a === 172 && b >= 16 && b <= 31) return true; // RFC 1918 /12
   if (a === 192 && b === 168) return true; // RFC 1918 /16
+  if (a === 192 && b === 0 && c === 0) return true; // 192.0.0.0/24 IANA special-use
+  if (a === 192 && b === 0 && c === 2) return true; // 192.0.2.0/24 TEST-NET-1
+  if (a === 198 && b === 51 && c === 100) return true; // 198.51.100.0/24 TEST-NET-2
+  if (a === 203 && b === 0 && c === 113) return true; // 203.0.113.0/24 TEST-NET-3
   if (a === 100 && b >= 64 && b <= 127) return true; // RFC 6598 /10 CGNAT
   if (a === 198 && (b === 18 || b === 19)) return true; // 198.18.0.0/15 benchmark
   if (a >= 224) return true; // multicast & reserved
@@ -180,19 +185,17 @@ export function isPrivateOrReservedIp(ip: string): boolean {
     return isPrivateIpv4(bytes.slice(12) as [number, number, number, number]);
   }
 
-  // NAT64: 64:ff9b::/96 well-known prefix (IPv4 in last 32 bits) and
-  // 64:ff9b:1::/48 local-use prefix (IPv4 in bits 48..79). Unwrap and run
-  // the IPv4 private/reserved check; other 64:ff9b::/32 ranges block outright.
+  // NAT64: 64:ff9b::/96 well-known prefix (IPv4 in last 32 bits). Unwrap and
+  // run the IPv4 private/reserved check; 64:ff9b:1::/48 local-use and any
+  // other 64:ff9b::/32 range block outright (RFC 6052 embeds the IPv4 at a
+  // prefix-length-dependent offset, so unwrapping is unsafe there).
   const nat64 =
     bytes[0] === 0x00 && bytes[1] === 0x64 && bytes[2] === 0xff && bytes[3] === 0x9b;
   if (nat64) {
     if (allZero(bytes.slice(4, 12))) {
       return isPrivateIpv4(bytes.slice(12) as [number, number, number, number]);
     }
-    if (bytes[4] === 0x00 && bytes[5] === 0x01) {
-      return isPrivateIpv4(bytes.slice(6, 10) as [number, number, number, number]);
-    }
-    return true; // other 64:ff9b::/32 ranges: block
+    return true; // all of 64:ff9b:1::/48 and other 64:ff9b::/32: block outright
   }
 
   // 6to4 2002::/16 embeds the IPv4 address in bits 16..47
