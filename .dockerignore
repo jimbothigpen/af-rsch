@@ -6,3 +6,5 @@ AGENTS.md
 android/
 .git/
 data/
+
+.mcp.json

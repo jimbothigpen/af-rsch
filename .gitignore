@@ -40,3 +40,6 @@ db.sqlite
 
 certificates*.tsbuildinfo
 *.tsbuildinfo
+
+# Local MCP client config (never tracked)
+.mcp.json

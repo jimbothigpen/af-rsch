@@ -2,6 +2,32 @@ import dns from 'node:dns/promises';
 import net from 'node:net';
 import { getEnvBool, getEnvOrFile } from '../config/env';
 
+/**
+ * SSRF protections — scope and known interim limits.
+ *
+ * Guards are enforced in two places:
+ * 1. `validateScrapeUrl` — one-time per-target checks at the ingestion/search
+ *    boundary: protocol allowlist (http/https), hostname/DNS resolution against
+ *    private/loopback/link-local/metadata ranges (IPv4 and IPv6, including
+ *    IPv4-mapped/`::ffff:`, IPv4-compatible `::`, NAT64 `64:ff9b::/96` and
+ *    `64:ff9b:1::/48`, and 6to4 `2002::/16`), plus an explicit internal
+ *    allowlist (`SCRAPER_ALLOW_INTERNAL_URLS` / `SCRAPER_ALLOWED_INTERNAL_HOSTS`).
+ * 2. `fetchWithUrlValidation` — the built-in fetch path validates the start URL
+ *    and every redirect hop (max 5) before following it.
+ *
+ * Known interim limits (not fixed here by design):
+ * - DNS-rebinding / TOCTOU: `validateScrapeUrl` resolves a hostname and then the
+ *   fetch re-resolves independently, so an attacker-controller DNS answer could
+ *   change between the check and the connect. Deferred to
+ *   `@agent-fabric/core` `safeFetch` (0.1.11).
+ * - Crawl4AI (`/md` and `/crawl`) performs its own redirect following inside the
+ *   Crawl4AI service; only the start URL is validated, not Crawl4AI-internal hops.
+ * - Playwright `page.goto` redirects and subresource loads are not validated;
+ *   only the start URL is checked.
+ * The built-in-fetch path is being promoted to the default scraper backend, which
+ * narrows the Crawl4AI/Playwright exposure over time.
+ */
+
 const TRACKING_PARAMS = new Set([
   'fbclid',
   'gclid',
@@ -56,50 +82,115 @@ export function isSafeHrefProtocol(href: string): boolean {
   }
 }
 
+function parseIpv4(ip: string): [number, number, number, number] | null {
+  if (!net.isIPv4(ip)) return null;
+  const parts = ip.split('.').map(Number);
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+    return null;
+  }
+  return [parts[0], parts[1], parts[2], parts[3]];
+}
+
+function isPrivateIpv4([a, b]: [number, number, number, number]): boolean {
+  if (a === 0) return true; // 0.0.0.0/8
+  if (a === 10) return true; // RFC 1918 /8
+  if (a === 127) return true; // 127.0.0.0/8 loopback
+  if (a === 169 && b === 254) return true; // 169.254.0.0/16 link-local / cloud metadata
+  if (a === 172 && b >= 16 && b <= 31) return true; // RFC 1918 /12
+  if (a === 192 && b === 168) return true; // RFC 1918 /16
+  if (a === 100 && b >= 64 && b <= 127) return true; // RFC 6598 /10 CGNAT
+  if (a === 198 && (b === 18 || b === 19)) return true; // 198.18.0.0/15 benchmark
+  if (a >= 224) return true; // multicast & reserved
+  return false;
+}
+
+/**
+ * Parses an IPv6 literal into 16 bytes. Handles `::` compression, bracketed
+ * hosts, zone ids (`%eth0`), and embedded dotted-quad tails.
+ * Returns `null` when the input is not a valid IPv6 literal.
+ */
+function parseIpv6(ip: string): number[] | null {
+  let s = ip.trim().toLowerCase();
+  if (s.startsWith('[') && s.endsWith(']')) s = s.slice(1, -1);
+  const zone = s.indexOf('%');
+  if (zone !== -1) s = s.slice(0, zone);
+  if (!s.includes(':')) return null;
+
+  const lastColon = s.lastIndexOf(':');
+  const tail = s.slice(lastColon + 1);
+  if (tail.includes('.')) {
+    const v4 = parseIpv4(tail);
+    if (!v4) return null;
+    const high = ((v4[0] << 8) | v4[1]).toString(16);
+    const low = ((v4[2] << 8) | v4[3]).toString(16);
+    s = `${s.slice(0, lastColon + 1)}${high}:${low}`;
+  }
+
+  const halves = s.split('::');
+  if (halves.length > 2) return null;
+  const head = halves[0] ? halves[0].split(':') : [];
+  const rest = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  const total = head.length + rest.length;
+  if (halves.length === 1 ? total !== 8 : total > 8) return null;
+
+  const groups = [
+    ...head,
+    ...Array<string>(8 - total).fill('0'),
+    ...rest,
+  ];
+  const bytes: number[] = [];
+  for (const group of groups) {
+    if (!/^[0-9a-f]{1,4}$/.test(group)) return null;
+    const value = Number.parseInt(group, 16);
+    bytes.push((value >> 8) & 0xff, value & 0xff);
+  }
+  return bytes;
+}
+
+function allZero(bytes: number[]): boolean {
+  return bytes.every((b) => b === 0);
+}
+
 export function isPrivateOrReservedIp(ip: string): boolean {
-  const normalized = ip.trim().toLowerCase();
+  const normalized = String(ip ?? '').trim().toLowerCase();
 
-  // Handle IPv4-mapped IPv6 addresses like ::ffff:127.0.0.1
-  if (normalized.startsWith('::ffff:')) {
-    const v4Part = normalized.slice(7);
-    if (net.isIPv4(v4Part)) {
-      return isPrivateOrReservedIp(v4Part);
-    }
+  const v4 = parseIpv4(normalized);
+  if (v4) return isPrivateIpv4(v4);
+
+  const bytes = parseIpv6(normalized);
+  if (!bytes) return true; // unparseable address: fail closed
+
+  if (allZero(bytes)) return true; // :: unspecified
+  if (allZero(bytes.slice(0, 15)) && bytes[15] === 1) return true; // ::1 loopback
+
+  // IPv4-mapped ::ffff:0:0/96 (accepts dotted and hex forms after normalization)
+  if (allZero(bytes.slice(0, 10)) && bytes[10] === 0xff && bytes[11] === 0xff) {
+    return isPrivateIpv4(bytes.slice(12) as [number, number, number, number]);
   }
 
-  if (net.isIPv4(normalized)) {
-    const parts = normalized.split('.').map(Number);
-    if (parts.length !== 4 || parts.some((n) => Number.isNaN(n))) return true;
-    const [a, b] = parts;
-
-    if (a === 0) return true; // 0.0.0.0/8
-    if (a === 10) return true; // RFC 1918 /8
-    if (a === 127) return true; // 127.0.0.0/8 loopback
-    if (a === 169 && b === 254) return true; // 169.254.0.0/16 link-local / cloud metadata
-    if (a === 172 && b >= 16 && b <= 31) return true; // RFC 1918 /12
-    if (a === 192 && b === 168) return true; // RFC 1918 /16
-    if (a === 100 && b >= 64 && b <= 127) return true; // RFC 6598 /10 CGNAT
-    if (a === 198 && (b === 18 || b === 19)) return true; // 198.18.0.0/15 benchmark
-    if (a >= 224) return true; // multicast & reserved
-    return false;
+  // IPv4-compatible ::/96 (:: and ::1 already handled above)
+  if (allZero(bytes.slice(0, 12))) {
+    return isPrivateIpv4(bytes.slice(12) as [number, number, number, number]);
   }
 
-  if (net.isIPv6(normalized)) {
-    if (normalized === '::' || normalized === '::1') return true;
-    if (normalized.startsWith('fc') || normalized.startsWith('fd')) return true; // fc00::/7 ULA
-    if (
-      normalized.startsWith('fe8') ||
-      normalized.startsWith('fe9') ||
-      normalized.startsWith('fea') ||
-      normalized.startsWith('feb')
-    ) {
-      return true; // fe80::/10 link-local
-    }
-    if (normalized.startsWith('ff')) return true; // multicast
-    return false;
+  // NAT64: 64:ff9b::/96 well-known and 64:ff9b:1::/48 local-use prefixes
+  if (bytes[0] === 0x00 && bytes[1] === 0x64 && bytes[2] === 0xff && bytes[3] === 0x9b) {
+    return true;
   }
 
-  return true;
+  // 6to4 2002::/16 embeds the IPv4 address in bits 16..47
+  if (bytes[0] === 0x20 && bytes[1] === 0x02) {
+    return isPrivateIpv4(bytes.slice(2, 6) as [number, number, number, number]);
+  }
+
+  if ((bytes[0] & 0xfe) === 0xfc) return true; // fc00::/7 unique local
+  if (bytes[0] === 0xfe && (bytes[1] & 0xc0) === 0x80) return true; // fe80::/10 link-local
+  if (bytes[0] === 0xff) return true; // ff00::/8 multicast
+  if (bytes[0] === 0x01 && bytes[1] === 0x00 && allZero(bytes.slice(2, 8))) {
+    return true; // 100::/64 discard-only
+  }
+
+  return false;
 }
 
 function getAllowedInternalHosts(): Set<string> {

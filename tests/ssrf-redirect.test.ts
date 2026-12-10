@@ -147,6 +147,100 @@ test('Crawl4AIScraper: PDF redirect into private space is not followed', async (
   );
 });
 
+test('isPrivateOrReservedIp: IPv6 embedded IPv4 forms are blocked', async () => {
+  const { isPrivateOrReservedIp } = await import('../src/lib/utils/urlSecurity');
+
+  for (const ip of [
+    '::ffff:127.0.0.1',
+    '::ffff:7f00:1',
+    '::ffff:169.254.169.254',
+    '::ffff:a9fe:a9fe',
+    '::127.0.0.1',
+    '::7f00:1',
+    '64:ff9b::a9fe:a9fe',
+    '64:ff9b::7f00:1',
+    '64:ff9b:1::a9fe:a9fe',
+    '2002:a9fe:a9fe::1',
+    '2002:7f00:1::',
+    '::1',
+    '::',
+    'fe80::1',
+    'fe80::abcd',
+    'febf::1',
+    'fc00::1',
+    'fd12:3456::1',
+    'ff02::1',
+  ]) {
+    assert.equal(isPrivateOrReservedIp(ip), true, `${ip} must be blocked`);
+  }
+
+  for (const ip of ['2606:2800:220:1:248:1893:25c8:1946', '2001:db8::1']) {
+    assert.equal(isPrivateOrReservedIp(ip), false, `${ip} must be allowed`);
+  }
+
+  assert.equal(isPrivateOrReservedIp('[::ffff:127.0.0.1]'), true);
+  assert.equal(isPrivateOrReservedIp('fe80::1%eth0'), true);
+  assert.equal(isPrivateOrReservedIp('not-an-ip'), true);
+});
+
+test('validateScrapeUrl: bracketed IPv6 literals bypassing IPv4 checks are blocked', async () => {
+  const { validateScrapeUrl } = await import('../src/lib/utils/urlSecurity');
+
+  for (const url of [
+    'http://[::ffff:127.0.0.1]/',
+    'http://[::ffff:169.254.169.254]/latest/meta-data',
+    'http://[::127.0.0.1]/',
+    'http://[64:ff9b::a9fe:a9fe]/',
+    'http://[::1]/',
+    'http://[fe80::1]/',
+    'http://[fd00::1]/',
+    'http://[2002:a9fe:a9fe::1]/',
+  ]) {
+    const check = await validateScrapeUrl(url);
+    assert.equal(check.allowed, false, `${url} must be blocked`);
+  }
+
+  assert.equal((await validateScrapeUrl('http://[2606:2800:220:1::1]/')).allowed, true);
+});
+
+test('validateScrapeUrl: DNS answers pointing at IPv6 embedded IPv4 are blocked', async (t) => {
+  const dns = (await import('node:dns/promises')).default;
+  const lookup = t.mock.method(dns, 'lookup', async () => [
+    { address: '2606:2800:220:1:248:1893:25c8:1946', family: 6 },
+    { address: '::ffff:169.254.169.254', family: 6 },
+  ]);
+  const { validateScrapeUrl } = await import('../src/lib/utils/urlSecurity');
+
+  const check = await validateScrapeUrl('https://rebind.example.com/page');
+  assert.equal(check.allowed, false);
+  assert.match(String(check.reason), /private\/reserved IP/);
+
+  lookup.mock.mockImplementation(async () => [
+    { address: '2606:2800:220:1:248:1893:25c8:1946', family: 6 },
+  ]);
+  assert.equal((await validateScrapeUrl('https://rebind.example.com/page')).allowed, true);
+});
+
+test('fetchWithUrlValidation: multi-hop chain ending at metadata is blocked at the last hop', async (t) => {
+  const calls = recordingFetch(t, (url) => {
+    if (url.endsWith('/article')) return redirectTo(`https://${PUBLIC_IP}/hop-1`);
+    if (url.endsWith('/hop-1')) return redirectTo(`https://${PUBLIC_IP}/hop-2`);
+    if (url.endsWith('/hop-2')) return redirectTo('http://[::ffff:169.254.169.254]/latest/meta-data');
+    return new Response('should not be reached', { status: 200 });
+  });
+  const { fetchWithUrlValidation } = await import('../src/lib/utils/urlSecurity');
+
+  await assert.rejects(
+    () => fetchWithUrlValidation(PUBLIC_URL),
+    /Blocked URL "http:\/\/\[::ffff:a9fe:a9fe\]\/latest\/meta-data"/,
+  );
+  assert.deepEqual(
+    calls.map((c) => c.url),
+    [PUBLIC_URL, `https://${PUBLIC_IP}/hop-1`, `https://${PUBLIC_IP}/hop-2`],
+    'metadata hop must never be requested',
+  );
+});
+
 test.after(() => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
