@@ -1,5 +1,6 @@
 import { getScrapingConfig } from './config';
 import { fetchWithUrlValidation } from '../utils/urlSecurity';
+import { getPdfMaxBytes, getTextMaxBytes, readBufferCapped, readTextCapped } from '../utils/httpBody';
 import {
   extractPdfFromBuffer,
   formatScrapedContent,
@@ -84,7 +85,7 @@ export class Crawl4AIScraper implements ScraperProvider {
       if (!ct.includes('pdf') && !url.toLowerCase().endsWith('.pdf')) {
         return null;
       }
-      const pdfBuffer = Buffer.from(await res.arrayBuffer());
+      const pdfBuffer = await readBufferCapped(res, getPdfMaxBytes(), 'PDF');
       const { title, text } = await extractPdfFromBuffer(pdfBuffer, res.url || url);
       return {
         title,
@@ -132,7 +133,9 @@ export class Crawl4AIScraper implements ScraperProvider {
       return null;
     }
     if (!res.ok) {
-      const errText = await res.text().catch(() => '');
+      const errText = await readTextCapped(res, getTextMaxBytes(), 'Crawl4AI error body')
+        .then((r) => r.text)
+        .catch(() => '');
       throw new Error(`Crawl4AI /md HTTP ${res.status}: ${errText.slice(0, 200)}`);
     }
 
@@ -191,7 +194,9 @@ export class Crawl4AIScraper implements ScraperProvider {
     });
 
     if (!res.ok) {
-      const errText = await res.text().catch(() => '');
+      const errText = await readTextCapped(res, getTextMaxBytes(), 'Crawl4AI error body')
+        .then((r) => r.text)
+        .catch(() => '');
       throw new Error(`Crawl4AI /crawl HTTP ${res.status}: ${errText.slice(0, 200)}`);
     }
 

@@ -4,6 +4,12 @@ import { PDFParse } from 'pdf-parse';
 import { CanvasFactory } from 'pdf-parse/worker';
 import { extractTextWithOcr } from '../models/specialists';
 import { fetchWithUrlValidation } from '../utils/urlSecurity';
+import {
+  getPdfMaxBytes,
+  getTextMaxBytes,
+  readBufferCapped,
+  readTextCapped,
+} from '../utils/httpBody';
 import { ScrapeOptions, ScraperProvider, ScrapeResult } from './types';
 
 const DEFAULT_USER_AGENT =
@@ -118,7 +124,7 @@ export class FetchScraper implements ScraperProvider {
         contentType.includes('application/pdf') ||
         url.toLowerCase().split('?')[0].endsWith('.pdf')
       ) {
-        const pdfBuffer = Buffer.from(await res.arrayBuffer());
+        const pdfBuffer = await readBufferCapped(res, getPdfMaxBytes(), 'PDF');
         const { title, text } = await extractPdfFromBuffer(pdfBuffer, canonicalUrl);
         return {
           title,
@@ -142,7 +148,12 @@ export class FetchScraper implements ScraperProvider {
         contentType.includes('text/plain') ||
         contentType.includes('application/json')
       ) {
-        const rawText = (await res.text()).trim();
+        const { text: readText } = await readTextCapped(
+        res,
+        getTextMaxBytes(),
+        'Scraped text',
+      );
+      const rawText = readText.trim();
         const title =
           rawText.match(/^#\s+(.+)$/m)?.[1]?.trim() ||
           new URL(canonicalUrl).hostname;
@@ -162,7 +173,11 @@ export class FetchScraper implements ScraperProvider {
         };
       }
 
-      const html = await res.text();
+      const { text: html } = await readTextCapped(
+        res,
+        getTextMaxBytes(),
+        'Scraped HTML',
+      );
       const dom = new JSDOM(html, { url: canonicalUrl });
       const docTitle = dom.window.document.title?.trim() || '';
       const parsed = new Readability(dom.window.document).parse();

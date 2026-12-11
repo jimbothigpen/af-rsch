@@ -1,4 +1,5 @@
 import { getSearxngURL } from '@/lib/config/serverRegistry';
+import { getJsonMaxBytes, readJsonCapped } from '@/lib/utils/httpBody';
 import type {
   ProviderSearchResponse,
   SearchProvider,
@@ -47,7 +48,11 @@ export function createSearxngProvider(): SearchProvider {
         if (!res.ok) {
           throw new Error(`SearXNG error: ${res.statusText}`);
         }
-        const data = await res.json();
+        const data = (await readJsonCapped(
+          res,
+          getJsonMaxBytes(),
+          'SearXNG',
+        )) as { results?: unknown; suggestions?: unknown };
         return {
           results: Array.isArray(data?.results) ? data.results : [],
           suggestions: Array.isArray(data?.suggestions) ? data.suggestions : [],

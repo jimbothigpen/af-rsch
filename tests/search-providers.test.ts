@@ -130,7 +130,7 @@ test('brave provider: sends auth header and maps web results', async (t) => {
     assert.equal(calls.length, 1);
     assert.equal(calls[0].url.searchParams.get('q'), 'alpha beta');
     assert.equal(calls[0].url.searchParams.get('count'), '20');
-    assert.equal(calls[0].url.searchParams.get('offset'), '20');
+    assert.equal(calls[0].url.searchParams.get('offset'), '1', 'offset is a zero-based page index');
     assert.equal(calls[0].url.searchParams.get('freshness'), 'pw');
     assert.equal(calls[0].url.searchParams.get('search_lang'), 'en');
     assert.equal(calls[0].headers['X-Subscription-Token'], 'brave-key');
