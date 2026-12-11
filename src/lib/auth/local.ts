@@ -2,9 +2,12 @@ import crypto from 'node:crypto';
 import {
   authenticateLocalUser,
   createEnvLocalAdminStore,
+  DEFAULT_SCRYPT_PARAMS,
   hashPassword,
   isLocalLoginEnabled,
+  parsePasswordHash,
   type LocalUserStore,
+  type ScryptParams,
 } from '@agent-fabric/core/auth';
 import { getEnvOrFile } from '../config/env';
 
@@ -53,6 +56,18 @@ async function plaintextHash(password: string): Promise<string> {
   const hash = await hashPassword(password);
   plaintextHashMemo = { password, hash };
   return hash;
+}
+
+/**
+ * Params for the unknown-username dummy verify. They must match the stored
+ * hash's params, or a legacy-params `LOCAL_ADMIN_PASSWORD_HASH` makes the
+ * unknown-username verify cost default-param work while the known-username
+ * verify costs legacy-param work, re-enumerating the username by timing.
+ */
+function dummyVerifyParams(): ScryptParams {
+  const cfg = getLocalAdminConfig();
+  const parsed = cfg?.passwordHash ? parsePasswordHash(cfg.passwordHash) : null;
+  return parsed?.params ?? DEFAULT_SCRYPT_PARAMS;
 }
 
 /**
@@ -118,6 +133,8 @@ export async function verifyLocalAdmin(
   const user = await authenticateLocalUser(store, {
     username: String(username ?? ''),
     password: String(password ?? ''),
+  }, {
+    dummyParams: dummyVerifyParams(),
   });
   return user !== null;
 }

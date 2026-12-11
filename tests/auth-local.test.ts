@@ -102,37 +102,49 @@ test('verifyLocalAdmin: scrypt hash verification', async () => {
   clearLocalEnv();
 });
 
-test('verifyLocalAdmin: wrong username still pays scrypt cost (no username enumeration)', async () => {
+test('verifyLocalAdmin: unknown and known usernames cost the same scrypt work', async () => {
   const { verifyLocalAdmin } = await import('../src/lib/auth/local');
   clearLocalEnv();
   process.env.LOCAL_ADMIN_USERNAME = 'admin';
-  // Legacy params keep the test fast while still costing real scrypt work.
+  // Legacy params (N=16384): fast enough for a test but a real scrypt cost.
+  // A mismatch between the dummy verify's params and the stored hash's params
+  // makes the two paths differ by ~8x, which is the leak this asserts against.
   process.env.LOCAL_ADMIN_PASSWORD_HASH = await hashPassword(
     'hashed-pass',
     LEGACY_SCRYPT_PARAMS,
   );
 
-  const time = async (user: string): Promise<{ ms: number; ok: boolean }> => {
+  const timed = async (user: string): Promise<number> => {
     const started = process.hrtime.bigint();
     const ok = await verifyLocalAdmin(user, 'wrong-password');
-    const ms = Number(process.hrtime.bigint() - started) / 1e6;
-    return { ms, ok };
+    assert.equal(ok, false);
+    return Number(process.hrtime.bigint() - started) / 1e6;
+  };
+
+  const median = async (user: string, runs: number): Promise<number> => {
+    const samples: number[] = [];
+    for (let i = 0; i < runs; i += 1) samples.push(await timed(user));
+    samples.sort((a, b) => a - b);
+    return samples[Math.floor(samples.length / 2)];
   };
 
   // Warm up so the first call does not absorb module/JIT cost.
-  await time('admin');
+  await timed('admin');
+  await timed('not-the-admin');
 
-  const known = await time('admin');
-  const unknown = await time('not-the-admin');
+  const known = await median('admin', 5);
+  const unknown = await median('not-the-admin', 5);
 
-  assert.equal(known.ok, false);
-  assert.equal(unknown.ok, false);
-  // A username-only fast path would make the unknown case ~an order of
-  // magnitude faster; both must run a verify instead.
-  const ratio = unknown.ms / Math.max(known.ms, 0.001);
+  // Both directions: a leak in either direction is a finding.
+  const unknownOverKnown = unknown / Math.max(known, 0.001);
+  const knownOverUnknown = known / Math.max(unknown, 0.001);
   assert.ok(
-    ratio > 0.25,
-    `wrong-username path must not shortcut scrypt (known=${known.ms.toFixed(1)}ms unknown=${unknown.ms.toFixed(1)}ms ratio=${ratio.toFixed(2)})`,
+    unknownOverKnown <= 2.5,
+    `unknown-username verify must not be slower than a known one (known=${known.toFixed(1)}ms unknown=${unknown.toFixed(1)}ms ratio=${unknownOverKnown.toFixed(2)})`,
+  );
+  assert.ok(
+    knownOverUnknown <= 2.5,
+    `known-username verify must not be slower than an unknown one (known=${known.toFixed(1)}ms unknown=${unknown.toFixed(1)}ms ratio=${knownOverUnknown.toFixed(2)})`,
   );
   clearLocalEnv();
 });
