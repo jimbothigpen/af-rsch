@@ -31,9 +31,10 @@ export async function POST(req: NextRequest) {
   if (csrf) return csrf;
 
   if (!isLocalAuthEnabled()) {
-    return noStore({ error: 'local_auth_disabled' }, 404);
+    // Standards: reject before the rate limiter; 403 (not 404) so the route is
+    // not advertised as absent when local login is administratively disabled.
+    return noStore({ error: 'local_login_disabled' }, 403);
   }
-
 
   let body: { username?: unknown; password?: unknown };
   try {

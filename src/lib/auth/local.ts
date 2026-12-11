@@ -1,8 +1,10 @@
 import crypto from 'node:crypto';
 import {
+  authenticateLocalUser,
   createEnvLocalAdminStore,
+  hashPassword,
   isLocalLoginEnabled,
-  verifyPassword,
+  type LocalUserStore,
 } from '@agent-fabric/core/auth';
 import { getEnvOrFile } from '../config/env';
 
@@ -40,9 +42,61 @@ export function isLocalAuthEnabled(): boolean {
 }
 
 /**
- * Verifies local admin credentials. Hash verification follows the core env
- * break-glass path (`createEnvLocalAdminStore`); the optional plaintext
- * `LOCAL_ADMIN_PASSWORD` remains an af-rsch extension for simple installs.
+ * Single-entry memo for the plaintext extension: `authenticateLocalUser` needs
+ * a scrypt hash, and re-deriving it on every attempt would double the scrypt
+ * cost. Only the current secret is retained (it is already in the environment).
+ */
+let plaintextHashMemo: { password: string; hash: string } | null = null;
+
+async function plaintextHash(password: string): Promise<string> {
+  if (plaintextHashMemo?.password === password) return plaintextHashMemo.hash;
+  const hash = await hashPassword(password);
+  plaintextHashMemo = { password, hash };
+  return hash;
+}
+
+/**
+ * In-memory `LocalUserStore` for the plaintext `LOCAL_ADMIN_PASSWORD` extension.
+ * Exposing it as a scrypt-hashed record keeps every attempt on core's
+ * `authenticateLocalUser` path, so timing does not reveal username correctness.
+ */
+async function createPlaintextStore(cfg: LocalAdminConfig): Promise<LocalUserStore> {
+  const record = {
+    id: `env:${cfg.username}`,
+    username: cfg.username,
+    passwordHash: await plaintextHash(cfg.password ?? ''),
+    role: 'admin' as const,
+    isActive: true,
+    tenantId: 'default',
+  };
+  const readOnly = (): never => {
+    throw new Error('The plaintext local admin is read-only; change LOCAL_ADMIN_* instead');
+  };
+  return {
+    findByUsername: (username) => {
+      const left = Buffer.from(String(username ?? ''), 'utf8');
+      const right = Buffer.from(cfg.username, 'utf8');
+      if (left.length !== right.length) return null;
+      return crypto.timingSafeEqual(left, right) ? record : null;
+    },
+    findById: (id) => (id === record.id ? record : null),
+    listUsers: () => [record],
+    createUser: readOnly,
+    setPassword: readOnly,
+    setActive: readOnly,
+  };
+}
+
+/**
+ * Verifies local admin credentials.
+ *
+ * Both paths run through core's `authenticateLocalUser`, which always performs
+ * a real scrypt verify (a dummy one for unknown usernames), so response timing
+ * does not reveal whether the configured admin username is correct.
+ *
+ * `LOCAL_ADMIN_PASSWORD_HASH` uses the core env break-glass store;
+ * `LOCAL_ADMIN_PASSWORD` is an af-rsch plaintext extension that is hashed for
+ * the comparison.
  */
 export async function verifyLocalAdmin(
   username: string,
@@ -51,26 +105,21 @@ export async function verifyLocalAdmin(
   const cfg = getLocalAdminConfig();
   if (!cfg) return false;
 
-  const userBuf = Buffer.from(String(username ?? ''), 'utf8');
-  const expectedBuf = Buffer.from(cfg.username, 'utf8');
-  const userOk =
-    userBuf.length === expectedBuf.length &&
-    crypto.timingSafeEqual(userBuf, expectedBuf);
+  if (!cfg.username || (!cfg.passwordHash && !cfg.password)) return false;
 
+  let store: LocalUserStore | null = null;
   if (cfg.passwordHash) {
-    const store = createEnvLocalAdminStore();
-    if (!store) return false;
-    const user = await store.findByUsername(String(username ?? ''));
-    const verified = await verifyPassword(String(password ?? ''), user?.passwordHash);
-    return userOk && verified;
+    store = createEnvLocalAdminStore();
+  } else if (cfg.password) {
+    store = await createPlaintextStore(cfg);
   }
+  if (!store) return false;
 
-  const passBuf = Buffer.from(String(password ?? ''), 'utf8');
-  const expectedPass = Buffer.from(cfg.password ?? '', 'utf8');
-  const passOk =
-    passBuf.length === expectedPass.length &&
-    crypto.timingSafeEqual(passBuf, expectedPass);
-  return userOk && passOk;
+  const user = await authenticateLocalUser(store, {
+    username: String(username ?? ''),
+    password: String(password ?? ''),
+  });
+  return user !== null;
 }
 
 export const LOCAL_ISSUER = 'local';

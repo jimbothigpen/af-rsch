@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { hashPassword } from '@agent-fabric/core/auth';
+import { hashPassword, LEGACY_SCRYPT_PARAMS } from '@agent-fabric/core/auth';
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-auth-local-'));
 process.env.DATA_DIR = tmpDir;
@@ -102,6 +102,41 @@ test('verifyLocalAdmin: scrypt hash verification', async () => {
   clearLocalEnv();
 });
 
+test('verifyLocalAdmin: wrong username still pays scrypt cost (no username enumeration)', async () => {
+  const { verifyLocalAdmin } = await import('../src/lib/auth/local');
+  clearLocalEnv();
+  process.env.LOCAL_ADMIN_USERNAME = 'admin';
+  // Legacy params keep the test fast while still costing real scrypt work.
+  process.env.LOCAL_ADMIN_PASSWORD_HASH = await hashPassword(
+    'hashed-pass',
+    LEGACY_SCRYPT_PARAMS,
+  );
+
+  const time = async (user: string): Promise<{ ms: number; ok: boolean }> => {
+    const started = process.hrtime.bigint();
+    const ok = await verifyLocalAdmin(user, 'wrong-password');
+    const ms = Number(process.hrtime.bigint() - started) / 1e6;
+    return { ms, ok };
+  };
+
+  // Warm up so the first call does not absorb module/JIT cost.
+  await time('admin');
+
+  const known = await time('admin');
+  const unknown = await time('not-the-admin');
+
+  assert.equal(known.ok, false);
+  assert.equal(unknown.ok, false);
+  // A username-only fast path would make the unknown case ~an order of
+  // magnitude faster; both must run a verify instead.
+  const ratio = unknown.ms / Math.max(known.ms, 0.001);
+  assert.ok(
+    ratio > 0.25,
+    `wrong-username path must not shortcut scrypt (known=${known.ms.toFixed(1)}ms unknown=${unknown.ms.toFixed(1)}ms ratio=${ratio.toFixed(2)})`,
+  );
+  clearLocalEnv();
+});
+
 test('capabilities route: defaults localEnabled to true, respects LOCAL_LOGIN_ENABLED=false', async () => {
   const { GET } = await import('../src/app/api/auth/capabilities/route');
 
@@ -121,12 +156,12 @@ test('capabilities route: defaults localEnabled to true, respects LOCAL_LOGIN_EN
   clearLocalEnv();
 });
 
-test('local route: 404 when LOCAL_LOGIN_ENABLED=false', async () => {
+test('local route: 403 local_login_disabled before the limiter when LOCAL_LOGIN_ENABLED=false', async () => {
   clearLocalEnv();
   process.env.LOCAL_LOGIN_ENABLED = 'false';
   const res = await postLocal({ username: 'admin', password: 'x' }, '192.0.2.2');
-  assert.equal(res.status, 404);
-  assert.equal((await res.json()).error, 'local_auth_disabled');
+  assert.equal(res.status, 403);
+  assert.equal((await res.json()).error, 'local_login_disabled');
   clearLocalEnv();
 });
 
