@@ -1,4 +1,4 @@
-import { searchSearxng, type SearxngSearchResult } from '@/lib/searxng';
+import { searchWeb, type SearxngSearchResult } from '@/lib/search/providers';
 import { normalizeSourceUrl } from '@/lib/agents/deep/sourceRegistry';
 import { getModelRolesConfig, resolveRoleLLM } from '@/lib/models/roles';
 import { rerankItems } from '@/lib/models/reranker';
@@ -256,7 +256,7 @@ export async function runWebLookup(
     };
   }
 
-  const doSearch = input.searchFn || searchSearxng;
+  const doSearch = input.searchFn || searchWeb;
   const domainFilter = parseDomainFilter(input.domains);
   const domainQuery = buildDomainQuery(domainFilter);
   const effectiveQuery = domainQuery ? `${query} ${domainQuery}`.trim() : query;

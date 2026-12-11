@@ -1,0 +1,232 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-search-providers-'));
+process.env.DATA_DIR = tmpDir;
+process.env.DB_BACKEND = 'sqlite';
+process.env.REDIS_ENABLED = 'false';
+process.env.S3_ENABLED = 'false';
+process.env.SEED_DEFAULTS = 'false';
+
+const ENV_KEYS = [
+  'SEARCH_PROVIDER',
+  'SEARXNG_API_URL',
+  'BRAVE_SEARCH_API_KEY',
+  'BRAVE_SEARCH_API_URL',
+  'PII_GUARD_DEFAULT_ON',
+] as const;
+
+type SavedEnv = Record<string, string | undefined>;
+
+function saveEnv(): SavedEnv {
+  const saved: SavedEnv = {};
+  for (const k of ENV_KEYS) saved[k] = process.env[k];
+  return saved;
+}
+
+function restoreEnv(saved: SavedEnv) {
+  for (const k of ENV_KEYS) {
+    if (saved[k] === undefined) delete process.env[k];
+    else process.env[k] = saved[k];
+  }
+}
+
+function clearEnv() {
+  for (const k of ENV_KEYS) delete process.env[k];
+}
+
+function setSearxng(url = 'http://searxng.test') {
+  const configManager = require('../src/lib/config').default;
+  const original = configManager.getConfig.bind(configManager);
+  configManager.getConfig = (key: string, fallback?: unknown) =>
+    key === 'search.searxngURL' ? url : original(key, fallback);
+  return () => {
+    configManager.getConfig = original;
+  };
+}
+
+test('search providers: auto prefers SearXNG, falls back to Brave, then errors', async (t) => {
+  const { resolveSearchProvider } = await import('../src/lib/search/providers');
+  const saved = saveEnv();
+  try {
+    clearEnv();
+    const restore = setSearxng('http://searxng.test');
+    try {
+      assert.equal(resolveSearchProvider().id, 'searxng');
+    } finally {
+      restore();
+    }
+
+    process.env.BRAVE_SEARCH_API_KEY = 'brave-key';
+    assert.equal(resolveSearchProvider().id, 'brave');
+
+    clearEnv();
+    const restoreEmpty = setSearxng('');
+    try {
+      assert.throws(() => resolveSearchProvider(), /No search provider configured/);
+    } finally {
+      restoreEmpty();
+    }
+  } finally {
+    restoreEnv(saved);
+  }
+  t.diagnostic('auto resolution order verified');
+});
+
+test('search providers: explicit selection fails loudly when unconfigured', async () => {
+  const { resolveSearchProvider } = await import('../src/lib/search/providers');
+  const saved = saveEnv();
+  try {
+    clearEnv();
+    process.env.SEARCH_PROVIDER = 'brave';
+    assert.throws(() => resolveSearchProvider(), /BRAVE_SEARCH_API_KEY is not configured/);
+
+    process.env.SEARCH_PROVIDER = 'searxng';
+    const restore = setSearxng('');
+    try {
+      assert.throws(() => resolveSearchProvider(), /SEARXNG_API_URL is not configured/);
+    } finally {
+      restore();
+    }
+  } finally {
+    restoreEnv(saved);
+  }
+});
+
+test('brave provider: sends auth header and maps web results', async (t) => {
+  const saved = saveEnv();
+  clearEnv();
+  process.env.BRAVE_SEARCH_API_KEY = 'brave-key';
+  process.env.BRAVE_SEARCH_API_URL = 'https://brave.test/res/v1/web/search';
+
+  const calls: { url: URL; headers: Record<string, string> }[] = [];
+  t.mock.method(globalThis, 'fetch', async (input: any, init?: RequestInit) => {
+    calls.push({
+      url: new URL(String(input)),
+      headers: (init?.headers || {}) as Record<string, string>,
+    });
+    return Response.json({
+      web: {
+        results: [
+          { title: 'First', url: 'https://example.com/a', description: 'Alpha' },
+          { title: '', url: 'https://example.com/b' },
+          { title: 'No url' },
+        ],
+      },
+    });
+  });
+
+  try {
+    const { createBraveProvider } = await import('../src/lib/search/providers/brave');
+    const out = await createBraveProvider().search('alpha beta', {
+      pageno: 2,
+      time_range: 'week',
+      language: 'en',
+    });
+
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url.searchParams.get('q'), 'alpha beta');
+    assert.equal(calls[0].url.searchParams.get('count'), '20');
+    assert.equal(calls[0].url.searchParams.get('offset'), '20');
+    assert.equal(calls[0].url.searchParams.get('freshness'), 'pw');
+    assert.equal(calls[0].url.searchParams.get('search_lang'), 'en');
+    assert.equal(calls[0].headers['X-Subscription-Token'], 'brave-key');
+
+    assert.deepEqual(out.results.map((r) => r.url), [
+      'https://example.com/a',
+      'https://example.com/b',
+    ]);
+    assert.equal(out.results[0].content, 'Alpha');
+    assert.equal(out.results[1].title, 'https://example.com/b');
+    assert.deepEqual(out.results[0].engines, ['brave']);
+    assert.deepEqual(out.suggestions, []);
+  } finally {
+    restoreEnv(saved);
+  }
+});
+
+test('brave provider: surfaces HTTP errors', async (t) => {
+  const saved = saveEnv();
+  clearEnv();
+  process.env.BRAVE_SEARCH_API_KEY = 'brave-key';
+  t.mock.method(globalThis, 'fetch', async () =>
+    new Response('nope', { status: 429, statusText: 'Too Many Requests' }),
+  );
+  try {
+    const { createBraveProvider } = await import('../src/lib/search/providers/brave');
+    await assert.rejects(
+      () => createBraveProvider().search('q'),
+      /Brave search error: HTTP 429/,
+    );
+  } finally {
+    restoreEnv(saved);
+  }
+});
+
+test('searxng provider: builds query params and passes results through', async (t) => {
+  const saved = saveEnv();
+  clearEnv();
+  const restore = setSearxng('http://searxng.test');
+  const calls: URL[] = [];
+  t.mock.method(globalThis, 'fetch', async (input: any) => {
+    calls.push(new URL(String(input)));
+    return Response.json({
+      results: [{ title: 'T', url: 'https://example.com/x', content: 'C' }],
+      suggestions: ['s'],
+    });
+  });
+
+  try {
+    const { createSearxngProvider } = await import('../src/lib/search/providers/searxng');
+    const out = await createSearxngProvider().search('query one', {
+      engines: ['brave', 'google'],
+      pageno: 3,
+      categories: ['news'],
+    });
+
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].origin, 'http://searxng.test');
+    assert.equal(calls[0].searchParams.get('format'), 'json');
+    assert.equal(calls[0].searchParams.get('q'), 'query one');
+    assert.equal(calls[0].searchParams.get('engines'), 'brave,google');
+    assert.equal(calls[0].searchParams.get('categories'), 'news');
+    assert.equal(calls[0].searchParams.get('pageno'), '3');
+    assert.equal(calls[0].searchParams.get('skipPiiScrub'), null);
+    assert.equal(out.results.length, 1);
+    assert.deepEqual(out.suggestions, ['s']);
+  } finally {
+    restore();
+    restoreEnv(saved);
+  }
+});
+
+test('searchWeb: dispatches to the configured provider', async (t) => {
+  const saved = saveEnv();
+  clearEnv();
+  process.env.SEARCH_PROVIDER = 'brave';
+  process.env.BRAVE_SEARCH_API_KEY = 'brave-key';
+  const calls: URL[] = [];
+  t.mock.method(globalThis, 'fetch', async (input: any) => {
+    calls.push(new URL(String(input)));
+    return Response.json({ web: { results: [] } });
+  });
+
+  try {
+    const { searchWeb } = await import('../src/lib/search/providers');
+    const out = await searchWeb('dispatch test');
+    assert.equal(calls.length, 1);
+    assert.ok(calls[0].href.startsWith('https://api.search.brave.com/'));
+    assert.equal(calls[0].searchParams.get('q'), 'dispatch test');
+    assert.deepEqual(out.results, []);
+    assert.equal(out.piiRedacted, false);
+  } finally {
+    restoreEnv(saved);
+  }
+});
+
+test.after(() => {
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+});

@@ -18,12 +18,13 @@
    - **Bootstrap Infrastructure Config** (DB backend/URL, Redis Sentinel hosts/credentials) is seeded from env vars / `*_FILE` Docker secrets into `bootstrap.json` (editable in UI with restart prompt, or locked read-only via `INFRA_CONFIG_LOCKED=true` while preserving live health and Test Connection checks).
    - **Universal `*_FILE` Secret Support:** Every credential env var supports a `*_FILE` sibling for Docker Swarm secrets.
 4. **Role-Based Local AI with Graceful Fallbacks:** Every internal pipeline step routes to a dedicated specialist role on `llm-gateway`, backed by ordered fallback chains and circuit-breaker timeouts.
-5. **Lean App-Only Primary Docker Image:** Omits bundled SearXNG, Python/uwsgi, and Playwright/Chromium in favor of existing external `searxng` and `crawl4ai` services on the AI Swarm `ai` overlay network.
+5. **Lean App-Only Primary Docker Image:** Omits bundled SearXNG, Python/uwsgi, and Playwright/Chromium. Built-in fetch scraping and a provider-agnostic search layer mean no external service is mandatory; self-hosted `searxng`/`crawl4ai` (or a hosted Brave Search key) remain available as optional upgrades.
 6. **Fail-Open Optional Services (Default Policy):** Whenever any optional capability is unavailable or times out, Vane must **fail open**—logging a structured warning, recording the degradation in the per-answer pipeline trace, and continuing without blocking the user:
    - **PII Guard (`pii-tracer-local`):** Continue search unmasked (do not block query; omit redacted badge).
    - **Reranker (`reranker-local`):** Walk fallback chain -> fall back to RRF / cosine similarity (or raw SearXNG ordering).
    - **Specialist LLM Roles (`decision`, `utility`, `extractor`, `ocr`, `stt`, `tts`):** Walk fallback chain -> default `chatModel` -> graceful feature skip (e.g., skip follow-up suggestions/widgets, fall back to `pdf-parse` text or browser Web Speech TTS).
-   - **Crawl4AI:** Fall back to Playwright (if present) or SearXNG snippets / lightweight fetch so searches still complete.
+   - **Crawl4AI:** Fall back to Playwright (if present) or the built-in fetch scraper so searches still complete.
+- **Search Providers:** `SEARCH_PROVIDER=auto` prefers a configured SearXNG instance, then a Brave API key; the selected provider is resolved per request and fails with an explicit configuration error rather than silently returning empty results.
    - **Redis (Cache / Non-Critical Rate Limits):** Bypass cache and serve directly from Postgres/upstream; degrade SSE to process-local delivery if Redis is transiently unreachable.
    - **Ceph S3 (Raw Snapshot Archival):** Still index extracted Markdown/chunks into Postgres (`s3Key = null`) rather than failing ingestion.
    - **Langfuse OTel & External MCP Client Sources:** Strictly non-blocking; a down collector or external MCP server is skipped with a trace note.
@@ -128,25 +129,26 @@ Vane replaces its single `chatModel` with `ModelRoles` (`src/lib/models/roles.ts
 
 ## 6. Web-Research RAG, Crawl4AI & Scheduled Freshness
 
-1. **Pluggable Scraper (`src/lib/scraper/`):** The built-in `FetchScraper` is the default backend — zero external services, no Chromium, with per-hop SSRF-checked redirects and Readability extraction. `Crawl4AIScraper` (`https://crawl4ai.example.com`) remains optional and is selected automatically when `CRAWL4AI_URL` is set; `PlaywrightScraper` is available only in full/slim builds and stays explicitly opt-in via `SCRAPER_BACKEND=playwright`.
-2. **Research KB Ingestion:**
+1. **Provider-Agnostic Web Search (`src/lib/search/providers/`):** A `SearchProvider` interface with two adapters — self-hosted SearXNG JSON (`SEARXNG_API_URL`) and the Brave Search API (`BRAVE_SEARCH_API_KEY`, `BRAVE_SEARCH_API_URL` override). `searchWeb()` resolves the provider per request (`auto` prefers SearXNG, then Brave), applies outbound PII scrubbing once, and is the single entry point used by `webLookup`, researcher search actions, and image/video search. `searchSearxng` is kept as a back-compat alias.
+2. **Pluggable Scraper (`src/lib/scraper/`):** The built-in `FetchScraper` is the default backend — zero external services, no Chromium, with per-hop SSRF-checked redirects and Readability extraction. `Crawl4AIScraper` (`https://crawl4ai.example.com`) remains optional and is selected automatically when `CRAWL4AI_URL` is set; `PlaywrightScraper` is available only in full/slim builds and stays explicitly opt-in via `SCRAPER_BACKEND=playwright`.
+3. **Research KB Ingestion:**
    - One-click **"Save to Research KB"** on any Vane answer (stores Markdown report + citations + archived crawled pages in S3).
    - **URL / Crawl Ingestion** via Web UI or MCP (`vane_rag_ingest_url`) -> Crawl4AI -> S3 raw archive -> heading-aware Markdown chunking -> `embedding-local` (`halfvec(2560)`).
    - **File / Media Ingestion:** Markdown, PDF, DOCX, images (`ocr-local`), audio (`stt-local`).
    - **Direct Agent Notes** via MCP (`vane_rag_store`) with `canonicalUrl` / `contentHash` deduplication.
-3. **Hybrid Retrieval + Rerank:** Parallel dense (`halfvec(2560)` HNSW) + lexical (`tsvector` + `pg_trgm`) -> Reciprocal Rank Fusion (top 40) -> `reranker-local` -> cited passages with document/URL provenance and freshness metadata.
-4. **Integrated Search Source:** `"research_kb"` appears alongside `"web"`, `"academic"`, `"discussions"`, and enabled external MCP client sources in Vane's chat UI.
-5. **Scheduled URL Re-Crawl Worker:** Runs on an interval (Redis-locked across replicas), selects `research_documents` where `nextCrawlAt <= NOW()`, re-fetches via Crawl4AI, compares `contentHash`, and re-chunks/re-embeds only when content changed (archiving prior version hash/timestamp).
+4. **Hybrid Retrieval + Rerank:** Parallel dense (`halfvec(2560)` HNSW) + lexical (`tsvector` + `pg_trgm`) -> Reciprocal Rank Fusion (top 40) -> `reranker-local` -> cited passages with document/URL provenance and freshness metadata.
+5. **Integrated Search Source:** `"research_kb"` appears alongside `"web"`, `"academic"`, `"discussions"`, and enabled external MCP client sources in Vane's chat UI.
+6. **Scheduled URL Re-Crawl Worker:** Runs on an interval (Redis-locked across replicas), selects `research_documents` where `nextCrawlAt <= NOW()`, re-fetches via Crawl4AI, compares `contentHash`, and re-chunks/re-embeds only when content changed (archiving prior version hash/timestamp).
 
 ### 6.1 SSRF Protections (interim scope)
 
 - **Target validation (`src/lib/utils/urlSecurity.ts`):** `validateScrapeUrl` allows only `http:`/`https:`, rejects `localhost`/`.internal` hosts, and checks the hostname plus every DNS answer against private, loopback, link-local, CGNAT, multicast, and cloud-metadata ranges. IPv6 is parsed to bytes, so IPv4-mapped (`::ffff:0:0/96`), IPv4-compatible (`::/96`), NAT64 (`64:ff9b::/96`, `64:ff9b:1::/48`), and 6to4 (`2002::/16`) embeddings are unwrapped and re-checked as IPv4 (`64:ff9b:1::/48` and other non-well-known `64:ff9b::/32` ranges blocked outright, since RFC 6052 embeds the IPv4 at a prefix-length-dependent offset), while IPv4-translated (`::ffff:0:0:0/96`), deprecated site-local (`fec0::/10`), and Teredo (`2001::/32`) ranges are blocked outright. `SCRAPER_ALLOW_INTERNAL_URLS` / `SCRAPER_ALLOWED_INTERNAL_HOSTS` are the only bypasses.
 - **Redirect handling (`fetchWithUrlValidation`):** the built-in fetch path uses `redirect: 'manual'`, follows at most 5 hops, and re-validates every `Location` target (including relative targets) before each request; a redirect into private space aborts the scrape.
 - **Known interim limits (being closed in follow-up work):**
-  - DNS-rebinding/TOCTOU: a hostname is resolved once for validation and re-resolved by the HTTP client, so the two answers can differ. Deferred to `@agent-fabric/core` `safeFetch` (0.1.11).
-  - Crawl4AI (`/md`, `/crawl`) follows redirects inside the Crawl4AI service; only the start URL is validated there.
-  - Playwright `page.goto` redirects and subresource loads are not validated; only the start URL is checked.
-  - The built-in fetch path is the default scraper backend, which narrows the Crawl4AI/Playwright exposure.
+    - DNS-rebinding/TOCTOU: a hostname is resolved once for validation and re-resolved by the HTTP client, so the two answers can differ. Deferred to `@agent-fabric/core` `safeFetch` (0.1.11).
+    - Crawl4AI (`/md`, `/crawl`) follows redirects inside the Crawl4AI service; only the start URL is validated there.
+    - Playwright `page.goto` redirects and subresource loads are not validated; only the start URL is checked.
+    - The built-in fetch path is the default scraper backend, which narrows the Crawl4AI/Playwright exposure.
 
 ---
 

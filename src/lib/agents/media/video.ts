@@ -1,5 +1,5 @@
 import formatChatHistoryAsString from '@/lib/utils/formatHistory';
-import { searchSearxng } from '@/lib/searxng';
+import { searchWeb } from '@/lib/search/providers';
 import {
   videoSearchFewShots,
   videoSearchPrompt,
@@ -43,7 +43,7 @@ const searchVideos = async (
     schema: schema,
   });
 
-  const searchRes = await searchSearxng(res.query, {
+  const searchRes = await searchWeb(res.query, {
     engines: ['youtube'],
   });
 
