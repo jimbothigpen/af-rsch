@@ -149,11 +149,11 @@ export class FetchScraper implements ScraperProvider {
         contentType.includes('application/json')
       ) {
         const { text: readText } = await readTextCapped(
-        res,
-        getTextMaxBytes(),
-        'Scraped text',
-      );
-      const rawText = readText.trim();
+          res,
+          getTextMaxBytes(),
+          'Scraped text',
+        );
+        const rawText = readText.trim();
         const title =
           rawText.match(/^#\s+(.+)$/m)?.[1]?.trim() ||
           new URL(canonicalUrl).hostname;

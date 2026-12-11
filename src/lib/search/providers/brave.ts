@@ -132,6 +132,9 @@ export function createBraveProvider(): SearchProvider {
             'X-Subscription-Token': apiKey,
           },
           signal: controller.signal,
+          // Never follow a redirect: the subscription token must not travel to
+          // a location chosen by a compromised endpoint or gateway.
+          redirect: 'error',
         });
         if (!res.ok) {
           throw new Error(`Brave search error: HTTP ${res.status}`);

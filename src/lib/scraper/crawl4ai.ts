@@ -1,6 +1,13 @@
 import { getScrapingConfig } from './config';
 import { fetchWithUrlValidation } from '../utils/urlSecurity';
-import { getPdfMaxBytes, getTextMaxBytes, readBufferCapped, readTextCapped } from '../utils/httpBody';
+import {
+  getJsonMaxBytes,
+  getPdfMaxBytes,
+  getTextMaxBytes,
+  readBufferCapped,
+  readJsonCapped,
+  readTextCapped,
+} from '../utils/httpBody';
 import {
   extractPdfFromBuffer,
   formatScrapedContent,
@@ -139,7 +146,12 @@ export class Crawl4AIScraper implements ScraperProvider {
       throw new Error(`Crawl4AI /md HTTP ${res.status}: ${errText.slice(0, 200)}`);
     }
 
-    const data = await res.json();
+    const data = (await readJsonCapped(res, getJsonMaxBytes(), 'Crawl4AI /md')) as {
+      success?: boolean;
+      error?: string;
+      markdown?: string | { fit_markdown?: string; raw_markdown?: string };
+      title?: string;
+    };
     if (data?.success === false) {
       throw new Error(data.error || 'Crawl4AI /md returned success=false');
     }
@@ -200,7 +212,12 @@ export class Crawl4AIScraper implements ScraperProvider {
       throw new Error(`Crawl4AI /crawl HTTP ${res.status}: ${errText.slice(0, 200)}`);
     }
 
-    const data = await res.json();
+    const data = (await readJsonCapped(res, getJsonMaxBytes(), 'Crawl4AI /crawl')) as {
+      results?: any[];
+      result?: any;
+      detail?: string;
+      [key: string]: any;
+    };
     const item = Array.isArray(data?.results) ? data.results[0] : data?.result || data;
     if (!item || item.success === false) {
       throw new Error(item?.error_message || data?.detail || 'Crawl4AI crawl failed');
