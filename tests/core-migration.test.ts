@@ -587,6 +587,14 @@ test('GET /api/health and GET /api/ready return service: af-rsch', async () => {
   const readyBody: any = await ready.json();
   assert.equal(readyBody.service, 'af-rsch');
   assert.ok(['ready', 'not_ready'].includes(readyBody.status));
+  for (const name of ['database', 'redis', 'storage', 'searxng']) {
+    assert.ok(readyBody.checks[name], `missing check: ${name}`);
+    assert.ok(
+      ['ok', 'error', 'not_configured'].includes(readyBody.checks[name].status),
+      `bad status for ${name}`,
+    );
+  }
+  assert.equal(typeof readyBody.checks.database.durationMs, 'number');
 });
 
 test('suite icons exist', () => {
