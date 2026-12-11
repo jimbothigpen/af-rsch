@@ -1,10 +1,15 @@
 import crypto from 'node:crypto';
-import { verifyPassword } from '@agent-fabric/core/auth';
-import { getEnvBool, getEnvOrFile } from '../config/env';
+import {
+  createEnvLocalAdminStore,
+  isLocalLoginEnabled,
+  verifyPassword,
+} from '@agent-fabric/core/auth';
+import { getEnvOrFile } from '../config/env';
 
 export interface LocalAdminConfig {
   username: string;
   passwordHash: string | null;
+  /** Plaintext break-glass secret; af-rsch extension (core only reads hashes). */
   password: string | null;
 }
 
@@ -27,16 +32,17 @@ export function hasLocalAdminCredentials(): boolean {
 
 /**
  * Local break-glass sign-in is ON by default; set `LOCAL_LOGIN_ENABLED=false`
- * to disable it. Credentials are still read from `LOCAL_ADMIN_*`; a missing
- * credential set means login attempts fail (401) rather than being hidden.
+ * to disable it. Delegates to `@agent-fabric/core/auth` so the env contract
+ * matches every other af-* service.
  */
 export function isLocalAuthEnabled(): boolean {
-  return getEnvBool('LOCAL_LOGIN_ENABLED', true);
+  return isLocalLoginEnabled();
 }
 
 /**
- * Verifies local admin credentials. Accepts either a scrypt hash
- * (`LOCAL_ADMIN_PASSWORD_HASH`) or a plaintext secret (`LOCAL_ADMIN_PASSWORD`).
+ * Verifies local admin credentials. Hash verification follows the core env
+ * break-glass path (`createEnvLocalAdminStore`); the optional plaintext
+ * `LOCAL_ADMIN_PASSWORD` remains an af-rsch extension for simple installs.
  */
 export async function verifyLocalAdmin(
   username: string,
@@ -52,8 +58,11 @@ export async function verifyLocalAdmin(
     crypto.timingSafeEqual(userBuf, expectedBuf);
 
   if (cfg.passwordHash) {
-    const passOk = await verifyPassword(String(password ?? ''), cfg.passwordHash);
-    return userOk && passOk;
+    const store = createEnvLocalAdminStore();
+    if (!store) return false;
+    const user = await store.findByUsername(String(username ?? ''));
+    const verified = await verifyPassword(String(password ?? ''), user?.passwordHash);
+    return userOk && verified;
   }
 
   const passBuf = Buffer.from(String(password ?? ''), 'utf8');

@@ -1,7 +1,10 @@
 import crypto from 'node:crypto';
 import { desc, eq } from 'drizzle-orm';
 import {
+generateApiKey as coreGenerateApiKey,
 getEnvAfKeysClient,
+hashApiKey as coreHashApiKey,
+keyPrefix as coreKeyPrefix,
 normalizeTenantId,
 } from '@agent-fabric/core/auth';
 import {
@@ -98,11 +101,11 @@ const LAST_USED_TOUCH_INTERVAL_MS = 60_000;
 const lastTouchedMap = new Map<string, number>();
 
 export function generateApiKeyToken(): string {
-  return `af_rsch_live_${crypto.randomBytes(24).toString('base64url')}`;
+  return coreGenerateApiKey('af_rsch').key;
 }
 
 export function hashApiKey(token: string): string {
-  return crypto.createHash('sha256').update(token, 'utf8').digest('hex');
+  return coreHashApiKey(token);
 }
 
 function toPublicKey(rec: ApiKeyRecord): PublicApiKey {
@@ -264,7 +267,7 @@ export async function createApiKey(
 
   const token = generateApiKeyToken();
   const keyHash = hashApiKey(token);
-  const keyPrefix = token.slice(0, 18);
+  const keyPrefix = coreKeyPrefix(token, 18);
   const nowIso = new Date().toISOString();
 
   const rec: ApiKeyRecord = {
@@ -472,7 +475,7 @@ async function authenticateCentralApiKey(
     id: local?.id ?? `af_keys:${introspection.subject ?? hashApiKey(token)}`,
     userId: local?.userId ?? null,
     name: local?.name ?? 'af-keys',
-    keyPrefix: token.slice(0, 18),
+    keyPrefix: coreKeyPrefix(token, 18),
     scopes,
     rateLimitRpm: local?.rateLimitRpm ?? 0,
     expiresAt: introspection.expiresAt ?? local?.expiresAt ?? null,

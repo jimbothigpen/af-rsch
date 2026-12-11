@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { createPkcePair, extractGroups } from '@agent-fabric/core/auth';
 import { cacheGetOrSet } from '../cache';
 import { OidcRuntimeConfig } from './config';
 
@@ -27,12 +28,7 @@ export function generatePkcePair(): {
   codeVerifier: string;
   codeChallenge: string;
 } {
-  const codeVerifier = crypto.randomBytes(32).toString('base64url');
-  const codeChallenge = crypto
-    .createHash('sha256')
-    .update(codeVerifier)
-    .digest('base64url');
-  return { codeVerifier, codeChallenge };
+  return createPkcePair();
 }
 
 export async function fetchOidcDiscovery(
@@ -296,15 +292,11 @@ export function extractGroupsClaim(
   userinfo: Record<string, unknown>,
   groupsClaim: string,
 ): string[] {
-  const raw = userinfo[groupsClaim] ?? claims[groupsClaim];
-  if (Array.isArray(raw)) {
-    return raw.map((g) => String(g)).filter(Boolean);
+  // af-rsch keeps the userinfo claim authoritative when present; parsing
+  // (array or comma/space-separated string) is delegated to core.
+  const merged = { ...claims };
+  if (userinfo[groupsClaim] !== undefined) {
+    merged[groupsClaim] = userinfo[groupsClaim];
   }
-  if (typeof raw === 'string' && raw.trim() !== '') {
-    return raw
-      .split(',')
-      .map((g) => g.trim())
-      .filter(Boolean);
-  }
-  return [];
+  return extractGroups(merged, groupsClaim);
 }

@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { RateLimiter } from '@agent-fabric/core/auth';
+import {
+  localLoginThrottleResponse,
+  throttleLocalLogin,
+} from '@agent-fabric/core/auth';
 import { resolvePublicBaseUrl } from '@/lib/auth/config';
 import { dbRepo } from '@/lib/db/repository';
 import {
@@ -16,15 +19,6 @@ import {
 
 export const dynamic = 'force-dynamic';
 
-const LOGIN_RPM = 10;
-const limiter = new RateLimiter(60_000);
-
-function clientKey(req: NextRequest): string {
-  const fwd = req.headers.get('x-forwarded-for');
-  const ip = fwd ? fwd.split(',')[0].trim() : '';
-  return `local-login:${ip || 'unknown'}`;
-}
-
 function noStore(json: Record<string, unknown>, status: number) {
   return NextResponse.json(json, {
     status,
@@ -40,21 +34,6 @@ export async function POST(req: NextRequest) {
     return noStore({ error: 'local_auth_disabled' }, 404);
   }
 
-  const decision = limiter.check(clientKey(req), LOGIN_RPM);
-  if (!decision.allowed) {
-    return NextResponse.json(
-      { error: 'rate_limited' },
-      {
-        status: 429,
-        headers: {
-          'Cache-Control': 'no-store, max-age=0',
-          ...(decision.info?.resetAt
-            ? { 'Retry-After': String(Math.max(1, decision.info.resetAt - Date.now())) }
-            : {}),
-        },
-      },
-    );
-  }
 
   let body: { username?: unknown; password?: unknown };
   try {
@@ -65,6 +44,14 @@ export async function POST(req: NextRequest) {
 
   const username = typeof body?.username === 'string' ? body.username.trim() : '';
   const password = typeof body?.password === 'string' ? body.password : '';
+
+  // Shared core throttle: bucket is `<trusted-ip>:<username>` or `u:<username>`.
+  // Proxy headers are only honoured when TRUST_PROXY is set, so a forged
+  // X-Forwarded-For cannot buy extra attempts.
+  const throttle = throttleLocalLogin(req, { username });
+  const throttleRes = localLoginThrottleResponse(throttle);
+  if (throttleRes) return throttleRes;
+
   if (!username || !password) {
     return noStore({ error: 'missing_credentials' }, 400);
   }
