@@ -128,7 +128,7 @@ Vane replaces its single `chatModel` with `ModelRoles` (`src/lib/models/roles.ts
 
 ## 6. Web-Research RAG, Crawl4AI & Scheduled Freshness
 
-1. **Pluggable Scraper (`src/lib/scraper/`):** `Crawl4AIScraper` (`https://crawl4ai.example.com`) provides clean `fit_markdown` / `raw_markdown` and remote PDF extraction; `PlaywrightScraper` remains optional only in full/slim builds.
+1. **Pluggable Scraper (`src/lib/scraper/`):** The built-in `FetchScraper` is the default backend — zero external services, no Chromium, with per-hop SSRF-checked redirects and Readability extraction. `Crawl4AIScraper` (`https://crawl4ai.example.com`) remains optional and is selected automatically when `CRAWL4AI_URL` is set; `PlaywrightScraper` is available only in full/slim builds and stays explicitly opt-in via `SCRAPER_BACKEND=playwright`.
 2. **Research KB Ingestion:**
    - One-click **"Save to Research KB"** on any Vane answer (stores Markdown report + citations + archived crawled pages in S3).
    - **URL / Crawl Ingestion** via Web UI or MCP (`vane_rag_ingest_url`) -> Crawl4AI -> S3 raw archive -> heading-aware Markdown chunking -> `embedding-local` (`halfvec(2560)`).
@@ -146,7 +146,7 @@ Vane replaces its single `chatModel` with `ModelRoles` (`src/lib/models/roles.ts
   - DNS-rebinding/TOCTOU: a hostname is resolved once for validation and re-resolved by the HTTP client, so the two answers can differ. Deferred to `@agent-fabric/core` `safeFetch` (0.1.11).
   - Crawl4AI (`/md`, `/crawl`) follows redirects inside the Crawl4AI service; only the start URL is validated there.
   - Playwright `page.goto` redirects and subresource loads are not validated; only the start URL is checked.
-  - The built-in fetch path is becoming the default scraper backend, which narrows the Crawl4AI/Playwright exposure.
+  - The built-in fetch path is the default scraper backend, which narrows the Crawl4AI/Playwright exposure.
 
 ---
 

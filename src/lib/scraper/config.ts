@@ -15,7 +15,10 @@ function normalizeBackend(
   if (val === 'crawl4ai' || val === 'playwright' || val === 'fetch') {
     return val;
   }
-  return crawl4aiUrl ? 'crawl4ai' : 'playwright';
+  // Built-in fetch is the zero-dependency default: it needs no external
+  // service and no Chromium. A configured Crawl4AI URL still wins, and
+  // Playwright remains explicitly selectable.
+  return crawl4aiUrl ? 'crawl4ai' : 'fetch';
 }
 
 function normalizeMarkdownMode(raw: string | undefined): Crawl4AIMarkdownMode {

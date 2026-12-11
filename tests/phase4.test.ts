@@ -12,6 +12,31 @@ process.env.REDIS_ENABLED = 'false';
 process.env.S3_ENABLED = 'false';
 process.env.SCRAPER_ALLOW_INTERNAL_URLS = 'true';
 
+test('Phase 4: fetch is the built-in default scraper backend', async () => {
+  const { getEnvScrapingDefaults } = await import('../src/lib/scraper/config');
+  const savedBackend = process.env.SCRAPER_BACKEND;
+  const savedUrl = process.env.CRAWL4AI_URL;
+  try {
+    delete process.env.SCRAPER_BACKEND;
+    delete process.env.CRAWL4AI_URL;
+    assert.equal(getEnvScrapingDefaults().backend, 'fetch');
+
+    process.env.CRAWL4AI_URL = 'https://crawl4ai.example.com';
+    assert.equal(getEnvScrapingDefaults().backend, 'crawl4ai');
+
+    process.env.SCRAPER_BACKEND = 'playwright';
+    assert.equal(getEnvScrapingDefaults().backend, 'playwright');
+
+    process.env.SCRAPER_BACKEND = 'fetch';
+    assert.equal(getEnvScrapingDefaults().backend, 'fetch');
+  } finally {
+    if (savedBackend === undefined) delete process.env.SCRAPER_BACKEND;
+    else process.env.SCRAPER_BACKEND = savedBackend;
+    if (savedUrl === undefined) delete process.env.CRAWL4AI_URL;
+    else process.env.CRAWL4AI_URL = savedUrl;
+  }
+});
+
 test('Phase 4: scraping config redaction & untouched-secret preservation', async () => {
   const {
     saveScrapingConfig,
