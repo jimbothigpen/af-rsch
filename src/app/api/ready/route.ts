@@ -1,22 +1,40 @@
 import { dbRepo } from '@/lib/db';
-import { checkRedisHealth } from '@/lib/cache';
+import { checkRedisHealth, isRedisEnabled } from '@/lib/cache';
 import { getBlobStorage } from '@/lib/storage';
 import { getSearxngURL } from '@/lib/config/serverRegistry';
 
 export const dynamic = 'force-dynamic';
 
-type CheckStatus = 'ok' | 'error' | 'not_configured';
+type CheckStatus = 'ok' | 'degraded' | 'not_configured' | 'error';
 
 interface CheckResult {
   status: CheckStatus;
   durationMs: number;
-  error?: string;
+  /** Short machine-readable reason (never raw dependency error text). */
+  code?: string;
 }
 
 const CHECK_TIMEOUT_MS = 5000;
 
-function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
+/**
+ * Maps a dependency failure to a short, non-sensitive code. Raw error text can
+ * contain hostnames, IPs, or credentials-adjacent detail, and `/api/ready` is
+ * unauthenticated.
+ */
+function shortCode(err: unknown): string {
+  if (err instanceof Error) {
+    if (err.name === 'AbortError' || /timed out/i.test(err.message)) {
+      return 'timeout';
+    }
+    const code = (err as NodeJS.ErrnoException).code;
+    if (typeof code === 'string' && /^[A-Z0-9_]{2,32}$/.test(code)) {
+      return code.toLowerCase();
+    }
+    if (/unauthori[sz]ed|forbidden|auth/i.test(err.message)) return 'unauthorized';
+    if (/dns|resolve|getaddrinfo/i.test(err.message)) return 'dns_failure';
+    if (/refused|ECONNREFUSED/i.test(err.message)) return 'connection_refused';
+  }
+  return 'unavailable';
 }
 
 async function withTimeout(promise: Promise<unknown>): Promise<unknown> {
@@ -36,8 +54,13 @@ async function withTimeout(promise: Promise<unknown>): Promise<unknown> {
   }
 }
 
+/**
+ * Runs a check. `required` failures report `error` (503); optional failures
+ * report `degraded` (still 200) with a short code.
+ */
 async function runCheck(
   check: () => unknown | Promise<unknown>,
+  required: boolean,
 ): Promise<CheckResult> {
   const startedAt = Date.now();
   try {
@@ -45,9 +68,9 @@ async function runCheck(
     return { status: 'ok', durationMs: Date.now() - startedAt };
   } catch (err) {
     return {
-      status: 'error',
+      status: required ? 'error' : 'degraded',
       durationMs: Date.now() - startedAt,
-      error: errorMessage(err),
+      code: shortCode(err),
     };
   }
 }
@@ -60,51 +83,61 @@ const checkDatabase = async () => {
   }
 };
 
-// Optional dependencies fail open: they never throw, so a degraded Redis or
-// blob store does not turn a healthy 200 into a 503.
+// Optional dependencies degrade rather than fail readiness.
 const checkRedis = async () => {
-  await checkRedisHealth().catch(() => undefined);
+  const health = await checkRedisHealth();
+  if (!health.ok) {
+    throw new Error(health.error || 'redis unhealthy');
+  }
 };
 
 const checkStorage = async () => {
-  await getBlobStorage()
-    .healthCheck()
-    .catch(() => undefined);
+  const health = await getBlobStorage().healthCheck();
+  if (!health.ok) {
+    throw new Error(health.error || 'storage unhealthy');
+  }
 };
 
 const checkSearxng = async () => {
   const searxngUrl = getSearxngURL();
   if (!searxngUrl) return;
   const target = searxngUrl.replace(/\/+$/, '');
-  await fetch(`${target}/healthz`, {
+  const res = await fetch(`${target}/healthz`, {
     method: 'GET',
     signal: AbortSignal.timeout(3000),
-  })
-    .catch(() =>
-      fetch(`${target}/`, {
-        method: 'HEAD',
-        signal: AbortSignal.timeout(3000),
-      }),
-    )
-    .catch(() => undefined);
+  }).catch(() =>
+    fetch(`${target}/`, {
+      method: 'HEAD',
+      signal: AbortSignal.timeout(3000),
+    }),
+  );
+  if (!res.ok) {
+    throw new Error(`searxng HTTP ${res.status}`);
+  }
 };
 
 /**
  * Readiness payload for af-rsch.
  *
- * Shaped like `@agent-fabric/core/ops` `createReadyHandler`, with one addition:
- * an unconfigured optional dependency reports `not_configured` instead of a
- * misleading `ok`. `not_configured` never fails readiness; only `error` does.
+ * Shaped like `@agent-fabric/core/ops` `createReadyHandler`, with two
+ * differences: optional dependencies report `degraded` (with a short code)
+ * instead of `ok` when they are configured but unreachable, and an
+ * unconfigured optional dependency reports `not_configured`. Only a required
+ * (`error`) failure makes the endpoint answer 503; `degraded` and
+ * `not_configured` stay 200.
  */
 export const GET = async () => {
   const searxngConfigured = Boolean(getSearxngURL());
+  const redisConfigured = isRedisEnabled();
 
   const [database, redis, storage, searxng] = await Promise.all([
-    runCheck(checkDatabase),
-    runCheck(checkRedis),
-    runCheck(checkStorage),
+    runCheck(checkDatabase, true),
+    redisConfigured
+      ? runCheck(checkRedis, false)
+      : Promise.resolve<CheckResult>({ status: 'not_configured', durationMs: 0 }),
+    runCheck(checkStorage, false),
     searxngConfigured
-      ? runCheck(checkSearxng)
+      ? runCheck(checkSearxng, false)
       : Promise.resolve<CheckResult>({ status: 'not_configured', durationMs: 0 }),
   ]);
 
