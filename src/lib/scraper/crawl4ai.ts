@@ -1,7 +1,7 @@
 import { getScrapingConfig } from './config';
 import { fetchWithUrlValidation } from '../utils/urlSecurity';
 import {
-  getJsonMaxBytes,
+  getScraperJsonMaxBytes,
   getPdfMaxBytes,
   getTextMaxBytes,
   readBufferCapped,
@@ -146,7 +146,7 @@ export class Crawl4AIScraper implements ScraperProvider {
       throw new Error(`Crawl4AI /md HTTP ${res.status}: ${errText.slice(0, 200)}`);
     }
 
-    const data = (await readJsonCapped(res, getJsonMaxBytes(), 'Crawl4AI /md')) as {
+    const data = (await readJsonCapped(res, getScraperJsonMaxBytes(), 'Crawl4AI /md')) as {
       success?: boolean;
       error?: string;
       markdown?: string | { fit_markdown?: string; raw_markdown?: string };
@@ -212,7 +212,7 @@ export class Crawl4AIScraper implements ScraperProvider {
       throw new Error(`Crawl4AI /crawl HTTP ${res.status}: ${errText.slice(0, 200)}`);
     }
 
-    const data = (await readJsonCapped(res, getJsonMaxBytes(), 'Crawl4AI /crawl')) as {
+    const data = (await readJsonCapped(res, getScraperJsonMaxBytes(), 'Crawl4AI /crawl')) as {
       results?: any[];
       result?: any;
       detail?: string;

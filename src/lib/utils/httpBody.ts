@@ -39,6 +39,18 @@ export function getJsonMaxBytes(): number {
 }
 
 /**
+ * JSON cap for scraper backends. Separate from the search cap: a scraped page
+ * legitimately exceeds a search response, so it defaults to the text cap.
+ */
+export function getScraperJsonMaxBytes(): number {
+  return Math.max(
+    64 * 1024,
+    getEnvInt('SCRAPER_MAX_RESPONSE_BYTES', DEFAULT_TEXT_MAX_BYTES) ??
+      DEFAULT_TEXT_MAX_BYTES,
+  );
+}
+
+/**
  * Rejects a response up front when its declared `Content-Length` already exceeds
  * the cap, so oversized bodies are never buffered.
  */
