@@ -5,18 +5,18 @@
 **Upstream Repository:** `https://github.com/ItzCrazyKns/Vane` (`upstream` remote)
 
 **Fork:** `https://github.com/jimbothigpen/af-rsch.git` (`origin` remote)
-**Deployment Model:** Standalone Docker Swarm service on AI Swarm (`swarm-nodes`), starting at `--replicas 1`, designed for stateless horizontal scaling (`docker service scale vane=N`).
+**Deployment Model:** Standalone container service, starting at a single replica, designed for stateless horizontal scaling (scale the service to N replicas in your orchestrator).
 
 ---
 
 ## 1. Design Principles
 
 1. **Preserve Upstream Single-Node Defaults:** Standalone installs with default SQLite, in-memory sessions, local file uploads, and single-user mode continue to work out of the box when optional backends are not enabled.
-2. **Stateless Multi-Replica Cluster Support:** When PostgreSQL (Patroni + `pgvector`), Redis (Sentinel), and S3 (S3-compatible) are enabled, zero durable or session state remains tied to container-local disk or process memory.
+2. **Stateless Multi-Replica Cluster Support:** When PostgreSQL (with `pgvector`), Redis (standalone or Sentinel), and an S3-compatible store are enabled, zero durable or session state remains tied to container-local disk or process memory.
 3. **Hybrid Initial-Seed Configuration (Env + Web UI):**
    - **Runtime Config** (providers, role routing & fallback chains, Crawl4AI, SearXNG, S3, OIDC tuning, RAG policies, MCP client connectors, Langfuse OTel) is seeded from Docker env vars on first boot into PostgreSQL `app_config` (or `data/config.json` on SQLite), then editable via the Web UI with live Redis Pub/Sub invalidation across replicas.
-   - **Bootstrap Infrastructure Config** (DB backend/URL, Redis Sentinel hosts/credentials) is seeded from env vars / `*_FILE` Docker secrets into `bootstrap.json` (editable in UI with restart prompt, or locked read-only via `INFRA_CONFIG_LOCKED=true` while preserving live health and Test Connection checks).
-   - **Universal `*_FILE` Secret Support:** Every credential env var supports a `*_FILE` sibling for Docker Swarm secrets.
+   - **Bootstrap Infrastructure Config** (DB backend/URL, Redis connection/Sentinel hosts) is seeded from env vars / `*_FILE` Docker secrets into `bootstrap.json` (editable in UI with restart prompt, or locked read-only via `INFRA_CONFIG_LOCKED=true` while preserving live health and Test Connection checks).
+   - **Universal `*_FILE` Secret Support:** Every credential env var supports a `*_FILE` sibling for file-based secrets (container-orchestrator secret mounts).
 4. **Role-Based Local AI with Graceful Fallbacks:** Every internal pipeline step routes to a dedicated specialist role on `llm-gateway`, backed by ordered fallback chains and circuit-breaker timeouts.
 5. **Lean App-Only Primary Docker Image:** Omits bundled SearXNG, Python/uwsgi, and Playwright/Chromium. Built-in fetch scraping and a provider-agnostic search layer mean no external service is mandatory; self-hosted `searxng`/`crawl4ai` (or a hosted Brave Search key) remain available as optional upgrades.
 6. **Fail-Open Optional Services (Default Policy):** Whenever any optional capability is unavailable or times out, Vane must **fail open**—logging a structured warning, recording the degradation in the per-answer pipeline trace, and continuing without blocking the user:
@@ -26,48 +26,47 @@
    - **Crawl4AI:** Fall back to Playwright (if present) or the built-in fetch scraper so searches still complete.
 - **Search Providers:** `SEARCH_PROVIDER=auto` prefers a configured SearXNG instance, then a Brave API key; the selected provider is resolved per request and fails with an explicit configuration error rather than silently returning empty results.
    - **Redis (Cache / Non-Critical Rate Limits):** Bypass cache and serve directly from Postgres/upstream; degrade SSE to process-local delivery if Redis is transiently unreachable.
-   - **Ceph S3 (Raw Snapshot Archival):** Still index extracted Markdown/chunks into Postgres (`s3Key = null`) rather than failing ingestion.
+   - **S3-compatible store (Raw Snapshot Archival):** Still index extracted Markdown/chunks into Postgres (`s3Key = null`) rather than failing ingestion.
    - **Langfuse OTel & External MCP Client Sources:** Strictly non-blocking; a down collector or external MCP server is skipped with a trace note.
    - *(Security exception: when OIDC or MCP/API-key auth is enabled, authentication and authorization checks remain **fail-closed**.)*
 7. **Token-Efficient Agent & MCP Surfaces:** Every MCP tool description, JSON Schema parameter description, and agent-ingested API schema/error message must be **terse, direct, and unambiguous**—exact types, enums, bounds, and defaults with zero verbose prose or unnecessary examples, minimizing agent context overhead while leaving no room for guesswork.
 
 ---
 
-## 2. Live Cluster Topology
+## 2. Service Topology
 
 ```mermaid
 flowchart TD
-    Browser["Web Browser (Authelia OIDC)"] --> Traefik["AI Swarm Traefik (af-rsch.example.com)"]
-    Agent["MCP / OpenAI-API Client (Bearer API Key)"] --> Traefik
+    Browser["Web Browser (OIDC)"] --> RP["Reverse Proxy (af-rsch.example.com)"]
+    Agent["MCP / OpenAI-API Client (Bearer API Key)"] --> RP
 
-    Traefik --> Vane["Docker Service: vane (node:24-slim, replicas=1..N)"]
+    RP --> Vane["Container Service: vane (node:24-slim, replicas=1..N)"]
 
-    Vane --> PG["Patroni PostgreSQL 18.7 (postgres.example.com:5000, pgvector 0.8.7, pg_trgm)"]
-    Vane --> RD["Redis Sentinel (redis-0..2:26379, master=mymaster, ACLs)"]
-    Vane --> S3["S3-compatible S3 (http://s3.example.com:7480, path-style)"]
-    Vane --> Auth["Authelia OIDC (https://auth.example.com)"]
+    Vane --> PG["PostgreSQL 18.7 (with pgvector, pg_trgm)"]
+    Vane --> RD["Redis (standalone or Sentinel)"]
+    Vane --> S3["S3-compatible object store (path-style)"]
+    Vane --> Auth["OIDC provider"]
 
-    Vane --> SX["SearXNG (https://searx.example.com)"]
-    Vane --> C4["Crawl4AI (https://crawl4ai.example.com)"]
-    Vane --> OR["LLM Gateway (https://llm-gateway.example.com/v1)"]
-    Vane --> LF["Langfuse OTel (https://otel.example.com/api/public/otel)"]
-    Vane --> ExtMCP["External MCP Servers (Blinko, Wiki, Forgejo, etc.)"]
+    Vane --> SX["SearXNG (optional)"]
+    Vane --> C4["Crawl4AI (optional)"]
+    Vane --> OR["OpenAI-compatible LLM gateway"]
+    Vane --> LF["OTLP observability collector (optional)"]
+    Vane --> ExtMCP["External MCP Servers (optional)"]
 ```
 
-### Verified Infrastructure Endpoints
+### Expected Dependency Capabilities
 
-| Service | Endpoint / Address | Notes |
+| Service | Requirement | Notes |
 | :--- | :--- | :--- |
-| **PostgreSQL Patroni** | `postgres.example.com:5000` (primary), `:5001` (replicas) | PG 18.7, `sslmode=require`, extensions: `vector 0.8.7`, `pg_trgm 1.6`, `pgcrypto 1.4`, `uuid-ossp 1.1`. Use `halfvec(2560)` HNSW for 2560-dim `qwen3-embedding-4b` vectors (standard `vector` HNSW max is 2000 dims). |
-| **Redis Sentinel** | `redis-0..2.example.com:26379` (TLS `:26380`) | Master `mymaster`; per-service Redis ACL (`REDIS_USERNAME` + `REDIS_PASSWORD_FILE`) and Sentinel auth (`REDIS_SENTINEL_USERNAME=sentinel-user` + `REDIS_SENTINEL_PASSWORD_FILE`). |
-| **S3-compatible S3** | `http://s3.example.com:7480` | Region `us-east-1`, `forcePathStyle: true`, bucket `vane`. |
-| **Authelia OIDC** | `https://auth.example.com` | Confidential PKCE client, `scopes: openid profile groups email offline_access`, `groups` claim (`ai:admin`), `preferred_username`. |
-| **SearXNG** | `https://searx.example.com` | Full HTTPS FQDN preferred for cross-environment portability. |
-| **Crawl4AI** | `https://crawl4ai.example.com` | Full HTTPS FQDN preferred for cross-environment portability (requires `CRAWL4AI_API_TOKEN_FILE`). Uses `openai/small-local` on LLM Gateway (upgrade/fallback candidates: `medium-local` or `02-agentic-failover`). |
-| **LLM Gateway** | `https://llm-gateway.example.com/v1` | 3 replicas; exposes all `*-local` aliases + cloud/failover groups. |
-| **Langfuse OTel** | `https://otel.example.com/api/public/otel` | Existing OTLP collector on AI Swarm. |
-| **Container Registry** | `registry.example.com` (push via `127.0.0.1:5000`) | Used by AI Swarm services. |
-| **DNS** | `dns-primary` / `dns-secondary` (`pdns` / `named`) | `af-rsch.example.com` CNAME -> `swarm-ingress.example.com.` (`192.0.2.10–97`). |
+| **PostgreSQL** | One reachable endpoint, `sslmode=require` | PG 14+, extensions: `vector`, `pg_trgm`, `pgcrypto`, `uuid-ossp`. Use `halfvec` HNSW when the embedding model dimension exceeds standard `vector` HNSW limits. |
+| **Redis** | Standalone endpoint, or Sentinel hosts + master name | Per-service Redis ACL (`REDIS_USERNAME` + `REDIS_PASSWORD_FILE`) and Sentinel auth (`REDIS_SENTINEL_USERNAME` + `REDIS_SENTINEL_PASSWORD_FILE`) when enabled. Optional: the in-memory fallback reports `not_configured` on `/api/ready`. |
+| **S3-compatible store** | Endpoint, bucket, region, credentials | Path-style addressing (`forcePathStyle: true`) for stores that require it. |
+| **OIDC provider** | Authorization code + PKCE, `scopes: openid profile groups email offline_access`, `groups` claim, `preferred_username` | Confidential client; role mapping via `OIDC_ROLE_MAPPING` (`<group>:admin`). |
+| **SearXNG** | Base URL (`SEARXNG_API_URL`) | Optional; HTTPS FQDN preferred for cross-environment portability. |
+| **Crawl4AI** | Base URL (`CRAWL4AI_URL`), optional API token | Optional; requires `CRAWL4AI_API_TOKEN_FILE` when the instance enforces a token. |
+| **LLM gateway** | OpenAI-compatible `/v1` base URL + API key | Serves all `*-local` role aliases or any OpenAI-compatible provider. |
+| **OTLP collector** | OTLP/HTTP endpoint | Optional; spans per pipeline stage. |
+| **Container registry** | Any registry reachable for pull/push | Nothing in the repository is registry-specific. |
 
 ---
 
@@ -75,7 +74,7 @@ flowchart TD
 
 ### 3.1 Dual-Dialect Drizzle Layer (`src/lib/db/`)
 - `DB_BACKEND=sqlite` (default) uses `drizzle-orm/better-sqlite3` (`data/db.sqlite`).
-- `DB_BACKEND=postgres` uses `drizzle-orm/node-postgres` (`pg.Pool` with short idle/connect timeouts for clean Patroni failover, optional `DATABASE_READ_URL`, and `pg_advisory_lock`-guarded Drizzle migrations at startup).
+- `DB_BACKEND=postgres` uses `drizzle-orm/node-postgres` (`pg.Pool` with short idle/connect timeouts for clean failover behaviour, optional `DATABASE_READ_URL`, and `pg_advisory_lock`-guarded Drizzle migrations at startup).
 - Explicit `ORDER BY` on all chat/message queries (fixes Postgres MVCC ordering bugs), `await ensureChatExists` before message insertion (fixes FK race), and indexes on `messages.chatId`, `(messages.chatId, messages.messageId)`, and `chats.userId`.
 
 ### 3.2 Core Schema Tables
@@ -84,7 +83,7 @@ flowchart TD
 3. **`messages`**: `id`, `messageId`, `chatId` (FK `ON DELETE CASCADE`), `backendId`, `query`, `createdAt`, `responseBlocks` (JSONB), `status` (`answering` | `completed` | `error`), `traceMetadata` (JSONB: per-role latency/tokens/fallbacks/PII badge).
 4. **`app_config`**: `key`, `value` (JSONB with AES-256-GCM encrypted secrets via `APP_ENCRYPTION_KEY`), `version`, `updatedBy`, `updatedAt`.
 5. **`api_keys`**: `id`, `userId`, `name`, `keyPrefix` (`vane_live_...`), `keyHash` (SHA-256), `scopes` (JSONB array: `search`, `scrape`, `rag:read`, `rag:write`, `uploads`, `openai`, `admin`), `rateLimitRpm`, `expiresAt`, `lastUsedAt`, `revokedAt`, `createdAt`.
-6. **`upload_files` & `upload_chunks`**: Chat-scoped attachments. Raw binary stored in Ceph S3 (`uploads/<userId>/<fileId>`) when S3 is enabled (or local disk fallback). Chunks store `embeddingModel`, `content`, `tsv tsvector`, and `embedding halfvec(2560)` (HNSW cosine index).
+6. **`upload_files` & `upload_chunks`**: Chat-scoped attachments. Raw binary stored in the S3-compatible store (`uploads/<userId>/<fileId>`) when S3 is enabled (or local disk fallback). Chunks store `embeddingModel`, `content`, `tsv tsvector`, and `embedding halfvec(2560)` (HNSW cosine index).
 7. **Web-Research RAG Tables:**
    - **`research_collections`**: `id`, `slug`, `name`, `description`, `ownerUserId`, `visibility` (`private` | `group` | `shared`), `allowedGroups` (JSONB), `defaultRefreshHours`, `createdAt`, `updatedAt`.
    - **`research_documents`**: `id`, `collectionId` (FK), `ownerUserId`, `title`, `sourceType` (`vane_report` | `web_url` | `upload` | `mcp_note`), `sourceUrl`, `canonicalUrl`, `contentHash`, `s3Key`, `markdownContent`, `tags` (JSONB), `metadata` (JSONB), `embeddingModel`, `refreshIntervalHours`, `lastCrawledAt`, `nextCrawlAt`, `crawlStatus`, `createdAt`, `updatedAt`.
@@ -93,11 +92,11 @@ flowchart TD
 
 ---
 
-## 4. Redis Sentinel Responsibilities
+## 4. Redis Responsibilities
 
 When `REDIS_BACKEND=sentinel` (or `standalone`), `ioredis` handles:
 1. **Multi-Replica SSE Streaming & Reconnects:** Replaces process-local `SessionManager` `EventEmitter` with Redis Pub/Sub (`vane:session:<id>:pub`) + capped event replay list (`vane:session:<id>:events`, 30-min TTL).
-2. **Authelia OIDC State & Sessions:** Short-lived PKCE `state`/`nonce`/`code_verifier` (10-min TTL) + revocable user sessions (`vane:auth:sess:<id>`).
+2. **OIDC State & Sessions:** Short-lived PKCE `state`/`nonce`/`code_verifier` (10-min TTL) + revocable user sessions (`vane:auth:sess:<id>`).
 3. **Cross-Replica Config Cache Invalidation:** Publishes invalidation events on `vane:config:invalidate` whenever an admin updates runtime config in Postgres.
 4. **Hot Caches:** `/api/discover` (eliminates 12 SearXNG queries/load), provider `/v1/models` lists, weather/stock widgets, and short-TTL SearXNG/Crawl4AI scrape caches.
 5. **Distributed Locks & Rate Limits:** Sliding-window per-API-key and per-user rate limits, plus leader lock (`SET NX PX`) for the scheduled URL re-crawl worker so only one replica executes periodic refreshes.
@@ -155,7 +154,7 @@ Vane replaces its single `chatModel` with `ModelRoles` (`src/lib/models/roles.ts
 
 ## 7. Auth, API Surfaces & Observability
 
-- **Authelia OIDC (`src/lib/auth/` + `src/middleware.ts`):** Optional (`OIDC_ENABLED=true`). Maps `groups` claim (`ai` -> `admin`, others -> `user`). Both `admin` and `user` can mint/revoke their own API keys; admins manage global settings, collections, and all keys.
+- **OIDC (`src/lib/auth/` + `src/middleware.ts`):** Optional (`OIDC_ENABLED=true`). Maps the configured `groups` claim to `admin`/`user` via `OIDC_ROLE_MAPPING` (e.g. `<admin-group>:admin`). Both `admin` and `user` can mint/revoke their own API keys; admins manage global settings, collections, and all keys.
 - **Stateless Streamable HTTP MCP Server (`/api/mcp`):** Built with `@modelcontextprotocol/sdk`, API-key gated (`Authorization: Bearer vane_...` / `X-API-Key`), scoped & Redis rate-limited. Exposes:
   - `vane_search` (supports `responseFormat`: `full` | `metadata-only` | `summary-only`, plus optional `saveToCollection`)
   - `vane_scrape`
