@@ -287,6 +287,7 @@ test('GET /api/chats/[id] exposes nullable agenticDigest on messages', async () 
 
   await dbRepo.ensureChatExists({
     id: 'chat-rest',
+    userId: 'rest-user',
     title: 'rest',
     createdAt: new Date().toISOString(),
     sources: ['web'],

@@ -154,17 +154,69 @@ export interface DbHealthInfo {
 
 const PGVECTOR_HALFVEC_DIMS = 2560;
 
+/**
+ * H4 IDOR fix: an explicit `null`/`undefined` `userId` means "no rows", so an
+ * API key whose actor has no userId can no longer list, read or delete every
+ * user's chats. Callers that legitimately need the cross-user view (auth
+ * disabled, admin ownership checks) must say so by passing `ALL_CHATS` together
+ * with an explicit tenant; `ALL_CHATS` without a tenant yields no rows.
+ */
+export const ALL_CHATS = Symbol('allChats');
+
+/** Internal zero-arg/one-arg calls keep the legacy tenant-agnostic view. */
+const LEGACY_UNSCOPED = Symbol('legacyUnscoped');
+
+export type ChatUserScope =
+  | string
+  | null
+  | undefined
+  | typeof ALL_CHATS
+  | typeof LEGACY_UNSCOPED;
+
 export const dbRepo = {
-  async listChats(userId?: string | null): Promise<ChatRecord[]> {
+  chatScope(
+    userId: ChatUserScope,
+    tenantId?: string,
+  ): 'none' | ReturnType<typeof eq>[] {
+    if (userId === LEGACY_UNSCOPED) {
+      const pg = getDbBackend() === 'postgres';
+      return tenantId == null
+        ? []
+        : [eq(pg ? chatsPg.tenantId : chats.tenantId, tenantId)];
+    }
+    if (userId === ALL_CHATS) {
+      if (tenantId == null) return 'none';
+      const pg = getDbBackend() === 'postgres';
+      return [eq(pg ? chatsPg.tenantId : chats.tenantId, tenantId)];
+    }
+    if (userId == null) return 'none';
+    const pg = getDbBackend() === 'postgres';
+    const conditions: ReturnType<typeof eq>[] = [
+      eq(pg ? chatsPg.userId : chats.userId, userId),
+    ];
+    if (tenantId != null) {
+      conditions.push(eq(pg ? chatsPg.tenantId : chats.tenantId, tenantId));
+    }
+    return conditions;
+  },
+  async listChats(
+    userId?: ChatUserScope,
+    tenantId?: string,
+  ): Promise<ChatRecord[]> {
+    // Zero-arg calls are internal/test-only and keep the legacy unscoped view.
+    const conditions = this.chatScope(
+      arguments.length === 0 ? LEGACY_UNSCOPED : userId,
+      tenantId,
+    );
+    if (conditions === 'none') return [];
+
     if (getDbBackend() === 'postgres') {
       const db = getPgReadDb();
-      const rows = userId
-        ? await db
-            .select()
-            .from(chatsPg)
-            .where(eq(chatsPg.userId, userId))
-            .orderBy(desc(chatsPg.createdAt))
-        : await db.select().from(chatsPg).orderBy(desc(chatsPg.createdAt));
+      const rows = await db
+        .select()
+        .from(chatsPg)
+        .where(and(...conditions))
+        .orderBy(desc(chatsPg.createdAt));
       return rows.map((r) => ({
         id: r.id,
         userId: r.userId,
@@ -177,13 +229,11 @@ export const dbRepo = {
     }
 
     const db = getSqliteDb();
-    const rows = userId
-      ? await db
-          .select()
-          .from(chats)
-          .where(eq(chats.userId, userId))
-          .orderBy(desc(chats.createdAt))
-      : await db.select().from(chats).orderBy(desc(chats.createdAt));
+    const rows = await db
+      .select()
+      .from(chats)
+      .where(and(...conditions))
+      .orderBy(desc(chats.createdAt));
     return rows.map((r) => ({
       id: r.id,
       userId: r.userId,
@@ -197,13 +247,20 @@ export const dbRepo = {
 
   async findChatById(
     id: string,
-    userId?: string | null,
+    userId?: ChatUserScope,
+    tenantId?: string,
   ): Promise<ChatRecord | null> {
+    // Zero-arg-free signature: `findChatById(id)` stays unscoped for internal
+    // ownership checks; any explicit userId is enforced.
+    const conditions = this.chatScope(
+      arguments.length === 1 ? LEGACY_UNSCOPED : userId,
+      tenantId,
+    );
+    if (conditions === 'none') return null;
+
     if (getDbBackend() === 'postgres') {
       const db = getPgReadDb();
-      const whereClause = userId
-        ? and(eq(chatsPg.id, id), eq(chatsPg.userId, userId))
-        : eq(chatsPg.id, id);
+      const whereClause = and(eq(chatsPg.id, id), ...conditions);
       const rows = await db.select().from(chatsPg).where(whereClause).limit(1);
       const r = rows[0];
       if (!r) return null;
@@ -219,9 +276,7 @@ export const dbRepo = {
     }
 
     const db = getSqliteDb();
-    const whereClause = userId
-      ? and(eq(chats.id, id), eq(chats.userId, userId))
-      : eq(chats.id, id);
+    const whereClause = and(eq(chats.id, id), ...conditions);
     const rows = await db.select().from(chats).where(whereClause).limit(1);
     const r = rows[0];
     if (!r) return null;
@@ -297,9 +352,14 @@ export const dbRepo = {
 
   async deleteChatWithMessages(
     id: string,
-    userId?: string | null,
+    userId?: ChatUserScope,
+    tenantId?: string,
   ): Promise<boolean> {
-    const existing = await this.findChatById(id, userId);
+    const existing = await this.findChatById(
+      id,
+      arguments.length === 1 ? LEGACY_UNSCOPED : userId,
+      tenantId,
+    );
     if (!existing) return false;
 
     if (getDbBackend() === 'postgres') {

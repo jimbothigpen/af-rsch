@@ -1,6 +1,15 @@
 import { enforceCsrf } from '@/lib/auth/session';
 import { dbRepo } from '@/lib/db';
+import { ALL_CHATS } from '@/lib/db/repository';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
+
+const chatScope = (actor: {
+  userId: string | null;
+  oidcEnabled: boolean;
+}): string | null | undefined | typeof ALL_CHATS =>
+  // H4: a userId-less actor is only allowed the tenant-wide view when auth is
+  // disabled (single-operator mode); with OIDC on it gets no rows.
+  actor.userId ?? (actor.oidcEnabled ? undefined : ALL_CHATS);
 
 export const GET = async (
   req: Request,
@@ -12,7 +21,11 @@ export const GET = async (
   try {
     const { id } = await params;
 
-    const chatExists = await dbRepo.findChatById(id, auth.actor.userId ?? undefined);
+    const chatExists = await dbRepo.findChatById(
+      id,
+      chatScope(auth.actor),
+      auth.actor.tenantId,
+    );
 
     if (!chatExists) {
       return Response.json({ message: 'Chat not found' }, { status: 404 });
@@ -49,7 +62,11 @@ export const DELETE = async (
   try {
     const { id } = await params;
 
-    const deleted = await dbRepo.deleteChatWithMessages(id, auth.actor.userId ?? undefined);
+    const deleted = await dbRepo.deleteChatWithMessages(
+      id,
+      chatScope(auth.actor),
+      auth.actor.tenantId,
+    );
 
     if (!deleted) {
       return Response.json({ message: 'Chat not found' }, { status: 404 });
