@@ -81,6 +81,7 @@ const safeValidateBody = (data: unknown) => {
 const ensureChatExists = async (input: {
   id: string;
   userId?: string | null;
+  tenantId?: string | null;
   sources: SearchSources[];
   mcpServerIds?: string[];
   query: string;
@@ -96,6 +97,7 @@ const ensureChatExists = async (input: {
     await dbRepo.ensureChatExists({
       id: input.id,
       userId: input.userId ?? null,
+      tenantId: input.tenantId,
       createdAt: new Date().toISOString(),
       sources: input.sources,
       mcpServerIds: input.mcpServerIds ?? [],
@@ -255,6 +257,7 @@ export const POST = async (req: Request) => {
     await ensureChatExists({
       id: body.message.chatId,
       userId: auth.user?.id ?? null,
+      tenantId: auth.user?.tenantId,
       sources: body.sources as SearchSources[],
       mcpServerIds: body.mcpServerIds,
       fileIds: body.files,

@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, gt, inArray, sql } from 'drizzle-orm';
+import { normalizeTenantId } from '@agent-fabric/core/auth';
 import type { Block } from '../types';
 import type { SearchSources } from '../agents/search/types';
 import {
@@ -38,6 +39,7 @@ import {
 export interface ChatRecord {
   id: string;
   userId?: string | null;
+  tenantId?: string | null;
   title: string;
   createdAt: string;
   sources: SearchSources[];
@@ -220,6 +222,7 @@ export const dbRepo = {
       return rows.map((r) => ({
         id: r.id,
         userId: r.userId,
+        tenantId: r.tenantId,
         title: r.title,
         createdAt: r.createdAt,
         sources: r.sources || [],
@@ -237,6 +240,7 @@ export const dbRepo = {
     return rows.map((r) => ({
       id: r.id,
       userId: r.userId,
+      tenantId: r.tenantId,
       title: r.title,
       createdAt: r.createdAt,
       sources: r.sources || [],
@@ -267,6 +271,7 @@ export const dbRepo = {
       return {
         id: r.id,
         userId: r.userId,
+        tenantId: r.tenantId,
         title: r.title,
         createdAt: r.createdAt,
         sources: r.sources || [],
@@ -283,6 +288,7 @@ export const dbRepo = {
     return {
       id: r.id,
       userId: r.userId,
+      tenantId: r.tenantId,
       title: r.title,
       createdAt: r.createdAt,
       sources: r.sources || [],
@@ -292,6 +298,7 @@ export const dbRepo = {
   },
 
   async ensureChatExists(chat: ChatRecord): Promise<void> {
+    const tenantId = normalizeTenantId(chat.tenantId);
     const mcpServerIds = Array.isArray(chat.mcpServerIds)
       ? chat.mcpServerIds
       : [];
@@ -302,6 +309,7 @@ export const dbRepo = {
         .values({
           id: chat.id,
           userId: chat.userId ?? null,
+          tenantId,
           title: chat.title,
           createdAt: chat.createdAt,
           sources: chat.sources,
@@ -318,6 +326,7 @@ export const dbRepo = {
       .values({
         id: chat.id,
         userId: chat.userId ?? null,
+        tenantId,
         title: chat.title,
         createdAt: chat.createdAt,
         sources: chat.sources,

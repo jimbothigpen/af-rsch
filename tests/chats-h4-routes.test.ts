@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 
 import { getBootstrapConfig } from '../src/lib/config/bootstrap';
@@ -12,7 +11,7 @@ import { dbRepo } from '../src/lib/db/repository';
 import { apiKeys } from '../src/lib/db/schema.sqlite';
 import { generateApiKeyToken, hashApiKey } from '../src/lib/auth/apiKeys';
 
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-h4-routes-'));
+const tmpDir = fs.mkdtempSync('/var/tmp/af-rsch-h4-routes-');
 process.env.DATA_DIR = tmpDir;
 process.env.DB_BACKEND = 'sqlite';
 process.env.REDIS_ENABLED = 'false';
@@ -20,7 +19,18 @@ process.env.S3_ENABLED = 'false';
 delete process.env.AF_KEYS_URL;
 delete process.env.AF_KEYS_INTROSPECT_TOKEN;
 
+
+const chatRouteSource = fs.readFileSync(
+  path.join(process.cwd(), 'src/app/api/chat/route.ts'),
+  'utf8',
+);
+const aguiSource = fs.readFileSync(
+  path.join(process.cwd(), 'src/lib/agui/index.ts'),
+  'utf8',
+);
+
 let migrated: Promise<void> | null = null;
+
 function ensureDb(): Promise<void> {
   if (!migrated) migrated = runMigrations();
   return migrated;
@@ -32,7 +42,7 @@ function withOidc(t: { mock: { method: Function } }, enabled: boolean): void {
   );
 }
 
-async function seedKey(userId: string | null): Promise<string> {
+async function seedKey(userId: string | null, tenantId = 'default'): Promise<string> {
   const token = generateApiKeyToken();
   await getSqliteDb()
     .insert(apiKeys)
@@ -48,7 +58,7 @@ async function seedKey(userId: string | null): Promise<string> {
       lastUsedAt: null,
       revokedAt: null,
       createdAt: new Date().toISOString(),
-      tenantId: 'default',
+      tenantId,
     });
   return token;
 }
@@ -108,6 +118,11 @@ test('H4: null-userId API key cannot list, read or delete another tenant user\'s
   );
 });
 
+test('H4: production creation paths forward trusted tenant IDs', () => {
+  assert.match(chatRouteSource, /tenantId: auth\.user\?\.tenantId/);
+  assert.match(aguiSource, /tenantId: auth\.actor\.tenantId/);
+});
+
 test('H4: a user-scoped API key still sees only its own chats', async (t) => {
   await ensureDb();
   await dbRepo.ensureChatExists({
@@ -129,6 +144,94 @@ test('H4: a user-scoped API key still sees only its own chats', async (t) => {
   assert.equal(res.status, 200);
   const ids = ((await res.json()).chats as { id: string }[]).map((c) => c.id);
   assert.deepEqual(ids, ['owner-chat']);
+});
+
+test('H4: real user key A cannot list, read, or delete key B chat', async (t) => {
+  await ensureDb();
+  await dbRepo.ensureChatExists({
+    id: 'key-b-chat',
+    userId: 'key-b-user',
+    tenantId: 'shared-tenant',
+    title: 'Key B chat',
+    createdAt: new Date().toISOString(),
+    sources: ['web'],
+    files: [],
+  });
+  const keyA = await seedKey('key-a-user', 'shared-tenant');
+  const keyB = await seedKey('key-b-user', 'shared-tenant');
+  withOidc(t, true);
+
+  const listRoute = await import('../src/app/api/chats/route');
+  const byIdRoute = await import('../src/app/api/chats/[id]/route');
+  const listRes = await listRoute.GET(
+    new Request('http://localhost:3000/api/chats', { headers: authHeaders(keyA) }),
+  );
+  assert.equal(listRes.status, 200);
+  assert.ok(!((await listRes.json()).chats as { id: string }[]).some((chat) => chat.id === 'key-b-chat'));
+
+  const getA = await byIdRoute.GET(
+    new Request('http://localhost:3000/api/chats/key-b-chat', { headers: authHeaders(keyA) }),
+    { params: Promise.resolve({ id: 'key-b-chat' }) },
+  );
+  assert.equal(getA.status, 404);
+  const deleteA = await byIdRoute.DELETE(
+    new Request('http://localhost:3000/api/chats/key-b-chat', {
+      method: 'DELETE',
+      headers: authHeaders(keyA),
+    }),
+    { params: Promise.resolve({ id: 'key-b-chat' }) },
+  );
+  assert.equal(deleteA.status, 404);
+  const getB = await byIdRoute.GET(
+    new Request('http://localhost:3000/api/chats/key-b-chat', { headers: authHeaders(keyB) }),
+    { params: Promise.resolve({ id: 'key-b-chat' }) },
+  );
+  assert.equal(getB.status, 200);
+});
+
+test('H4: non-default tenant owner can complete chat lifecycle', async (t) => {
+  await ensureDb();
+  await dbRepo.ensureChatExists({
+    id: 'tenant-owner-chat',
+    userId: 'tenant-owner',
+    tenantId: 'tenant-owner-scope',
+    title: 'Tenant owner chat',
+    createdAt: new Date().toISOString(),
+    sources: ['web'],
+    files: [],
+  });
+  assert.equal((await dbRepo.findChatById('tenant-owner-chat'))?.tenantId, 'tenant-owner-scope');
+  const ownerKey = await seedKey('tenant-owner', 'tenant-owner-scope');
+  const defaultKey = await seedKey('tenant-owner', 'default');
+  const otherKey = await seedKey('tenant-owner', 'other-tenant');
+  withOidc(t, true);
+
+  const listRoute = await import('../src/app/api/chats/route');
+  const byIdRoute = await import('../src/app/api/chats/[id]/route');
+  const listRes = await listRoute.GET(
+    new Request('http://localhost:3000/api/chats', { headers: authHeaders(ownerKey) }),
+  );
+  assert.deepEqual(((await listRes.json()).chats as { id: string }[]).map((chat) => chat.id), ['tenant-owner-chat']);
+  const ownGet = await byIdRoute.GET(
+    new Request('http://localhost:3000/api/chats/tenant-owner-chat', { headers: authHeaders(ownerKey) }),
+    { params: Promise.resolve({ id: 'tenant-owner-chat' }) },
+  );
+  assert.equal(ownGet.status, 200);
+  for (const token of [defaultKey, otherKey]) {
+    const denied = await byIdRoute.GET(
+      new Request('http://localhost:3000/api/chats/tenant-owner-chat', { headers: authHeaders(token) }),
+      { params: Promise.resolve({ id: 'tenant-owner-chat' }) },
+    );
+    assert.equal(denied.status, 404);
+  }
+  const deleteRes = await byIdRoute.DELETE(
+    new Request('http://localhost:3000/api/chats/tenant-owner-chat', {
+      method: 'DELETE',
+      headers: authHeaders(ownerKey),
+    }),
+    { params: Promise.resolve({ id: 'tenant-owner-chat' }) },
+  );
+  assert.equal(deleteRes.status, 200);
 });
 
 test('H4: with auth disabled, the single-operator actor keeps the tenant-wide view', async () => {

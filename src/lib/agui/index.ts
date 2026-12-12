@@ -1363,6 +1363,27 @@ export async function authorizeAgUiRequest(req: Request) {
   return auth;
 }
 
+export async function ensureAgUiChatExists(input: {
+  id: string;
+  userId: string | null;
+  tenantId?: string | null;
+  title: string;
+  sources: SearchSources[];
+  mcpServerIds?: string[];
+}): Promise<void> {
+  await dbRepo.ensureChatExists({
+    id: input.id,
+    userId: input.userId,
+    tenantId: input.tenantId,
+    title: input.title,
+    createdAt: new Date().toISOString(),
+    sources: input.sources,
+    mcpServerIds: input.mcpServerIds ?? [],
+    files: [],
+  });
+  await dbRepo.updateChatSources(input.id, input.sources, input.mcpServerIds);
+}
+
 /**
  * Handles `GET /api/ag-ui` and `GET /api/ag-ui/[mode]` capability discovery.
  */
@@ -1813,20 +1834,14 @@ export async function handleAgUiRunPost(
         }
       }
 
-      await dbRepo.ensureChatExists({
+      await ensureAgUiChatExists({
         id: input.threadId,
         userId: callerUserId,
+        tenantId: auth.actor.tenantId,
         title: input.followUp.slice(0, 120),
-        createdAt: new Date().toISOString(),
         sources: input.sources,
-        mcpServerIds: input.mcpServerIds ?? [],
-        files: [],
+        mcpServerIds: input.mcpServerIds,
       });
-      await dbRepo.updateChatSources(
-        input.threadId,
-        input.sources,
-        input.mcpServerIds,
-      );
 
       const session = SessionManager.createSession();
       const messageId = input.runId;

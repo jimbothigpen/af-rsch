@@ -1,8 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 
 import { getBootstrapConfig } from '../src/lib/config/bootstrap';
 import { closeDbConnections } from '../src/lib/db/client';
@@ -10,7 +8,7 @@ import { resetMigrationsState, runMigrations } from '../src/lib/db/migrate';
 import { dbRepo, ALL_CHATS } from '../src/lib/db/repository';
 
 test('H4: listChats with null userId returns empty array', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-h4-test-'));
+  const tmpDir = fs.mkdtempSync('/var/tmp/af-rsch-h4-test-');
   const prevDataDir = process.env.DATA_DIR;
   process.env.DATA_DIR = tmpDir;
   process.env.DB_BACKEND = 'sqlite';
@@ -63,7 +61,7 @@ test('H4: listChats with null userId returns empty array', async () => {
 });
 
 test('H4: findChatById with null/undefined userId returns null', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-h4-test-'));
+  const tmpDir = fs.mkdtempSync('/var/tmp/af-rsch-h4-test-');
   const prevDataDir = process.env.DATA_DIR;
   process.env.DATA_DIR = tmpDir;
   process.env.DB_BACKEND = 'sqlite';
@@ -110,7 +108,7 @@ test('H4: findChatById with null/undefined userId returns null', async () => {
 });
 
 test('H4: deleteChatWithMessages with null userId returns false', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-h4-test-'));
+  const tmpDir = fs.mkdtempSync('/var/tmp/af-rsch-h4-test-');
   const prevDataDir = process.env.DATA_DIR;
   process.env.DATA_DIR = tmpDir;
   process.env.DB_BACKEND = 'sqlite';
@@ -151,7 +149,7 @@ test('H4: deleteChatWithMessages with null userId returns false', async () => {
 });
 
 test('H4: listChats filters by tenantId when provided', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-h4-test-'));
+  const tmpDir = fs.mkdtempSync('/var/tmp/af-rsch-h4-test-');
   const prevDataDir = process.env.DATA_DIR;
   process.env.DATA_DIR = tmpDir;
   process.env.DB_BACKEND = 'sqlite';
@@ -162,7 +160,7 @@ test('H4: listChats filters by tenantId when provided', async () => {
   try {
     await runMigrations();
 
-    // All chats created via ensureChatExists get tenant_id='default'
+    // All chats created without a tenant retain the normalized default tenant.
     await dbRepo.ensureChatExists({
       id: 'h4-ten-a',
       userId: 'user-x',
