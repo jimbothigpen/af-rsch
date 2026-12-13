@@ -9,7 +9,7 @@ normalizeTenantId,
 import { NextResponse } from 'next/server';
 import { cacheDel, cacheGet, cacheSet, isRedisEnabled } from '../cache';
 import { dbRepo, UserRecord } from '../db/repository';
-import { getOidcConfig } from './config';
+import { getAuthMode, getOidcConfig } from './config';
 
 export const SESSION_COOKIE_NAME = 'af_rsch_session';
 export const OIDC_STATE_COOKIE_NAME = 'af_rsch_oidc_tx';
@@ -31,6 +31,7 @@ export interface AuthContext {
   oidcEnabled: boolean;
   authenticated: boolean;
   user: AuthUser | null;
+  openDev: boolean;
 }
 
 export interface OidcTransaction {
@@ -135,13 +136,15 @@ async function resolveSessionToken(req?: Request): Promise<string | null> {
 
 export async function getAuthContext(req?: Request): Promise<AuthContext> {
   const cfg = getOidcConfig();
-  if (!cfg.enabled) {
-    return { oidcEnabled: false, authenticated: true, user: null };
+  const authMode = await getAuthMode(process.env.HOSTNAME);
+  const openDev = authMode.mode === 'open-dev';
+  if (openDev) {
+    return { oidcEnabled: cfg.enabled, authenticated: false, user: null, openDev: true };
   }
 
   const rawToken = await resolveSessionToken(req);
   if (!rawToken) {
-    return { oidcEnabled: true, authenticated: false, user: null };
+    return { oidcEnabled: cfg.enabled, authenticated: false, user: null, openDev: false };
   }
 
   const sessionId = hashToken(rawToken);
@@ -161,32 +164,33 @@ export async function getAuthContext(req?: Request): Promise<AuthContext> {
   }
 
   if (!sessionMeta) {
-    return { oidcEnabled: true, authenticated: false, user: null };
+    return { oidcEnabled: cfg.enabled, authenticated: false, user: null, openDev: false };
   }
 
   if (Date.parse(sessionMeta.expiresAt) <= Date.now()) {
     await destroyAuthSession(rawToken);
-    return { oidcEnabled: true, authenticated: false, user: null };
+    return { oidcEnabled: cfg.enabled, authenticated: false, user: null, openDev: false };
   }
 
   const user = await dbRepo.findUserById(sessionMeta.userId);
   if (!user) {
-    return { oidcEnabled: true, authenticated: false, user: null };
+    return { oidcEnabled: cfg.enabled, authenticated: false, user: null, openDev: false };
   }
 
   return {
-    oidcEnabled: true,
+    oidcEnabled: cfg.enabled,
     authenticated: true,
     user: toAuthUser(user),
+    openDev: false,
   };
 }
 
 export async function requireAuth(req?: Request): Promise<
-  | { ok: true; user: AuthUser | null; oidcEnabled: boolean }
+  | { ok: true; user: AuthUser | null; oidcEnabled: boolean; openDev: boolean }
   | { ok: false; response: Response }
 > {
   const ctx = await getAuthContext(req);
-  if (ctx.oidcEnabled && !ctx.authenticated) {
+  if (!ctx.openDev && !ctx.authenticated) {
     return {
       ok: false,
       response: NextResponse.json(
@@ -195,16 +199,21 @@ export async function requireAuth(req?: Request): Promise<
       ),
     };
   }
-  return { ok: true, user: ctx.user, oidcEnabled: ctx.oidcEnabled };
+  return {
+    ok: true,
+    user: ctx.user,
+    oidcEnabled: ctx.oidcEnabled,
+    openDev: ctx.openDev,
+  };
 }
 
 export async function requireAdmin(req?: Request): Promise<
-  | { ok: true; user: AuthUser | null; oidcEnabled: boolean }
+  | { ok: true; user: AuthUser | null; oidcEnabled: boolean; openDev: boolean }
   | { ok: false; response: Response }
 > {
   const auth = await requireAuth(req);
   if (!auth.ok) return auth;
-  if (auth.oidcEnabled && auth.user?.role !== 'admin') {
+  if (!auth.openDev && auth.user?.role !== 'admin') {
     return {
       ok: false,
       response: NextResponse.json(

@@ -234,7 +234,7 @@ test('H4: non-default tenant owner can complete chat lifecycle', async (t) => {
   assert.equal(deleteRes.status, 200);
 });
 
-test('H4: with auth disabled, the single-operator actor keeps the tenant-wide view', async () => {
+test('H4: with no authentication configured, anonymous callers are rejected', async () => {
   await ensureDb();
   await dbRepo.ensureChatExists({
     id: 'operator-chat',
@@ -247,18 +247,30 @@ test('H4: with auth disabled, the single-operator actor keeps the tenant-wide vi
 
   const listRoute = await import('../src/app/api/chats/route');
   const res = await listRoute.GET(new Request('http://localhost:3000/api/chats'));
-  assert.equal(res.status, 200);
-  const ids = ((await res.json()).chats as { id: string }[]).map((c) => c.id);
-  assert.ok(ids.includes('operator-chat'));
+  assert.equal(res.status, 401);
 
   const byIdRoute = await import('../src/app/api/chats/[id]/route');
   const got = await byIdRoute.GET(
     new Request('http://localhost:3000/api/chats/operator-chat'),
     { params: Promise.resolve({ id: 'operator-chat' }) },
   );
-  assert.equal(got.status, 200);
+  assert.equal(got.status, 401);
 });
 
+test('H4: explicit open-dev retains the single-operator tenant-wide chat view', async () => {
+  await ensureDb();
+  process.env.AUTH_MODE = 'open-dev';
+  process.env.HOSTNAME = '127.0.0.1';
+  try {
+    const listRoute = await import('../src/app/api/chats/route');
+    const res = await listRoute.GET(new Request('http://localhost:3000/api/chats'));
+    assert.equal(res.status, 200);
+    const ids = ((await res.json()).chats as { id: string }[]).map((c) => c.id);
+    assert.ok(ids.includes('operator-chat'));
+  } finally {
+    delete process.env.AUTH_MODE;
+  }
+});
 test.after(async () => {
   await closeDbConnections();
   fs.rmSync(tmpDir, { recursive: true, force: true });

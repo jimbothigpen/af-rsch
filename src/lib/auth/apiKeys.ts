@@ -17,7 +17,6 @@ import { apiKeys } from '../db/schema.sqlite';
 import { apiKeysPg } from '../db/schema.pg';
 import { dbRepo } from '../db/repository';
 import { cacheDel, cacheGet, cacheSet, checkRateLimit } from '../cache';
-import { getEnvBool } from '../config/env';
 import { getAuthContext } from './session';
 import { getOidcConfig } from './config';
 import { actorFromAuth, SYSTEM_ADMIN_ACTOR } from '../rag/service';
@@ -245,7 +244,7 @@ export async function createApiKey(
     throw new Error('at least one valid scope required');
   }
 
-  if (scopes.includes('admin') && actor.oidcEnabled && actor.role !== 'admin') {
+  if (scopes.includes('admin') && actor.role !== 'admin') {
     throw new Error('Forbidden: admin scope requires admin role');
   }
 
@@ -307,7 +306,7 @@ export async function listApiKeys(
   if (getDbBackend() === 'postgres') {
     const db = getPgReadDb();
     rows =
-      (!actor.oidcEnabled || (actor.role === 'admin' && includeAllForAdmin))
+      (actor.role === 'admin' && includeAllForAdmin)
         ? await db.select().from(apiKeysPg).orderBy(desc(apiKeysPg.createdAt))
         : actor.userId
           ? await db
@@ -319,7 +318,7 @@ export async function listApiKeys(
   } else {
     const db = getSqliteDb();
     rows =
-      (!actor.oidcEnabled || (actor.role === 'admin' && includeAllForAdmin))
+      (actor.role === 'admin' && includeAllForAdmin)
         ? await db.select().from(apiKeys).orderBy(desc(apiKeys.createdAt))
         : actor.userId
           ? await db
@@ -344,7 +343,7 @@ export async function revokeOrDeleteApiKey(
   const isOwner = Boolean(
     existing.userId && actor.userId && existing.userId === actor.userId,
   );
-  if (actor.oidcEnabled && actor.role !== 'admin' && !isOwner) {
+  if (actor.role !== 'admin' && !isOwner) {
     throw new Error('Forbidden');
   }
 
@@ -460,16 +459,13 @@ async function authenticateCentralApiKey(
     introspection.tenantId ?? local?.tenantId,
   );
 
-  const oidcEnabled = getOidcConfig().enabled;
-  const actor: RagActor = oidcEnabled
-    ? {
-        userId: local?.userId ?? null,
-        groups: [],
-        role: scopes.includes('admin') ? 'admin' : 'user',
-        oidcEnabled: true,
-        tenantId,
-      }
-    : { ...SYSTEM_ADMIN_ACTOR, tenantId };
+  const actor: RagActor = {
+    userId: local?.userId ?? null,
+    groups: [],
+    role: scopes.includes('admin') ? 'admin' : 'user',
+    oidcEnabled: true,
+    tenantId,
+  };
 
   const apiKey: PublicApiKey = {
     id: local?.id ?? `af_keys:${introspection.subject ?? hashApiKey(token)}`,
@@ -551,32 +547,26 @@ export async function authenticateApiKey(
     };
   }
 
-  // Resolve actor for collection ACL enforcement
-  const oidcEnabled = getOidcConfig().enabled;
-  let actor: RagActor = SYSTEM_ADMIN_ACTOR;
-  if (oidcEnabled) {
-    if (rec.userId) {
-      const owner = await dbRepo.findUserById(rec.userId);
-      actor = {
-        userId: rec.userId,
-        groups: owner?.groups || [],
-        role: scopes.includes('admin')
-          ? 'admin'
-          : owner?.role === 'admin'
-            ? 'admin'
-            : 'user',
-        oidcEnabled: true,
-        tenantId: normalizeTenantId(rec.tenantId),
-      };
-    } else {
-      actor = {
-        userId: null,
-        groups: [],
-        role: scopes.includes('admin') ? 'admin' : 'user',
-        oidcEnabled: true,
-        tenantId: normalizeTenantId(rec.tenantId),
-      };
-    }
+  // API keys retain their own scopes and roles regardless of whether OIDC is
+  // enabled. An OIDC-off deployment must never promote a scoped key to admin.
+  let actor: RagActor;
+  if (rec.userId) {
+    const owner = await dbRepo.findUserById(rec.userId);
+    actor = {
+      userId: rec.userId,
+      groups: owner?.groups || [],
+      role: scopes.includes('admin') ? 'admin' : 'user',
+      oidcEnabled: true,
+      tenantId: normalizeTenantId(rec.tenantId),
+    };
+  } else {
+    actor = {
+      userId: null,
+      groups: [],
+      role: scopes.includes('admin') ? 'admin' : 'user',
+      oidcEnabled: true,
+      tenantId: normalizeTenantId(rec.tenantId),
+    };
   }
 
   touchLastUsed(rec.id).catch(() => undefined);
@@ -621,13 +611,12 @@ export async function requireApiKeyOrSession(
     };
   }
 
-  const apiKeyRequired = getEnvBool('API_KEY_REQUIRED', false);
-  if (sessionCtx.oidcEnabled || apiKeyRequired) {
-    return {
-      ok: false,
-      response: Response.json({ error: 'unauthorized' }, { status: 401 }),
-    };
+  if (sessionCtx.openDev) {
+    return { ok: true, actor: SYSTEM_ADMIN_ACTOR };
   }
 
-  return { ok: true, actor: SYSTEM_ADMIN_ACTOR };
+  return {
+    ok: false,
+    response: Response.json({ error: 'unauthorized' }, { status: 401 }),
+  };
 }

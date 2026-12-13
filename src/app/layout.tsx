@@ -58,7 +58,7 @@ export default async function RootLayout({
   const setupComplete = configManager.isSetupComplete();
   const configSections = configManager.getUIConfigSections();
 
-  const needsLogin = auth.oidcEnabled && !auth.authenticated;
+  const needsLogin = !auth.openDev && !auth.authenticated;
 
   return (
     <html

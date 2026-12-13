@@ -48,11 +48,11 @@ export function actorFromAuth(auth: {
   oidcEnabled: boolean;
 }): RagActor {
   const tenantId = normalizeTenantId(auth.user?.tenantId);
-  if (!auth.oidcEnabled || !auth.user) {
+  if (!auth.user) {
     return {
-      userId: auth.user?.id ?? null,
-      groups: auth.user?.groups ?? [],
-      role: auth.oidcEnabled ? 'user' : 'admin',
+      userId: null,
+      groups: [],
+      role: 'user',
       oidcEnabled: auth.oidcEnabled,
       tenantId,
     };
@@ -61,7 +61,7 @@ export function actorFromAuth(auth: {
     userId: auth.user.id,
     groups: auth.user.groups || [],
     role: auth.user.role,
-    oidcEnabled: true,
+    oidcEnabled: auth.oidcEnabled,
     tenantId,
   };
 }
@@ -70,7 +70,7 @@ export function canReadCollection(
   col: ResearchCollectionRecord,
   actor: RagActor,
 ): boolean {
-  if (!actor.oidcEnabled || actor.role === 'admin') return true;
+  if (actor.role === 'admin') return true;
   if (col.visibility === 'shared') return true;
   if (col.ownerUserId && actor.userId && col.ownerUserId === actor.userId) {
     return true;
@@ -86,7 +86,7 @@ export function canWriteCollection(
   col: ResearchCollectionRecord,
   actor: RagActor,
 ): boolean {
-  if (!actor.oidcEnabled || actor.role === 'admin') return true;
+  if (actor.role === 'admin') return true;
   if (col.ownerUserId && actor.userId && col.ownerUserId === actor.userId) {
     return true;
   }
@@ -102,7 +102,7 @@ export function canManageCollection(
   col: ResearchCollectionRecord,
   actor: RagActor,
 ): boolean {
-  if (!actor.oidcEnabled || actor.role === 'admin') return true;
+  if (actor.role === 'admin') return true;
   return Boolean(col.ownerUserId && actor.userId && col.ownerUserId === actor.userId);
 }
 

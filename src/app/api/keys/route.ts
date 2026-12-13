@@ -16,7 +16,7 @@ export async function GET(req: Request) {
   return NextResponse.json({
     keys,
     availableScopes: API_KEY_SCOPES,
-    isAdmin: !actor.oidcEnabled || actor.role === 'admin',
+    isAdmin: auth.openDev || actor.role === 'admin',
   });
 }
 

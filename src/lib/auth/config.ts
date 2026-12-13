@@ -1,4 +1,10 @@
+import {
+  requireAuthConfigured,
+  resolveAuthMode as resolveAuthModeCore,
+  type AuthModeResolution,
+} from '@agent-fabric/core/auth';
 import { getEnvBool, getEnvInt, getEnvOrFile } from '../config/env';
+import { hasLocalAdminCredentials } from './local';
 import configManager from '../config';
 
 export interface OidcRuntimeConfig {
@@ -15,6 +21,10 @@ export interface OidcRuntimeConfig {
   sessionTtlSeconds: number;
 }
 
+function stripTrailingSlashes(value: string): string {
+  return value.replace(/\/+$/, '');
+}
+
 export function getOidcConfig(): OidcRuntimeConfig {
   const saved = (configManager.getConfig('auth.oidc', {}) || {}) as Partial<OidcRuntimeConfig>;
 
@@ -24,7 +34,7 @@ export function getOidcConfig(): OidcRuntimeConfig {
 
   return {
     enabled,
-    issuer: (saved.issuer || getEnvOrFile('OIDC_ISSUER', '') || '').replace(/\/+$/, ''),
+    issuer: stripTrailingSlashes(saved.issuer || getEnvOrFile('OIDC_ISSUER', '') || ''),
     clientId: saved.clientId || getEnvOrFile('OIDC_CLIENT_ID', '') || '',
     clientSecret:
       saved.clientSecret || getEnvOrFile('OIDC_CLIENT_SECRET', '') || '',
@@ -42,12 +52,12 @@ export function getOidcConfig(): OidcRuntimeConfig {
       saved.roleMapping || getEnvOrFile('OIDC_ROLE_MAPPING', 'admins:admin') || '',
     allowedGroups:
       saved.allowedGroups || getEnvOrFile('OIDC_ALLOWED_GROUPS', '') || '',
-    publicUrl: (
+    publicUrl: stripTrailingSlashes(
       saved.publicUrl ||
-      getEnvOrFile('PUBLIC_URL', '') ||
-      getEnvOrFile('NEXTAUTH_URL', '') ||
-      ''
-    ).replace(/\/+$/, ''),
+        getEnvOrFile('PUBLIC_URL', '') ||
+        getEnvOrFile('NEXTAUTH_URL', '') ||
+        '',
+    ),
     sessionTtlSeconds:
       saved.sessionTtlSeconds ||
       getEnvInt('AUTH_SESSION_TTL_SECONDS', 60 * 60 * 24 * 7) ||
@@ -106,4 +116,31 @@ export function isGroupAllowed(
   if (allowed.length === 0) return true;
   const userGroups = new Set(groups.map((g) => g.trim().toLowerCase()));
   return allowed.some((g) => userGroups.has(g));
+}
+
+/**
+ * Resolves the runtime auth mode with `@agent-fabric/core/auth` without
+ * throwing, so request-time guards can detect the explicit `open-dev` mode.
+ * `localUserSource` is derived from the plaintext/`.secrets` local-admin
+ * configuration af-rsch supports in addition to the `LOCAL_ADMIN_*` env
+ * contract core understands.
+ */
+export async function getAuthMode(bindHost?: string): Promise<AuthModeResolution> {
+  return resolveAuthModeCore({
+    oidcEnabled: getOidcConfig().enabled,
+    localUserSource: hasLocalAdminCredentials(),
+    bindHost,
+  });
+}
+
+/**
+ * Boot-time auth-mode guard: fails fast when neither OIDC, local credentials,
+ * nor an explicit (topology-restricted) `AUTH_MODE=open-dev` can authenticate a
+ * caller. Core also refuses `open-dev` on a non-loopback bind unless
+ * `AUTH_OPEN_DEV_ALLOW_REMOTE=true`.
+ */
+export async function assertAuthConfigured(bindHost?: string): Promise<AuthModeResolution> {
+  const oidcEnabled = getOidcConfig().enabled;
+  const localUserSource = hasLocalAdminCredentials();
+  return requireAuthConfigured({ oidcEnabled, localUserSource, bindHost });
 }

@@ -175,6 +175,7 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
 
     const { createApiKey } = await import('../src/lib/auth/apiKeys');
     const { SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
+    const adminActor = { ...SYSTEM_ADMIN_ACTOR, role: 'admin' as const, oidcEnabled: true };
     const { POST } = await import('../src/app/api/mcp/route');
 
     // Missing key -> 401
@@ -196,10 +197,10 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
     const { token: fullToken } = await createApiKey(
       {
         name: 'mcp-full',
-        scopes: ['search', 'scrape', 'rag:read', 'rag:write'],
+        scopes: ['admin', 'search', 'scrape', 'rag:read', 'rag:write'],
         rateLimitRpm: 100,
       },
-      SYSTEM_ADMIN_ACTOR,
+      adminActor,
     );
     const { token: readOnlyToken } = await createApiKey(
       {
@@ -207,7 +208,7 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
         scopes: ['rag:read'],
         rateLimitRpm: 100,
       },
-      SYSTEM_ADMIN_ACTOR,
+      adminActor,
     );
 
     // Initialize handshake

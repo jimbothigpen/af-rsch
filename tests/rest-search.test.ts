@@ -9,6 +9,8 @@ process.env.DATA_DIR = tmpDir;
 process.env.DB_BACKEND = 'sqlite';
 process.env.REDIS_ENABLED = 'false';
 process.env.S3_ENABLED = 'false';
+process.env.AUTH_MODE = 'open-dev';
+process.env.HOSTNAME = '127.0.0.1';
 
 import BaseLLM from '../src/lib/models/base/llm';
 import BaseEmbedding from '../src/lib/models/base/embedding';

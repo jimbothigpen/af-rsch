@@ -17,6 +17,9 @@ const ENV_KEYS = [
   'LOCAL_ADMIN_USERNAME',
   'LOCAL_ADMIN_PASSWORD',
   'LOCAL_ADMIN_PASSWORD_HASH',
+  'AUTH_MODE',
+  'AUTH_OPEN_DEV_ALLOW_REMOTE',
+  'HOSTNAME',
 ] as const;
 
 function clearLocalEnv() {
@@ -224,7 +227,10 @@ test('local route: sets af_rsch_session cookie with admin role on success', asyn
     assert.equal(ctx.user?.role, 'admin');
     assert.equal(ctx.user?.username, 'admin');
   } finally {
-    delete process.env.OIDC_ENABLED;
+    process.env.OIDC_ENABLED = 'false';
+  process.env.HOSTNAME = '127.0.0.1';
+  delete process.env.AUTH_MODE;
+  delete process.env.AUTH_OPEN_DEV_ALLOW_REMOTE;
   }
   clearLocalEnv();
 });
@@ -246,6 +252,68 @@ test('local route: GET is method not allowed', async () => {
   assert.equal(res.status, 405);
 });
 
+test('auth guards: OIDC-off anonymous callers are rejected while a local admin session works', async () => {
+  const { requireAdmin, requireAuth } = await import('../src/lib/auth/session');
+  const username = `admin-session-${Date.now()}`;
+  clearLocalEnv();
+  delete process.env.AUTH_MODE;
+  process.env.OIDC_ENABLED = 'false';
+
+  const anonymous = new Request('http://localhost/api/config');
+  const auth = await requireAuth(anonymous);
+  assert.equal(auth.ok, false);
+  if (!auth.ok) assert.equal(auth.response.status, 401);
+  const admin = await requireAdmin(anonymous);
+  assert.equal(admin.ok, false);
+  if (!admin.ok) assert.equal(admin.response.status, 401);
+
+  const { runMigrations } = await import('../src/lib/db/migrate');
+  await runMigrations();
+  setPlaintextEnv(username);
+  const login = await postLocal({ username, password: 's3cret-pass' }, '192.0.2.8');
+  assert.equal(login.status, 200);
+  const cookie = login.headers.get('set-cookie') || '';
+  const session = await requireAdmin(
+    new Request('http://localhost/api/config', {
+      headers: { cookie: cookie.split(';')[0] },
+    }),
+  );
+  assert.equal(session.ok, true);
+  if (session.ok) assert.equal(session.user?.role, 'admin');
+  clearLocalEnv();
+});
+
+test('auth mode: explicit open-dev requires core local topology restrictions', async () => {
+  const { getAuthMode } = await import('../src/lib/auth/config');
+  clearLocalEnv();
+  process.env.AUTH_MODE = 'open-dev';
+  process.env.OIDC_ENABLED = 'false';
+
+  const safe = await getAuthMode('127.0.0.1');
+  assert.equal(safe.mode, 'open-dev');
+  await assert.rejects(() => getAuthMode('0.0.0.0'), /non-loopback bind/);
+  process.env.AUTH_OPEN_DEV_ALLOW_REMOTE = 'true';
+  const overridden = await getAuthMode('0.0.0.0');
+  assert.equal(overridden.mode, 'open-dev');
+
+  delete process.env.AUTH_MODE;
+  delete process.env.AUTH_OPEN_DEV_ALLOW_REMOTE;
+});
+
+test('auth mode: ordinary actor helpers never become admin only because OIDC is off', async () => {
+  const { actorFromAuth } = await import('../src/lib/rag/service');
+  const actor = actorFromAuth({
+    oidcEnabled: false,
+    user: {
+      id: 'ordinary',
+      groups: [],
+      role: 'user',
+      tenantId: 'tenant-a',
+    },
+  });
+  assert.equal(actor.role, 'user');
+  assert.equal(actor.tenantId, 'tenant-a');
+});
 test.after(() => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });

@@ -17,6 +17,14 @@ export const register = async () => {
     }
 
     try {
+      const { assertAuthConfigured } = await import('./lib/auth/config');
+      await assertAuthConfigured(process.env.HOSTNAME);
+    } catch (error) {
+      console.error('Authentication configuration is invalid:', error);
+      throw error;
+    }
+
+    try {
       const { startRagRefreshScheduler } = await import('./lib/rag/scheduler');
       startRagRefreshScheduler();
     } catch (error) {

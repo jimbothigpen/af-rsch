@@ -14,7 +14,7 @@ export const GET = async (req: NextRequest) => {
   if (!auth.ok) return auth.response;
 
   try {
-    const isAdmin = !auth.oidcEnabled || auth.user?.role === 'admin';
+    const isAdmin = auth.openDev || auth.user?.role === 'admin';
     const values = configManager.getRedactedConfig();
     const fields = configManager.getUIConfigSections();
 
@@ -42,7 +42,7 @@ export const GET = async (req: NextRequest) => {
     return NextResponse.json({
       values,
       fields,
-      role: auth.user?.role ?? 'admin',
+      role: auth.user?.role ?? (auth.openDev ? 'admin' : 'user'),
       oidcEnabled: auth.oidcEnabled,
     });
   } catch (err) {
