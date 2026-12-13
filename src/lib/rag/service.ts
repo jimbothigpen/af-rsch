@@ -713,7 +713,7 @@ async function extractTextFromFileBuffer(
     fs.writeFileSync(tmpFile, buffer);
     try {
       const parsed = await officeParser.parseOffice(tmpFile);
-      return parsed.toText();
+      return (await parsed.to('text')).value;
     } finally {
       fs.rmSync(tmpFile, { force: true });
     }

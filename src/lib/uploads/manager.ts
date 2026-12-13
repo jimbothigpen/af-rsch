@@ -183,7 +183,7 @@ class UploadManager {
       fs.writeFileSync(tmpFile, buffer);
       try {
         const parsed = await officeParser.parseOffice(tmpFile);
-        text = parsed.toText();
+        text = (await parsed.to('text')).value;
       } finally {
         fs.rmSync(tmpFile, { force: true });
       }
