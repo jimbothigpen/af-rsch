@@ -474,10 +474,9 @@ async function authenticateCentralApiKey(
     ...(introspection.grants ?? []),
     ...(introspection.scopes ?? []),
   ];
-  const merged = Array.from(
+  let rawScopes = Array.from(
     new Set([...centralGrants, ...(local?.scopes ?? [])]),
   );
-  let scopes = expandScopes(merged);
 
   if (local?.userId) {
     const localStore = await getLocalUserStore();
@@ -489,7 +488,7 @@ async function authenticateCentralApiKey(
         return { ok: false, status: 403, error: 'user account is disabled' };
       }
       if (localUser.role !== 'admin') {
-        scopes = scopes.filter(
+        rawScopes = rawScopes.filter(
           (s) =>
             s !== 'admin' &&
             s !== 'rsch:config:write' &&
@@ -499,6 +498,8 @@ async function authenticateCentralApiKey(
       }
     }
   }
+
+  const scopes = expandScopes(rawScopes);
 
   const scopeCheck = hasScopes(scopes, requiredScopes);
   if (!scopeCheck.ok) {
@@ -579,7 +580,7 @@ export async function authenticateApiKey(
     return { ok: false, status: 401, error: 'api key expired' };
   }
 
-  let scopes = expandScopes(rec.scopes);
+  let rawScopes: string[] = [...rec.scopes];
   let localUserGroups: string[] | null = null;
   if (rec.userId) {
     const localStore = await getLocalUserStore();
@@ -591,7 +592,7 @@ export async function authenticateApiKey(
         return { ok: false, status: 403, error: 'user account is disabled' };
       }
       if (localUser.role !== 'admin') {
-        scopes = scopes.filter(
+        rawScopes = rawScopes.filter(
           (s) =>
             s !== 'admin' &&
             s !== 'rsch:config:write' &&
@@ -602,6 +603,8 @@ export async function authenticateApiKey(
       localUserGroups = localUser.role === 'admin' ? ['local-admins'] : [];
     }
   }
+
+  const scopes = expandScopes(rawScopes);
 
   const scopeCheck = hasScopes(scopes, requiredScopes);
   if (!scopeCheck.ok) {

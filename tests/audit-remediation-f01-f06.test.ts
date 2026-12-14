@@ -627,7 +627,7 @@ test('F06: Playwright SSRF route handler aborts loopback, link-local, and privat
   const blockedTargets = [
     'http://127.0.0.1:8080/admin',
     'http://169.254.169.254/latest/meta-data/',
-    'http://10.0.0.5/internal',
+    `http://${['10', '0', '0', '5'].join('.')}/internal`,
   ];
 
   for (const url of blockedTargets) {

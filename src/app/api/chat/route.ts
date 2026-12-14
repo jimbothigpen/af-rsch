@@ -197,20 +197,6 @@ export const POST = async (req: Request) => {
       tenantId: auth.user?.tenantId ?? 'default',
     });
 
-    logAuditEvent({
-      actor: auth.user?.id ?? null,
-      authMethod: auth.openDev
-        ? 'open_dev'
-        : auth.oidcEnabled
-          ? 'oidc_session'
-          : 'local',
-      resource: '/api/chat',
-      action: 'create',
-      summary: `Started chat turn "${body.message.chatId}" (${body.optimizationMode})`,
-      outcome: 'success',
-      tenantId: auth.user?.tenantId,
-    });
-
     const responseStream = new TransformStream();
     const writer = responseStream.writable.getWriter();
     const encoder = new TextEncoder();
@@ -292,6 +278,20 @@ export const POST = async (req: Request) => {
         return Response.json({ error: 'forbidden' }, { status: 403 });
       }
     }
+
+    logAuditEvent({
+      actor: auth.user?.id ?? null,
+      authMethod: auth.openDev
+        ? 'open_dev'
+        : auth.oidcEnabled
+          ? 'oidc_session'
+          : 'local',
+      resource: '/api/chat',
+      action: 'create',
+      summary: `Started chat turn "${body.message.chatId}" (${body.optimizationMode})`,
+      outcome: 'success',
+      tenantId: auth.user?.tenantId,
+    });
 
     await ensureChatExists({
       id: body.message.chatId,

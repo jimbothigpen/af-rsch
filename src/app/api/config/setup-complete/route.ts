@@ -1,6 +1,7 @@
 import configManager from '@/lib/config';
 import { NextRequest } from 'next/server';
 import { requireAdmin, enforceCsrf } from '@/lib/auth/session';
+import { logAuditEvent } from '@/lib/audit/logger';
 
 export const POST = async (req: NextRequest) => {
   const csrf = enforceCsrf(req);
@@ -11,6 +12,20 @@ export const POST = async (req: NextRequest) => {
 
   try {
     configManager.markSetupComplete();
+
+    logAuditEvent({
+      actor: auth.user?.id ?? null,
+      authMethod: auth.openDev
+        ? 'open_dev'
+        : auth.oidcEnabled
+          ? 'oidc_session'
+          : 'local',
+      resource: '/api/config/setup-complete',
+      action: 'update',
+      summary: 'Marked setup as complete',
+      outcome: 'success',
+      tenantId: auth.user?.tenantId,
+    });
 
     return Response.json(
       {

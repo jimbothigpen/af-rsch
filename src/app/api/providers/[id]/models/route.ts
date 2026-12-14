@@ -2,6 +2,7 @@ import ModelRegistry from '@/lib/models/registry';
 import { Model } from '@/lib/models/types';
 import { NextRequest } from 'next/server';
 import { enforceCsrf, requireAdmin } from '@/lib/auth/session';
+import { logAuditEvent } from '@/lib/audit/logger';
 import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 
 export const POST = async (
@@ -38,6 +39,20 @@ export const POST = async (
       ...body,
       key: body.key,
       name: body.name,
+    });
+
+    logAuditEvent({
+      actor: auth.user?.id ?? null,
+      authMethod: auth.openDev
+        ? 'open_dev'
+        : auth.oidcEnabled
+          ? 'oidc_session'
+          : 'local',
+      resource: '/api/providers/[id]/models',
+      action: 'create',
+      summary: `Added ${body.type} model "${body.key}" to provider "${id}"`,
+      outcome: 'success',
+      tenantId: auth.user?.tenantId,
     });
 
     return Response.json(
@@ -92,6 +107,20 @@ export const DELETE = async (
     const registry = new ModelRegistry();
 
     await registry.removeProviderModel(id, body.type, body.key);
+
+    logAuditEvent({
+      actor: auth.user?.id ?? null,
+      authMethod: auth.openDev
+        ? 'open_dev'
+        : auth.oidcEnabled
+          ? 'oidc_session'
+          : 'local',
+      resource: '/api/providers/[id]/models',
+      action: 'delete',
+      summary: `Removed ${body.type} model "${body.key}" from provider "${id}"`,
+      outcome: 'success',
+      tenantId: auth.user?.tenantId,
+    });
 
     return Response.json(
       {

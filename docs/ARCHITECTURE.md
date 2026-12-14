@@ -158,9 +158,8 @@ When `REDIS_BACKEND=sentinel` (or `standalone`), `ioredis` handles:
 - **Stateless Streamable HTTP MCP Server (`/api/mcp`):** Built with `@modelcontextprotocol/sdk`, API-key gated (`Authorization: Bearer af_rsch_...` / `X-API-Key`), scoped & Redis rate-limited. Exposes:
   - `research_search` (supports `format`: `brief` | `full`, `responseFormat`: `full` | `metadata-only` | `summary-only`, plus optional `saveToCollection`)
   - `research_start`, `research_status`, `research_result`, `research_cancel`
-  - `research_scrape`
+  - `web_fetch`, `web_search`
   - `rag_search`, `rag_store`, `rag_ingest_url`, `rag_list_collections`, `rag_get_document`, `rag_delete_document`
-  - `list_models`
 - **`af-rsch` as MCP Client (`src/lib/mcp/client.ts`):** Admin-configurable external Streamable HTTP/SSE MCP servers (e.g., Blinko, Wiki, Forgejo) exposed as selectable researcher tools/sources.
 - **OpenAI-Compatible API (`/api/v1/models`, `/api/v1/chat/completions`):** API-key gated, exposes `af-rsch-speed`, `af-rsch-balanced`, `af-rsch-quality`, and `af-rsch-rag` (plus `af-rsch-rag:<collection>`) with streaming SSE support.
 - **Observability:**

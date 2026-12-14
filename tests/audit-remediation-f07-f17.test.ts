@@ -337,6 +337,9 @@ test('F09: authenticateApiKey rejects disabled local users and strips admin scop
   if (demotedSearchRes.ok) {
     assert.equal(demotedSearchRes.actor.role, 'user');
     assert.ok(!demotedSearchRes.apiKey.scopes.includes('admin'));
+    assert.ok(!demotedSearchRes.apiKey.scopes.includes('rag:write'));
+    assert.ok(!demotedSearchRes.apiKey.scopes.includes('a2a'));
+    assert.ok(!demotedSearchRes.apiKey.scopes.includes('agui'));
   }
 
   // Disable local user -> rejected completely

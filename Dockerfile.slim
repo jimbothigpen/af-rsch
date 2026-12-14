@@ -32,7 +32,9 @@ COPY drizzle ./drizzle
 
 RUN mkdir /home/af-rsch/uploads
 
-RUN npx playwright install --with-deps --only-shell chromium
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+RUN npx playwright install --with-deps --only-shell chromium \
+    && chmod -R a+rX /ms-playwright
 
 COPY entrypoint.sh ./entrypoint.sh
 RUN chmod +x ./entrypoint.sh && chown -R node:node /home/af-rsch

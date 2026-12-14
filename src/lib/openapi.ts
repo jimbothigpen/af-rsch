@@ -283,6 +283,7 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
       200: { description: 'Synthesized search response or NDJSON stream.', schema: okObjectSchema },
       400: { description: 'Invalid request.', schema: errorResponseSchema },
       401: { description: 'Unauthorized.', schema: errorResponseSchema },
+      403: { description: 'Forbidden.', schema: errorResponseSchema },
     },
   },
   {
@@ -329,6 +330,18 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
     params: idParamSchema,
     responses: {
       200: { description: 'Chat details.', schema: okObjectSchema },
+      404: { description: 'Not found.', schema: errorResponseSchema },
+    },
+  },
+  {
+    method: 'delete',
+    path: '/api/chats/{id}',
+    summary: 'Delete chat by id',
+    tags: ['search'],
+    security: [{ cookieAuth: [] }, { bearerAuth: ['search'] }],
+    params: idParamSchema,
+    responses: {
+      200: { description: 'Chat deleted.', schema: okObjectSchema },
       404: { description: 'Not found.', schema: errorResponseSchema },
     },
   },
@@ -625,7 +638,7 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
     path: '/api/mcp-servers',
     summary: 'Register an outbound MCP server',
     tags: ['admin'],
-    security: [{ cookieAuth: [] }, { bearerAuth: ['admin'] }],
+    security: [{ cookieAuth: [] }, { bearerAuth: ['search'] }],
     requestBody: mcpServerCreateSchema,
     responses: {
       201: { description: 'MCP server created.', schema: okObjectSchema },

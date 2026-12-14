@@ -83,6 +83,19 @@ export async function PATCH(
 
       const keys = Object.keys(body).filter((k) => k !== 'userDefaultEnabled');
       if (keys.length === 0) {
+        logAuditEvent({
+          actor: auth.actor.userId,
+          authMethod: auth.apiKey
+            ? 'api_key'
+            : auth.actor.oidcEnabled
+              ? 'oidc_session'
+              : 'local',
+          resource: '/api/mcp-servers/[id]',
+          action: 'update',
+          summary: `Updated userDefaultEnabled=${Boolean(body.userDefaultEnabled)} for MCP server "${id}"`,
+          outcome: 'success',
+          tenantId: auth.actor.tenantId,
+        });
         return NextResponse.json({
           ok: true,
           id,
@@ -131,6 +144,7 @@ export async function PATCH(
       action: 'update',
       summary: `Updated MCP server "${id}"`,
       outcome: 'success',
+      tenantId: auth.actor.tenantId,
     });
     return NextResponse.json({ server: redactMcpServer(updated) });
   } catch (err: any) {
@@ -145,6 +159,7 @@ export async function PATCH(
       action: 'update',
       summary: `Failed to update MCP server "${id}"`,
       outcome: 'failure',
+      tenantId: auth.actor.tenantId,
     });
     return NextResponse.json(
       { error: err?.message || 'Failed to update MCP server' },
@@ -196,6 +211,7 @@ export async function DELETE(
     action: 'delete',
     summary: `Deleted MCP server "${id}"`,
     outcome: 'success',
+    tenantId: auth.actor.tenantId,
   });
   return NextResponse.json({ ok: true });
 }

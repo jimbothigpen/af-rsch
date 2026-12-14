@@ -36,7 +36,9 @@ COPY drizzle ./drizzle
 
 RUN mkdir /home/af-rsch/uploads
 
-RUN npx playwright install --with-deps --only-shell chromium
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+RUN npx playwright install --with-deps --only-shell chromium \
+    && chmod -R a+rX /ms-playwright
 
 RUN useradd --shell /bin/bash --system \
     --home-dir "/usr/local/searxng" \
