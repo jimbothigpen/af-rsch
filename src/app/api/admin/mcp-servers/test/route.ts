@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { normalizeTenantId } from '@agent-fabric/core/auth';
 import { requireAdmin, enforceCsrf } from '@/lib/auth/session';
 import {
   getMcpClientServerById,
@@ -18,18 +19,42 @@ export async function POST(req: Request) {
   if (!parsed.ok) return parsed.response;
 
   try {
-    const body = parsed.data;
-    let authHeader = typeof body?.authHeader === 'string' ? body.authHeader : '';
-    if (body?.id && isRedactedSecret(authHeader)) {
-      const existing = await getMcpClientServerById(body.id);
-      authHeader = existing?.authHeader || '';
+    const body = parsed.data || {};
+    let authHeader = typeof body.authHeader === 'string' ? body.authHeader : '';
+    let url = typeof body.url === 'string' ? body.url : '';
+    let authHeaderName = body.authHeaderName || 'Authorization';
+    let timeoutMs = Number(body.timeoutMs) || 10000;
+    const serverId = body.id ? String(body.id) : undefined;
+
+    if (serverId) {
+      const existing = await getMcpClientServerById(serverId);
+      if (
+        !existing ||
+        normalizeTenantId(existing.tenantId) !==
+          normalizeTenantId(auth.user?.tenantId)
+      ) {
+        return NextResponse.json(
+          { ok: false, error: 'MCP server not found' },
+          { status: 404 },
+        );
+      }
+
+      const callerUrl = url.trim();
+      const urlChanged = Boolean(callerUrl && callerUrl !== existing.url);
+      url = callerUrl || existing.url;
+      authHeaderName =
+        body.authHeaderName || existing.authHeaderName || 'Authorization';
+      timeoutMs = Number(body.timeoutMs) || existing.timeoutMs || 10000;
+      if (!authHeader || isRedactedSecret(authHeader)) {
+        authHeader = urlChanged ? '' : existing.authHeader || '';
+      }
     }
 
     const res = await testExternalMcpServer({
-      url: String(body?.url || ''),
-      authHeaderName: body?.authHeaderName || 'Authorization',
+      url: String(url || ''),
+      authHeaderName,
       authHeader,
-      timeoutMs: Number(body?.timeoutMs) || 10000,
+      timeoutMs,
     });
     return NextResponse.json(res, { status: res.ok ? 200 : 502 });
   } catch (err: any) {

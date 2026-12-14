@@ -7,11 +7,7 @@ const nextConfig = {
   output: 'standalone',
   poweredByHeader: false,
   images: {
-    remotePatterns: [
-      {
-        hostname: 's2.googleusercontent.com',
-      },
-    ],
+    remotePatterns: [],
   },
   serverExternalPackages: [
     'pdf-parse',

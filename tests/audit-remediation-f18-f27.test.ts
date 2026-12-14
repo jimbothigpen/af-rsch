@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
+import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
 import { NextRequest } from 'next/server';
@@ -336,4 +338,143 @@ test('F04 note: admin/mcp-servers operations are tenant-scoped', async () => {
 
   await deleteMcpClientServer(srvA.id, 'tenant-a');
   await deleteMcpClientServer(srvB.id, 'tenant-b');
+});
+
+test('POST /api/admin/mcp-servers/test rejects cross-tenant id and strips stored authHeader when url changes', async (t) => {
+  getBootstrapConfig(true);
+  resetMigrationsState();
+  await closeDbConnections();
+  await ensureDb();
+
+  await seedLocalUser({
+    id: 'admin-tenant-a',
+    username: 'admin-a',
+    role: 'admin',
+    tenantId: 'tenant-a',
+  });
+  const adminACookie = makeLocalSessionCookie({
+    subject: 'admin-tenant-a',
+    tenantId: 'tenant-a',
+    roles: ['admin'],
+  });
+
+  const srvA = await createMcpClientServer({
+    name: 'admin-test-srv-a',
+    url: 'https://93.184.216.34/mcp',
+    authHeaderName: 'Authorization',
+    authHeader: 'Bearer secret-token-a',
+    tenantId: 'tenant-a',
+  });
+  const srvB = await createMcpClientServer({
+    name: 'admin-test-srv-b',
+    url: 'https://93.184.216.35/mcp',
+    authHeaderName: 'Authorization',
+    authHeader: 'Bearer secret-token-b',
+    tenantId: 'tenant-b',
+  });
+
+  const adminTestRoute = await import(
+    '../src/app/api/admin/mcp-servers/test/route'
+  );
+
+  // 1. Cross-tenant id must be rejected (404)
+  const resCrossTenant = await adminTestRoute.POST(
+    new Request('http://localhost:3000/api/admin/mcp-servers/test', {
+      method: 'POST',
+      headers: {
+        cookie: adminACookie,
+        origin: 'http://localhost:3000',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        id: srvB.id,
+        url: srvB.url,
+        authHeader: '********',
+      }),
+    }),
+  );
+  assert.equal(resCrossTenant.status, 404);
+
+  // 2. Stored authHeader must NOT be sent when url changes, but IS sent when url matches
+  const capturedRequests: Array<{ hostname: string; auth: string | undefined }> = [];
+  t.mock.method(https, 'request', ((options: any, cb: any) => {
+    const headers = options?.headers ?? {};
+    const authKey = Object.keys(headers).find(
+      (k) => k.toLowerCase() === 'authorization',
+    );
+    capturedRequests.push({
+      hostname: String(options?.hostname ?? ''),
+      auth: authKey ? String(headers[authKey]) : undefined,
+    });
+
+    const req = new EventEmitter() as any;
+    req.write = () => {};
+    req.destroy = () => {};
+    req.setTimeout = () => {};
+    req.end = () => {
+      const res = new EventEmitter() as any;
+      res.statusCode = 200;
+      res.rawHeaders = ['content-type', 'application/json'];
+      res.headers = { 'content-type': 'application/json' };
+      res.resume = () => {};
+      cb(res);
+      res.emit(
+        'data',
+        Buffer.from(
+          JSON.stringify({ jsonrpc: '2.0', id: 1, result: { tools: [] } }),
+        ),
+      );
+      res.emit('end');
+    };
+    return req;
+  }) as any);
+
+  try {
+    const resUrlChanged = await adminTestRoute.POST(
+      new Request('http://localhost:3000/api/admin/mcp-servers/test', {
+        method: 'POST',
+        headers: {
+          cookie: adminACookie,
+          origin: 'http://localhost:3000',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          id: srvA.id,
+          url: 'https://93.184.216.36/mcp',
+          authHeader: '********',
+        }),
+      }),
+    );
+    assert.equal(resUrlChanged.status, 200);
+    assert.equal(capturedRequests.length > 0, true);
+    for (const r of capturedRequests) {
+      assert.equal(r.auth, undefined);
+    }
+
+    capturedRequests.length = 0;
+
+    const resSameUrl = await adminTestRoute.POST(
+      new Request('http://localhost:3000/api/admin/mcp-servers/test', {
+        method: 'POST',
+        headers: {
+          cookie: adminACookie,
+          origin: 'http://localhost:3000',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          id: srvA.id,
+          url: srvA.url,
+          authHeader: '********',
+        }),
+      }),
+    );
+    assert.equal(resSameUrl.status, 200);
+    assert.equal(capturedRequests.length > 0, true);
+    for (const r of capturedRequests) {
+      assert.equal(r.auth, 'Bearer secret-token-a');
+    }
+  } finally {
+    await deleteMcpClientServer(srvA.id, 'tenant-a');
+    await deleteMcpClientServer(srvB.id, 'tenant-b');
+  }
 });

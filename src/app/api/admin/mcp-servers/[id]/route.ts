@@ -37,6 +37,7 @@ export async function PATCH(
       action: 'update',
       summary: `Updated MCP server "${id}"`,
       outcome: 'success',
+      tenantId: normalizeTenantId(auth.user?.tenantId),
     });
     return NextResponse.json({ server: redactMcpServer(updated) });
   } catch (err: any) {
@@ -47,6 +48,7 @@ export async function PATCH(
       action: 'update',
       summary: `Failed to update MCP server "${id}"`,
       outcome: 'failure',
+      tenantId: normalizeTenantId(auth.user?.tenantId),
     });
     return NextResponse.json(
       { error: err?.message || 'Failed to update MCP server' },
@@ -75,6 +77,7 @@ export async function DELETE(
       action: 'delete',
       summary: `Deleted MCP server "${id}"`,
       outcome: 'success',
+      tenantId: normalizeTenantId(auth.user?.tenantId),
     });
     return NextResponse.json({ ok: true });
   } catch (err: any) {
@@ -85,6 +88,7 @@ export async function DELETE(
       action: 'delete',
       summary: `Failed to delete MCP server "${id}"`,
       outcome: 'failure',
+      tenantId: normalizeTenantId(auth.user?.tenantId),
     });
     return NextResponse.json(
       { error: err?.message || 'Failed to delete MCP server' },

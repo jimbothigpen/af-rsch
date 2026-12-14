@@ -44,6 +44,7 @@ export async function POST(req: Request) {
       action: 'create',
       summary: `Created MCP server "${created.name}"`,
       outcome: 'success',
+      tenantId: normalizeTenantId(auth.user?.tenantId),
     });
     return NextResponse.json(
       { server: redactMcpServer(created) },
@@ -57,6 +58,7 @@ export async function POST(req: Request) {
       action: 'create',
       summary: 'Failed to create MCP server',
       outcome: 'failure',
+      tenantId: normalizeTenantId(auth.user?.tenantId),
     });
     return NextResponse.json(
       { error: err?.message || 'Failed to add MCP server' },
