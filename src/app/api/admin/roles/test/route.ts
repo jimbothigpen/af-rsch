@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin, enforceCsrf } from '@/lib/auth/session';
+import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 import {
   getModelRolesConfig,
   ModelRoleName,
@@ -19,12 +20,15 @@ export const POST = async (req: NextRequest) => {
   const auth = await requireAdmin(req);
   if (!auth.ok) return auth.response;
 
+  const parsed = await parseJsonBody<{
+    role: ModelRoleName;
+    targets?: RoleTarget[];
+  }>(req);
+  if (!parsed.ok) return parsed.response;
+
   const start = Date.now();
   try {
-    const body = (await req.json()) as {
-      role: ModelRoleName;
-      targets?: RoleTarget[];
-    };
+    const body = parsed.data;
     const role = body.role;
     const slot = getModelRolesConfig()[role];
     const targets =

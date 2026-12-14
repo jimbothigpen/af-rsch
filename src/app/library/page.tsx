@@ -46,8 +46,8 @@ const Page = () => {
         title="Library"
         description="Past chats, sources, and uploads."
         actions={
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-light-200 dark:border-dark-200 bg-light-secondary/60 dark:bg-dark-secondary/60 px-3 py-1 text-xs font-medium text-black/70 dark:text-white/70">
-            <BookOpenText size={13} className="text-sky-500" />
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-light-200 dark:border-dark-200 bg-light-secondary/60 dark:bg-dark-secondary/60 px-3 py-1 text-xs font-medium text-af-dark-primary/70 dark:text-af-light-primary/70">
+            <BookOpenText size={13} className="text-af-accent-500" />
             {loading
               ? 'Loading…'
               : `${chats.length} ${chats.length === 1 ? 'chat' : 'chats'}`}
@@ -56,10 +56,10 @@ const Page = () => {
       />
 
       {loading ? (
-        <div className="flex flex-row items-center justify-center min-h-[60vh]">
+        <div className="flex flex-row items-center justify-center min-h-96">
           <svg
             aria-hidden="true"
-            className="w-8 h-8 text-light-200 fill-light-secondary dark:text-[#202020] animate-spin dark:fill-[#ffffff3b]"
+            className="w-8 h-8 text-light-200 fill-light-secondary dark:text-af-dark-200 animate-spin dark:fill-af-light-primary/25"
             viewBox="0 0 100 101"
             fill="none"
             xmlns="http://www.w3.org/2000/svg"
@@ -75,15 +75,15 @@ const Page = () => {
           </svg>
         </div>
       ) : chats.length === 0 ? (
-        <div className="flex flex-col items-center justify-center min-h-[55vh] text-center">
+        <div className="flex flex-col items-center justify-center min-h-96 text-center">
           <div className="flex items-center justify-center w-12 h-12 rounded-2xl border border-light-200 dark:border-dark-200 bg-light-secondary dark:bg-dark-secondary">
-            <BookOpenText className="text-black/70 dark:text-white/70" />
+            <BookOpenText className="text-af-dark-primary/70 dark:text-af-light-primary/70" />
           </div>
-          <p className="mt-3 text-black/70 dark:text-white/70 text-sm font-medium">
+          <p className="mt-3 text-af-dark-primary/70 dark:text-af-light-primary/70 text-sm font-medium">
             No chats found.
           </p>
-          <p className="mt-1 text-black/60 dark:text-white/60 text-sm">
-            <Link href="/" className="text-sky-600 dark:text-sky-400 hover:underline">
+          <p className="mt-1 text-af-dark-primary/60 dark:text-af-light-primary/60 text-sm">
+            <Link href="/" className="text-af-accent-600 dark:text-af-accent-500 hover:underline">
               Start a new chat
             </Link>{' '}
             to see it listed here.
@@ -118,7 +118,7 @@ const Page = () => {
                   <div className="flex items-start justify-between gap-3">
                     <Link
                       href={`/c/${chat.id}`}
-                      className="flex-1 text-black dark:text-white text-base font-medium leading-snug line-clamp-2 group-hover:text-sky-600 dark:group-hover:text-sky-400 transition duration-200"
+                      className="flex-1 text-af-dark-primary dark:text-af-light-primary text-base font-medium leading-snug line-clamp-2 group-hover:text-af-accent-600 dark:group-hover:text-af-accent-500 transition duration-200"
                       title={chat.title}
                     >
                       {chat.title}
@@ -132,7 +132,7 @@ const Page = () => {
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2 text-black/70 dark:text-white/70">
+                  <div className="flex flex-wrap items-center gap-2 text-af-dark-primary/70 dark:text-af-light-primary/70">
                     <span className="inline-flex items-center gap-1 text-xs">
                       <ClockIcon size={14} />
                       {formatTimeDifference(new Date(), chat.createdAt)} Ago

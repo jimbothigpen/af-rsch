@@ -1,6 +1,8 @@
 import crypto from 'node:crypto';
 import { createPkcePair, extractGroups } from '@agent-fabric/core/auth';
+import { safeFetch } from '@agent-fabric/core/net';
 import { cacheGetOrSet } from '../cache';
+import { safeFetchService } from '../utils/urlSecurity';
 import { OidcRuntimeConfig } from './config';
 
 export interface OidcDiscoveryDocument {
@@ -34,15 +36,22 @@ export function generatePkcePair(): {
 export async function fetchOidcDiscovery(
   issuer: string,
   skipCache = false,
+  opts?: { blockPrivate?: boolean },
 ): Promise<OidcDiscoveryDocument> {
   const cleanIssuer = issuer.replace(/\/+$/, '');
   const discoveryUrl = `${cleanIssuer}/.well-known/openid-configuration`;
 
   const loader = async () => {
-    const res = await fetch(discoveryUrl, {
-      headers: { Accept: 'application/json' },
-      signal: AbortSignal.timeout(8000),
-    });
+    const res = opts?.blockPrivate
+      ? await safeFetch(discoveryUrl, {
+          headers: { Accept: 'application/json' },
+          timeoutMs: 8000,
+          allowPrivate: false,
+        })
+      : await safeFetchService(discoveryUrl, {
+          headers: { Accept: 'application/json' },
+          timeoutMs: 8000,
+        });
     if (!res.ok) {
       throw new Error(
         `OIDC discovery failed at ${discoveryUrl}: HTTP ${res.status}`,
@@ -69,9 +78,9 @@ interface JwkKey {
 
 async function fetchJwks(jwksUri: string): Promise<JwkKey[]> {
   return cacheGetOrSet(`oidc:jwks:${jwksUri}`, 900, async () => {
-    const res = await fetch(jwksUri, {
+    const res = await safeFetchService(jwksUri, {
       headers: { Accept: 'application/json' },
-      signal: AbortSignal.timeout(8000),
+      timeoutMs: 8000,
     });
     if (!res.ok) {
       throw new Error(`Failed to fetch JWKS from ${jwksUri}: HTTP ${res.status}`);
@@ -233,11 +242,11 @@ export async function exchangeCodeAndVerify(input: {
     headers['Authorization'] = `Basic ${basic}`;
   }
 
-  const tokenRes = await fetch(discovery.token_endpoint, {
+  const tokenRes = await safeFetchService(discovery.token_endpoint, {
     method: 'POST',
     headers,
     body: form.toString(),
-    signal: AbortSignal.timeout(10000),
+    timeoutMs: 10000,
   });
 
   if (!tokenRes.ok) {
@@ -266,12 +275,12 @@ export async function exchangeCodeAndVerify(input: {
   let userinfo: Record<string, unknown> = {};
   if (discovery.userinfo_endpoint && tokens.access_token) {
     try {
-      const uiRes = await fetch(discovery.userinfo_endpoint, {
+      const uiRes = await safeFetchService(discovery.userinfo_endpoint, {
         headers: {
           Authorization: `Bearer ${tokens.access_token}`,
           Accept: 'application/json',
         },
-        signal: AbortSignal.timeout(8000),
+        timeoutMs: 8000,
       });
       if (uiRes.ok) {
         userinfo = (await uiRes.json()) as Record<string, unknown>;

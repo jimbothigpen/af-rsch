@@ -11,6 +11,8 @@ process.env.DB_BACKEND = 'sqlite';
 process.env.REDIS_ENABLED = 'false';
 process.env.S3_ENABLED = 'false';
 process.env.API_KEY_REQUIRED = 'true';
+process.env.APP_ENCRYPTION_KEY =
+  process.env.APP_ENCRYPTION_KEY || 'test-encryption-key-for-phase6-suite';
 // This suite drives the outbound MCP client against a local mock server. The
 // outbound SSRF guard (H2) blocks loopback by default; the mock reaches the
 // documented operator allowlist so the loopback fixture stays reachable.

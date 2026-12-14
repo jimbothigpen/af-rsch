@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from 'react';
 import { Moon, Sun } from 'lucide-react';
-import { useTheme } from 'next-themes';
+import { useTheme } from '@agent-fabric/core/ui';
 import { cn } from '@/lib/utils';
 
 const subscribe = () => () => {};
@@ -15,7 +15,7 @@ export default function ThemeToggleButton({
   size?: number;
 }) {
   const mounted = useSyncExternalStore(subscribe, () => true, () => false);
-  const { resolvedTheme, setTheme } = useTheme();
+  const { resolved: resolvedTheme, setMode: setTheme } = useTheme();
 
   if (!mounted) {
     return (
@@ -45,7 +45,7 @@ export default function ThemeToggleButton({
       title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
       aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
       className={cn(
-        'p-2 rounded-xl text-black/60 dark:text-white/60 hover:text-black dark:hover:text-white hover:bg-light-200 dark:hover:bg-dark-200 active:scale-95 transition duration-200',
+        'p-2 rounded-xl text-af-dark-primary/60 dark:text-af-light-primary/60 hover:text-af-dark-primary dark:hover:text-af-light-primary hover:bg-light-200 dark:hover:bg-dark-200 active:scale-95 transition duration-200',
         className,
       )}
     >

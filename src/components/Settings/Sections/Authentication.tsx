@@ -20,7 +20,7 @@ type OidcForm = {
 };
 
 const inputCls =
-  'w-full rounded-lg border border-light-200 dark:border-dark-200 bg-light-primary dark:bg-dark-primary px-3 py-2 !text-xs text-black/80 dark:text-white/80 placeholder:text-black/40 dark:placeholder:text-white/40 focus-visible:outline-none focus-visible:border-light-300 dark:focus-visible:border-dark-300 disabled:cursor-not-allowed disabled:opacity-60';
+  'w-full rounded-lg border border-light-200 dark:border-dark-200 bg-light-primary dark:bg-dark-primary px-3 py-2 !text-xs text-af-dark-primary/80 dark:text-af-light-primary/80 placeholder:text-af-dark-primary/40 dark:placeholder:text-af-light-primary/40 focus-visible:outline-none focus-visible:border-light-300 dark:focus-visible:border-dark-300 disabled:cursor-not-allowed disabled:opacity-60';
 
 const Authentication = (_props: { fields?: any; values?: any }) => {
   const [oidc, setOidc] = useState<OidcForm | null>(null);
@@ -83,7 +83,7 @@ const Authentication = (_props: { fields?: any; values?: any }) => {
 
   if (loading || !oidc) {
     return (
-      <div className="flex items-center justify-center p-10 text-xs text-black/50 dark:text-white/50">
+      <div className="flex items-center justify-center p-10 text-xs text-af-dark-primary/50 dark:text-af-light-primary/50">
         <Loader2 className="h-4 w-4 animate-spin mr-2" />
         Loading authentication settings...
       </div>
@@ -95,12 +95,12 @@ const Authentication = (_props: { fields?: any; values?: any }) => {
       <section className="rounded-xl border border-light-200 bg-light-primary/80 p-5 space-y-4 dark:border-dark-200 dark:bg-dark-primary/80">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Shield className="h-4 w-4 text-sky-500" />
+            <Shield className="h-4 w-4 text-af-accent-500" />
             <div>
-              <h4 className="text-sm font-medium text-black dark:text-white">
+              <h4 className="text-sm font-medium text-af-dark-primary dark:text-af-light-primary">
                 OpenID Connect (OIDC) Multi-User Auth
               </h4>
-              <p className="text-[11px] text-black/50 dark:text-white/50">
+              <p className="text-xs text-af-dark-primary/50 dark:text-af-light-primary/50">
                 Enable multi-user SSO via any OIDC identity provider with
                 per-user chat/upload isolation and group-based admin RBAC.
               </p>
@@ -109,15 +109,15 @@ const Authentication = (_props: { fields?: any; values?: any }) => {
           <Switch
             checked={oidc.enabled}
             onChange={(enabled) => setOidc({ ...oidc, enabled })}
-            className="group relative flex h-6 w-12 shrink-0 cursor-pointer rounded-full bg-light-200 dark:bg-white/10 p-1 transition-colors data-[checked]:bg-sky-500"
+            className="group relative flex h-6 w-12 shrink-0 cursor-pointer rounded-full bg-light-200 dark:bg-af-light-primary/10 p-1 transition-colors data-[checked]:bg-af-accent-500"
           >
-            <span className="pointer-events-none inline-block size-4 translate-x-0 rounded-full bg-white shadow-lg transition group-data-[checked]:translate-x-6" />
+            <span className="pointer-events-none inline-block size-4 translate-x-0 rounded-full bg-af-light-primary shadow-lg transition group-data-[checked]:translate-x-6" />
           </Switch>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
           <div className="md:col-span-2">
-            <label className="block text-[11px] text-black/60 dark:text-white/60 mb-1">
+            <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
               OIDC Issuer URL
             </label>
             <input
@@ -128,7 +128,7 @@ const Authentication = (_props: { fields?: any; values?: any }) => {
             />
           </div>
           <div>
-            <label className="block text-[11px] text-black/60 dark:text-white/60 mb-1">
+            <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
               Client ID
             </label>
             <input
@@ -139,7 +139,7 @@ const Authentication = (_props: { fields?: any; values?: any }) => {
             />
           </div>
           <div>
-            <label className="block text-[11px] text-black/60 dark:text-white/60 mb-1">
+            <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
               Client Secret
             </label>
             <input
@@ -153,7 +153,7 @@ const Authentication = (_props: { fields?: any; values?: any }) => {
             />
           </div>
           <div>
-            <label className="block text-[11px] text-black/60 dark:text-white/60 mb-1">
+            <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
               Public App URL (Callback Base)
             </label>
             <input
@@ -164,7 +164,7 @@ const Authentication = (_props: { fields?: any; values?: any }) => {
             />
           </div>
           <div>
-            <label className="block text-[11px] text-black/60 dark:text-white/60 mb-1">
+            <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
               Scopes
             </label>
             <input
@@ -175,7 +175,7 @@ const Authentication = (_props: { fields?: any; values?: any }) => {
             />
           </div>
           <div>
-            <label className="block text-[11px] text-black/60 dark:text-white/60 mb-1">
+            <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
               Groups Claim
             </label>
             <input
@@ -188,7 +188,7 @@ const Authentication = (_props: { fields?: any; values?: any }) => {
             />
           </div>
           <div>
-            <label className="block text-[11px] text-black/60 dark:text-white/60 mb-1">
+            <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
               Role Mapping (group:role, comma-separated)
             </label>
             <input
@@ -201,7 +201,7 @@ const Authentication = (_props: { fields?: any; values?: any }) => {
             />
           </div>
           <div className="md:col-span-2">
-            <label className="block text-[11px] text-black/60 dark:text-white/60 mb-1">
+            <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
               Allowed Groups (optional, comma-separated; empty = any
               authenticated user)
             </label>
@@ -231,7 +231,7 @@ const Authentication = (_props: { fields?: any; values?: any }) => {
             type="button"
             disabled={saving}
             onClick={handleSave}
-            className="px-4 py-2 rounded-lg text-xs bg-sky-500 text-white font-medium disabled:opacity-70 hover:opacity-90 active:scale-95 transition flex items-center gap-1.5"
+            className="px-4 py-2 rounded-lg text-xs bg-af-accent-500 text-af-light-primary font-medium disabled:opacity-70 hover:opacity-90 active:scale-95 transition flex items-center gap-1.5"
           >
             {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             Save Authentication Settings

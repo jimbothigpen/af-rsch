@@ -35,7 +35,7 @@ const generateSuggestions = async (
         .slice(0, 1500),
     }));
 
-  const res = await llm.generateObject<typeof schema>({
+  const res = await llm.generateObject<z.infer<typeof schema>>({
     messages: [
       {
         role: 'system',

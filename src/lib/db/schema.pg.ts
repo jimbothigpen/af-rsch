@@ -1,4 +1,5 @@
 import { sql } from 'drizzle-orm';
+import { corePgTables } from '@agent-fabric/core/db';
 import {
   pgTable,
   serial,
@@ -258,7 +259,10 @@ export const researchJobsPg = pgTable('research_jobs', {
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
   completedAt: text('completed_at'),
+  tenantId: text('tenant_id').notNull().default('default'),
 });
+
+export const localUsersPg = corePgTables.localUsers;
 
 export const researchJobSubagentsPg = pgTable('research_job_subagents', {
   id: text('id').primaryKey(),

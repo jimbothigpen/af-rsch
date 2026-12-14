@@ -3,6 +3,7 @@ import ModelRegistry from '@/lib/models/registry';
 import { ModelWithProvider } from '@/lib/models/types';
 import { resolveRoleLLM } from '@/lib/models/roles';
 import { enforceCsrf, requireAuth } from '@/lib/auth/session';
+import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 
 interface SuggestionsGenerationBody {
   chatHistory: any[];
@@ -16,8 +17,11 @@ export const POST = async (req: Request) => {
   const auth = await requireAuth(req);
   if (!auth.ok) return auth.response;
 
+  const parsed = await parseJsonBody<SuggestionsGenerationBody>(req);
+  if (!parsed.ok) return parsed.response;
+
   try {
-    const body: SuggestionsGenerationBody = await req.json();
+    const body = parsed.data;
 
     const registry = new ModelRegistry();
 

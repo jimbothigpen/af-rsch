@@ -102,17 +102,17 @@ export default function ArtifactCard({ data }: { data: ArtifactBlockData }) {
           onClick={() => setExpanded((v) => !v)}
           className="flex items-center gap-2 text-left min-w-0 flex-1"
         >
-          <Icon className="w-4 h-4 text-emerald-500 shrink-0" />
-          <span className="text-sm font-semibold text-black dark:text-white truncate">
+          <Icon className="w-4 h-4 text-af-status-success shrink-0" />
+          <span className="text-sm font-semibold text-af-dark-primary dark:text-af-light-primary truncate">
             {data.title}
           </span>
-          <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-black/5 dark:bg-white/10 text-black/55 dark:text-white/55 shrink-0">
+          <span className="text-xs uppercase tracking-wider px-1.5 py-0.5 rounded bg-af-dark-primary/5 dark:bg-af-light-primary/10 text-af-dark-primary/55 dark:text-af-light-primary/55 shrink-0">
             {data.language || data.artifactType}
           </span>
           {expanded ? (
-            <ChevronUp className="w-4 h-4 text-black/40 dark:text-white/40 ml-auto shrink-0" />
+            <ChevronUp className="w-4 h-4 text-af-dark-primary/40 dark:text-af-light-primary/40 ml-auto shrink-0" />
           ) : (
-            <ChevronDown className="w-4 h-4 text-black/40 dark:text-white/40 ml-auto shrink-0" />
+            <ChevronDown className="w-4 h-4 text-af-dark-primary/40 dark:text-af-light-primary/40 ml-auto shrink-0" />
           )}
         </button>
 
@@ -120,10 +120,10 @@ export default function ArtifactCard({ data }: { data: ArtifactBlockData }) {
           <button
             type="button"
             onClick={handleCopy}
-            className="px-2 py-1 rounded-md text-[11px] border border-light-200 dark:border-dark-200 text-black/70 dark:text-white/70 hover:bg-light-200 dark:hover:bg-dark-200 transition flex items-center gap-1"
+            className="px-2 py-1 rounded-md text-xs border border-light-200 dark:border-dark-200 text-af-dark-primary/70 dark:text-af-light-primary/70 hover:bg-light-200 dark:hover:bg-dark-200 transition flex items-center gap-1"
           >
             {copied ? (
-              <Check className="w-3 h-3 text-emerald-500" />
+              <Check className="w-3 h-3 text-af-status-success" />
             ) : (
               <Copy className="w-3 h-3" />
             )}
@@ -132,7 +132,7 @@ export default function ArtifactCard({ data }: { data: ArtifactBlockData }) {
           <button
             type="button"
             onClick={handleDownload}
-            className="px-2 py-1 rounded-md text-[11px] border border-light-200 dark:border-dark-200 text-black/70 dark:text-white/70 hover:bg-light-200 dark:hover:bg-dark-200 transition flex items-center gap-1"
+            className="px-2 py-1 rounded-md text-xs border border-light-200 dark:border-dark-200 text-af-dark-primary/70 dark:text-af-light-primary/70 hover:bg-light-200 dark:hover:bg-dark-200 transition flex items-center gap-1"
           >
             <Download className="w-3 h-3" />
             Download
@@ -141,7 +141,7 @@ export default function ArtifactCard({ data }: { data: ArtifactBlockData }) {
             type="button"
             disabled={savingKb}
             onClick={handleSaveToKb}
-            className="px-2 py-1 rounded-md text-[11px] border border-light-200 dark:border-dark-200 text-black/70 dark:text-white/70 hover:bg-light-200 dark:hover:bg-dark-200 transition flex items-center gap-1"
+            className="px-2 py-1 rounded-md text-xs border border-light-200 dark:border-dark-200 text-af-dark-primary/70 dark:text-af-light-primary/70 hover:bg-light-200 dark:hover:bg-dark-200 transition flex items-center gap-1"
           >
             {savingKb ? (
               <Loader2 className="w-3 h-3 animate-spin" />
@@ -155,7 +155,7 @@ export default function ArtifactCard({ data }: { data: ArtifactBlockData }) {
 
       {expanded && (
         <div className="p-4 bg-light-primary dark:bg-dark-primary max-h-96 overflow-auto">
-          <pre className="text-xs font-mono text-black/85 dark:text-white/85 whitespace-pre-wrap break-words leading-relaxed">
+          <pre className="text-xs font-mono text-af-dark-primary/85 dark:text-af-light-primary/85 whitespace-pre-wrap break-words leading-relaxed">
             {data.content}
           </pre>
         </div>

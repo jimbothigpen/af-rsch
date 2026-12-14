@@ -19,12 +19,12 @@ const PiiToggle = () => {
       className={cn(
         'flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs transition duration-200 active:scale-95',
         piiScrub
-          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
-          : 'text-black/50 dark:text-white/50 hover:bg-light-200 hover:dark:bg-dark-200 hover:text-black dark:hover:text-white',
+          ? 'bg-af-status-success/15 text-af-status-success dark:text-af-status-success border border-af-status-success/30'
+          : 'text-af-dark-primary/50 dark:text-af-light-primary/50 hover:bg-light-200 hover:dark:bg-dark-200 hover:text-af-dark-primary dark:hover:text-af-light-primary',
       )}
     >
       {piiScrub ? <ShieldCheck size={15} /> : <ShieldOff size={15} />}
-      <span className="hidden sm:inline text-[11px] font-medium">PII</span>
+      <span className="hidden sm:inline text-xs font-medium">PII</span>
     </button>
   );
 };

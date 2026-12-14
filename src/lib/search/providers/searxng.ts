@@ -1,5 +1,7 @@
+import { SafeFetchError } from '@agent-fabric/core/net';
 import { getSearxngURL } from '@/lib/config/serverRegistry';
 import { getJsonMaxBytes, readJsonCapped } from '@/lib/utils/httpBody';
+import { safeFetchService } from '@/lib/utils/urlSecurity';
 import type {
   ProviderSearchResponse,
   SearchProvider,
@@ -37,14 +39,11 @@ export function createSearxngProvider(): SearchProvider {
         });
       }
 
-      const controller = new AbortController();
-      const timeoutId = setTimeout(
-        () => controller.abort(),
-        SEARCH_TIMEOUT_MS,
-      );
-
       try {
-        const res = await fetch(url, { signal: controller.signal });
+        const res = await safeFetchService(url.toString(), {
+          timeoutMs: SEARCH_TIMEOUT_MS,
+          maxBytes: getJsonMaxBytes(),
+        });
         if (!res.ok) {
           throw new Error(`SearXNG error: ${res.statusText}`);
         }
@@ -58,12 +57,13 @@ export function createSearxngProvider(): SearchProvider {
           suggestions: Array.isArray(data?.suggestions) ? data.suggestions : [],
         } satisfies ProviderSearchResponse;
       } catch (err: any) {
-        if (err?.name === 'AbortError') {
+        if (
+          err?.name === 'AbortError' ||
+          (err instanceof SafeFetchError && err.code === 'timeout')
+        ) {
           throw new Error('SearXNG search timed out');
         }
         throw err;
-      } finally {
-        clearTimeout(timeoutId);
       }
     },
   };

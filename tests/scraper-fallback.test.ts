@@ -7,6 +7,7 @@ import configManager from '../src/lib/config';
 import { Crawl4AIScraper } from '../src/lib/scraper/crawl4ai';
 import { FetchScraper } from '../src/lib/scraper/fetchScraper';
 import type { ScrapeResult } from '../src/lib/scraper/types';
+import { mockSafeFetchTransport } from './mockSafeFetch';
 
 const { registry } = require('playwright-core/lib/server/registry/index');
 const executable = '/nonexistent-test-browser/chromium-headless-shell';
@@ -106,8 +107,8 @@ test('missing headless shell does not skip explicitly selected Playwright', asyn
 for (const bypassCache of [undefined, false, true]) {
   test(`Crawl4AI /md sends cache flag for bypassCache=${bypassCache}`, async (t) => {
     const requests: Array<{ url: string; payload: unknown }> = [];
-    t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
-      requests.push({ url: String(input), payload: JSON.parse(String(init?.body)) });
+    mockSafeFetchTransport(t, (req) => {
+      requests.push({ url: req.url, payload: JSON.parse(req.body) });
       return Response.json({ markdown: '# Article\n\nArticle body' });
     });
     const scraper = new Crawl4AIScraper({

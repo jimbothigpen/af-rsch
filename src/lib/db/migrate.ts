@@ -1,6 +1,7 @@
 import path from 'path';
 import fs from 'fs';
-import { getDbBackend, getPgPool, getSqliteInstance } from './client';
+import { coreMigrations, runAdvisoryMigrations } from '@agent-fabric/core/db';
+import { getCoreDbClient, getDbBackend, getPgPool, getSqliteInstance } from './client';
 
 const PG_MIGRATION_ADVISORY_LOCK_ID = 88421001;
 export const PGVECTOR_HALFVEC_DIMS = 2560;
@@ -27,8 +28,20 @@ function runSqliteMigrations() {
   const db = getSqliteInstance();
   const migrationsFolder = path.join(DATA_DIR, 'drizzle');
 
+  // Move legacy drizzle ledger out of `ran_migrations` so @agent-fabric/core's
+  // `runAdvisoryMigrations` can own `ran_migrations (id text PRIMARY KEY, applied_at integer)`.
+  const ranCols = db
+    .prepare('PRAGMA table_info(ran_migrations)')
+    .all() as { name: string }[];
+  if (
+    ranCols.some((c) => c.name === 'name') &&
+    !ranCols.some((c) => c.name === 'applied_at')
+  ) {
+    db.exec('ALTER TABLE ran_migrations RENAME TO drizzle_migrations;');
+  }
+
   db.exec(`
-    CREATE TABLE IF NOT EXISTS ran_migrations (
+    CREATE TABLE IF NOT EXISTS drizzle_migrations (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       name TEXT NOT NULL UNIQUE,
       run_on DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -47,7 +60,7 @@ function runSqliteMigrations() {
     const migrationName = file.split('_')[0] || file;
 
     const already = db
-      .prepare('SELECT 1 FROM ran_migrations WHERE name = ?')
+      .prepare('SELECT 1 FROM drizzle_migrations WHERE name = ?')
       .get(migrationName);
 
     if (already) {
@@ -281,7 +294,7 @@ function runSqliteMigrations() {
         });
       }
 
-      db.prepare('INSERT OR IGNORE INTO ran_migrations (name) VALUES (?)').run(
+      db.prepare('INSERT OR IGNORE INTO drizzle_migrations (name) VALUES (?)').run(
         migrationName,
       );
       console.log(`Applied migration: ${file}`);
@@ -446,7 +459,8 @@ function runSqliteMigrations() {
       error TEXT,
       createdAt TEXT NOT NULL,
       updatedAt TEXT NOT NULL,
-      completedAt TEXT
+      completedAt TEXT,
+      tenant_id TEXT NOT NULL DEFAULT 'default'
     );
     CREATE TABLE IF NOT EXISTS research_job_subagents (
       id TEXT PRIMARY KEY,
@@ -526,6 +540,7 @@ function runSqliteMigrations() {
     'research_documents',
     'upload_files',
     'mcp_client_servers',
+    'research_jobs',
   ];
   for (const table of TENANT_TABLES) {
     const cols = db.prepare(`PRAGMA table_info(${table})`).all() as {
@@ -772,7 +787,8 @@ async function runPostgresMigrations() {
         error TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
-        completed_at TEXT
+        completed_at TEXT,
+        tenant_id TEXT NOT NULL DEFAULT 'default'
       );
 
       CREATE TABLE IF NOT EXISTS research_job_subagents (
@@ -885,6 +901,7 @@ async function runPostgresMigrations() {
       'research_documents',
       'upload_files',
       'mcp_client_servers',
+      'research_jobs',
     ]) {
       await client.query(
         `ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default';`,
@@ -956,6 +973,14 @@ export function runMigrations(): Promise<void> {
       } else {
         runSqliteMigrations();
       }
+      const localUserMigrations = coreMigrations.filter(
+        (m) =>
+          m.id === '0002_local_users' || m.id === '0003_local_user_revocation',
+      );
+      await runAdvisoryMigrations(getCoreDbClient(), {
+        lockKey: 'af_rsch_core_migrations',
+        migrations: localUserMigrations,
+      });
     })().catch((err) => {
       migrationsPromise = null;
       throw err;

@@ -28,22 +28,22 @@ const SPECIALIST_META: Record<
   web_researcher: {
     label: 'Web',
     icon: <Globe className="w-3.5 h-3.5" />,
-    badgeCls: 'bg-sky-500/15 text-sky-600 dark:text-sky-300',
+    badgeCls: 'bg-af-accent-500/15 text-af-accent-600 dark:text-af-accent-500',
   },
   academic_analyst: {
     label: 'Academic',
     icon: <BookOpen className="w-3.5 h-3.5" />,
-    badgeCls: 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-300',
+    badgeCls: 'bg-af-status-info/15 text-af-status-info dark:text-af-status-info',
   },
   kb_and_mcp: {
     label: 'KB & MCP',
     icon: <Database className="w-3.5 h-3.5" />,
-    badgeCls: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300',
+    badgeCls: 'bg-af-status-success/15 text-af-status-success dark:text-af-status-success',
   },
   fact_verifier: {
     label: 'Verifier',
     icon: <ShieldCheck className="w-3.5 h-3.5" />,
-    badgeCls: 'bg-violet-500/15 text-violet-600 dark:text-violet-300',
+    badgeCls: 'bg-af-status-info/15 text-af-status-info dark:text-af-status-info',
   },
 };
 
@@ -122,22 +122,22 @@ export default function SubagentBoard({
         className="w-full flex items-center justify-between gap-2 px-4 py-2.5 text-left"
       >
         <div className="flex items-center gap-2 min-w-0">
-          <Cpu className="w-4 h-4 text-black/60 dark:text-white/60 shrink-0" />
-          <span className="text-xs font-semibold uppercase tracking-wider text-black/70 dark:text-white/70">
+          <Cpu className="w-4 h-4 text-af-dark-primary/60 dark:text-af-light-primary/60 shrink-0" />
+          <span className="text-xs font-semibold uppercase tracking-wider text-af-dark-primary/70 dark:text-af-light-primary/70">
             Subagents
           </span>
-          <span className="text-xs text-black/50 dark:text-white/50">
+          <span className="text-xs text-af-dark-primary/50 dark:text-af-light-primary/50">
             {completedCount}/{subagents.length} done
             {runningCount > 0 ? ` · ${runningCount} active` : ''}
           </span>
-          <span className="text-[10px] px-1.5 py-0.5 rounded bg-black/5 dark:bg-white/10 text-black/50 dark:text-white/50">
+          <span className="text-xs px-1.5 py-0.5 rounded bg-af-dark-primary/5 dark:bg-af-light-primary/10 text-af-dark-primary/50 dark:text-af-light-primary/50">
             max {data.maxConcurrency} concurrent
           </span>
         </div>
         {expanded ? (
-          <ChevronUp className="w-4 h-4 text-black/40 dark:text-white/40 shrink-0" />
+          <ChevronUp className="w-4 h-4 text-af-dark-primary/40 dark:text-af-light-primary/40 shrink-0" />
         ) : (
-          <ChevronDown className="w-4 h-4 text-black/40 dark:text-white/40 shrink-0" />
+          <ChevronDown className="w-4 h-4 text-af-dark-primary/40 dark:text-af-light-primary/40 shrink-0" />
         )}
       </button>
 
@@ -163,7 +163,7 @@ export default function SubagentBoard({
                     <div className="flex items-center gap-1.5 min-w-0">
                       <span
                         className={cn(
-                          'inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full shrink-0',
+                          'inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full shrink-0',
                           meta.badgeCls,
                         )}
                       >
@@ -171,24 +171,24 @@ export default function SubagentBoard({
                         {meta.label}
                       </span>
                       {sub.status === 'running' && (
-                        <Loader2 className="w-3.5 h-3.5 text-sky-500 animate-spin shrink-0" />
+                        <Loader2 className="w-3.5 h-3.5 text-af-accent-500 animate-spin shrink-0" />
                       )}
                       {sub.status === 'queued' && (
-                        <Clock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                        <Clock className="w-3.5 h-3.5 text-af-status-warning shrink-0" />
                       )}
                       {sub.status === 'completed' && (
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                        <CheckCircle2 className="w-3.5 h-3.5 text-af-status-success shrink-0" />
                       )}
                       {sub.status === 'failed' && (
-                        <XCircle className="w-3.5 h-3.5 text-red-500 shrink-0" />
+                        <XCircle className="w-3.5 h-3.5 text-af-status-error shrink-0" />
                       )}
                       {sub.status === 'cancelled' && (
-                        <Ban className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                        <Ban className="w-3.5 h-3.5 text-af-light-300 shrink-0" />
                       )}
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
-                      <span className="text-[10px] font-mono text-black/45 dark:text-white/45">
+                      <span className="text-xs font-mono text-af-dark-primary/45 dark:text-af-light-primary/45">
                         {sub.stepsUsed}/{sub.maxSteps}
                         {duration ? ` · ${duration}` : ''}
                       </span>
@@ -198,7 +198,7 @@ export default function SubagentBoard({
                           disabled={busyId === sub.id}
                           onClick={() => handleCancelSubagent(sub.id)}
                           title="Cancel subagent"
-                          className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-medium border border-black/15 dark:border-white/20 text-black/65 dark:text-white/70 hover:text-red-600 dark:hover:text-red-400 hover:border-red-500/40 hover:bg-red-500/10 transition"
+                          className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-xs font-medium border border-af-dark-primary/15 dark:border-af-light-primary/20 text-af-dark-primary/65 dark:text-af-light-primary/70 hover:text-af-status-error dark:hover:text-af-status-error hover:border-af-status-error/40 hover:bg-af-status-error/10 transition"
                         >
                           <X className="w-3 h-3" />
                           Cancel
@@ -210,7 +210,7 @@ export default function SubagentBoard({
                           disabled={busyId === sub.id}
                           onClick={() => handleRetrySubagent(sub.id)}
                           title="Retry subagent"
-                          className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-medium border border-black/15 dark:border-white/20 text-black/65 dark:text-white/70 hover:text-sky-600 dark:hover:text-sky-400 hover:border-sky-500/40 hover:bg-sky-500/10 transition"
+                          className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-xs font-medium border border-af-dark-primary/15 dark:border-af-light-primary/20 text-af-dark-primary/65 dark:text-af-light-primary/70 hover:text-af-accent-600 dark:hover:text-af-accent-500 hover:border-af-accent-500/40 hover:bg-af-accent-500/10 transition"
                         >
                           <RotateCcw className="w-3 h-3" />
                           Retry
@@ -219,18 +219,18 @@ export default function SubagentBoard({
                     </div>
                   </div>
 
-                  <p className="text-xs font-medium text-black/85 dark:text-white/85 line-clamp-2">
+                  <p className="text-xs font-medium text-af-dark-primary/85 dark:text-af-light-primary/85 line-clamp-2">
                     {sub.goal}
                   </p>
 
                   {sub.currentActivity && sub.status !== 'completed' && (
-                    <p className="text-[11px] text-black/55 dark:text-white/55 truncate">
+                    <p className="text-xs text-af-dark-primary/55 dark:text-af-light-primary/55 truncate">
                       {sub.currentActivity}
                     </p>
                   )}
 
                   {sub.error && (
-                    <p className="text-[11px] text-red-500 line-clamp-2">
+                    <p className="text-xs text-af-status-error line-clamp-2">
                       {sub.error}
                     </p>
                   )}
@@ -246,12 +246,12 @@ export default function SubagentBoard({
                           [sub.id]: !prev[sub.id],
                         }))
                       }
-                      className="text-[11px] text-sky-600 dark:text-sky-400 hover:underline"
+                      className="text-xs text-af-accent-600 dark:text-af-accent-500 hover:underline"
                     >
                       {summaryOpen ? 'Hide findings' : 'View distilled findings'}
                     </button>
                     {summaryOpen && (
-                      <p className="mt-1 text-[11px] text-black/70 dark:text-white/70 whitespace-pre-wrap max-h-40 overflow-y-auto">
+                      <p className="mt-1 text-xs text-af-dark-primary/70 dark:text-af-light-primary/70 whitespace-pre-wrap max-h-40 overflow-y-auto">
                         {sub.summary}
                       </p>
                     )}

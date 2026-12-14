@@ -16,7 +16,7 @@ type ScrapingForm = {
 };
 
 const inputCls =
-  'w-full rounded-lg border border-light-200 dark:border-dark-200 bg-light-primary dark:bg-dark-primary px-3 py-2 !text-xs text-black/80 dark:text-white/80 placeholder:text-black/40 dark:placeholder:text-white/40 focus-visible:outline-none focus-visible:border-light-300 dark:focus-visible:border-dark-300 disabled:cursor-not-allowed disabled:opacity-60';
+  'w-full rounded-lg border border-light-200 dark:border-dark-200 bg-light-primary dark:bg-dark-primary px-3 py-2 !text-xs text-af-dark-primary/80 dark:text-af-light-primary/80 placeholder:text-af-dark-primary/40 dark:placeholder:text-af-light-primary/40 focus-visible:outline-none focus-visible:border-light-300 dark:focus-visible:border-dark-300 disabled:cursor-not-allowed disabled:opacity-60';
 
 const Scraping = (_props: { fields?: any; values?: any }) => {
   const [cfg, setCfg] = useState<ScrapingForm | null>(null);
@@ -94,7 +94,7 @@ const Scraping = (_props: { fields?: any; values?: any }) => {
 
   if (loading || !cfg) {
     return (
-      <div className="flex items-center justify-center p-10 text-xs text-black/50 dark:text-white/50">
+      <div className="flex items-center justify-center p-10 text-xs text-af-dark-primary/50 dark:text-af-light-primary/50">
         <Loader2 className="h-4 w-4 animate-spin mr-2" />
         Loading scraping settings...
       </div>
@@ -106,12 +106,12 @@ const Scraping = (_props: { fields?: any; values?: any }) => {
       <section className="rounded-xl border border-light-200 bg-light-primary/80 p-5 space-y-4 dark:border-dark-200 dark:bg-dark-primary/80">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Globe className="h-4 w-4 text-sky-500" />
+            <Globe className="h-4 w-4 text-af-accent-500" />
             <div>
-              <h4 className="text-sm font-medium text-black dark:text-white">
+              <h4 className="text-sm font-medium text-af-dark-primary dark:text-af-light-primary">
                 Web Scraping &amp; Crawl4AI
               </h4>
-              <p className="text-[11px] text-black/50 dark:text-white/50">
+              <p className="text-xs text-af-dark-primary/50 dark:text-af-light-primary/50">
                 Choose between external Crawl4AI (recommended for lean
                 deployments), local Playwright, or lightweight HTTP fetch.
               </p>
@@ -121,7 +121,7 @@ const Scraping = (_props: { fields?: any; values?: any }) => {
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
           <div>
-            <label className="block text-[11px] text-black/60 dark:text-white/60 mb-1">
+            <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
               Primary Scraper Backend
             </label>
             <select
@@ -141,7 +141,7 @@ const Scraping = (_props: { fields?: any; values?: any }) => {
           </div>
 
           <div>
-            <label className="block text-[11px] text-black/60 dark:text-white/60 mb-1">
+            <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
               Crawl4AI Markdown Mode
             </label>
             <select
@@ -160,7 +160,7 @@ const Scraping = (_props: { fields?: any; values?: any }) => {
           </div>
 
           <div className="md:col-span-2">
-            <label className="block text-[11px] text-black/60 dark:text-white/60 mb-1">
+            <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
               Crawl4AI Base URL
             </label>
             <input
@@ -172,7 +172,7 @@ const Scraping = (_props: { fields?: any; values?: any }) => {
           </div>
 
           <div className="md:col-span-2">
-            <label className="block text-[11px] text-black/60 dark:text-white/60 mb-1">
+            <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
               Crawl4AI API Token (optional Bearer token)
             </label>
             <input
@@ -187,7 +187,7 @@ const Scraping = (_props: { fields?: any; values?: any }) => {
           </div>
 
           <div>
-            <label className="block text-[11px] text-black/60 dark:text-white/60 mb-1">
+            <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
               Request Timeout (ms)
             </label>
             <input
@@ -206,7 +206,7 @@ const Scraping = (_props: { fields?: any; values?: any }) => {
           </div>
 
           <div>
-            <label className="block text-[11px] text-black/60 dark:text-white/60 mb-1">
+            <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
               Redis Scrape Cache TTL (seconds, 0 disables)
             </label>
             <input
@@ -227,10 +227,10 @@ const Scraping = (_props: { fields?: any; values?: any }) => {
 
         <div className="flex items-center justify-between pt-1">
           <div>
-            <div className="text-xs font-medium text-black/80 dark:text-white/80">
+            <div className="text-xs font-medium text-af-dark-primary/80 dark:text-af-light-primary/80">
               Fail-open fallback chain
             </div>
-            <div className="text-[11px] text-black/50 dark:text-white/50">
+            <div className="text-xs text-af-dark-primary/50 dark:text-af-light-primary/50">
               Fall back to local Playwright or HTTP Fetch if Crawl4AI is
               unreachable.
             </div>
@@ -240,14 +240,14 @@ const Scraping = (_props: { fields?: any; values?: any }) => {
             onChange={(failOpenFallback) =>
               setCfg({ ...cfg, failOpenFallback })
             }
-            className="group relative flex h-6 w-12 shrink-0 cursor-pointer rounded-full bg-light-200 dark:bg-white/10 p-1 transition-colors data-[checked]:bg-sky-500"
+            className="group relative flex h-6 w-12 shrink-0 cursor-pointer rounded-full bg-light-200 dark:bg-af-light-primary/10 p-1 transition-colors data-[checked]:bg-af-accent-500"
           >
-            <span className="pointer-events-none inline-block size-4 translate-x-0 rounded-full bg-white shadow-lg transition group-data-[checked]:translate-x-6" />
+            <span className="pointer-events-none inline-block size-4 translate-x-0 rounded-full bg-af-light-primary shadow-lg transition group-data-[checked]:translate-x-6" />
           </Switch>
         </div>
 
         <div className="border-t border-light-200 dark:border-dark-200 pt-4 space-y-2">
-          <label className="block text-[11px] text-black/60 dark:text-white/60">
+          <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60">
             Test Scrape URL
           </label>
           <div className="flex flex-col sm:flex-row gap-2">
@@ -278,7 +278,7 @@ const Scraping = (_props: { fields?: any; values?: any }) => {
             )}
           </div>
           {testOutput && (
-            <pre className="text-[11px] p-3 rounded-lg bg-light-secondary dark:bg-dark-secondary border border-light-200 dark:border-dark-200 overflow-x-auto whitespace-pre-wrap max-h-48 text-black/80 dark:text-white/80">
+            <pre className="text-xs p-3 rounded-lg bg-light-secondary dark:bg-dark-secondary border border-light-200 dark:border-dark-200 overflow-x-auto whitespace-pre-wrap max-h-48 text-af-dark-primary/80 dark:text-af-light-primary/80">
               {testOutput}
             </pre>
           )}
@@ -289,7 +289,7 @@ const Scraping = (_props: { fields?: any; values?: any }) => {
             type="button"
             disabled={saving}
             onClick={handleSave}
-            className="px-4 py-2 rounded-lg text-xs bg-sky-500 text-white font-medium disabled:opacity-70 hover:opacity-90 active:scale-95 transition flex items-center gap-1.5"
+            className="px-4 py-2 rounded-lg text-xs bg-af-accent-500 text-af-light-primary font-medium disabled:opacity-70 hover:opacity-90 active:scale-95 transition flex items-center gap-1.5"
           >
             {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             Save Scraping Settings

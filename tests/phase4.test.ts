@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
+import { mockSafeFetchTransport } from './mockSafeFetch';
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-phase4-test-'));
 process.env.DATA_DIR = tmpDir;
@@ -69,42 +70,34 @@ test('Phase 4: scraping config redaction & untouched-secret preservation', async
   assert.equal(stored.markdownMode, 'raw');
 });
 
-test('Phase 4: Crawl4AI scraper parses /md response and falls back fail-open to FetchScraper', async () => {
-  const server = http.createServer((req, res) => {
-    if (req.url === '/md' && req.method === 'POST') {
-      const auth = req.headers.authorization;
+test('Phase 4: Crawl4AI scraper parses /md response and falls back fail-open to FetchScraper', async (t) => {
+  mockSafeFetchTransport(t, (req) => {
+    const parsed = new URL(req.url);
+    if (parsed.hostname === 'crawl4ai.test' && parsed.pathname === '/md' && req.method === 'POST') {
+      const auth = req.headers.authorization || req.headers.Authorization;
       if (auth !== 'Bearer test-token-123') {
-        res.writeHead(401);
-        res.end('unauthorized');
-        return;
+        return new Response('unauthorized', { status: 401 });
       }
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(
-        JSON.stringify({
-          success: true,
-          markdown: '# Example Guide\n\nCrawl4AI extracted markdown body.',
-        }),
-      );
-      return;
+      return Response.json({
+        success: true,
+        markdown: '# Example Guide\n\nCrawl4AI extracted markdown body.',
+      });
     }
 
-    if (req.url === '/page') {
-      res.writeHead(200, { 'Content-Type': 'text/html' });
-      res.end(
+    if (parsed.hostname === 'example.com' && parsed.pathname === '/page') {
+      return new Response(
         '<html><head><title>Fallback Page</title></head><body><article><h1>Fallback Page</h1><p>Readability extracted body text for testing fail-open scraping.</p></article></body></html>',
+        { status: 200, headers: { 'Content-Type': 'text/html' } },
       );
-      return;
     }
 
-    res.writeHead(500);
-    res.end('error');
+    return new Response('error', { status: 500 });
   });
 
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const addr = server.address() as { port: number };
-  const baseUrl = `http://127.0.0.1:${addr.port}`;
+  const baseUrl = 'http://crawl4ai.test';
+  const pageUrl = 'https://example.com/page';
 
-  try {
+  {
     const { Crawl4AIScraper } = await import('../src/lib/scraper/crawl4ai');
     const c4 = new Crawl4AIScraper({
       crawl4aiUrl: baseUrl,
@@ -112,7 +105,7 @@ test('Phase 4: Crawl4AI scraper parses /md response and falls back fail-open to 
       markdownMode: 'fit',
     });
 
-    const ok = await c4.scrape(`${baseUrl}/page`);
+    const ok = await c4.scrape(pageUrl);
     assert.equal(ok.backend, 'crawl4ai');
     assert.equal(ok.title, 'Example Guide');
     assert.ok(ok.markdown.includes('Crawl4AI extracted markdown body.'));
@@ -128,7 +121,7 @@ test('Phase 4: Crawl4AI scraper parses /md response and falls back fail-open to 
       cacheTtlSeconds: 0,
     });
 
-    const fallback = await Scraper.scrapeRich(`${baseUrl}/page`, {
+    const fallback = await Scraper.scrapeRich(pageUrl, {
       bypassCache: true,
     });
     assert.ok(
@@ -136,8 +129,6 @@ test('Phase 4: Crawl4AI scraper parses /md response and falls back fail-open to 
       `expected fetch/playwright fallback, got ${fallback.backend}`,
     );
     assert.ok(fallback.text.includes('Readability extracted body text'));
-  } finally {
-    server.close();
   }
 });
 
@@ -351,17 +342,15 @@ test('Phase 4: RAG collections ACLs, ingestion, deduplication, hybrid search, an
   );
 });
 
-test('Phase 4: scheduled URL recrawl skips re-embedding when content unchanged and updates when changed', async () => {
+test('Phase 4: scheduled URL recrawl skips re-embedding when content unchanged and updates when changed', async (t) => {
   let pageBody = 'Version one content for freshness scheduler test.';
-  const server = http.createServer((_req, res) => {
-    res.writeHead(200, { 'Content-Type': 'text/html' });
-    res.end(
+  mockSafeFetchTransport(t, () => {
+    return new Response(
       `<html><head><title>Freshness Doc</title></head><body><article><h1>Freshness Doc</h1><p>${pageBody}</p></article></body></html>`,
+      { status: 200, headers: { 'Content-Type': 'text/html' } },
     );
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const addr = server.address() as { port: number };
-  const url = `http://127.0.0.1:${addr.port}/doc`;
+  const url = 'https://freshness.example.com/doc';
 
   try {
     const { saveScrapingConfig } = await import('../src/lib/scraper/config');
@@ -415,7 +404,6 @@ test('Phase 4: scheduled URL recrawl skips re-embedding when content unchanged a
     assert.ok(updatedDoc?.markdown.includes('Version two updated content'));
     assert.equal(updatedDoc?.crawlStatus, 'ok');
   } finally {
-    server.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

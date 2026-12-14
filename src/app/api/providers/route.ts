@@ -2,6 +2,7 @@ import ModelRegistry from '@/lib/models/registry';
 import configManager from '@/lib/config';
 import { NextRequest } from 'next/server';
 import { enforceCsrf, requireAdmin, requireAuth } from '@/lib/auth/session';
+import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 
 export const GET = async (req: Request) => {
   const auth = await requireAuth(req);
@@ -44,8 +45,11 @@ export const POST = async (req: NextRequest) => {
   const auth = await requireAdmin(req);
   if (!auth.ok) return auth.response;
 
+  const parsed = await parseJsonBody<any>(req);
+  if (!parsed.ok) return parsed.response;
+
   try {
-    const body = await req.json();
+    const body = parsed.data;
     const { type, name, config } = body;
 
     if (!type || !name || !config) {

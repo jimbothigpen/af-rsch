@@ -53,6 +53,8 @@ export interface StartAsyncResearchJobInput {
 
 export interface AsyncJobSnapshot {
   jobId: string;
+  userId?: string | null;
+  tenantId: string;
   status: string;
   effort: string;
   query: string;
@@ -104,6 +106,7 @@ export async function startAsyncResearchJob(
     chatId,
     messageId,
     userId: input.userId ?? input.ragActor?.userId ?? null,
+    tenantId: input.ragActor?.tenantId ?? 'default',
     status: 'queued',
     effort,
     query: input.query,
@@ -141,7 +144,10 @@ async function runAsyncJobInBackground(
   sources: SearchSources[],
   input: StartAsyncResearchJobInput,
 ): Promise<void> {
-  const session = SessionManager.createSession();
+  const session = SessionManager.createSession({
+    userId: input.userId ?? input.ragActor?.userId ?? null,
+    tenantId: input.ragActor?.tenantId ?? 'default',
+  });
   const trace = new PipelineTraceCollector({
     mode: effort,
     sources,
@@ -499,6 +505,8 @@ export async function getResearchJobSnapshot(
 
   return {
     jobId: job.id,
+    userId: job.userId ?? null,
+    tenantId: job.tenantId ?? 'default',
     status: job.status,
     effort: job.effort,
     query: job.query,

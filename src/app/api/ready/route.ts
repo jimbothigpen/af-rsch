@@ -2,6 +2,8 @@ import { dbRepo } from '@/lib/db';
 import { checkRedisHealth, isRedisEnabled } from '@/lib/cache';
 import { getBlobStorage } from '@/lib/storage';
 import { getSearxngURL } from '@/lib/config/serverRegistry';
+import { assertProductionSecrets } from '@/lib/config/crypto';
+import { safeFetchService } from '@/lib/utils/urlSecurity';
 
 export const dynamic = 'force-dynamic';
 
@@ -98,17 +100,21 @@ const checkStorage = async () => {
   }
 };
 
+const checkSecrets = () => {
+  assertProductionSecrets();
+};
+
 const checkSearxng = async () => {
   const searxngUrl = getSearxngURL();
   if (!searxngUrl) return;
   const target = searxngUrl.replace(/\/+$/, '');
-  const res = await fetch(`${target}/healthz`, {
+  const res = await safeFetchService(`${target}/healthz`, {
     method: 'GET',
-    signal: AbortSignal.timeout(3000),
+    timeoutMs: 3000,
   }).catch(() =>
-    fetch(`${target}/`, {
+    safeFetchService(`${target}/`, {
       method: 'HEAD',
-      signal: AbortSignal.timeout(3000),
+      timeoutMs: 3000,
     }),
   );
   if (!res.ok) {
@@ -130,7 +136,8 @@ export const GET = async () => {
   const searxngConfigured = Boolean(getSearxngURL());
   const redisConfigured = isRedisEnabled();
 
-  const [database, redis, storage, searxng] = await Promise.all([
+  const [secrets, database, redis, storage, searxng] = await Promise.all([
+    runCheck(checkSecrets, true),
     runCheck(checkDatabase, true),
     redisConfigured
       ? runCheck(checkRedis, false)
@@ -142,6 +149,7 @@ export const GET = async () => {
   ]);
 
   const checks: Record<string, CheckResult> = {
+    secrets,
     database,
     redis,
     storage,

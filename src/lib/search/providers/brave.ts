@@ -1,3 +1,4 @@
+import { SafeFetchError, safeFetch } from '@agent-fabric/core/net';
 import { getEnvOrFile } from '@/lib/config/env';
 import { getJsonMaxBytes, readJsonCapped } from '@/lib/utils/httpBody';
 import type {
@@ -119,22 +120,18 @@ export function createBraveProvider(): SearchProvider {
       const language = mapBraveLanguage(opts?.language);
       if (language) url.searchParams.set('search_lang', language);
 
-      const controller = new AbortController();
-      const timeoutId = setTimeout(
-        () => controller.abort(),
-        SEARCH_TIMEOUT_MS,
-      );
-
       try {
-        const res = await fetch(url, {
+        const res = await safeFetch(url.toString(), {
           headers: {
             Accept: 'application/json',
             'X-Subscription-Token': apiKey,
           },
-          signal: controller.signal,
+          timeoutMs: SEARCH_TIMEOUT_MS,
+          maxBytes: getJsonMaxBytes(),
+          allowPrivate: false,
           // Never follow a redirect: the subscription token must not travel to
           // a location chosen by a compromised endpoint or gateway.
-          redirect: 'error',
+          maxRedirects: 0,
         });
         if (!res.ok) {
           throw new Error(`Brave search error: HTTP ${res.status}`);
@@ -155,12 +152,13 @@ export function createBraveProvider(): SearchProvider {
         }
         return { results, suggestions: [] };
       } catch (err: any) {
-        if (err?.name === 'AbortError') {
+        if (
+          err?.name === 'AbortError' ||
+          (err instanceof SafeFetchError && err.code === 'timeout')
+        ) {
           throw new Error('Brave search timed out');
         }
         throw err;
-      } finally {
-        clearTimeout(timeoutId);
       }
     },
   };

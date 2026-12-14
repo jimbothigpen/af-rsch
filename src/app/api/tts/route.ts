@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
 import { enforceCsrf } from '@/lib/auth/session';
 import { synthesizeSpeech } from '@/lib/models/specialists';
+import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,8 +13,11 @@ export const POST = async (req: NextRequest) => {
   const auth = await requireApiKeyOrSession(req);
   if (!auth.ok) return auth.response;
 
+  const parsed = await parseJsonBody<{ text?: string; voice?: string }>(req);
+  if (!parsed.ok) return parsed.response;
+
   try {
-    const body = (await req.json()) as { text?: string; voice?: string };
+    const body = parsed.data;
     if (!body.text || !body.text.trim()) {
       return NextResponse.json({ error: 'missing_text' }, { status: 400 });
     }

@@ -1,0 +1,18 @@
+# Changelog
+
+All notable changes to `af-rsch` are documented in this file.
+
+## [1.12.2] — Suite Alignment (`@agent-fabric/core@0.2.0` & `@agent-fabric/models@0.1.0`)
+
+### Added
+- **SuiteShell & Core UI Alignment:** Migrated root layout and navigation chrome to `<SuiteShell>` and `<ThemeProvider darkMode="class">` from `@agent-fabric/core/ui` with `/settings` route support.
+- **Local User Management:** Wired `<LocalUsersPanel />` into `SettingsDialogue` for admin management of local accounts when local login is enabled.
+- **Hardened Packaging & CI:** Added hardened `compose.yaml` (`cap_drop: [ALL]`, `no-new-privileges:true`, `read_only: true`, `tmpfs: [/tmp]`, required `AUTH_SESSION_SECRET` / `APP_ENCRYPTION_KEY`), `.env.example`, and `.github/workflows/ci.yml` (Node 26, typecheck, lint, test, build, `af-verify --checks ui --strict-ui-tokens --skip http`, and Docker build).
+
+### Changed
+- **Shared Suite Dependencies:** Aligned with `@agent-fabric/core@^0.2.0`, `@agent-fabric/models@^0.1.0`, and `@agent-fabric/verify@^0.2.0`.
+- **UI Token Compliance:** Normalized all Tailwind color and size utilities across `src/app/` and `src/components/` to `@agent-fabric/core` design tokens (`af-light-*`, `af-dark-*`, `af-accent-*`, `af-status-*`).
+- **Session Handling:** Updated `SuiteShell` user hydration to support both OIDC and local-auth sessions.
+
+### Fixed
+- **React 19 TypeScript Compatibility:** Resolved `useRef<HTMLInputElement | null>(null)` and symbol-to-string template literal errors in `MessageBox.tsx`, `Attach.tsx`, and `AttachSmall.tsx`.

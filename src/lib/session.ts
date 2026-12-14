@@ -26,15 +26,23 @@ interface SessionEventEnvelope {
 class SessionManager {
   private static sessions: Map<string, SessionManager> = sessions;
   readonly id: string;
+  readonly ownerUserId: string | null;
+  readonly ownerTenantId: string;
   private blocks = new Map<string, Block>();
   private events: { event: string; data: any }[] = [];
   private seq = 0;
   private emitter = new EventEmitter();
   private readonly remoteOnly: boolean;
 
-  constructor(id?: string, remoteOnly = false) {
+  constructor(
+    id?: string,
+    remoteOnly = false,
+    owner?: { userId?: string | null; tenantId?: string },
+  ) {
     this.id = id ?? crypto.randomUUID();
     this.remoteOnly = remoteOnly;
+    this.ownerUserId = owner?.userId ?? null;
+    this.ownerTenantId = owner?.tenantId?.trim() || 'default';
 
     if (!remoteOnly) {
       const timer = setTimeout(() => {
@@ -71,7 +79,16 @@ class SessionManager {
     try {
       const exists = await client.exists(SessionManager.eventsRedisKey(id));
       if (exists > 0) {
-        return new SessionManager(id, true);
+        let owner: { userId?: string | null; tenantId?: string } | undefined;
+        try {
+          const rawMeta = await client.get(
+            `${getRedisKeyPrefix()}session:${id}:meta`,
+          );
+          if (rawMeta) owner = JSON.parse(rawMeta);
+        } catch {
+          // ignore
+        }
+        return new SessionManager(id, true, owner);
       }
     } catch (err) {
       console.warn(
@@ -87,9 +104,28 @@ class SessionManager {
     return Array.from(this.sessions.values());
   }
 
-  static createSession(): SessionManager {
-    const session = new SessionManager();
+  static createSession(owner?: {
+    userId?: string | null;
+    tenantId?: string;
+  }): SessionManager {
+    const session = new SessionManager(undefined, false, owner);
     this.sessions.set(session.id, session);
+    if (isRedisEnabled()) {
+      const client = getRedisClient();
+      if (client) {
+        client
+          .set(
+            `${getRedisKeyPrefix()}session:${session.id}:meta`,
+            JSON.stringify({
+              userId: session.ownerUserId,
+              tenantId: session.ownerTenantId,
+            }),
+            'EX',
+            SESSION_TTL_SECONDS,
+          )
+          .catch(() => undefined);
+      }
+    }
     return session;
   }
 

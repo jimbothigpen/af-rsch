@@ -1,18 +1,119 @@
 import crypto from 'node:crypto';
 import { cookies } from 'next/headers';
 import {
-assertCsrf,
-CsrfError,
-createActor,
-normalizeTenantId,
+  assertCsrf,
+  CsrfError,
+  createActor,
+  createLocalSessionAuthenticator,
+  createLocalUsersHandlers,
+  createSessionManager,
+  getSessionSecret,
+  isSecureCookie,
+  normalizeTenantId,
+  resolveLocalUserBySubject,
+  type LocalSessionActor,
+  type LocalUsersHandlers,
+  type SessionManager,
 } from '@agent-fabric/core/auth';
 import { NextResponse } from 'next/server';
 import { cacheDel, cacheGet, cacheSet, isRedisEnabled } from '../cache';
 import { dbRepo, UserRecord } from '../db/repository';
 import { getAuthMode, getOidcConfig } from './config';
+import { getLocalUserStore } from './local';
 
 export const SESSION_COOKIE_NAME = 'af_rsch_session';
 export const OIDC_STATE_COOKIE_NAME = 'af_rsch_oidc_tx';
+
+const DEV_SESSION_SECRET_KEY = Symbol.for('af-rsch/dev-session-secret');
+const PLACEHOLDER_EXACT = new Set([
+  'change-me',
+  'changeme',
+  'secret',
+  'dev-secret',
+  'replace-with-a-long-random-secret',
+]);
+const PLACEHOLDER_PREFIXES = [
+  'test-session-secret',
+  'af-core-development-key',
+  'dev-session-secret',
+  'dev-encryption-key',
+];
+
+function isWeakProductionSecret(secret: string): boolean {
+  const trimmed = secret.trim();
+  if (trimmed.length < 16) return true;
+  const lower = trimmed.toLowerCase();
+  if (PLACEHOLDER_EXACT.has(lower)) return true;
+  if (PLACEHOLDER_PREFIXES.some((prefix) => lower.startsWith(prefix))) return true;
+  if (lower.includes('change-me') || lower.includes('changeme')) return true;
+  return false;
+}
+
+export function resolveSessionSecret(env: NodeJS.ProcessEnv = process.env): string {
+  const configured = getSessionSecret(env)?.trim();
+  if (env.NODE_ENV === 'production') {
+    if (!configured) {
+      throw new Error('AUTH_SESSION_SECRET is required in production');
+    }
+    if (isWeakProductionSecret(configured)) {
+      throw new Error(
+        'AUTH_SESSION_SECRET must be at least 16 characters and not a placeholder in production',
+      );
+    }
+    return configured;
+  }
+  if (configured) return configured;
+  const bag = globalThis as Record<symbol, string | undefined>;
+  bag[DEV_SESSION_SECRET_KEY] ??= crypto.randomBytes(32).toString('hex');
+  return bag[DEV_SESSION_SECRET_KEY];
+}
+
+export function getSessionManager(
+  env: NodeJS.ProcessEnv = process.env,
+): SessionManager {
+  const publicUrl = getOidcConfig().publicUrl || env.PUBLIC_URL || undefined;
+  return createSessionManager({
+    service: 'af-rsch',
+    secret: resolveSessionSecret(env),
+    publicUrl,
+    secure: isSecureCookie(publicUrl),
+    env,
+  });
+}
+
+export async function getLocalUsersHandlers(
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<LocalUsersHandlers | null> {
+  const store = await getLocalUserStore(env);
+  if (!store) return null;
+  const sessionManager = getSessionManager(env);
+  const publicUrl = getOidcConfig().publicUrl || env.PUBLIC_URL || undefined;
+  return createLocalUsersHandlers({
+    store,
+    sessionManager,
+    requireRevocationClaims: true,
+    csrf: {
+      publicUrl,
+      sessionCookieName: sessionManager.cookieName,
+      prefersBearer: false,
+    },
+    env,
+  });
+}
+
+export async function authenticateLocalSession(
+  req: Request,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<LocalSessionActor | null> {
+  const store = await getLocalUserStore(env);
+  if (!store) return null;
+  const authenticate = createLocalSessionAuthenticator({
+    sessionManager: getSessionManager(env),
+    store,
+    env,
+  });
+  return authenticate(req);
+}
 
 export type AuthUser = {
   id: string;
@@ -145,6 +246,44 @@ export async function getAuthContext(req?: Request): Promise<AuthContext> {
   const rawToken = await resolveSessionToken(req);
   if (!rawToken) {
     return { oidcEnabled: cfg.enabled, authenticated: false, user: null, openDev: false };
+  }
+
+  // Check signed v2 local session cookies first (with live DB revocation).
+  const cookieReq =
+    req ??
+    new Request('http://localhost/', {
+      headers: { cookie: `${SESSION_COOKIE_NAME}=${encodeURIComponent(rawToken)}` },
+    });
+  const sessionManager = getSessionManager();
+  const signedPayload = sessionManager.get(cookieReq);
+  if (signedPayload) {
+    const localActor = await authenticateLocalSession(cookieReq);
+    if (!localActor?.subject) {
+      return { oidcEnabled: cfg.enabled, authenticated: false, user: null, openDev: false };
+    }
+    const store = await getLocalUserStore();
+    const record = store
+      ? await resolveLocalUserBySubject(store, localActor.subject, localActor.tenantId, process.env, {
+          authMethod: localActor.authMethod,
+        })
+      : null;
+    const role: 'admin' | 'user' = localActor.roles?.includes('admin') ? 'admin' : 'user';
+    return {
+      oidcEnabled: cfg.enabled,
+      authenticated: true,
+      user: {
+        id: localActor.subject,
+        username: record?.username ?? localActor.subject,
+        email: record?.email ?? null,
+        name: record?.displayName ?? record?.username ?? localActor.subject,
+        groups: role === 'admin' ? ['local-admins'] : [],
+        role,
+        preferences: {},
+        personalization: {},
+        tenantId: normalizeTenantId(localActor.tenantId),
+      },
+      openDev: false,
+    };
   }
 
   const sessionId = hashToken(rawToken);

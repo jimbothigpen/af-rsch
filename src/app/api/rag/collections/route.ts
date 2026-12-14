@@ -7,6 +7,7 @@ import {
   ensureDefaultCollection,
   listAccessibleCollections,
 } from '@/lib/rag/service';
+import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 
 export async function GET(req: Request) {
   const auth = await requireApiKeyOrSession(req, ['rag:read']);
@@ -28,8 +29,11 @@ export async function POST(req: Request) {
   const auth = await requireApiKeyOrSession(req, ['rag:write']);
   if (!auth.ok) return auth.response;
 
+  const parsed = await parseJsonBody<any>(req);
+  if (!parsed.ok) return parsed.response;
+
   try {
-    const body = await req.json();
+    const body = parsed.data;
     const collection = await createCollection(
       {
         name: body?.name,

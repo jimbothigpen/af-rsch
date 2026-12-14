@@ -1,16 +1,22 @@
 import configManager from '../config';
-import {
-  CooldownTracker,
-  getErrorStatus,
-  getRetryAfterMs,
-  isSaturationStatus,
-  parseRetryAfter as coreParseRetryAfter,
-} from '@agent-fabric/core/ai';
 import { getEnvOrFile } from '../config/env';
 import { getConfiguredModelProviders } from '../config/serverRegistry';
-import { normalizeBaseURL, parseCustomHeaders } from './providers/openai';
+import {
+  circuitKey,
+  createGatewayEndpointResolver,
+  createHttpStatusError,
+  extractCooldownMsFromError,
+  ModelSlotRunner,
+  parseRetryAfterMs,
+  parseRoleTargetsEnv,
+  RoleCircuitBreaker,
+  type LlamaSlotLoad,
+  type ResolvedGatewayEndpoint,
+  type RoleSlotConfig,
+  type RoleTarget,
+} from '@agent-fabric/models';
+import { OpenAILLM } from '@agent-fabric/models/providers';
 import BaseLLM from './base/llm';
-import OpenAILLM from './providers/openai/openaiLLM';
 import ModelRegistry from './registry';
 import FallbackLLM from './fallbackLLM';
 
@@ -41,19 +47,14 @@ export type RoleCategory =
   | 'audio'
   | 'privacy';
 
-export interface RoleTarget {
-  providerId?: string;
-  modelKey: string;
-  timeoutMs?: number;
-}
-
-export interface RoleSlotConfig {
-  enabled: boolean;
-  targets: RoleTarget[];
-  failOpen: boolean;
-}
-
 export type ModelRolesConfig = Record<ModelRoleName, RoleSlotConfig>;
+
+export type {
+  LlamaSlotLoad,
+  ResolvedGatewayEndpoint,
+  RoleSlotConfig,
+  RoleTarget,
+};
 
 export interface RoleDefinition {
   key: ModelRoleName;
@@ -224,26 +225,6 @@ export const ROLE_DEFINITIONS: RoleDefinition[] = [
   },
 ];
 
-export function parseRoleTargetsEnv(raw?: string): RoleTarget[] {
-  if (!raw || raw.trim() === '') return [];
-  return raw
-    .split(',')
-    .map((entry) => entry.trim())
-    .filter(Boolean)
-    .map((entry) => {
-      // Optional syntax: providerId::modelKey
-      const sep = entry.indexOf('::');
-      if (sep > 0) {
-        return {
-          providerId: entry.slice(0, sep).trim(),
-          modelKey: entry.slice(sep + 2).trim(),
-        };
-      }
-      return { modelKey: entry };
-    })
-    .filter((t) => t.modelKey.length > 0);
-}
-
 export function getModelRolesConfig(): ModelRolesConfig {
   const saved = (configManager.getConfig('modelRoles', {}) || {}) as Partial<
     Record<ModelRoleName, Partial<RoleSlotConfig>>
@@ -311,332 +292,71 @@ export function saveModelRolesConfig(
   return getModelRolesConfig();
 }
 
-// Simple per-target in-process circuit breaker, backed by the shared
-// @agent-fabric/core CooldownTracker:
-// - Hard failures (timeout, connection refused, 500/404/401): 180s cooldown
-// - Transient busy/rate-limit (503/429): honors Retry-After (clamped), else 5s
-const CIRCUIT_COOLDOWN_MS = 180_000;
-const TRANSIENT_BUSY_COOLDOWN_MS = 5_000;
-const circuitOpenUntil = new Map<string, number>();
-const cooldownTrackers = new Map<string, CooldownTracker>();
+export {
+  circuitKey,
+  createGatewayEndpointResolver,
+  createHttpStatusError,
+  extractCooldownMsFromError,
+  ModelSlotRunner,
+  parseRetryAfterMs,
+  parseRoleTargetsEnv,
+  RoleCircuitBreaker,
+};
 
-function cooldownTrackerFor(key: string): CooldownTracker {
-let tracker = cooldownTrackers.get(key);
-if (!tracker) {
-tracker = new CooldownTracker();
-cooldownTrackers.set(key, tracker);
-}
-return tracker;
-}
+export const sharedCircuitBreaker = new RoleCircuitBreaker();
 
-export function circuitKey(role: string, target: RoleTarget): string {
-return `${role}:${target.providerId || 'default'}:${target.modelKey}`;
-}
+export const resolveGatewayEndpoint = createGatewayEndpointResolver({
+  getConfiguredProviders: getConfiguredModelProviders,
+  env: {
+    get OPENAI_BASE_URL() {
+      return getEnvOrFile('OPENAI_BASE_URL', '');
+    },
+    get OPENAI_API_KEY() {
+      return getEnvOrFile('OPENAI_API_KEY', '');
+    },
+    get OPENAI_CUSTOM_HEADERS() {
+      return getEnvOrFile('OPENAI_CUSTOM_HEADERS');
+    },
+  },
+});
+
+export const modelSlotRunner = new ModelSlotRunner({
+  getRoleSlot: (role) => getModelRolesConfig()[role as ModelRoleName],
+  resolveEndpoint: resolveGatewayEndpoint,
+  circuitBreaker: sharedCircuitBreaker,
+});
 
 export function isCircuitOpen(key: string): boolean {
-const until = circuitOpenUntil.get(key);
-if (!until) return false;
-if (Date.now() >= until) {
-circuitOpenUntil.delete(key);
-return false;
-}
-return true;
-}
-
-export function parseRetryAfterMs(value?: string | null): number | null {
-if (!value) return null;
-const parsed = coreParseRetryAfter(value);
-if (parsed === undefined) return null;
-return Math.min(CIRCUIT_COOLDOWN_MS, Math.max(500, parsed));
-}
-
-export function createHttpStatusError(res: Response): Error & {
-status: number;
-retryAfterMs?: number;
-} {
-const err = new Error(`HTTP ${res.status}`) as Error & {
-status: number;
-retryAfterMs?: number;
-};
-err.status = res.status;
-const ra = parseRetryAfterMs(res.headers.get('retry-after'));
-if (ra !== null) {
-err.retryAfterMs = ra;
-}
-return err;
-}
-
-export function extractCooldownMsFromError(err: unknown): number {
-if (typeof err === 'number' && Number.isFinite(err) && err >= 0) {
-return Math.min(CIRCUIT_COOLDOWN_MS, err);
-}
-if (err && typeof err === 'object') {
-const retryAfterMs = getRetryAfterMs(err);
-if (typeof retryAfterMs === 'number' && Number.isFinite(retryAfterMs)) {
-return Math.min(CIRCUIT_COOLDOWN_MS, Math.max(500, retryAfterMs));
-}
-if (isSaturationStatus(getErrorStatus(err))) {
-return TRANSIENT_BUSY_COOLDOWN_MS;
-}
-const msg =
-typeof (err as { message?: unknown }).message === 'string'
-? String((err as { message?: unknown }).message)
-: '';
-if (/\b(503|429)\b/.test(msg)) {
-return TRANSIENT_BUSY_COOLDOWN_MS;
-}
-}
-return CIRCUIT_COOLDOWN_MS;
+  return sharedCircuitBreaker.isOpen(key);
 }
 
 export function recordTargetFailure(key: string, errOrCooldownMs?: unknown): number {
-const status =
-typeof errOrCooldownMs === 'object' && errOrCooldownMs !== null
-? getErrorStatus(errOrCooldownMs)
-: undefined;
-
-if (typeof errOrCooldownMs !== 'number' && isSaturationStatus(status)) {
-const retryAfterMs = getRetryAfterMs(errOrCooldownMs);
-const decision = cooldownTrackerFor(key).recordFailure(
-status as number,
-retryAfterMs,
-);
-const cooldownMs = decision?.cooldownMs ?? TRANSIENT_BUSY_COOLDOWN_MS;
-circuitOpenUntil.set(key, Date.now() + cooldownMs);
-return cooldownMs;
-}
-
-const cooldownMs =
-errOrCooldownMs !== undefined
-? extractCooldownMsFromError(errOrCooldownMs)
-: CIRCUIT_COOLDOWN_MS;
-circuitOpenUntil.set(key, Date.now() + cooldownMs);
-return cooldownMs;
+  return sharedCircuitBreaker.recordFailure(key, errOrCooldownMs);
 }
 
 export function recordTargetSuccess(key: string): void {
-cooldownTrackerFor(key).recordSuccess();
-circuitOpenUntil.delete(key);
+  sharedCircuitBreaker.recordSuccess(key);
 }
 
 export function resetCircuitBreakers(): void {
-circuitOpenUntil.clear();
-cooldownTrackers.clear();
+  sharedCircuitBreaker.reset();
 }
 
-// Origins known NOT to support llama-server's GET /slots?model=<id> endpoint
-// (e.g. OpenAI-compatible proxies, FastFlowLM, cloud APIs) are cached for 10 minutes so we pay 0ms on them.
-const NO_SLOTS_CACHE_MS = 10 * 60_000;
-const noSlotsOriginUntil = new Map<string, number>();
-
-export interface LlamaSlotLoad {
-  total: number;
-  busy: number;
-  free: number;
-}
-
-/**
- * Fast (~2-15ms) live slot-load probe for llama-server (`af-engn`) backends.
- * Returns `{ total, busy, free }` when the server exposes `/slots?model=<id>`,
- * or `null` for non-llama servers (cached for 10 min so 0ms overhead), sleeping
- * models (250ms timeout), or errors.
- */
-export async function probeLlamaSlotLoad(
+export function probeLlamaSlotLoad(
   baseURL: string,
   modelKey: string,
   headers?: Record<string, string>,
 ): Promise<LlamaSlotLoad | null> {
-  const origin = baseURL.replace(/\/v1\/?$/i, '').replace(/\/+$/, '');
-  if (!origin) return null;
-
-  const skipUntil = noSlotsOriginUntil.get(origin);
-  if (skipUntil && Date.now() < skipUntil) {
-    return null;
-  }
-
-  try {
-    const url = `${origin}/slots?model=${encodeURIComponent(modelKey)}`;
-    const res = await fetch(url, {
-      method: 'GET',
-      headers: headers || {},
-      signal: AbortSignal.timeout(250),
-    });
-
-    if (res.status === 404 || res.status === 401 || res.status === 403 || res.status === 405) {
-      noSlotsOriginUntil.set(origin, Date.now() + NO_SLOTS_CACHE_MS);
-      return null;
-    }
-    if (!res.ok) {
-      return null;
-    }
-
-    const slots = await res.json();
-    if (!Array.isArray(slots) || slots.length === 0) {
-      noSlotsOriginUntil.set(origin, Date.now() + NO_SLOTS_CACHE_MS);
-      return null;
-    }
-
-    const busy = slots.filter((s: any) => s && s.is_processing === true).length;
-    const total = slots.length;
-    return { total, busy, free: Math.max(0, total - busy) };
-  } catch {
-    // Timeout (e.g., sleeping standby model) or network hiccup: fail open
-    return null;
-  }
+  return modelSlotRunner.probeLlamaSlotLoad(baseURL, modelKey, headers);
 }
 
-/**
- * Least-busy / idle-first spreading + busy-overflow across direct `llama-server` nodes:
- * - Probes primary #1 first. If completely idle (`busy === 0`), returns immediately
- *   without probing further candidates (zero extra latency, never wakes standby nodes).
- * - If #1 is already serving a request (`busy > 0`), checks subsequent direct llama-server
- *   candidates to spread concurrent load onto an idle GPU (`busy === 0`) so each request
- *   gets full single-stream VRAM bandwidth rather than halving tokens/sec on one GPU.
- * - Saturated nodes (`free === 0`) are deferred behind available fallbacks (without
- *   tripping their 180s circuit breaker).
- */
-export async function prioritizeByLlamaSlotAvailability<T>(
+export function prioritizeByLlamaSlotAvailability<T>(
   candidates: T[],
-  getProbeInfo: (candidate: T) => { baseURL: string; modelKey: string; headers?: Record<string, string> } | null,
+  getProbeInfo: (
+    candidate: T,
+  ) => { baseURL: string; modelKey: string; headers?: Record<string, string> } | null,
 ): Promise<T[]> {
-  if (candidates.length <= 1) return candidates;
-
-  const firstInfo = getProbeInfo(candidates[0]);
-  if (!firstInfo) return candidates;
-
-  const firstLoad = await probeLlamaSlotLoad(
-    firstInfo.baseURL,
-    firstInfo.modelKey,
-    firstInfo.headers,
-  );
-  // Non-llama backend, error, or completely idle primary: keep original order immediately
-  if (!firstLoad || firstLoad.busy === 0) {
-    return candidates;
-  }
-
-  // Primary has active work (busy > 0): inspect subsequent direct llama-server candidates
-  // to prefer an idle node (busy === 0) or least-busy node with free slots.
-  type Probed = { candidate: T; idx: number; load: LlamaSlotLoad | null; baseURL?: string; modelKey?: string };
-  const probed: Probed[] = [
-    {
-      candidate: candidates[0],
-      idx: 0,
-      load: firstLoad,
-      baseURL: firstInfo.baseURL,
-      modelKey: firstInfo.modelKey,
-    },
-  ];
-  const tailNonLlama: T[] = [];
-
-  for (let i = 1; i < candidates.length; i++) {
-    const cand = candidates[i];
-    const info = getProbeInfo(cand);
-    if (!info) {
-      tailNonLlama.push(cand);
-      continue;
-    }
-    const load = await probeLlamaSlotLoad(info.baseURL, info.modelKey, info.headers);
-    if (!load) {
-      // Non-llama fallback (e.g. OpenAI-compatible proxy / FastFlowLM / cloud) or sleeping standby
-      tailNonLlama.push(cand);
-      continue;
-    }
-    probed.push({
-      candidate: cand,
-      idx: i,
-      load,
-      baseURL: info.baseURL,
-      modelKey: info.modelKey,
-    });
-    if (load.busy === 0) {
-      // Found a completely idle direct GPU node — no need to wake/probe any further nodes!
-      for (let j = i + 1; j < candidates.length; j++) {
-        tailNonLlama.push(candidates[j]);
-      }
-      break;
-    }
-  }
-
-  const withFree = probed
-    .filter((p) => (p.load?.free ?? 0) > 0)
-    .sort((a, b) => (a.load!.busy - b.load!.busy) || (a.idx - b.idx));
-  const saturated = probed
-    .filter((p) => (p.load?.free ?? 0) === 0)
-    .sort((a, b) => a.idx - b.idx);
-
-  if (withFree.length > 0 && withFree[0].idx !== 0) {
-    console.info(
-      `[slot-router] Spreading ${firstInfo.modelKey}: ${firstInfo.baseURL} busy=${firstLoad.busy}/${firstLoad.total} → ${withFree[0].baseURL} busy=${withFree[0].load!.busy}/${withFree[0].load!.total}`,
-    );
-  } else if (withFree.length === 0 && saturated.length > 0 && tailNonLlama.length > 0) {
-    console.info(
-      `[slot-router] All direct llama-server slots saturated for ${firstInfo.modelKey}; overflowing to fallback`,
-    );
-  }
-
-  return [
-    ...withFree.map((p) => p.candidate),
-    ...tailNonLlama,
-    ...saturated.map((p) => p.candidate),
-  ];
-}
-
-export interface ResolvedGatewayEndpoint {
-  baseURL: string;
-  apiKey: string;
-  headers: Record<string, string>;
-  modelKey: string;
-  timeoutMs: number;
-}
-
-/**
- * Resolves OpenAI-compatible HTTP connection details for a role target:
- * checks explicit providerId -> first configured openai provider -> OPENAI_BASE_URL env.
- */
-export function resolveGatewayEndpoint(
-  target: RoleTarget,
-  defaultTimeoutMs = 15000,
-): ResolvedGatewayEndpoint | null {
-  const configured = getConfiguredModelProviders();
-  let match = target.providerId
-    ? configured.find((p) => p.id === target.providerId)
-    : configured.find((p) => p.type === 'openai');
-
-  if (!match && !target.providerId) {
-    match = configured.find((p) => Boolean(p.config?.baseURL));
-  }
-
-  const baseURL = normalizeBaseURL(
-    match?.config?.baseURL ||
-      getEnvOrFile('OPENAI_BASE_URL', '') ||
-      '',
-  );
-
-  if (!baseURL) return null;
-
-  const apiKey =
-    match?.config?.apiKey ||
-    getEnvOrFile('OPENAI_API_KEY', '') ||
-    'not-needed';
-
-  const customHeaders = parseCustomHeaders(
-    match?.config?.customHeaders || getEnvOrFile('OPENAI_CUSTOM_HEADERS'),
-  );
-
-  const headers: Record<string, string> = {
-    ...(customHeaders || {}),
-  };
-  if (apiKey && apiKey !== 'not-needed') {
-    headers['Authorization'] = `Bearer ${apiKey}`;
-  }
-
-  return {
-    baseURL,
-    apiKey,
-    headers,
-    modelKey: target.modelKey,
-    timeoutMs: target.timeoutMs || defaultTimeoutMs,
-  };
+  return modelSlotRunner.prioritizeByLlamaSlotAvailability(candidates, getProbeInfo);
 }
 
 export interface ResolveRoleLLMOptions {

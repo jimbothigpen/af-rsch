@@ -82,7 +82,7 @@ type InfraResponse = {
 };
 
 const inputCls =
-  'w-full rounded-lg border border-light-200 dark:border-dark-200 bg-light-primary dark:bg-dark-primary px-3 py-2 !text-xs text-black/80 dark:text-white/80 placeholder:text-black/40 dark:placeholder:text-white/40 focus-visible:outline-none focus-visible:border-light-300 dark:focus-visible:border-dark-300 disabled:cursor-not-allowed disabled:opacity-60';
+  'w-full rounded-lg border border-light-200 dark:border-dark-200 bg-light-primary dark:bg-dark-primary px-3 py-2 !text-xs text-af-dark-primary/80 dark:text-af-light-primary/80 placeholder:text-af-dark-primary/40 dark:placeholder:text-af-light-primary/40 focus-visible:outline-none focus-visible:border-light-300 dark:focus-visible:border-dark-300 disabled:cursor-not-allowed disabled:opacity-60';
 
 const StatusBadge = ({
   ok,
@@ -92,10 +92,10 @@ const StatusBadge = ({
   label: string;
 }) => (
   <span
-    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${
+    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${
       ok
-        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-        : 'bg-red-500/15 text-red-700 dark:text-red-300'
+        ? 'bg-af-status-success/15 text-af-status-success dark:text-af-status-success'
+        : 'bg-af-status-error/15 text-af-status-error dark:text-af-status-error'
     }`}
   >
     {ok ? (
@@ -194,7 +194,7 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
 
   if (loading || !data) {
     return (
-      <div className="flex items-center justify-center p-10 text-xs text-black/50 dark:text-white/50">
+      <div className="flex items-center justify-center p-10 text-xs text-af-dark-primary/50 dark:text-af-light-primary/50">
         <Loader2 className="h-4 w-4 animate-spin mr-2" />
         Loading infrastructure status...
       </div>
@@ -206,7 +206,7 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
   return (
     <div className="flex-1 space-y-6 overflow-y-auto px-6 py-6">
       {locked && (
-        <div className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200">
+        <div className="flex items-center gap-2 rounded-lg border border-af-status-warning/30 bg-af-status-warning/10 p-3 text-xs text-af-status-warning dark:text-af-status-warning">
           <Lock className="h-4 w-4 shrink-0" />
           <span>
             Bootstrap DB/Redis/S3 fields are read-only because{' '}
@@ -217,7 +217,7 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
       )}
 
       {restartNeeded && (
-        <div className="rounded-lg border border-sky-500/30 bg-sky-500/10 p-3 text-xs text-sky-800 dark:text-sky-200">
+        <div className="rounded-lg border border-af-accent-500/30 bg-af-accent-500/10 p-3 text-xs text-af-accent-600 dark:text-af-accent-500">
           Bootstrap settings saved. Restart or roll the af-rsch service for
           database/Redis backend changes to take effect.
         </div>
@@ -227,12 +227,12 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
       <section className="rounded-xl border border-light-200 bg-light-primary/80 p-5 space-y-4 dark:border-dark-200 dark:bg-dark-primary/80">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Database className="h-4 w-4 text-sky-500" />
+            <Database className="h-4 w-4 text-af-accent-500" />
             <div>
-              <h4 className="text-sm font-medium text-black dark:text-white">
+              <h4 className="text-sm font-medium text-af-dark-primary dark:text-af-light-primary">
                 Database Backend
               </h4>
-              <p className="text-[11px] text-black/50 dark:text-white/50">
+              <p className="text-xs text-af-dark-primary/50 dark:text-af-light-primary/50">
                 Default SQLite for single-node installs, or PostgreSQL (Patroni +
                 pgvector) for clustered multi-replica deployments.
               </p>
@@ -266,7 +266,7 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
         {data.config.dbBackend === 'postgres' && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
             <div>
-              <label className="block text-[11px] text-black/60 dark:text-white/60 mb-1">
+              <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
                 Host (HAProxy / Primary VIP)
               </label>
               <input
@@ -286,7 +286,7 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
               />
             </div>
             <div>
-              <label className="block text-[11px] text-black/60 dark:text-white/60 mb-1">
+              <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
                 Port
               </label>
               <input
@@ -309,7 +309,7 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
               />
             </div>
             <div>
-              <label className="block text-[11px] text-black/60 dark:text-white/60 mb-1">
+              <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
                 Database Name
               </label>
               <input
@@ -331,7 +331,7 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
               />
             </div>
             <div>
-              <label className="block text-[11px] text-black/60 dark:text-white/60 mb-1">
+              <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
                 Username
               </label>
               <input
@@ -350,7 +350,7 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
               />
             </div>
             <div>
-              <label className="block text-[11px] text-black/60 dark:text-white/60 mb-1">
+              <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
                 Password
               </label>
               <input
@@ -374,7 +374,7 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
               />
             </div>
             <div>
-              <label className="block text-[11px] text-black/60 dark:text-white/60 mb-1">
+              <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
                 SSL Mode
               </label>
               <Select
@@ -422,12 +422,12 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
       <section className="rounded-xl border border-light-200 bg-light-primary/80 p-5 space-y-4 dark:border-dark-200 dark:bg-dark-primary/80">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Server className="h-4 w-4 text-rose-500" />
+            <Server className="h-4 w-4 text-af-status-error" />
             <div>
-              <h4 className="text-sm font-medium text-black dark:text-white">
+              <h4 className="text-sm font-medium text-af-dark-primary dark:text-af-light-primary">
                 Redis / Session &amp; Cache Backend
               </h4>
-              <p className="text-[11px] text-black/50 dark:text-white/50">
+              <p className="text-xs text-af-dark-primary/50 dark:text-af-light-primary/50">
                 Optional Redis Sentinel or standalone Redis for multi-replica SSE
                 reconnects, OIDC sessions, caching, and rate limits (fails open).
               </p>
@@ -467,7 +467,7 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
             {data.config.redis.backend === 'sentinel' ? (
               <>
                 <div className="md:col-span-2">
-                  <label className="block text-[11px] text-black/60 dark:text-white/60 mb-1">
+                  <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
                     Sentinel Hosts (comma-separated host:port)
                   </label>
                   <input
@@ -490,7 +490,7 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] text-black/60 dark:text-white/60 mb-1">
+                  <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
                     Sentinel Master Name
                   </label>
                   <input
@@ -513,7 +513,7 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] text-black/60 dark:text-white/60 mb-1">
+                  <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
                     Sentinel Username
                   </label>
                   <input
@@ -536,7 +536,7 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] text-black/60 dark:text-white/60 mb-1">
+                  <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
                     Sentinel Password
                   </label>
                   <input
@@ -562,7 +562,7 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
               </>
             ) : (
               <div className="md:col-span-2">
-                <label className="block text-[11px] text-black/60 dark:text-white/60 mb-1">
+                <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
                   Redis URL
                 </label>
                 <input
@@ -584,7 +584,7 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
             )}
 
             <div>
-              <label className="block text-[11px] text-black/60 dark:text-white/60 mb-1">
+              <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
                 Redis ACL Username
               </label>
               <input
@@ -604,7 +604,7 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
               />
             </div>
             <div>
-              <label className="block text-[11px] text-black/60 dark:text-white/60 mb-1">
+              <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
                 Redis Password
               </label>
               <input
@@ -625,7 +625,7 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
               />
             </div>
             <div>
-              <label className="block text-[11px] text-black/60 dark:text-white/60 mb-1">
+              <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
                 Key Prefix
               </label>
               <input
@@ -665,12 +665,12 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
       <section className="rounded-xl border border-light-200 bg-light-primary/80 p-5 space-y-4 dark:border-dark-200 dark:bg-dark-primary/80">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <HardDrive className="h-4 w-4 text-amber-500" />
+            <HardDrive className="h-4 w-4 text-af-status-warning" />
             <div>
-              <h4 className="text-sm font-medium text-black dark:text-white">
+              <h4 className="text-sm font-medium text-af-dark-primary dark:text-af-light-primary">
                 S3 / Ceph RGW Object Storage
               </h4>
-              <p className="text-[11px] text-black/50 dark:text-white/50">
+              <p className="text-xs text-af-dark-primary/50 dark:text-af-light-primary/50">
                 Optional S3-compatible bucket for raw uploaded files and archived
                 research snapshots (fails open on archival errors).
               </p>
@@ -693,9 +693,9 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
                   },
                 })
               }
-              className="group relative flex h-6 w-12 shrink-0 cursor-pointer rounded-full bg-light-200 dark:bg-white/10 p-1 transition-colors disabled:opacity-60 data-[checked]:bg-sky-500"
+              className="group relative flex h-6 w-12 shrink-0 cursor-pointer rounded-full bg-light-200 dark:bg-af-light-primary/10 p-1 transition-colors disabled:opacity-60 data-[checked]:bg-af-accent-500"
             >
-              <span className="pointer-events-none inline-block size-4 translate-x-0 rounded-full bg-white shadow-lg transition group-data-[checked]:translate-x-6" />
+              <span className="pointer-events-none inline-block size-4 translate-x-0 rounded-full bg-af-light-primary shadow-lg transition group-data-[checked]:translate-x-6" />
             </Switch>
           </div>
         </div>
@@ -703,7 +703,7 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
         {data.config.s3.enabled && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
             <div>
-              <label className="block text-[11px] text-black/60 dark:text-white/60 mb-1">
+              <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
                 Endpoint URL
               </label>
               <input
@@ -723,7 +723,7 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
               />
             </div>
             <div>
-              <label className="block text-[11px] text-black/60 dark:text-white/60 mb-1">
+              <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
                 Bucket
               </label>
               <input
@@ -743,7 +743,7 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
               />
             </div>
             <div>
-              <label className="block text-[11px] text-black/60 dark:text-white/60 mb-1">
+              <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
                 Access Key
               </label>
               <input
@@ -764,7 +764,7 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
               />
             </div>
             <div>
-              <label className="block text-[11px] text-black/60 dark:text-white/60 mb-1">
+              <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
                 Secret Key
               </label>
               <input
@@ -816,7 +816,7 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
             type="button"
             disabled={saving}
             onClick={handleSave}
-            className="px-4 py-2 rounded-lg text-xs bg-sky-500 text-white font-medium disabled:opacity-70 hover:opacity-90 active:scale-95 transition flex items-center gap-1.5"
+            className="px-4 py-2 rounded-lg text-xs bg-af-accent-500 text-af-light-primary font-medium disabled:opacity-70 hover:opacity-90 active:scale-95 transition flex items-center gap-1.5"
           >
             {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             Save Infrastructure Settings

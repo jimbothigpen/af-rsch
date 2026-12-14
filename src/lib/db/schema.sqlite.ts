@@ -1,4 +1,5 @@
 import { sql } from 'drizzle-orm';
+import { coreSqliteTables } from '@agent-fabric/core/db';
 import { text, integer, sqliteTable } from 'drizzle-orm/sqlite-core';
 import type { Block } from '../types';
 import type { SearchSources } from '../agents/search/types';
@@ -260,7 +261,10 @@ export const researchJobs = sqliteTable('research_jobs', {
   createdAt: text('createdAt').notNull(),
   updatedAt: text('updatedAt').notNull(),
   completedAt: text('completedAt'),
+  tenantId: text('tenant_id').notNull().default('default'),
 });
+
+export const localUsers = coreSqliteTables.localUsers;
 
 export const researchJobSubagents = sqliteTable('research_job_subagents', {
   id: text('id').primaryKey(),

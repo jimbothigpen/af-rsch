@@ -74,19 +74,19 @@ const ModelSelector = () => {
     .filter((provider) => provider.chatModels.length > 0);
 
   return (
-    <Popover className="relative w-full max-w-[15rem] md:max-w-md lg:max-w-lg">
+    <Popover className="relative w-full max-w-60 md:max-w-md lg:max-w-lg">
       {({ open }) => (
         <>
           <PopoverButton
             type="button"
-            className="active:border-none hover:bg-light-200  hover:dark:bg-dark-200 p-2 rounded-lg focus:outline-none headless-open:text-black dark:headless-open:text-white text-black/50 dark:text-white/50 active:scale-95 transition duration-200 hover:text-black dark:hover:text-white"
+            className="active:border-none hover:bg-light-200  hover:dark:bg-dark-200 p-2 rounded-lg focus:outline-none headless-open:text-af-dark-primary dark:headless-open:text-af-light-primary text-af-dark-primary/50 dark:text-af-light-primary/50 active:scale-95 transition duration-200 hover:text-af-dark-primary dark:hover:text-af-light-primary"
           >
-            <Cpu size={16} className="text-sky-500" />
+            <Cpu size={16} className="text-af-accent-500" />
           </PopoverButton>
           <AnimatePresence>
             {open && (
               <PopoverPanel
-                className="absolute z-10 w-[230px] sm:w-[270px] md:w-[300px] right-0"
+                className="absolute z-10 w-56 sm:w-64 md:w-72 right-0"
                 static
               >
                 <motion.div
@@ -94,34 +94,34 @@ const ModelSelector = () => {
                   animate={{ opacity: 1, scale: 1 }}
                   exit={{ opacity: 0, scale: 0.9 }}
                   transition={{ duration: 0.1, ease: 'easeOut' }}
-                  className="origin-top-right bg-light-primary dark:bg-dark-primary max-h-[300px] sm:max-w-none border rounded-lg border-light-200 dark:border-dark-200 w-full flex flex-col shadow-lg overflow-hidden"
+                  className="origin-top-right bg-light-primary dark:bg-dark-primary max-h-72 sm:max-w-none border rounded-lg border-light-200 dark:border-dark-200 w-full flex flex-col shadow-lg overflow-hidden"
                 >
                   <div className="p-2 border-b border-light-200 dark:border-dark-200">
                     <div className="relative">
                       <Search
                         size={16}
-                        className="absolute left-3 top-1/2 -translate-y-1/2 text-black/40 dark:text-white/40"
+                        className="absolute left-3 top-1/2 -translate-y-1/2 text-af-dark-primary/40 dark:text-af-light-primary/40"
                       />
                       <input
                         type="text"
                         placeholder="Search models..."
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
-                        className="w-full pl-8 pr-3 py-2 bg-light-secondary dark:bg-dark-secondary rounded-lg placeholder:text-xs placeholder:-translate-y-[1.5px] text-xs text-black dark:text-white placeholder:text-black/40 dark:placeholder:text-white/40 focus:outline-none border border-transparent transition duration-200"
+                        className="w-full pl-8 pr-3 py-2 bg-light-secondary dark:bg-dark-secondary rounded-lg placeholder:text-xs placeholder:-translate-y-[1.5px] text-xs text-af-dark-primary dark:text-af-light-primary placeholder:text-af-dark-primary/40 dark:placeholder:text-af-light-primary/40 focus:outline-none border border-transparent transition duration-200"
                       />
                     </div>
                   </div>
 
-                  <div className="max-h-[320px] overflow-y-auto">
+                  <div className="max-h-80 overflow-y-auto">
                     {isLoading ? (
                       <div className="flex items-center justify-center py-16">
                         <Loader2
-                          className="animate-spin text-black/40 dark:text-white/40"
+                          className="animate-spin text-af-dark-primary/40 dark:text-af-light-primary/40"
                           size={24}
                         />
                       </div>
                     ) : filteredProviders.length === 0 ? (
-                      <div className="text-center py-16 px-4 text-black/60 dark:text-white/60 text-sm">
+                      <div className="text-center py-16 px-4 text-af-dark-primary/60 dark:text-af-light-primary/60 text-sm">
                         {searchQuery
                           ? 'No models found'
                           : 'No chat models configured'}
@@ -131,7 +131,7 @@ const ModelSelector = () => {
                         {filteredProviders.map((provider, providerIndex) => (
                           <div key={provider.id}>
                             <div className="px-4 py-2.5 sticky top-0 bg-light-primary dark:bg-dark-primary border-b border-light-200/50 dark:border-dark-200/50">
-                              <p className="text-xs text-black/50 dark:text-white/50 uppercase tracking-wider">
+                              <p className="text-xs text-af-dark-primary/50 dark:text-af-light-primary/50 uppercase tracking-wider">
                                 {provider.name}
                               </p>
                             </div>
@@ -161,8 +161,8 @@ const ModelSelector = () => {
                                         chatModelProvider?.providerId ===
                                           provider.id &&
                                           chatModelProvider?.key === model.key
-                                          ? 'text-sky-500'
-                                          : 'text-black/50 dark:text-white/50 group-hover:text-black/70 group-hover:dark:text-white/70',
+                                          ? 'text-af-accent-500'
+                                          : 'text-af-dark-primary/50 dark:text-af-light-primary/50 group-hover:text-af-dark-primary/70 group-hover:dark:text-af-light-primary/70',
                                       )}
                                     />
                                     <p
@@ -171,8 +171,8 @@ const ModelSelector = () => {
                                         chatModelProvider?.providerId ===
                                           provider.id &&
                                           chatModelProvider?.key === model.key
-                                          ? 'text-sky-500 font-medium'
-                                          : 'text-black/70 dark:text-white/70 group-hover:text-black dark:group-hover:text-white',
+                                          ? 'text-af-accent-500 font-medium'
+                                          : 'text-af-dark-primary/70 dark:text-af-light-primary/70 group-hover:text-af-dark-primary dark:group-hover:text-af-light-primary',
                                       )}
                                     >
                                       {model.name}

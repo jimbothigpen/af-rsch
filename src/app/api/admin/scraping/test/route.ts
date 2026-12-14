@@ -7,6 +7,7 @@ import Scraper, {
 } from '@/lib/scraper';
 import { mergeRedactedConfig } from '@/lib/config/secrets';
 import { validateScrapeUrl } from '@/lib/utils/urlSecurity';
+import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 
 export async function POST(req: Request) {
   const csrf = enforceCsrf(req);
@@ -15,8 +16,11 @@ export async function POST(req: Request) {
   const auth = await requireAdmin(req);
   if (!auth.ok) return auth.response;
 
+  const parsed = await parseJsonBody<any>(req);
+  if (!parsed.ok) return parsed.response;
+
   try {
-    const body = await req.json();
+    const body = parsed.data;
     const testUrl = typeof body?.testUrl === 'string' ? body.testUrl.trim() : '';
     const existing = getScrapingConfig();
     const effective = mergeRedactedConfig(existing, body?.config || {});

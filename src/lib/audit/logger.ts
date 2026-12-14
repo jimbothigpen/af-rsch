@@ -1,4 +1,4 @@
-import { desc } from 'drizzle-orm';
+import { desc, eq } from 'drizzle-orm';
 import { createAuditWriter, type AuditStore } from '@agent-fabric/core/auth';
 import type { AuditLogRow } from '@agent-fabric/core/auth';
 import {
@@ -149,13 +149,19 @@ return null;
 }
 
 /** Returns the most recent audit rows, newest first. */
-export async function listAuditLogs(limit = 100): Promise<AuditLogRecord[]> {
+export async function listAuditLogs(
+  limit = 100,
+  tenantId?: string,
+): Promise<AuditLogRecord[]> {
 const take = Math.max(1, Math.min(500, Math.round(limit)));
+const scopedTenant = tenantId ? normalizeTenant(tenantId) : null;
 
 if (getDbBackend() === 'postgres') {
-const rows = await getPgReadDb()
-.select()
-.from(auditLogsPg)
+const base = getPgReadDb().select().from(auditLogsPg);
+const rows = await (scopedTenant
+? base.where(eq(auditLogsPg.tenantId, scopedTenant))
+: base
+)
 .orderBy(desc(auditLogsPg.createdAt))
 .limit(take);
 return rows.map((r) => ({
@@ -172,9 +178,11 @@ createdAt: r.createdAt,
 }));
 }
 
-const rows = await getSqliteDb()
-.select()
-.from(auditLogs)
+const base = getSqliteDb().select().from(auditLogs);
+const rows = await (scopedTenant
+? base.where(eq(auditLogs.tenantId, scopedTenant))
+: base
+)
 .orderBy(desc(auditLogs.createdAt))
 .limit(take);
 return rows.map((r) => ({

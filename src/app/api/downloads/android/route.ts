@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import { NextResponse } from 'next/server';
+import { requireAuth } from '@/lib/auth/session';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,7 +28,10 @@ function resolveApkSource():
   return { kind: 'redirect', url: configuredUrl };
 }
 
-export async function HEAD() {
+export async function HEAD(req: Request) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   const src = resolveApkSource();
   if (src.kind === 'disabled') {
     return new NextResponse(null, { status: 404 });
@@ -46,7 +50,10 @@ export async function HEAD() {
   return NextResponse.redirect(src.url, 302);
 }
 
-export async function GET() {
+export async function GET(req: Request) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   const src = resolveApkSource();
   if (src.kind === 'disabled') {
     return NextResponse.json(

@@ -2,11 +2,11 @@ export const dynamic = 'force-dynamic';
 
 import type { Metadata, Viewport } from 'next';
 import { Montserrat } from 'next/font/google';
+import { headers } from 'next/headers';
+import { SuiteShell, ThemeProvider, type NavItem } from '@agent-fabric/core/ui';
 import './globals.css';
 import { cn } from '@/lib/utils';
-import Sidebar from '@/components/Sidebar';
 import { Toaster } from 'sonner';
-import ThemeProvider from '@/components/theme/Provider';
 import PwaRegistrar from '@/components/PwaRegistrar';
 import configManager from '@/lib/config';
 import SetupWizard from '@/components/Setup/SetupWizard';
@@ -21,6 +21,21 @@ const montserrat = Montserrat({
   variable: '--font-montserrat',
   fallback: ['Arial', 'sans-serif'],
 });
+
+const NAV: readonly NavItem[] = [
+  { id: 'home', label: 'Home', href: '/' },
+  { id: 'search', label: 'Search', href: '/search' },
+  { id: 'library', label: 'Library', href: '/library' },
+  { id: 'research', label: 'Research', href: '/research' },
+];
+
+function activeIdFor(pathname: string): string {
+  if (pathname.startsWith('/search')) return 'search';
+  if (pathname.startsWith('/library')) return 'library';
+  if (pathname.startsWith('/research')) return 'research';
+  if (pathname.startsWith('/settings')) return 'settings';
+  return 'home';
+}
 
 export const metadata: Metadata = {
   title: 'af-rsch - Agent Fabric Research',
@@ -54,11 +69,20 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   await configManager.hydrateFromDatabase();
+  const headerList = await headers();
+  const pathname = headerList.get('x-pathname') ?? '/';
   const auth = await getAuthContext();
   const setupComplete = configManager.isSetupComplete();
   const configSections = configManager.getUIConfigSections();
 
   const needsLogin = !auth.openDev && !auth.authenticated;
+  const suiteUser =
+    auth.authenticated && auth.user
+      ? {
+          label: auth.user.name || auth.user.email || auth.user.username,
+          role: auth.user.role,
+        }
+      : null;
 
   return (
     <html
@@ -68,18 +92,30 @@ export default async function RootLayout({
     >
       <body className={cn('h-full font-sans antialiased', montserrat.className)}>
         <PwaRegistrar />
-        <ThemeProvider>
+        <ThemeProvider darkMode="class" defaultMode="dark">
           {needsLogin ? (
             <LoginScreen />
           ) : setupComplete ? (
             <ChatProvider>
-              <Sidebar>{children}</Sidebar>
+              <SuiteShell
+                service={{
+                  slug: 'af-rsch',
+                  name: 'af-rsch',
+                  version: process.env.NEXT_PUBLIC_VERSION ?? '1.12.2',
+                }}
+                nav={NAV}
+                activeId={activeIdFor(pathname)}
+                settingsHref="/settings"
+                user={suiteUser}
+              >
+                <div className="max-w-screen-lg lg:mx-auto mx-4">{children}</div>
+              </SuiteShell>
               <Toaster
                 toastOptions={{
                   unstyled: true,
                   classNames: {
                     toast:
-                      'bg-light-secondary dark:bg-dark-secondary dark:text-white/70 text-black/70 rounded-lg p-4 flex flex-row items-center space-x-2',
+                      'bg-af-light-secondary dark:bg-af-dark-secondary dark:text-af-light-primary/70 text-af-dark-primary/70 rounded-lg p-4 flex flex-row items-center space-x-2',
                   },
                 }}
               />

@@ -2,7 +2,7 @@
 
 import { CheckIcon, CopyIcon } from '@phosphor-icons/react';
 import React, { useMemo, useState, useSyncExternalStore } from 'react';
-import { useTheme } from 'next-themes';
+import { useTheme } from '@agent-fabric/core/ui';
 import SyntaxHighlighter from 'react-syntax-highlighter';
 import darkTheme from './CodeBlockDarkTheme';
 import lightTheme from './CodeBlockLightTheme';
@@ -19,7 +19,7 @@ const CodeBlock = ({
   language: string;
   children: React.ReactNode;
 }) => {
-  const { resolvedTheme } = useTheme();
+  const { resolved: resolvedTheme } = useTheme();
   const mounted = useSyncExternalStore(subscribe, () => true, () => false);
 
   const [copied, setCopied] = useState(false);
@@ -42,12 +42,12 @@ const CodeBlock = ({
         {copied ? (
           <CheckIcon
             size={16}
-            className="absolute top-2 right-2 text-black/70 dark:text-white/70"
+            className="absolute top-2 right-2 text-af-dark-primary/70 dark:text-af-light-primary/70"
           />
         ) : (
           <CopyIcon
             size={16}
-            className="absolute top-2 right-2 transition duration-200 text-black/70 dark:text-white/70 hover:text-gray-800/70 hover:dark:text-gray-300/70"
+            className="absolute top-2 right-2 transition duration-200 text-af-dark-primary/70 dark:text-af-light-primary/70 hover:text-af-dark-300/70 hover:dark:text-af-light-300/70"
           />
         )}
       </button>

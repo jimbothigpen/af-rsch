@@ -67,7 +67,7 @@ const LoginCard = () => {
       const code = data?.error;
       if (res.status === 429) {
         setLoginError('Too many attempts. Please wait and try again.');
-      } else if (code === 'local_auth_disabled') {
+      } else if (code === 'local_login_disabled' || code === 'local_auth_disabled') {
         setLoginError('Local sign-in is not enabled on this deployment.');
       } else {
         setLoginError('Invalid username or password.');

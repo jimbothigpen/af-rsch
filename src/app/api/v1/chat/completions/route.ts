@@ -10,6 +10,7 @@ import { SearchSources } from '@/lib/agents/search/types';
 import SessionManager from '@/lib/session';
 import APISearchAgent from '@/lib/agents/search/api';
 import { withTelemetrySpan } from '@/lib/telemetry/otel';
+import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 
 export const dynamic = 'force-dynamic';
 
@@ -45,15 +46,9 @@ export async function POST(req: Request) {
   const auth = await requireApiKeyOrSession(req, ['openai']);
   if (!auth.ok) return auth.response;
 
-  let body: any;
-  try {
-    body = await req.json();
-  } catch {
-    return Response.json(
-      { error: { message: 'invalid json', type: 'invalid_request_error' } },
-      { status: 400 },
-    );
-  }
+  const parsed = await parseJsonBody<any>(req);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.data;
 
   const messages: OpenAIMessage[] = Array.isArray(body?.messages)
     ? body.messages

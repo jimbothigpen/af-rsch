@@ -114,13 +114,13 @@ export default function ComparisonTableBlock({
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-light-200 dark:border-dark-200">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <Table2 className="w-4 h-4 text-sky-500 shrink-0" />
-            <h4 className="text-sm font-semibold text-black dark:text-white truncate">
+            <Table2 className="w-4 h-4 text-af-accent-500 shrink-0" />
+            <h4 className="text-sm font-semibold text-af-dark-primary dark:text-af-light-primary truncate">
               {data.title}
             </h4>
           </div>
           {data.subtitle && (
-            <p className="text-xs text-black/55 dark:text-white/55 mt-0.5">
+            <p className="text-xs text-af-dark-primary/55 dark:text-af-light-primary/55 mt-0.5">
               {data.subtitle}
             </p>
           )}
@@ -129,22 +129,22 @@ export default function ComparisonTableBlock({
         <div className="flex items-center gap-2 flex-wrap">
           {rows.length >= 4 && (
             <div className="relative">
-              <Search className="w-3.5 h-3.5 text-black/40 dark:text-white/40 absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <Search className="w-3.5 h-3.5 text-af-dark-primary/40 dark:text-af-light-primary/40 absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}
                 placeholder="Filter rows..."
-                className="pl-7 pr-2.5 py-1 rounded-lg border border-light-200 dark:border-dark-200 bg-light-primary dark:bg-dark-primary text-xs text-black dark:text-white placeholder:text-black/40 dark:placeholder:text-white/40 focus:outline-none focus:border-sky-500 w-36"
+                className="pl-7 pr-2.5 py-1 rounded-lg border border-light-200 dark:border-dark-200 bg-light-primary dark:bg-dark-primary text-xs text-af-dark-primary dark:text-af-light-primary placeholder:text-af-dark-primary/40 dark:placeholder:text-af-light-primary/40 focus:outline-none focus:border-af-accent-500 w-36"
               />
             </div>
           )}
           <button
             type="button"
             onClick={() => handleCopy('md')}
-            className="px-2 py-1 rounded-md text-[11px] border border-light-200 dark:border-dark-200 text-black/70 dark:text-white/70 hover:bg-light-200 dark:hover:bg-dark-200 transition flex items-center gap-1"
+            className="px-2 py-1 rounded-md text-xs border border-light-200 dark:border-dark-200 text-af-dark-primary/70 dark:text-af-light-primary/70 hover:bg-light-200 dark:hover:bg-dark-200 transition flex items-center gap-1"
           >
             {copiedMode === 'md' ? (
-              <Check className="w-3 h-3 text-emerald-500" />
+              <Check className="w-3 h-3 text-af-status-success" />
             ) : (
               <Copy className="w-3 h-3" />
             )}
@@ -153,10 +153,10 @@ export default function ComparisonTableBlock({
           <button
             type="button"
             onClick={() => handleCopy('csv')}
-            className="px-2 py-1 rounded-md text-[11px] border border-light-200 dark:border-dark-200 text-black/70 dark:text-white/70 hover:bg-light-200 dark:hover:bg-dark-200 transition flex items-center gap-1"
+            className="px-2 py-1 rounded-md text-xs border border-light-200 dark:border-dark-200 text-af-dark-primary/70 dark:text-af-light-primary/70 hover:bg-light-200 dark:hover:bg-dark-200 transition flex items-center gap-1"
           >
             {copiedMode === 'csv' ? (
-              <Check className="w-3 h-3 text-emerald-500" />
+              <Check className="w-3 h-3 text-af-status-success" />
             ) : (
               <Copy className="w-3 h-3" />
             )}
@@ -174,11 +174,11 @@ export default function ComparisonTableBlock({
                   key={col.key}
                   onClick={() => toggleSort(col.key)}
                   className={cn(
-                    'px-3.5 py-2.5 font-semibold text-black/80 dark:text-white/80 cursor-pointer select-none whitespace-nowrap hover:text-sky-600 dark:hover:text-sky-400 transition',
+                    'px-3.5 py-2.5 font-semibold text-af-dark-primary/80 dark:text-af-light-primary/80 cursor-pointer select-none whitespace-nowrap hover:text-af-accent-600 dark:hover:text-af-accent-500 transition',
                     col.align === 'right' && 'text-right',
                     col.align === 'center' && 'text-center',
                     data.highlightColumn === col.key &&
-                      'bg-sky-500/10 text-sky-700 dark:text-sky-300',
+                      'bg-af-accent-500/10 text-af-accent-600 dark:text-af-accent-500',
                   )}
                 >
                   <span className="inline-flex items-center gap-1">
@@ -186,7 +186,7 @@ export default function ComparisonTableBlock({
                     <ArrowUpDown
                       className={cn(
                         'w-3 h-3 opacity-40',
-                        sortKey === col.key && 'opacity-100 text-sky-500',
+                        sortKey === col.key && 'opacity-100 text-af-accent-500',
                       )}
                     />
                   </span>
@@ -204,11 +204,11 @@ export default function ComparisonTableBlock({
                   <td
                     key={col.key}
                     className={cn(
-                      'px-3.5 py-2.5 text-black/80 dark:text-white/80 align-top',
-                      colIdx === 0 && 'font-medium text-black dark:text-white',
+                      'px-3.5 py-2.5 text-af-dark-primary/80 dark:text-af-light-primary/80 align-top',
+                      colIdx === 0 && 'font-medium text-af-dark-primary dark:text-af-light-primary',
                       col.align === 'right' && 'text-right tabular-nums',
                       col.align === 'center' && 'text-center',
-                      data.highlightColumn === col.key && 'bg-sky-500/5 font-medium',
+                      data.highlightColumn === col.key && 'bg-af-accent-500/5 font-medium',
                     )}
                   >
                     {formatCellValue(row[col.key])}
@@ -221,7 +221,7 @@ export default function ComparisonTableBlock({
       </div>
 
       {data.footnote && (
-        <div className="px-4 py-2 text-[11px] text-black/55 dark:text-white/55 border-t border-light-200/70 dark:border-dark-200/70">
+        <div className="px-4 py-2 text-xs text-af-dark-primary/55 dark:text-af-light-primary/55 border-t border-light-200/70 dark:border-dark-200/70">
           {data.footnote}
         </div>
       )}

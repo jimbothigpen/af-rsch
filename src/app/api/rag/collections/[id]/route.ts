@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
 import { logAuditEvent } from '@/lib/audit/logger';
 import { deleteCollection, updateCollection } from '@/lib/rag/service';
+import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 
 const auditActor = (auth: {
   actor: { userId: string | null; oidcEnabled: boolean };
@@ -27,8 +28,11 @@ export async function PATCH(
   if (!auth.ok) return auth.response;
 
   const { id } = await params;
+  const parsed = await parseJsonBody<any>(req);
+  if (!parsed.ok) return parsed.response;
+
   try {
-    const body = await req.json();
+    const body = parsed.data;
     const collection = await updateCollection(
       id,
       {

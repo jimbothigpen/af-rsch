@@ -59,10 +59,10 @@ const ModelSelect = ({
     <section className="rounded-xl border border-light-200 bg-light-primary/80 p-4 lg:p-6 transition-colors dark:border-dark-200 dark:bg-dark-primary/80">
       <div className="space-y-3 lg:space-y-5">
         <div>
-          <h4 className="text-sm lg:text-sm text-black dark:text-white">
+          <h4 className="text-sm lg:text-sm text-af-dark-primary dark:text-af-light-primary">
             Select {type === 'chat' ? 'Chat Model' : 'Embedding Model'}
           </h4>
-          <p className="text-[11px] lg:text-xs text-black/50 dark:text-white/50">
+          <p className="text-xs lg:text-xs text-af-dark-primary/50 dark:text-af-light-primary/50">
             {type === 'chat'
               ? 'Choose which model to use for generating responses'
               : 'Choose which model to use for generating embeddings'}
@@ -86,7 +86,7 @@ const ModelSelect = ({
                   })),
                 )
           }
-          className="!text-xs lg:!text-[13px]"
+          className="!text-xs lg:!text-sm"
           loading={loading}
           disabled={loading}
         />

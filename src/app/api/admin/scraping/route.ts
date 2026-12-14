@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireAdmin, enforceCsrf } from '@/lib/auth/session';
+import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 import { logAuditEvent } from '@/lib/audit/logger';
 import {
   getRedactedScrapingConfig,
@@ -23,8 +24,11 @@ export async function POST(req: Request) {
   const auth = await requireAdmin(req);
   if (!auth.ok) return auth.response;
 
+  const parsed = await parseJsonBody<any>(req);
+  if (!parsed.ok) return parsed.response;
+
   try {
-    const body = await req.json();
+    const body = parsed.data;
     const saved = saveScrapingConfig(body || {});
     logAuditEvent({
       actor: auth.user,

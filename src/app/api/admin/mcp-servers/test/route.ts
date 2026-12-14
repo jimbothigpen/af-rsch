@@ -5,6 +5,7 @@ import {
   testExternalMcpServer,
 } from '@/lib/mcp/client';
 import { isRedactedSecret } from '@/lib/config/secrets';
+import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 
 export async function POST(req: Request) {
   const csrf = enforceCsrf(req);
@@ -13,8 +14,11 @@ export async function POST(req: Request) {
   const auth = await requireAdmin(req);
   if (!auth.ok) return auth.response;
 
+  const parsed = await parseJsonBody<any>(req);
+  if (!parsed.ok) return parsed.response;
+
   try {
-    const body = await req.json();
+    const body = parsed.data;
     let authHeader = typeof body?.authHeader === 'string' ? body.authHeader : '';
     if (body?.id && isRedactedSecret(authHeader)) {
       const existing = await getMcpClientServerById(body.id);

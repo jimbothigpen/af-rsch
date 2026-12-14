@@ -37,7 +37,7 @@ const calculationWidget: Widget = {
   shouldExecute: (classification) =>
     classification.classification.showCalculationWidget,
   execute: async (input) => {
-    const output = await input.llm.generateObject<typeof schema>({
+    const output = await input.llm.generateObject<z.infer<typeof schema>>({
       messages: [
         {
           role: 'system',

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mockSafeFetchTransport } from './mockSafeFetch';
 
 const BIG_DOC = `# Top Level
 
@@ -416,8 +417,8 @@ test('baseSearch: domains forward into site: operators and post-filter results (
   );
 
   const quotedQueries: string[] = [];
-  const fetchMock = t.mock.method(globalThis, 'fetch', async (input: any) => {
-    const url = new URL(String(input));
+  const calls = mockSafeFetchTransport(t, (req) => {
+    const url = new URL(req.url);
     quotedQueries.push(url.searchParams.get('q') ?? '');
     return Response.json({
       results: [
@@ -465,7 +466,7 @@ test('baseSearch: domains forward into site: operators and post-filter results (
   assert.ok(!urls.some((u) => u.includes('reddit.com')), 'excluded domain dropped');
   assert.ok(!urls.some((u) => u.includes('github.com.fake.com')), 'typosquat domain dropped');
   assert.ok(!urls.some((u) => u.includes('ycombinator.com')), 'outside domain post-filtered');
-  assert.ok(fetchMock.mock.callCount() > 0);
+  assert.ok(calls.length > 0);
 });
 
 test('webSearch/academicSearch/socialSearch forward domains into executeSearch', async (t) => {
@@ -477,8 +478,8 @@ test('webSearch/academicSearch/socialSearch forward domains into executeSearch',
   });
 
   const quotedQueries: string[] = [];
-  t.mock.method(globalThis, 'fetch', async (input: any) => {
-    const url = new URL(String(input));
+  mockSafeFetchTransport(t, (req) => {
+    const url = new URL(req.url);
     quotedQueries.push(url.searchParams.get('q') ?? '');
     return Response.json({ results: [] });
   });

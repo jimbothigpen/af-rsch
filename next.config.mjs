@@ -1,9 +1,11 @@
 import path from 'node:path';
+import { buildSecurityHeaders } from '@agent-fabric/core/ops';
 import pkg from './package.json' with { type: 'json' };
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: 'standalone',
+  poweredByHeader: false,
   images: {
     remotePatterns: [
       {
@@ -29,6 +31,18 @@ const nextConfig = {
   },
   turbopack: {
     root: process.cwd(),
+  },
+  async headers() {
+    const securityHeaders = buildSecurityHeaders({
+      hsts: process.env.NODE_ENV === 'production',
+      imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
+    });
+    return [
+      {
+        source: '/:path*',
+        headers: Object.entries(securityHeaders).map(([key, value]) => ({ key, value })),
+      },
+    ];
   },
 };
 

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { mockSafeFetchTransport } from './mockSafeFetch';
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-body-caps-'));
 process.env.DATA_DIR = tmpDir;
@@ -92,7 +93,7 @@ test('fetchScraper: oversized HTML is truncated, not buffered whole', async (t) 
   process.env.SCRAPER_MAX_BYTES = '65536';
   try {
     const html = `<html><head><title>Big</title></head><body><p>${'a'.repeat(300000)}</p></body></html>`;
-    t.mock.method(globalThis, 'fetch', async () =>
+    mockSafeFetchTransport(t, () =>
       new Response(html, {
         status: 200,
         headers: { 'content-type': 'text/html' },
@@ -115,13 +116,13 @@ test('brave: oversized JSON response is rejected', async (t) => {
   const saved = saveEnv();
   clearEnv();
   process.env.BRAVE_SEARCH_API_KEY = 'brave-key';
-  t.mock.method(globalThis, 'fetch', async () =>
+  mockSafeFetchTransport(t, () =>
     Response.json({ web: { results: [{ title: 'x'.repeat(200000), url: 'https://example.com' }] } }),
   );
   try {
     process.env.SEARCH_MAX_RESPONSE_BYTES = '1024';
     const { createBraveProvider } = await import('../src/lib/search/providers/brave');
-    await assert.rejects(() => createBraveProvider().search('q'), /cap/);
+    await assert.rejects(() => createBraveProvider().search('q'), /cap|exceeded/i);
   } finally {
     restoreEnv(saved);
   }
@@ -132,8 +133,8 @@ test('brave: offset is a zero-based page index clamped to 0..9', async (t) => {
   clearEnv();
   process.env.BRAVE_SEARCH_API_KEY = 'brave-key';
   const offsets: (string | null)[] = [];
-  t.mock.method(globalThis, 'fetch', async (input: any) => {
-    offsets.push(new URL(String(input)).searchParams.get('offset'));
+  mockSafeFetchTransport(t, (req) => {
+    offsets.push(new URL(req.url).searchParams.get('offset'));
     return Response.json({ web: { results: [] } });
   });
   try {

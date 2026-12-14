@@ -662,9 +662,16 @@ jobId: z
 .describe('Job ID returned by research_start'),
 })
 .strict(),
-handler: async (args) => {
+handler: async (args, context) => {
+const actor = withTenant(base, context);
 const snap = await getResearchJobSnapshot(args.jobId);
-if (!snap) throw new Error(`job not found: ${args.jobId}`);
+if (
+!snap ||
+snap.tenantId !== actor.tenantId ||
+(actor.role !== 'admin' && snap.userId !== (actor.userId ?? null))
+) {
+throw new Error(`job not found: ${args.jobId}`);
+}
 
 const elapsedMs = Math.max(
 0,
@@ -719,9 +726,16 @@ format: z
       ),
 })
 .strict(),
-handler: async (args) => {
+handler: async (args, context) => {
+const actor = withTenant(base, context);
 const snap = await getResearchJobSnapshot(args.jobId);
-if (!snap) throw new Error(`job not found: ${args.jobId}`);
+if (
+!snap ||
+snap.tenantId !== actor.tenantId ||
+(actor.role !== 'admin' && snap.userId !== (actor.userId ?? null))
+) {
+throw new Error(`job not found: ${args.jobId}`);
+}
 
 if (snap.status !== 'completed') {
 return {
@@ -809,7 +823,13 @@ handler: async (args, context) => {
 const actor = withTenant(base, context);
 const audit = auditFor(base, actor);
 const snap = await getResearchJobSnapshot(args.jobId);
-if (!snap) throw new Error(`job not found: ${args.jobId}`);
+if (
+!snap ||
+snap.tenantId !== actor.tenantId ||
+(actor.role !== 'admin' && snap.userId !== (actor.userId ?? null))
+) {
+throw new Error(`job not found: ${args.jobId}`);
+}
 
 const res = await dispatchJobControl(args.jobId, {
 action: 'cancel',

@@ -10,13 +10,13 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { useTheme } from 'next-themes';
+import { useTheme } from '@agent-fabric/core/ui';
 import { toast } from 'sonner';
 import type { DiagramBlockData } from '@/lib/types';
 
 export default function MermaidBlock({ data }: { data: DiagramBlockData }) {
   const reactId = useId().replace(/[^a-zA-Z0-9]/g, '');
-  const { resolvedTheme } = useTheme();
+  const { resolved: resolvedTheme } = useTheme();
   const [svg, setSvg] = useState<string | null>(null);
   const [renderError, setRenderError] = useState<string | null>(null);
   const [showSource, setShowSource] = useState(false);
@@ -86,18 +86,18 @@ export default function MermaidBlock({ data }: { data: DiagramBlockData }) {
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-light-200 dark:border-dark-200">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <GitBranch className="w-4 h-4 text-violet-500 shrink-0" />
-            <h4 className="text-sm font-semibold text-black dark:text-white truncate">
+            <GitBranch className="w-4 h-4 text-af-status-info shrink-0" />
+            <h4 className="text-sm font-semibold text-af-dark-primary dark:text-af-light-primary truncate">
               {data.title}
             </h4>
             {data.diagramType && (
-              <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-black/5 dark:bg-white/10 text-black/55 dark:text-white/55">
+              <span className="text-xs uppercase tracking-wider px-1.5 py-0.5 rounded bg-af-dark-primary/5 dark:bg-af-light-primary/10 text-af-dark-primary/55 dark:text-af-light-primary/55">
                 {data.diagramType}
               </span>
             )}
           </div>
           {data.subtitle && (
-            <p className="text-xs text-black/55 dark:text-white/55 mt-0.5">
+            <p className="text-xs text-af-dark-primary/55 dark:text-af-light-primary/55 mt-0.5">
               {data.subtitle}
             </p>
           )}
@@ -110,7 +110,7 @@ export default function MermaidBlock({ data }: { data: DiagramBlockData }) {
                 type="button"
                 onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.15).toFixed(2))))}
                 title="Zoom out"
-                className="p-1.5 rounded-md border border-light-200 dark:border-dark-200 text-black/70 dark:text-white/70 hover:bg-light-200 dark:hover:bg-dark-200 transition"
+                className="p-1.5 rounded-md border border-light-200 dark:border-dark-200 text-af-dark-primary/70 dark:text-af-light-primary/70 hover:bg-light-200 dark:hover:bg-dark-200 transition"
               >
                 <ZoomOut className="w-3.5 h-3.5" />
               </button>
@@ -118,7 +118,7 @@ export default function MermaidBlock({ data }: { data: DiagramBlockData }) {
                 type="button"
                 onClick={() => setZoom(1)}
                 title="Reset zoom"
-                className="px-1.5 py-1 rounded-md text-[11px] font-mono text-black/60 dark:text-white/60 hover:bg-light-200 dark:hover:bg-dark-200 transition"
+                className="px-1.5 py-1 rounded-md text-xs font-mono text-af-dark-primary/60 dark:text-af-light-primary/60 hover:bg-light-200 dark:hover:bg-dark-200 transition"
               >
                 {Math.round(zoom * 100)}%
               </button>
@@ -126,7 +126,7 @@ export default function MermaidBlock({ data }: { data: DiagramBlockData }) {
                 type="button"
                 onClick={() => setZoom((z) => Math.min(2.2, Number((z + 0.15).toFixed(2))))}
                 title="Zoom in"
-                className="p-1.5 rounded-md border border-light-200 dark:border-dark-200 text-black/70 dark:text-white/70 hover:bg-light-200 dark:hover:bg-dark-200 transition"
+                className="p-1.5 rounded-md border border-light-200 dark:border-dark-200 text-af-dark-primary/70 dark:text-af-light-primary/70 hover:bg-light-200 dark:hover:bg-dark-200 transition"
               >
                 <ZoomIn className="w-3.5 h-3.5" />
               </button>
@@ -134,7 +134,7 @@ export default function MermaidBlock({ data }: { data: DiagramBlockData }) {
                 type="button"
                 onClick={handleDownloadSvg}
                 title="Download SVG"
-                className="p-1.5 rounded-md border border-light-200 dark:border-dark-200 text-black/70 dark:text-white/70 hover:bg-light-200 dark:hover:bg-dark-200 transition"
+                className="p-1.5 rounded-md border border-light-200 dark:border-dark-200 text-af-dark-primary/70 dark:text-af-light-primary/70 hover:bg-light-200 dark:hover:bg-dark-200 transition"
               >
                 <Download className="w-3.5 h-3.5" />
               </button>
@@ -144,7 +144,7 @@ export default function MermaidBlock({ data }: { data: DiagramBlockData }) {
             type="button"
             onClick={() => setShowSource((v) => !v)}
             title="Toggle Mermaid source"
-            className="px-2 py-1 rounded-md text-[11px] border border-light-200 dark:border-dark-200 text-black/70 dark:text-white/70 hover:bg-light-200 dark:hover:bg-dark-200 transition flex items-center gap-1"
+            className="px-2 py-1 rounded-md text-xs border border-light-200 dark:border-dark-200 text-af-dark-primary/70 dark:text-af-light-primary/70 hover:bg-light-200 dark:hover:bg-dark-200 transition flex items-center gap-1"
           >
             <Code2 className="w-3 h-3" />
             {showSource ? 'Diagram' : 'Source'}
@@ -152,10 +152,10 @@ export default function MermaidBlock({ data }: { data: DiagramBlockData }) {
           <button
             type="button"
             onClick={handleCopy}
-            className="px-2 py-1 rounded-md text-[11px] border border-light-200 dark:border-dark-200 text-black/70 dark:text-white/70 hover:bg-light-200 dark:hover:bg-dark-200 transition flex items-center gap-1"
+            className="px-2 py-1 rounded-md text-xs border border-light-200 dark:border-dark-200 text-af-dark-primary/70 dark:text-af-light-primary/70 hover:bg-light-200 dark:hover:bg-dark-200 transition flex items-center gap-1"
           >
             {copied ? (
-              <Check className="w-3 h-3 text-emerald-500" />
+              <Check className="w-3 h-3 text-af-status-success" />
             ) : (
               <Copy className="w-3 h-3" />
             )}
@@ -168,11 +168,11 @@ export default function MermaidBlock({ data }: { data: DiagramBlockData }) {
         {showSource || renderError ? (
           <div className="space-y-2">
             {renderError && !showSource && (
-              <p className="text-xs text-amber-600 dark:text-amber-400">
+              <p className="text-xs text-af-status-warning dark:text-af-status-warning">
                 Mermaid render fallback: {renderError}
               </p>
             )}
-            <pre className="text-xs font-mono text-black/80 dark:text-white/80 whitespace-pre-wrap p-3 rounded-lg bg-light-secondary dark:bg-dark-secondary overflow-x-auto">
+            <pre className="text-xs font-mono text-af-dark-primary/80 dark:text-af-light-primary/80 whitespace-pre-wrap p-3 rounded-lg bg-light-secondary dark:bg-dark-secondary overflow-x-auto">
               {data.code}
             </pre>
           </div>
@@ -183,7 +183,7 @@ export default function MermaidBlock({ data }: { data: DiagramBlockData }) {
             dangerouslySetInnerHTML={{ __html: svg }}
           />
         ) : (
-          <div className="text-xs text-black/50 dark:text-white/50 py-6 text-center">
+          <div className="text-xs text-af-dark-primary/50 dark:text-af-light-primary/50 py-6 text-center">
             Rendering diagram...
           </div>
         )}

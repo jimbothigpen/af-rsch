@@ -1,8 +1,11 @@
 import {
 createMcpHandler,
 createSkillProvider,
+formatBearerWwwAuthenticate,
+resolveOAuthAuthorizationServer,
 type McpAuthContext,
 type McpHandler,
+type ProtectedResourceMetadataOptions,
 } from '@agent-fabric/core/mcp';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
 import packageJson from '../../../../package.json';
@@ -14,6 +17,7 @@ type ApiKeyScope,
 import type { RagActor } from '@/lib/rag/types';
 import { createAfRschMcpTools, MCP_TOOL_SCOPES } from '@/lib/mcp/server';
 import { writeAuditLog } from '@/lib/audit/logger';
+import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 
 export const dynamic = 'force-dynamic';
 
@@ -93,7 +97,23 @@ authCache.set(req, state);
 return state;
 }
 
-function unauthorized(): Response {
+function resolveProtectedResourceMetadata(): ProtectedResourceMetadataOptions | undefined {
+const authorizationServer = resolveOAuthAuthorizationServer();
+if (!authorizationServer) return undefined;
+const publicBase = (
+process.env.PUBLIC_URL?.trim() ||
+process.env.AF_RSCH_PUBLIC_URL?.trim() ||
+''
+).replace(/\/+$/, '');
+return {
+authorizationServer,
+...(publicBase ? { resource: `${publicBase}/api/mcp` } : {}),
+resourceName: 'af-rsch MCP',
+};
+}
+
+function unauthorized(req: Request): Response {
+const metadata = resolveProtectedResourceMetadata();
 return new Response(
 JSON.stringify({
 error: 'unauthorized',
@@ -102,7 +122,7 @@ message: 'Missing or invalid bearer token',
 {
 status: 401,
 headers: {
-'www-authenticate': 'Bearer',
+'www-authenticate': formatBearerWwwAuthenticate(metadata, req),
 'content-type': 'application/json; charset=utf-8',
 'cache-control': 'no-store',
 },
@@ -184,6 +204,7 @@ maxOutputChars: number,
 authMethod?: string,
 ): Promise<McpHandler> {
 const skills = await getSkills();
+const protectedResourceMetadata = resolveProtectedResourceMetadata();
 return createMcpHandler({
 name: 'af-rsch',
 version: packageJson.version,
@@ -191,6 +212,7 @@ authenticate: async (req) => (await resolveAuth(req))?.context ?? null,
 tools: createAfRschMcpTools({ actor, authMethod }),
 skills,
 maxOutputChars,
+protectedResourceMetadata,
 onAudit: (event) => {
 void writeAuditLog({
 actor: event.subject ?? null,
@@ -214,7 +236,10 @@ tenantId: event.tenantId,
 
 export async function POST(req: Request): Promise<Response> {
 const state = await resolveAuth(req);
-if (!state) return unauthorized();
+if (!state) return unauthorized(req);
+
+const parsedBody = await parseJsonBody<unknown>(req.clone());
+if (!parsedBody.ok) return parsedBody.response;
 
 const { missing, fullReport } = await inspectCalls(
 req,

@@ -26,6 +26,7 @@ export async function DELETE(
       action: hardDelete ? 'delete' : 'revoke',
       summary: `${hardDelete ? 'Deleted' : 'Revoked'} API key "${id}"`,
       outcome: 'success',
+      tenantId: auth.user?.tenantId,
     });
     return NextResponse.json({ ok: true });
   } catch (err: any) {
@@ -37,6 +38,7 @@ export async function DELETE(
       action: 'revoke',
       summary: `Failed to revoke API key "${id}"`,
       outcome: 'failure',
+      tenantId: auth.user?.tenantId,
     });
     const status = msg.startsWith('Forbidden')
       ? 403

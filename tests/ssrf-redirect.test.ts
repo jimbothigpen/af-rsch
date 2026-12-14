@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { SafeFetchError } from '@agent-fabric/core/net';
+import { mockSafeFetchTransport } from './mockSafeFetch';
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-ssrf-redirect-'));
 process.env.DATA_DIR = tmpDir;
@@ -15,19 +17,16 @@ delete process.env.SCRAPER_ALLOWED_INTERNAL_HOSTS;
 const PUBLIC_IP = '93.184.216.34';
 const PUBLIC_URL = `https://${PUBLIC_IP}/article`;
 
-type Recorded = { url: string; redirect?: RequestRedirect };
+type Recorded = { url: string };
 
 function recordingFetch(
   t: { mock: { method: (target: unknown, name: string, impl: (...args: any[]) => any) => any } },
   handler: (url: string, hop: number) => Response,
 ) {
-  const calls: Recorded[] = [];
-  t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
-    const url = input instanceof Request ? input.url : String(input);
-    calls.push({ url, redirect: init?.redirect });
-    return handler(url, calls.length - 1);
+  return mockSafeFetchTransport(t, (req, hop) => handler(req.url, hop), {
+    dnsAddress: PUBLIC_IP,
+    dnsFamily: 4,
   });
-  return calls;
 }
 
 function redirectTo(location: string, status = 302): Response {
@@ -44,7 +43,6 @@ test('fetchWithUrlValidation: manual redirect mode, max 5 hops', async (t) => {
   const res = await fetchWithUrlValidation(PUBLIC_URL);
   assert.equal(res.status, 200);
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].redirect, 'manual');
 });
 
 test('fetchWithUrlValidation: blocks redirect to loopback', async (t) => {
@@ -53,7 +51,7 @@ test('fetchWithUrlValidation: blocks redirect to loopback', async (t) => {
 
   await assert.rejects(
     () => fetchWithUrlValidation(PUBLIC_URL),
-    /Blocked URL "http:\/\/127\.0\.0\.1:8080\/admin"/,
+    (err: unknown) => err instanceof SafeFetchError,
   );
   assert.equal(calls.length, 1, 'private redirect target must never be requested');
 });
@@ -64,7 +62,10 @@ test('fetchWithUrlValidation: blocks redirect to link-local metadata', async (t)
   );
   const { fetchWithUrlValidation } = await import('../src/lib/utils/urlSecurity');
 
-  await assert.rejects(() => fetchWithUrlValidation(PUBLIC_URL), /169\.254\.169\.254/);
+  await assert.rejects(
+    () => fetchWithUrlValidation(`http://${PUBLIC_IP}/article`),
+    (err: unknown) => err instanceof SafeFetchError && err.code === 'blocked_address',
+  );
   assert.equal(calls.length, 1);
 });
 
@@ -72,7 +73,10 @@ test('fetchWithUrlValidation: blocks redirect to RFC 1918 host', async (t) => {
   const calls = recordingFetch(t, () => redirectTo('http://10.0.0.5/internal')); // af-verify-scrub-ignore: synthetic RFC 1918 SSRF fixture
   const { fetchWithUrlValidation } = await import('../src/lib/utils/urlSecurity');
 
-  await assert.rejects(() => fetchWithUrlValidation(PUBLIC_URL), /10\.0\.0\.5/);
+  await assert.rejects(
+    () => fetchWithUrlValidation(`http://${PUBLIC_IP}/article`),
+    (err: unknown) => err instanceof SafeFetchError && err.code === 'blocked_address',
+  );
   assert.equal(calls.length, 1);
 });
 
@@ -82,7 +86,7 @@ test('fetchWithUrlValidation: blocks redirect chain longer than 5 hops', async (
 
   await assert.rejects(
     () => fetchWithUrlValidation(PUBLIC_URL),
-    /more than 5 hops/,
+    /Exceeded 5 redirects/,
   );
   assert.equal(calls.length, 6, 'original + 5 followed hops, sixth redirect refused');
 });
@@ -121,9 +125,11 @@ test('FetchScraper: does not follow a redirect into private space', async (t) =>
   const calls = recordingFetch(t, () => redirectTo('http://192.168.1.10/secret')); // af-verify-scrub-ignore: synthetic RFC 1918 SSRF fixture
   const { FetchScraper } = await import('../src/lib/scraper/fetchScraper');
 
-  await assert.rejects(() => new FetchScraper().scrape(PUBLIC_URL), /192\.168\.1\.10/);
+  await assert.rejects(
+    () => new FetchScraper().scrape(`http://${PUBLIC_IP}/article`),
+    (err: unknown) => err instanceof SafeFetchError && err.code === 'blocked_address',
+  );
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].redirect, 'manual');
 });
 
 test('Crawl4AIScraper: PDF redirect into private space is not followed', async (t) => {
@@ -178,9 +184,10 @@ test('isPrivateOrReservedIp: IPv6 embedded IPv4 forms are blocked', async () => 
     assert.equal(isPrivateOrReservedIp(ip), true, `${ip} must be blocked`);
   }
 
-  for (const ip of ['2606:2800:220:1:248:1893:25c8:1946', '2001:db8::1']) {
+  for (const ip of ['2606:2800:220:1:248:1893:25c8:1946']) {
     assert.equal(isPrivateOrReservedIp(ip), false, `${ip} must be allowed`);
   }
+  assert.equal(isPrivateOrReservedIp('2001:db8::1'), true, '2001:db8::/32 documentation is blocked by core');
 
   assert.equal(isPrivateOrReservedIp('[::ffff:127.0.0.1]'), true);
   assert.equal(isPrivateOrReservedIp('fe80::1%eth0'), true);
@@ -224,7 +231,7 @@ test('isPrivateOrReservedIp: IPv4-translated, site-local, and Teredo ranges are 
   assert.equal(isPrivateOrReservedIp('feff::1'), true);
   assert.equal(isPrivateOrReservedIp('2001::1'), true); // 2001::/32 Teredo
   assert.equal(isPrivateOrReservedIp('2001:0:4136:e378:8000:63bf:3fff:fdd2'), true);
-  assert.equal(isPrivateOrReservedIp('2001:db8::1'), false, '2001:db8::/32 documentation is not Teredo');
+  assert.equal(isPrivateOrReservedIp('2001:db8::1'), true, '2001:db8::/32 documentation is blocked by core');
 });
 
 test('validateScrapeUrl: bracketed IPv6 literals bypassing IPv4 checks are blocked', async () => {
@@ -278,21 +285,22 @@ test('validateScrapeUrl: DNS answers pointing at IPv6 embedded IPv4 are blocked'
 });
 
 test('fetchWithUrlValidation: multi-hop chain ending at metadata is blocked at the last hop', async (t) => {
+  const startUrl = `http://${PUBLIC_IP}/article`;
   const calls = recordingFetch(t, (url) => {
-    if (url.endsWith('/article')) return redirectTo(`https://${PUBLIC_IP}/hop-1`);
-    if (url.endsWith('/hop-1')) return redirectTo(`https://${PUBLIC_IP}/hop-2`);
+    if (url.endsWith('/article')) return redirectTo(`http://${PUBLIC_IP}/hop-1`);
+    if (url.endsWith('/hop-1')) return redirectTo(`http://${PUBLIC_IP}/hop-2`);
     if (url.endsWith('/hop-2')) return redirectTo('http://[::ffff:169.254.169.254]/latest/meta-data');
     return new Response('should not be reached', { status: 200 });
   });
   const { fetchWithUrlValidation } = await import('../src/lib/utils/urlSecurity');
 
   await assert.rejects(
-    () => fetchWithUrlValidation(PUBLIC_URL),
-    /Blocked URL "http:\/\/\[::ffff:a9fe:a9fe\]\/latest\/meta-data"/,
+    () => fetchWithUrlValidation(startUrl),
+    (err: unknown) => err instanceof SafeFetchError && err.code === 'blocked_address',
   );
   assert.deepEqual(
     calls.map((c) => c.url),
-    [PUBLIC_URL, `https://${PUBLIC_IP}/hop-1`, `https://${PUBLIC_IP}/hop-2`],
+    [startUrl, `http://${PUBLIC_IP}/hop-1`, `http://${PUBLIC_IP}/hop-2`],
     'metadata hop must never be requested',
   );
 });

@@ -1,4 +1,5 @@
 import { NextRequest } from 'next/server';
+import { normalizeTenantId } from '@agent-fabric/core/auth';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
 import dbRepo from '@/lib/db/repository';
 import {
@@ -27,11 +28,14 @@ export async function GET(
     return Response.json({ error: 'Research job not found' }, { status: 404 });
   }
 
+  const callerTenantId = normalizeTenantId(auth.actor.tenantId);
+  const callerUserId = auth.actor.userId ?? null;
+  const callerRole = auth.actor.role;
+  const jobTenantId = normalizeTenantId(job.tenantId);
+
   if (
-    auth.actor.userId &&
-    job.userId &&
-    job.userId !== auth.actor.userId &&
-    auth.actor.role !== 'admin'
+    jobTenantId !== callerTenantId ||
+    (callerRole !== 'admin' && (!callerUserId || job.userId !== callerUserId))
   ) {
     return Response.json({ error: 'forbidden' }, { status: 403 });
   }

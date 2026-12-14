@@ -5,7 +5,7 @@ import test from 'node:test';
 
 import officeParser from 'officeparser';
 import UploadManager from '../src/lib/uploads/manager';
-import TransformerEmbedding from '../src/lib/models/providers/transformers/transformerEmbedding';
+import { TransformerEmbedding } from '../src/lib/models/providers';
 
 const fixture = fs.readFileSync(
   path.join(process.cwd(), 'tests/fixtures/officeparser-synthetic.docx'),

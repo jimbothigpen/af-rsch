@@ -1,4 +1,5 @@
 import { Dialog, DialogPanel } from '@headlessui/react';
+import { LocalUsersPanel } from '@agent-fabric/core/ui';
 import {
   ArrowLeft,
   Bot,
@@ -13,6 +14,7 @@ import {
   Shield,
   Sliders,
   ToggleRight,
+  Users,
 } from 'lucide-react';
 import Preferences from './Sections/Preferences';
 import { motion } from 'framer-motion';
@@ -124,6 +126,16 @@ const sections = [
     adminOnly: true,
   },
   {
+    key: 'localUsers',
+    name: 'Local Users',
+    description: 'Manage local user accounts, roles, and passwords.',
+    icon: Users,
+    component: null,
+    dataAdd: 'localUsers',
+    adminOnly: true,
+    requiresLocalAuth: true,
+  },
+  {
     key: 'configAssistant',
     name: 'Config Assistant',
     description: 'Describe a settings change and confirm the exact diff before applying.',
@@ -143,11 +155,21 @@ const SettingsDialogue = ({
 }) => {
   const [isLoading, setIsLoading] = useState(true);
   const [config, setConfig] = useState<any>(null);
+  const [localEnabled, setLocalEnabled] = useState(false);
+  const [currentUserId, setCurrentUserId] = useState<string | undefined>(
+    undefined,
+  );
+  const [meRole, setMeRole] = useState<string | undefined>(undefined);
   const [activeSection, setActiveSection] = useState<string>(sections[0].key);
   const [selectedSection, setSelectedSection] = useState(sections[0]);
 
-  const isAdmin = !config?.oidcEnabled || config?.role === 'admin';
-  const visibleSections = sections.filter((s) => !s.adminOnly || isAdmin);
+  const isAdmin =
+    meRole !== undefined
+      ? meRole === 'admin'
+      : !config?.oidcEnabled || config?.role === 'admin';
+  const visibleSections = sections.filter(
+    (s) => (!s.adminOnly || isAdmin) && (!s.requiresLocalAuth || localEnabled),
+  );
 
   useEffect(() => {
     setSelectedSection(
@@ -160,16 +182,35 @@ const SettingsDialogue = ({
     if (isOpen) {
       const fetchConfig = async () => {
         try {
-          const res = await fetch('/api/config', {
-            method: 'GET',
-            headers: {
-              'Content-Type': 'application/json',
-            },
-          });
+          const [cfgRes, capRes, meRes] = await Promise.all([
+            fetch('/api/config', {
+              method: 'GET',
+              headers: {
+                'Content-Type': 'application/json',
+              },
+            }),
+            fetch('/api/auth/capabilities', { cache: 'no-store' }).catch(
+              () => null,
+            ),
+            fetch('/api/auth/me', { cache: 'no-store' }).catch(() => null),
+          ]);
 
-          const data = await res.json();
-
+          const data = await cfgRes.json();
           setConfig(data);
+
+          if (capRes?.ok) {
+            const cap = await capRes.json().catch(() => null);
+            setLocalEnabled(Boolean(cap?.localEnabled));
+          }
+          if (meRes?.ok) {
+            const me = await meRes.json().catch(() => null);
+            if (me?.openDev) {
+              setMeRole('admin');
+            } else if (me?.authenticated && me?.user) {
+              setCurrentUserId(me.user.id || me.user.username);
+              setMeRole(me.user.role);
+            }
+          }
         } catch (error) {
           console.error('Error fetching config:', error);
           toast.error('Failed to load configuration.');
@@ -193,16 +234,16 @@ const SettingsDialogue = ({
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         transition={{ duration: 0.1 }}
-        className="fixed inset-0 flex w-screen items-center justify-center p-4 bg-black/30 backdrop-blur-sm h-screen"
+        className="fixed inset-0 flex w-screen items-center justify-center p-4 bg-af-dark-primary/30 backdrop-blur-sm h-screen"
       >
-        <DialogPanel className="space-y-4 border border-light-200 dark:border-dark-200 bg-light-primary dark:bg-dark-primary backdrop-blur-lg rounded-xl h-[calc(100vh-2%)] w-[calc(100vw-2%)] md:h-[calc(100vh-7%)] md:w-[calc(100vw-7%)] lg:h-[calc(100vh-20%)] lg:w-[calc(100vw-30%)] overflow-hidden flex flex-col">
+        <DialogPanel className="space-y-4 border border-light-200 dark:border-dark-200 bg-light-primary dark:bg-dark-primary backdrop-blur-lg rounded-xl h-full w-full md:h-5/6 md:w-11/12 lg:h-4/5 lg:w-3/4 overflow-hidden flex flex-col">
           {isLoading ? (
             <div className="flex items-center justify-center h-full w-full">
               <Loader />
             </div>
           ) : (
             <div className="flex flex-1 inset-0 h-full overflow-hidden">
-              <div className="hidden lg:flex flex-col justify-between w-[240px] border-r border-light-200 dark:border-dark-200 h-full px-3 pt-3 overflow-y-auto">
+              <div className="hidden lg:flex flex-col justify-between w-60 border-r border-light-200 dark:border-dark-200 h-full px-3 pt-3 overflow-y-auto">
                 <div className="flex flex-col">
                   <button
                     onClick={() => setIsOpen(false)}
@@ -210,9 +251,9 @@ const SettingsDialogue = ({
                   >
                     <ChevronLeft
                       size={18}
-                      className="text-black/50 dark:text-white/50 group-hover:text-black/70 group-hover:dark:text-white/70"
+                      className="text-af-dark-primary/50 dark:text-af-light-primary/50 group-hover:text-af-dark-primary/70 group-hover:dark:text-af-light-primary/70"
                     />
-                    <p className="text-black/50 dark:text-white/50 group-hover:text-black/70 group-hover:dark:text-white/70 text-[14px]">
+                    <p className="text-af-dark-primary/50 dark:text-af-light-primary/50 group-hover:text-af-dark-primary/70 group-hover:dark:text-af-light-primary/70 text-sm">
                       Back
                     </p>
                   </button>
@@ -224,8 +265,8 @@ const SettingsDialogue = ({
                         className={cn(
                           `flex flex-row items-center space-x-2 px-2 py-1.5 rounded-lg w-full text-sm hover:bg-light-200 hover:dark:bg-dark-200 transition duration-200 active:scale-95`,
                           activeSection === section.key
-                            ? 'bg-light-200 dark:bg-dark-200 text-black/90 dark:text-white/90'
-                            : ' text-black/70 dark:text-white/70',
+                            ? 'bg-light-200 dark:bg-dark-200 text-af-dark-primary/90 dark:text-af-light-primary/90'
+                            : ' text-af-dark-primary/70 dark:text-af-light-primary/70',
                         )}
                         onClick={() => setActiveSection(section.key)}
                       >
@@ -235,21 +276,21 @@ const SettingsDialogue = ({
                     ))}
                   </div>
                 </div>
-                <div className="flex flex-col space-y-1 py-[18px] px-2">
-                  <p className="text-xs text-black/70 dark:text-white/70">
+                <div className="flex flex-col space-y-1 py-4 px-2">
+                  <p className="text-xs text-af-dark-primary/70 dark:text-af-light-primary/70">
                     Version: {process.env.NEXT_PUBLIC_VERSION}
                   </p>
                 </div>
               </div>
               <div className="w-full flex flex-col overflow-hidden">
-                <div className="flex flex-row lg:hidden w-full justify-between px-[20px] my-4 flex-shrink-0">
+                <div className="flex flex-row lg:hidden w-full justify-between px-5 my-4 flex-shrink-0">
                   <button
                     onClick={() => setIsOpen(false)}
-                    className="group flex flex-row items-center hover:bg-light-200 hover:dark:bg-dark-200 rounded-lg mr-[40%]"
+                    className="group flex flex-row items-center hover:bg-light-200 hover:dark:bg-dark-200 rounded-lg mr-auto"
                   >
                     <ArrowLeft
                       size={18}
-                      className="text-black/50 dark:text-white/50 group-hover:text-black/70 group-hover:dark:text-white/70"
+                      className="text-af-dark-primary/50 dark:text-af-light-primary/50 group-hover:text-af-dark-primary/70 group-hover:dark:text-af-light-primary/70"
                     />
                   </button>
                   <Select
@@ -267,27 +308,41 @@ const SettingsDialogue = ({
                     className="!text-xs lg:!text-sm"
                   />
                 </div>
-                {selectedSection.component && (
+                {(selectedSection.component ||
+                  selectedSection.key === 'localUsers') && (
                   <div className="flex flex-1 flex-col overflow-hidden">
                     <div className="border-b border-light-200/60 px-6 pb-6 lg:pt-6 dark:border-dark-200/60 flex-shrink-0">
                       <div className="flex flex-col">
-                        <h4 className="font-medium text-black dark:text-white text-sm lg:text-sm">
+                        <h4 className="font-medium text-af-dark-primary dark:text-af-light-primary text-sm lg:text-sm">
                           {selectedSection.name}
                         </h4>
-                        <p className="text-[11px] lg:text-xs text-black/50 dark:text-white/50">
+                        <p className="text-xs text-af-dark-primary/50 dark:text-af-light-primary/50">
                           {selectedSection.description}
                         </p>
                       </div>
                     </div>
                     <div className="flex-1 overflow-y-auto">
-                      <selectedSection.component
-                        fields={config.fields[selectedSection.dataAdd]}
-                        values={
-                          selectedSection.key === 'configAssistant'
-                            ? config.values
-                            : config.values[selectedSection.dataAdd]
-                        }
-                      />
+                      {selectedSection.key === 'localUsers' ? (
+                        <div className="p-6">
+                          <LocalUsersPanel
+                            localEnabled={localEnabled}
+                            isAdmin={isAdmin}
+                            currentUserId={currentUserId}
+                            baseUrl="/api/auth/local-users"
+                          />
+                        </div>
+                      ) : (
+                        selectedSection.component && (
+                          <selectedSection.component
+                            fields={config.fields[selectedSection.dataAdd]}
+                            values={
+                              selectedSection.key === 'configAssistant'
+                                ? config.values
+                                : config.values[selectedSection.dataAdd]
+                            }
+                          />
+                        )
+                      )}
                     </div>
                   </div>
                 )}

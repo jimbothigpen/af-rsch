@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
 import { logAuditEvent } from '@/lib/audit/logger';
 import { ingestUrl } from '@/lib/rag/service';
+import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 
 export async function POST(req: Request) {
   const csrf = enforceCsrf(req);
@@ -27,9 +28,13 @@ export async function POST(req: Request) {
       action,
       summary,
       outcome,
+      tenantId: auth.actor.tenantId,
     });
+  const parsed = await parseJsonBody<any>(req);
+  if (!parsed.ok) return parsed.response;
+
   try {
-    const body = await req.json();
+    const body = parsed.data;
     const url = typeof body?.url === 'string' ? body.url.trim() : '';
     if (!url) {
       audit('crawl', 'Rejected crawl request (missing url)', 'failure');

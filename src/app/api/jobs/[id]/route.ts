@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { normalizeTenantId } from '@agent-fabric/core/auth';
 import { requireAuth } from '@/lib/auth/session';
 import dbRepo from '@/lib/db/repository';
 
@@ -21,11 +22,14 @@ export async function GET(
     return NextResponse.json({ error: 'Research job not found' }, { status: 404 });
   }
 
+  const callerTenantId = normalizeTenantId(auth.user?.tenantId);
+  const callerUserId = auth.user?.id ?? null;
+  const callerRole = auth.user?.role;
+  const jobTenantId = normalizeTenantId(job.tenantId);
+
   if (
-    auth.user?.id &&
-    job.userId &&
-    job.userId !== auth.user.id &&
-    auth.user.role !== 'admin'
+    jobTenantId !== callerTenantId ||
+    (callerRole !== 'admin' && (!callerUserId || job.userId !== callerUserId))
   ) {
     return NextResponse.json({ error: 'forbidden' }, { status: 403 });
   }

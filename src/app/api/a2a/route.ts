@@ -3,6 +3,9 @@ import {
   hasScopes,
   requireApiKeyOrSession,
 } from '@/lib/auth/apiKeys';
+import { enforceCsrf } from '@/lib/auth/session';
+import { parseJsonBody } from '@/lib/utils/parseJsonBody';
+import type { RagActor } from '@/lib/rag/types';
 import {
   dispatchJobControl,
   getResearchJobSnapshot,
@@ -41,7 +44,19 @@ function rpcError(
   );
 }
 
+function canAccessResearchJob(
+  snap: { userId?: string | null; tenantId: string },
+  actor: RagActor,
+): boolean {
+  if (snap.tenantId !== actor.tenantId) return false;
+  if (actor.role === 'admin') return true;
+  return (snap.userId ?? null) === (actor.userId ?? null);
+}
+
 export async function POST(req: Request) {
+  const csrf = enforceCsrf(req);
+  if (csrf) return csrf;
+
   const auth = await requireApiKeyOrSession(req);
   if (!auth.ok) return auth.response;
 
@@ -56,12 +71,9 @@ export async function POST(req: Request) {
     );
   }
 
-  let body: any;
-  try {
-    body = await req.json();
-  } catch {
-    return rpcError(null, -32700, 'Parse error: invalid JSON', 400);
-  }
+  const parsedBody = await parseJsonBody<any>(req);
+  if (!parsedBody.ok) return parsedBody.response;
+  const body = parsedBody.data;
 
   const id: string | number | null = body?.id ?? null;
   const method: string = typeof body?.method === 'string' ? body.method : '';
@@ -88,6 +100,10 @@ export async function POST(req: Request) {
           ).trim();
           if (!targetJobId) {
             return rpcError(id, -32602, 'Invalid A2UI userAction: jobId is required');
+          }
+          const existingSnap = await getResearchJobSnapshot(targetJobId);
+          if (!existingSnap || !canAccessResearchJob(existingSnap, auth.actor)) {
+            return rpcError(id, -32001, 'Task not found');
           }
           if (ua.name === 'approve_plan' && ua.context?.approved !== false) {
             await dispatchJobControl(targetJobId, {
@@ -167,7 +183,7 @@ export async function POST(req: Request) {
         return rpcError(id, -32602, 'Invalid params: task id required');
       }
       const existing = await getResearchJobSnapshot(taskId);
-      if (!existing) {
+      if (!existing || !canAccessResearchJob(existing, auth.actor)) {
         return rpcError(id, -32001, 'Task not found');
       }
     }
@@ -328,7 +344,7 @@ export async function POST(req: Request) {
       return rpcError(id, -32602, 'Invalid params: task id required');
     }
     const snap = await getResearchJobSnapshot(taskId);
-    if (!snap) {
+    if (!snap || !canAccessResearchJob(snap, auth.actor)) {
       return rpcError(id, -32001, 'Task not found');
     }
     return rpcResult(id, snapshotToA2ATask(snap, { includeA2UI }));
@@ -340,7 +356,7 @@ export async function POST(req: Request) {
       return rpcError(id, -32602, 'Invalid params: task id required');
     }
     const snap = await getResearchJobSnapshot(taskId);
-    if (!snap) {
+    if (!snap || !canAccessResearchJob(snap, auth.actor)) {
       return rpcError(id, -32001, 'Task not found');
     }
     await dispatchJobControl(taskId, {

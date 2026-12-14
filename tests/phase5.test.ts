@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
+import { mockSafeFetchTransport } from './mockSafeFetch';
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-phase5-test-'));
 process.env.DATA_DIR = tmpDir;
@@ -153,16 +154,14 @@ test('Phase 5: formatSearchSources supports full, metadata-only, and summary-onl
   assert.equal(full[0].content?.length, 400);
 });
 
-test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope gates & round-trip', async () => {
-  const server = http.createServer((_req, res) => {
-    res.writeHead(200, { 'Content-Type': 'text/html' });
-    res.end(
+test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope gates & round-trip', async (t) => {
+  mockSafeFetchTransport(t, () => {
+    return new Response(
       '<html><head><title>MCP Ingest Page</title></head><body><article><h1>MCP Ingest Page</h1><p>PostgreSQL halfvec supports 2560 dimensions cleanly.</p></article></body></html>',
+      { status: 200, headers: { 'Content-Type': 'text/html' } },
     );
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const addr = server.address() as { port: number };
-  const testUrl = `http://127.0.0.1:${addr.port}/guide`;
+  const testUrl = 'https://mcp-ingest.example.com/guide';
 
   try {
     const { saveScrapingConfig } = await import('../src/lib/scraper/config');
@@ -423,7 +422,6 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
     const delPayload = JSON.parse((await delRes.json()).result.content[0].text);
     assert.equal(delPayload.ok, true);
   } finally {
-    server.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

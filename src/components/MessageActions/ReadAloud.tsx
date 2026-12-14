@@ -156,12 +156,12 @@ const ReadAloud = ({ text }: { text: string }) => {
             : 'Read aloud'
       }
       aria-label={status === 'idle' ? 'Read aloud' : 'Stop reading aloud'}
-      className="p-2 text-black/70 dark:text-white/70 rounded-full hover:bg-light-secondary dark:hover:bg-dark-secondary transition duration-200 hover:text-black dark:hover:text-white"
+      className="p-2 text-af-dark-primary/70 dark:text-af-light-primary/70 rounded-full hover:bg-light-secondary dark:hover:bg-dark-secondary transition duration-200 hover:text-af-dark-primary dark:hover:text-af-light-primary"
     >
       {status === 'loading' ? (
         <Loader2 size={16} className="animate-spin" />
       ) : status === 'playing' ? (
-        <StopCircle size={16} className="text-sky-500" />
+        <StopCircle size={16} className="text-af-accent-500" />
       ) : (
         <Volume2 size={16} />
       )}

@@ -2,6 +2,7 @@ import ModelRegistry from '@/lib/models/registry';
 import configManager from '@/lib/config';
 import { NextRequest } from 'next/server';
 import { enforceCsrf, requireAdmin } from '@/lib/auth/session';
+import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 
 export const DELETE = async (
   req: NextRequest,
@@ -61,8 +62,11 @@ export const PATCH = async (
   const auth = await requireAdmin(req);
   if (!auth.ok) return auth.response;
 
+  const parsed = await parseJsonBody<any>(req);
+  if (!parsed.ok) return parsed.response;
+
   try {
-    const body = await req.json();
+    const body = parsed.data;
     const { name, config } = body;
     const { id } = await params;
 

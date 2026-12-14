@@ -41,6 +41,7 @@ import {
   webLookupToA2UISurface,
 } from '../a2ui';
 import { dbRepo } from '../db';
+import { parseJsonBody } from '../utils/parseJsonBody';
 import {
   authenticateApiKey,
   extractApiKeyFromRequest,
@@ -1420,15 +1421,9 @@ export async function handleAgUiRunPost(
   const auth = await authorizeAgUiRequest(req);
   if (!auth.ok) return auth.response;
 
-  let rawBody: unknown;
-  try {
-    rawBody = await req.json();
-  } catch {
-    return NextResponse.json(
-      { error: 'Invalid JSON request body.' },
-      { status: 400 },
-    );
-  }
+  const parsedJson = await parseJsonBody<unknown>(req);
+  if (!parsedJson.ok) return parsedJson.response;
+  const rawBody = parsedJson.data;
 
   const parsed = parseAgUiRunInput(rawBody, presetMode);
   if (!parsed.ok) {

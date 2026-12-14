@@ -13,6 +13,7 @@ type AgentTool,
 import { REDACTED } from '@agent-fabric/core/config';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
 import { enforceCsrf, requireAdmin } from '@/lib/auth/session';
+import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 import { getModelRolesConfig, resolveRoleLLM } from '@/lib/models/roles';
 import { toChatModel } from '@/lib/models/chatModel';
 import configManager from '@/lib/config';
@@ -131,19 +132,18 @@ export async function POST(req: NextRequest): Promise<Response> {
   const auth = await requireAdmin(req);
   if (!auth.ok) return auth.response;
 
+  const parsed = await parseJsonBody<{ message?: unknown; messages?: unknown }>(req);
+  if (!parsed.ok) return parsed.response;
+
   let input = '';
-  try {
-    const body = (await req.json()) as { message?: unknown; messages?: unknown };
-    if (typeof body?.message === 'string') {
-      input = body.message;
-    } else if (Array.isArray(body?.messages)) {
-      input = (body.messages as Array<{ content?: unknown }>)
-        .map((m) => (typeof m?.content === 'string' ? m.content : ''))
-        .filter(Boolean)
-        .join('\n');
-    }
-  } catch {
-    return Response.json({ error: 'invalid json' }, { status: 400 });
+  const body = parsed.data;
+  if (typeof body?.message === 'string') {
+    input = body.message;
+  } else if (Array.isArray(body?.messages)) {
+    input = (body.messages as Array<{ content?: unknown }>)
+      .map((m) => (typeof m?.content === 'string' ? m.content : ''))
+      .filter(Boolean)
+      .join('\n');
   }
 
   if (!input.trim()) {

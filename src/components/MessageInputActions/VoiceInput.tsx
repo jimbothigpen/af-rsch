@@ -252,8 +252,8 @@ const VoiceInput = ({
       className={cn(
         'flex items-center justify-center p-1.5 rounded-lg transition duration-200 active:scale-95 disabled:opacity-50',
         state === 'recording'
-          ? 'bg-red-500/15 text-red-600 dark:text-red-400 border border-red-500/40 animate-pulse'
-          : 'text-black/50 dark:text-white/50 hover:bg-light-200 hover:dark:bg-dark-200 hover:text-black dark:hover:text-white',
+          ? 'bg-af-status-error/15 text-af-status-error dark:text-af-status-error border border-af-status-error/40 animate-pulse'
+          : 'text-af-dark-primary/50 dark:text-af-light-primary/50 hover:bg-light-200 hover:dark:bg-dark-200 hover:text-af-dark-primary dark:hover:text-af-light-primary',
       )}
     >
       {state === 'transcribing' ? (

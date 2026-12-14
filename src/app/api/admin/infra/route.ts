@@ -9,6 +9,7 @@ import { dbRepo } from '@/lib/db';
 import { checkRedisHealth } from '@/lib/cache';
 import { getBlobStorage } from '@/lib/storage';
 import { requireAdmin, enforceCsrf } from '@/lib/auth/session';
+import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 import { logAuditEvent } from '@/lib/audit/logger';
 
 export const dynamic = 'force-dynamic';
@@ -63,7 +64,9 @@ export const POST = async (req: NextRequest) => {
       );
     }
 
-    const body = (await req.json()) as Partial<BootstrapConfig>;
+    const parsed = await parseJsonBody<Partial<BootstrapConfig>>(req);
+    if (!parsed.ok) return parsed.response;
+    const body = parsed.data;
     saveBootstrapConfig(body);
 
     logAuditEvent({

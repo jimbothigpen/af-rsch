@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin, enforceCsrf } from '@/lib/auth/session';
+import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 import { getOidcConfig, OidcRuntimeConfig } from '@/lib/auth/config';
 import { mergeRedactedConfig, redactConfigObject } from '@/lib/config/secrets';
 import configManager from '@/lib/config';
@@ -27,8 +28,11 @@ export const POST = async (req: NextRequest) => {
   const auth = await requireAdmin(req);
   if (!auth.ok) return auth.response;
 
+  const parsed = await parseJsonBody<Partial<OidcRuntimeConfig>>(req);
+  if (!parsed.ok) return parsed.response;
+
   try {
-    const body = (await req.json()) as Partial<OidcRuntimeConfig>;
+    const body = parsed.data;
     const current = getOidcConfig();
     const merged = mergeRedactedConfig(current, {
       ...current,

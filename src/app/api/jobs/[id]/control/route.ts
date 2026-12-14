@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { normalizeTenantId } from '@agent-fabric/core/auth';
 import z from 'zod';
 import { enforceCsrf, requireAuth } from '@/lib/auth/session';
 import dbRepo from '@/lib/db/repository';
 import { dispatchJobControl, getActiveJob } from '@/lib/agents/deep/jobControl';
+import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 
 export const dynamic = 'force-dynamic';
 
@@ -71,18 +73,24 @@ export async function POST(
   }
 
   const ownerId = active?.userId ?? jobRecord?.userId ?? null;
+  const ownerTenantId = normalizeTenantId(active?.tenantId ?? jobRecord?.tenantId);
+  const callerTenantId = normalizeTenantId(auth.user?.tenantId);
+  const callerUserId = auth.user?.id ?? null;
+  const callerRole = auth.user?.role;
+
   if (
-    auth.user?.id &&
-    ownerId &&
-    ownerId !== auth.user.id &&
-    auth.user.role !== 'admin'
+    ownerTenantId !== callerTenantId ||
+    (callerRole !== 'admin' && (!callerUserId || ownerId !== callerUserId))
   ) {
     return NextResponse.json({ error: 'forbidden' }, { status: 403 });
   }
 
+  const parsedJson = await parseJsonBody<unknown>(req);
+  if (!parsedJson.ok) return parsedJson.response;
+
   let body: z.infer<typeof controlSchema>;
   try {
-    const raw = await req.json();
+    const raw = parsedJson.data;
     const parsed = controlSchema.safeParse(raw);
     if (!parsed.success) {
       return NextResponse.json(

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { normalizeTenantId } from '@agent-fabric/core/auth';
 import { requireAdmin } from '@/lib/auth/session';
 import { listAuditLogs } from '@/lib/audit/logger';
 
@@ -12,7 +13,8 @@ const limitRaw = Number(req.nextUrl.searchParams.get('limit') || 100);
 const limit = Number.isFinite(limitRaw) ? limitRaw : 100;
 
 try {
-const logs = await listAuditLogs(limit);
+const tenantFilter = normalizeTenantId(auth.user?.tenantId);
+const logs = await listAuditLogs(limit, tenantFilter);
 return NextResponse.json({ logs }, { status: 200 });
 } catch (err) {
 return NextResponse.json(

@@ -130,7 +130,7 @@ const MessageBox = ({
                 <UIBlockRenderer
                   key={state.key}
                   block={{
-                    id: `inline_${state.key}`,
+                    id: `inline_${String(state.key)}`,
                     type: 'ui',
                     data: validated.data,
                   }}
@@ -144,9 +144,9 @@ const MessageBox = ({
               return (
                 <div
                   key={state.key}
-                  className="my-3 flex items-center gap-2 rounded-xl border border-light-200 dark:border-dark-200 bg-light-secondary/60 dark:bg-dark-secondary/60 px-4 py-3 text-xs text-black/65 dark:text-white/65"
+                  className="my-3 flex items-center gap-2 rounded-xl border border-light-200 dark:border-dark-200 bg-light-secondary/60 dark:bg-dark-secondary/60 px-4 py-3 text-xs text-af-dark-primary/65 dark:text-af-light-primary/65"
                 >
-                  <Loader2 className="w-4 h-4 text-sky-500 animate-spin shrink-0" />
+                  <Loader2 className="w-4 h-4 text-af-accent-500 animate-spin shrink-0" />
                   <span>Building interactive visual...</span>
                 </div>
               );
@@ -186,7 +186,7 @@ const MessageBox = ({
   return (
     <div className="space-y-6">
       <div className={'w-full pt-8 break-words'}>
-        <h2 className="text-black dark:text-white font-semibold tracking-tight text-2xl sm:text-3xl lg:w-9/12 leading-snug">
+        <h2 className="text-af-dark-primary dark:text-af-light-primary font-semibold tracking-tight text-2xl sm:text-3xl lg:w-9/12 leading-snug">
           {section.message.query}
         </h2>
       </div>
@@ -199,8 +199,8 @@ const MessageBox = ({
           {sources.length > 0 && (
             <div className="flex flex-col space-y-2">
               <div className="flex flex-row items-center space-x-2">
-                <BookCopy className="text-black dark:text-white" size={20} />
-                <h3 className="text-black dark:text-white font-medium text-xl">
+                <BookCopy className="text-af-dark-primary dark:text-af-light-primary" size={20} />
+                <h3 className="text-af-dark-primary dark:text-af-light-primary font-medium text-xl">
                   Sources
                 </h3>
               </div>
@@ -245,8 +245,8 @@ const MessageBox = ({
                 b.type === 'ui',
             ) && (
               <div className="flex items-center gap-2 p-3 rounded-lg bg-light-secondary dark:bg-dark-secondary border border-light-200 dark:border-dark-200">
-                <Disc3 className="w-4 h-4 text-black dark:text-white animate-spin" />
-                <span className="text-sm text-black/70 dark:text-white/70">
+                <Disc3 className="w-4 h-4 text-af-dark-primary dark:text-af-light-primary animate-spin" />
+                <span className="text-sm text-af-dark-primary/70 dark:text-af-light-primary/70">
                   Brainstorming...
                 </span>
               </div>
@@ -259,12 +259,12 @@ const MessageBox = ({
               <div className="flex flex-row items-center space-x-2">
                 <Disc3
                   className={cn(
-                    'text-black dark:text-white',
+                    'text-af-dark-primary dark:text-af-light-primary',
                     isLast && loading ? 'animate-spin' : 'animate-none',
                   )}
                   size={20}
                 />
-                <h3 className="text-black dark:text-white font-medium text-xl">
+                <h3 className="text-af-dark-primary dark:text-af-light-primary font-medium text-xl">
                   Answer
                 </h3>
               </div>
@@ -275,7 +275,7 @@ const MessageBox = ({
                 <Markdown
                   className={cn(
                     'prose prose-h1:mb-3 prose-h2:mb-2 prose-h2:mt-6 prose-h2:font-[800] prose-h3:mt-4 prose-h3:mb-1.5 prose-h3:font-[600] dark:prose-invert prose-p:leading-relaxed prose-pre:p-0 font-[400]',
-                    'max-w-none break-words text-black dark:text-white',
+                    'max-w-none break-words text-af-dark-primary dark:text-af-light-primary',
                   )}
                   options={markdownOverrides}
                 >
@@ -295,7 +295,7 @@ const MessageBox = ({
             {hasContent && (
               <>
                 {loading && isLast ? null : (
-                  <div className="flex flex-row items-center justify-between w-full text-black dark:text-white py-4">
+                  <div className="flex flex-row items-center justify-between w-full text-af-dark-primary dark:text-af-light-primary py-4">
                     <div className="flex flex-row items-center -ml-2">
                       <Rewrite
                         rewrite={rewrite}
@@ -326,10 +326,10 @@ const MessageBox = ({
                     <div className="mt-6">
                       <div className="flex flex-row items-center space-x-2 mb-4">
                         <Layers3
-                          className="text-black dark:text-white"
+                          className="text-af-dark-primary dark:text-af-light-primary"
                           size={20}
                         />
-                        <h3 className="text-black dark:text-white font-medium text-xl">
+                        <h3 className="text-af-dark-primary dark:text-af-light-primary font-medium text-xl">
                           Related
                         </h3>
                       </div>
@@ -346,15 +346,15 @@ const MessageBox = ({
                                   <div className="flex flex-row space-x-3 items-center">
                                     <CornerDownRight
                                       size={15}
-                                      className="group-hover:text-sky-400 transition-colors duration-200 flex-shrink-0"
+                                      className="group-hover:text-af-accent-500 transition-colors duration-200 flex-shrink-0"
                                     />
-                                    <p className="text-sm text-black/70 dark:text-white/70 group-hover:text-sky-400 transition-colors duration-200 leading-relaxed">
+                                    <p className="text-sm text-af-dark-primary/70 dark:text-af-light-primary/70 group-hover:text-af-accent-500 transition-colors duration-200 leading-relaxed">
                                       {suggestion}
                                     </p>
                                   </div>
                                   <Plus
                                     size={16}
-                                    className="text-black/40 dark:text-white/40 group-hover:text-sky-400 transition-colors duration-200 flex-shrink-0"
+                                    className="text-af-dark-primary/40 dark:text-af-light-primary/40 group-hover:text-af-accent-500 transition-colors duration-200 flex-shrink-0"
                                   />
                                 </div>
                               </button>

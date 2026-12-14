@@ -44,10 +44,10 @@ const SetupWizard = ({
                 transition={{ duration: 0.6 }}
                 initial={{ opacity: 0, translateY: '30px' }}
                 animate={{ opacity: 1, translateY: '0px' }}
-                className="text-4xl md:text-6xl xl:text-7xl font-semibold tracking-tight text-black dark:text-white"
+                className="text-4xl md:text-6xl xl:text-7xl font-semibold tracking-tight text-af-dark-primary dark:text-af-light-primary"
               >
                 Welcome to{' '}
-                <span className="text-sky-500">
+                <span className="text-af-accent-500">
                   af-rsch
                 </span>
               </motion.h2>
@@ -55,10 +55,10 @@ const SetupWizard = ({
                 transition={{ delay: 0.8, duration: 0.7 }}
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
-                className="text-black/70 dark:text-white/70 text-sm md:text-lg xl:text-2xl mt-2"
+                className="text-af-dark-primary/70 dark:text-af-light-primary/70 text-sm md:text-lg xl:text-2xl mt-2"
               >
                 <span className="font-light">Web search,</span>{' '}
-                <span className="font-medium text-sky-500">
+                <span className="font-medium text-af-accent-500">
                   reimagined
                 </span>
               </motion.p>
@@ -71,7 +71,7 @@ const SetupWizard = ({
                 transition: { delay: 0.8, duration: 0.7 },
               }}
               exit={{ opacity: 0, scale: 1.1, transition: { duration: 0.6 } }}
-              className="bg-sky-500 left-50 translate-x-[-50%] h-[250px] w-[250px] rounded-full relative z-40 blur-[100px]"
+              className="bg-af-accent-500 left-50 translate-x-[-50%] h-64 w-64 rounded-full relative z-40 blur-[100px]"
             />
           </div>
         )}
@@ -89,10 +89,10 @@ const SetupWizard = ({
                     translateY: '-30px',
                     transition: { duration: 0.6 },
                   }}
-                  className="text-2xl md:text-4xl xl:text-5xl font-semibold tracking-tight text-black dark:text-white"
+                  className="text-2xl md:text-4xl xl:text-5xl font-semibold tracking-tight text-af-dark-primary dark:text-af-light-primary"
                 >
                   Let us get{' '}
-                  <span className="text-sky-500">
+                  <span className="text-af-accent-500">
                     af-rsch
                   </span>{' '}
                   set up for you

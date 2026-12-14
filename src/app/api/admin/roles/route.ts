@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin, enforceCsrf } from '@/lib/auth/session';
+import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 import { logAuditEvent } from '@/lib/audit/logger';
 import {
   getModelRolesConfig,
@@ -31,10 +32,13 @@ export const POST = async (req: NextRequest) => {
   const auth = await requireAdmin(req);
   if (!auth.ok) return auth.response;
 
+  const parsed = await parseJsonBody<{
+    roles?: Partial<Record<ModelRoleName, Partial<RoleSlotConfig>>>;
+  }>(req);
+  if (!parsed.ok) return parsed.response;
+
   try {
-    const body = (await req.json()) as {
-      roles?: Partial<Record<ModelRoleName, Partial<RoleSlotConfig>>>;
-    };
+    const body = parsed.data;
     const updated = saveModelRolesConfig(body.roles || {});
     logAuditEvent({
       actor: auth.user,

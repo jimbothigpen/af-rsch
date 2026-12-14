@@ -3,6 +3,7 @@ import ModelRegistry from '@/lib/models/registry';
 import { NextRequest, NextResponse } from 'next/server';
 import { ConfigModelProvider } from '@/lib/config/types';
 import { requireAdmin, requireAuth, enforceCsrf } from '@/lib/auth/session';
+import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 
 type SaveConfigBody = {
   key: string;
@@ -61,8 +62,11 @@ export const POST = async (req: NextRequest) => {
   const auth = await requireAdmin(req);
   if (!auth.ok) return auth.response;
 
+  const parsed = await parseJsonBody<SaveConfigBody>(req);
+  if (!parsed.ok) return parsed.response;
+
   try {
-    const body: SaveConfigBody = await req.json();
+    const body = parsed.data;
 
     if (!body.key || body.value === undefined) {
       return Response.json(

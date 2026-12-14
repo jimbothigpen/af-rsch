@@ -183,6 +183,7 @@ test('Phase 8: A2A Agent Card, state mapping, message parsing, and /api/a2a + /a
       id: jobId,
       chatId: 'chat_a2a',
       messageId: 'msg_a2a',
+      userId: 'u_a2a_owner',
       status: 'completed',
       effort: 'deep',
       query: 'Raft vs Paxos',
@@ -236,7 +237,7 @@ test('Phase 8: A2A Agent Card, state mapping, message parsing, and /api/a2a + /a
     );
     const { token: a2aToken } = await createApiKey(
       { name: 'a2a-ok', scopes: ['a2a'] },
-      SYSTEM_ADMIN_ACTOR,
+      { ...SYSTEM_ADMIN_ACTOR, userId: 'u_a2a_owner' },
     );
     const { POST: a2aPost } = await import('../src/app/api/a2a/route');
 
@@ -281,7 +282,7 @@ test('Phase 8: A2A Agent Card, state mapping, message parsing, and /api/a2a + /a
     // 5. Verify GET /api/jobs/[id]/stream replays snapshot + done for completed job
     const { token: searchToken } = await createApiKey(
       { name: 'search-ok', scopes: ['search'] },
-      SYSTEM_ADMIN_ACTOR,
+      { ...SYSTEM_ADMIN_ACTOR, userId: 'u_a2a_owner' },
     );
     const { GET: jobStreamGet } = await import(
       '../src/app/api/jobs/[id]/stream/route'

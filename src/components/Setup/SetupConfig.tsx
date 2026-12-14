@@ -70,7 +70,7 @@ const SetupConfig = ({
     visibleProviders.filter((p) => p.chatModels.length > 0).length > 0;
 
   return (
-    <div className="w-[95vw] md:w-[80vw] lg:w-[65vw] mx-auto px-2 sm:px-4 md:px-6 flex flex-col space-y-6">
+    <div className="w-11/12 md:w-4/5 lg:w-2/3 mx-auto px-2 sm:px-4 md:px-6 flex flex-col space-y-6">
       {setupState === 2 && (
         <motion.div
           initial={{ opacity: 0, y: 20 }}
@@ -79,15 +79,15 @@ const SetupConfig = ({
             y: 0,
             transition: { duration: 0.5, delay: 0.1 },
           }}
-          className="w-full h-[calc(95vh-80px)] bg-light-primary dark:bg-dark-primary border border-light-200 dark:border-dark-200 rounded-xl shadow-sm flex flex-col overflow-hidden"
+          className="w-full h-5/6 bg-light-primary dark:bg-dark-primary border border-light-200 dark:border-dark-200 rounded-xl shadow-sm flex flex-col overflow-hidden"
         >
           <div className="flex-1 overflow-y-auto px-3 sm:px-4 md:px-6 py-4 md:py-6">
             <div className="flex flex-row justify-between items-center mb-4 md:mb-6 pb-3 md:pb-4 border-b border-light-200 dark:border-dark-200">
               <div>
-                <p className="text-xs sm:text-sm font-medium text-black dark:text-white">
+                <p className="text-xs sm:text-sm font-medium text-af-dark-primary dark:text-af-light-primary">
                   Manage Connections
                 </p>
-                <p className="text-[10px] sm:text-xs text-black/50 dark:text-white/50 mt-0.5">
+                <p className="text-xs sm:text-xs text-af-dark-primary/50 dark:text-af-light-primary/50 mt-0.5">
                   Add connections to access AI models
                 </p>
               </div>
@@ -100,16 +100,16 @@ const SetupConfig = ({
             <div className="space-y-3 md:space-y-4">
               {isLoading ? (
                 <div className="flex items-center justify-center py-8 md:py-12">
-                  <p className="text-xs sm:text-sm text-black/50 dark:text-white/50">
+                  <p className="text-xs sm:text-sm text-af-dark-primary/50 dark:text-af-light-primary/50">
                     Loading providers...
                   </p>
                 </div>
               ) : visibleProviders.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-8 md:py-12 text-center">
-                  <p className="text-xs sm:text-sm font-medium text-black/70 dark:text-white/70">
+                  <p className="text-xs sm:text-sm font-medium text-af-dark-primary/70 dark:text-af-light-primary/70">
                     No connections configured
                   </p>
-                  <p className="text-[10px] sm:text-xs text-black/50 dark:text-white/50 mt-1">
+                  <p className="text-xs sm:text-xs text-af-dark-primary/50 dark:text-af-light-primary/50 mt-1">
                     Click &quot;Add Connection&quot; above to get started
                   </p>
                 </div>
@@ -140,15 +140,15 @@ const SetupConfig = ({
             y: 0,
             transition: { duration: 0.5, delay: 0.1 },
           }}
-          className="w-full h-[calc(95vh-80px)] bg-light-primary dark:bg-dark-primary border border-light-200 dark:border-dark-200 rounded-xl shadow-sm flex flex-col overflow-hidden"
+          className="w-full h-5/6 bg-light-primary dark:bg-dark-primary border border-light-200 dark:border-dark-200 rounded-xl shadow-sm flex flex-col overflow-hidden"
         >
           <div className="flex-1 overflow-y-auto px-3 sm:px-4 md:px-6 py-4 md:py-6">
             <div className="flex flex-row justify-between items-center mb-4 md:mb-6 pb-3 md:pb-4 border-b border-light-200 dark:border-dark-200">
               <div>
-                <p className="text-xs sm:text-sm font-medium text-black dark:text-white">
+                <p className="text-xs sm:text-sm font-medium text-af-dark-primary dark:text-af-light-primary">
                   Select models
                 </p>
-                <p className="text-[10px] sm:text-xs text-black/50 dark:text-white/50 mt-0.5">
+                <p className="text-xs sm:text-xs text-af-dark-primary/50 dark:text-af-light-primary/50 mt-0.5">
                   Select models which you wish to use.
                 </p>
               </div>
@@ -176,10 +176,10 @@ const SetupConfig = ({
               setSetupState(3);
             }}
             disabled={!hasProviders || isLoading}
-            className="flex flex-row items-center gap-1.5 md:gap-2 px-3 md:px-5 py-2 md:py-2.5 rounded-lg bg-sky-500 text-white hover:bg-sky-600 active:scale-95 transition-all duration-200 font-medium text-xs sm:text-sm disabled:bg-light-200 dark:disabled:bg-dark-200 disabled:text-black/40 dark:disabled:text-white/40 disabled:cursor-not-allowed disabled:active:scale-100"
+            className="flex flex-row items-center gap-1.5 md:gap-2 px-3 md:px-5 py-2 md:py-2.5 rounded-lg bg-af-accent-500 text-af-light-primary hover:bg-af-accent-600 active:scale-95 transition-all duration-200 font-medium text-xs sm:text-sm disabled:bg-light-200 dark:disabled:bg-dark-200 disabled:text-af-dark-primary/40 dark:disabled:text-af-light-primary/40 disabled:cursor-not-allowed disabled:active:scale-100"
           >
             <span>Next</span>
-            <ArrowRight className="w-4 h-4 md:w-[18px] md:h-[18px]" />
+            <ArrowRight className="w-4 h-4 md:w-5 md:h-5" />
           </motion.button>
         )}
         {setupState === 3 && (
@@ -192,10 +192,10 @@ const SetupConfig = ({
             }}
             onClick={handleFinish}
             disabled={!hasProviders || isLoading || isFinishing}
-            className="flex flex-row items-center gap-1.5 md:gap-2 px-3 md:px-5 py-2 md:py-2.5 rounded-lg bg-sky-500 text-white hover:bg-sky-600 active:scale-95 transition-all duration-200 font-medium text-xs sm:text-sm disabled:bg-light-200 dark:disabled:bg-dark-200 disabled:text-black/40 dark:disabled:text-white/40 disabled:cursor-not-allowed disabled:active:scale-100"
+            className="flex flex-row items-center gap-1.5 md:gap-2 px-3 md:px-5 py-2 md:py-2.5 rounded-lg bg-af-accent-500 text-af-light-primary hover:bg-af-accent-600 active:scale-95 transition-all duration-200 font-medium text-xs sm:text-sm disabled:bg-light-200 dark:disabled:bg-dark-200 disabled:text-af-dark-primary/40 dark:disabled:text-af-light-primary/40 disabled:cursor-not-allowed disabled:active:scale-100"
           >
             <span>{isFinishing ? 'Finishing...' : 'Finish'}</span>
-            <Check className="w-4 h-4 md:w-[18px] md:h-[18px]" />
+            <Check className="w-4 h-4 md:w-5 md:h-5" />
           </motion.button>
         )}
       </div>

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import z from 'zod';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
 import { runWebLookup, type WebLookupTimeRange } from '@/lib/search/webLookup';
+import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,9 +23,12 @@ export async function POST(req: Request) {
   const auth = await requireApiKeyOrSession(req, ['search']);
   if (!auth.ok) return auth.response;
 
+  const parsedJson = await parseJsonBody<unknown>(req);
+  if (!parsedJson.ok) return parsedJson.response;
+
   let body: z.infer<typeof postBodySchema>;
   try {
-    const raw = await req.json();
+    const raw = parsedJson.data;
     const parsed = postBodySchema.safeParse(raw);
     if (!parsed.success) {
       return NextResponse.json(

@@ -17,7 +17,8 @@ import type { Tool } from '../models/types';
 import { withTelemetrySpan } from '../telemetry/otel';
 import { jsonSchemaToZodObject } from './schemaToZod';
 import { validateScrapeUrl } from '../utils/urlSecurity';
-import { SafeFetchError } from '@agent-fabric/core/net';
+import { SafeFetchError, safeFetch } from '@agent-fabric/core/net';
+import { getScraperJsonMaxBytes } from '../utils/httpBody';
 
 export type McpServerScope = 'global_required' | 'global_optional' | 'user';
 
@@ -279,6 +280,10 @@ export async function updateMcpClientServer(
   const existing = await getMcpClientServerById(id);
   if (!existing) throw new Error('MCP server not found');
 
+  if (patch.url !== undefined && patch.url.trim()) {
+    await assertMcpServerUrlSafe(patch.url.trim());
+  }
+
   let authHeader = existing.authHeader;
   if (patch.authHeader !== undefined && !isRedactedSecret(patch.authHeader)) {
     authHeader = patch.authHeader.trim();
@@ -450,41 +455,43 @@ async function mcpJsonRpcCall(
   payload: Record<string, any>,
   sessionId?: string | null,
 ): Promise<{ json: any; sessionId: string | null }> {
-  const controller = new AbortController();
-  const timer = setTimeout(
-    () => controller.abort(),
-    server.timeoutMs || 10000,
-  );
-  try {
-    await assertMcpServerUrlSafe(server.url);
+  await assertMcpServerUrlSafe(server.url);
 
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      Accept: 'application/json, text/event-stream',
-    };
-    if (server.authHeader) {
-      headers[server.authHeaderName || 'Authorization'] = server.authHeader;
-    }
-    if (sessionId) {
-      headers['Mcp-Session-Id'] = sessionId;
-    }
-
-    const res = await fetch(server.url, {
-      method: 'POST',
-      headers,
-      signal: controller.signal,
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) {
-      const body = await res.text().catch(() => '');
-      throw new Error(`HTTP ${res.status}: ${body.slice(0, 160)}`);
-    }
-    const nextSession = res.headers.get('mcp-session-id') || sessionId || null;
-    const json = await parseMcpHttpResponse(res);
-    return { json, sessionId: nextSession };
-  } finally {
-    clearTimeout(timer);
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json, text/event-stream',
+  };
+  if (server.authHeader) {
+    headers[server.authHeaderName || 'Authorization'] = server.authHeader;
   }
+  if (sessionId) {
+    headers['Mcp-Session-Id'] = sessionId;
+  }
+
+  let explicitPort: string | undefined;
+  try {
+    explicitPort = new URL(server.url).port || undefined;
+  } catch {
+    explicitPort = undefined;
+  }
+  const allowedPorts = explicitPort ? ['80', '443', explicitPort] : ['80', '443'];
+
+  const res = await safeFetch(server.url, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+    timeoutMs: server.timeoutMs || 10000,
+    maxBytes: getScraperJsonMaxBytes(),
+    allowPrivate: false,
+    allowedPorts,
+  });
+  if (!res.ok) {
+    const body = await res.text().catch(() => '');
+    throw new Error(`HTTP ${res.status}: ${body.slice(0, 160)}`);
+  }
+  const nextSession = res.headers.get('mcp-session-id') || sessionId || null;
+  const json = await parseMcpHttpResponse(res);
+  return { json, sessionId: nextSession };
 }
 
 export async function discoverMcpServerTools(

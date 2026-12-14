@@ -27,6 +27,7 @@ export async function POST(
       action: 'recrawl',
       summary: `${outcome === 'success' ? 'Recrawled' : 'Failed to recrawl'} document "${id}"`,
       outcome,
+      tenantId: auth.actor.tenantId,
     });
   try {
     const result = await recrawlDocument(id, auth.actor);

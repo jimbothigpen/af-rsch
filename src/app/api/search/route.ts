@@ -11,6 +11,7 @@ import {
   SearchResponseFormat,
 } from '@/lib/search/executeSearch';
 import { fallbackAgenticDigest } from '@/lib/agents/search/digest';
+import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 
 interface ChatRequestBody {
   optimizationMode?:
@@ -41,8 +42,11 @@ export const POST = async (req: Request) => {
   const auth = await requireApiKeyOrSession(req, ['search']);
   if (!auth.ok) return auth.response;
 
+  const parsed = await parseJsonBody<ChatRequestBody>(req);
+  if (!parsed.ok) return parsed.response;
+
   try {
-    const body: ChatRequestBody = await req.json();
+    const body = parsed.data;
 
     if (!body.query || typeof body.query !== 'string') {
       return Response.json({ error: 'query required' }, { status: 400 });

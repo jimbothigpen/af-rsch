@@ -105,6 +105,7 @@ export interface ResearchJobRecord {
   chatId: string;
   messageId: string;
   userId?: string | null;
+  tenantId?: string;
   status: string;
   effort: string;
   query: string;
@@ -1261,6 +1262,7 @@ export const dbRepo = {
           chatId: job.chatId,
           messageId: job.messageId,
           userId: job.userId ?? null,
+          tenantId: normalizeTenantId(job.tenantId),
           status: job.status,
           effort: job.effort,
           query: job.query,
@@ -1285,6 +1287,7 @@ export const dbRepo = {
         chatId: job.chatId,
         messageId: job.messageId,
         userId: job.userId ?? null,
+        tenantId: normalizeTenantId(job.tenantId),
         status: job.status,
         effort: job.effort,
         query: job.query,
@@ -1352,6 +1355,7 @@ export const dbRepo = {
         chatId: r.chatId,
         messageId: r.messageId,
         userId: r.userId,
+        tenantId: normalizeTenantId(r.tenantId),
         status: r.status,
         effort: r.effort,
         query: r.query,
@@ -1376,6 +1380,7 @@ export const dbRepo = {
       chatId: r.chatId,
       messageId: r.messageId,
       userId: r.userId,
+      tenantId: normalizeTenantId(r.tenantId),
       status: r.status,
       effort: r.effort,
       query: r.query,
@@ -1403,6 +1408,7 @@ export const dbRepo = {
         chatId: r.chatId,
         messageId: r.messageId,
         userId: r.userId,
+        tenantId: normalizeTenantId(r.tenantId),
         status: r.status,
         effort: r.effort,
         query: r.query,
@@ -1428,6 +1434,7 @@ export const dbRepo = {
       chatId: r.chatId,
       messageId: r.messageId,
       userId: r.userId,
+      tenantId: normalizeTenantId(r.tenantId),
       status: r.status,
       effort: r.effort,
       query: r.query,

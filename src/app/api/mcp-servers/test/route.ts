@@ -7,6 +7,7 @@ import {
   testExternalMcpServer,
 } from '@/lib/mcp/client';
 import { validateScrapeUrl } from '@/lib/utils/urlSecurity';
+import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 
 function isActorAdmin(actor: { oidcEnabled: boolean; role: string }): boolean {
   return !actor.oidcEnabled || actor.role === 'admin';
@@ -19,8 +20,11 @@ export async function POST(req: Request) {
   const auth = await requireApiKeyOrSession(req);
   if (!auth.ok) return auth.response;
 
+  const parsed = await parseJsonBody<any>(req);
+  if (!parsed.ok) return parsed.response;
+
   try {
-    const body = (await req.json()) || {};
+    const body = parsed.data || {};
     let authHeader = body.authHeader;
     let url = body.url;
     let authHeaderName = body.authHeaderName;

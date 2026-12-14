@@ -15,6 +15,7 @@ import { SYSTEM_ADMIN_ACTOR } from '@/lib/rag/service';
 import { SourceRegistry } from './sourceRegistry';
 import { JobScratchpad } from './scratchpad';
 import { SubagentCoordinator } from './subagentCoordinator';
+import { normalizeTenantId } from '@agent-fabric/core/auth';
 import { registerActiveJob, unregisterActiveJob } from './jobControl';
 import { publishJobEvent } from './jobEvents';
 import { richUIBlockSchema, validateRichUIBlock } from './uiSchemas';
@@ -337,6 +338,7 @@ export class DeepResearchOrchestrator {
     registerActiveJob({
       jobId,
       userId: input.userId ?? null,
+      tenantId: normalizeTenantId(input.ragActor?.tenantId),
       cancelJob: (reason) => {
         cancelled = true;
         status = 'cancelled';

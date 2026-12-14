@@ -14,19 +14,19 @@ const OptimizationModes = [
     key: 'auto',
     title: 'Auto',
     description: 'Automatically picks Fast, Balanced, Quality, or Deep via d3-mini.',
-    icon: <Sparkles size={16} className="text-sky-500 dark:text-sky-400" />,
+    icon: <Sparkles size={16} className="text-af-accent-500 dark:text-af-accent-500" />,
   },
   {
     key: 'fast',
     title: 'Fast',
     description: 'Quick 1-hop lookup and concise summary.',
-    icon: <Zap size={16} className="text-[#FF9800]" />,
+    icon: <Zap size={16} className="text-af-status-warning" />,
   },
   {
     key: 'balanced',
     title: 'Balanced',
     description: 'Focused multi-angle research with up to 2 subagents.',
-    icon: <Sliders size={16} className="text-[#4CAF50]" />,
+    icon: <Sliders size={16} className="text-af-status-success" />,
   },
   {
     key: 'quality',
@@ -35,7 +35,7 @@ const OptimizationModes = [
     icon: (
       <Star
         size={16}
-        className="text-[#2196F3] dark:text-[#BBDEFB] fill-[#BBDEFB] dark:fill-[#2196F3]"
+        className="text-af-accent-500 dark:text-af-accent-500 fill-af-accent-500/20 dark:fill-af-accent-500"
       />
     ),
   },
@@ -43,7 +43,7 @@ const OptimizationModes = [
     key: 'deep',
     title: 'Deep',
     description: 'Long-horizon async subagents, verification pass, and full report.',
-    icon: <Microscope size={16} className="text-violet-500 dark:text-violet-400" />,
+    icon: <Microscope size={16} className="text-af-status-info dark:text-af-status-info" />,
   },
 ];
 
@@ -68,23 +68,23 @@ const Optimization = ({
     OptimizationModes[0];
 
   return (
-    <Popover className="relative w-full max-w-[15rem] md:max-w-md lg:max-w-lg">
+    <Popover className="relative w-full max-w-60 md:max-w-md lg:max-w-lg">
       {({ open }) => (
         <>
           <PopoverButton
             type="button"
             title={`Effort: ${activeMode.title}`}
-            className="p-2 text-black/50 dark:text-white/50 rounded-xl hover:bg-light-secondary dark:hover:bg-dark-secondary active:scale-95 transition duration-200 hover:text-black dark:hover:text-white focus:outline-none"
+            className="p-2 text-af-dark-primary/50 dark:text-af-light-primary/50 rounded-xl hover:bg-light-secondary dark:hover:bg-dark-secondary active:scale-95 transition duration-200 hover:text-af-dark-primary dark:hover:text-af-light-primary focus:outline-none"
           >
             <div className="flex flex-row items-center space-x-1">
               {activeMode.icon}
-              <span className="text-xs font-medium text-black/70 dark:text-white/70 hidden sm:inline">
+              <span className="text-xs font-medium text-af-dark-primary/70 dark:text-af-light-primary/70 hidden sm:inline">
                 {activeMode.title}
               </span>
               {((normalizedMode === 'deep' && reviewPlanFirst) ||
                 (normalizedMode !== 'fast' && disableTimeouts)) && (
                 <span
-                  className="w-1.5 h-1.5 rounded-full bg-violet-500"
+                  className="w-1.5 h-1.5 rounded-full bg-af-status-info"
                   title="Custom deep-research options enabled"
                 />
               )}
@@ -127,18 +127,18 @@ const Optimization = ({
                           : 'hover:bg-light-secondary dark:hover:bg-dark-secondary',
                       )}
                     >
-                      <div className="flex flex-row justify-between items-center w-full text-black dark:text-white">
+                      <div className="flex flex-row justify-between items-center w-full text-af-dark-primary dark:text-af-light-primary">
                         <div className="flex flex-row items-center space-x-1.5">
                           {mode.icon}
                           <p className="text-xs font-medium">{mode.title}</p>
                         </div>
                         {mode.key === 'deep' && (
-                          <span className="bg-violet-500/20 border border-violet-500/40 px-1.5 rounded-full text-[10px] text-violet-600 dark:text-violet-300">
+                          <span className="bg-af-status-info/20 border border-af-status-info/40 px-1.5 rounded-full text-xs text-af-status-info dark:text-af-status-info">
                             Multi-Agent
                           </span>
                         )}
                       </div>
-                      <p className="text-black/70 dark:text-white/70 text-xs">
+                      <p className="text-af-dark-primary/70 dark:text-af-light-primary/70 text-xs">
                         {mode.description}
                       </p>
                     </PopoverButton>
@@ -147,19 +147,19 @@ const Optimization = ({
                   {normalizedMode === 'deep' && (
                     <div className="pt-2 mt-1 border-t border-light-200 dark:border-dark-200 px-2 pb-1 flex items-center justify-between gap-2">
                       <div>
-                        <p className="text-xs font-medium text-black dark:text-white">
+                        <p className="text-xs font-medium text-af-dark-primary dark:text-af-light-primary">
                           Review plan first
                         </p>
-                        <p className="text-[11px] text-black/55 dark:text-white/55">
+                        <p className="text-xs text-af-dark-primary/55 dark:text-af-light-primary/55">
                           Pause for approval before dispatching subagents
                         </p>
                       </div>
                       <Switch
                         checked={reviewPlanFirst}
                         onChange={setReviewPlanFirst}
-                        className="group relative flex h-5 w-9 shrink-0 cursor-pointer rounded-full bg-light-200 dark:bg-white/15 p-0.5 transition-colors data-[checked]:bg-violet-500"
+                        className="group relative flex h-5 w-9 shrink-0 cursor-pointer rounded-full bg-light-200 dark:bg-af-light-primary/15 p-0.5 transition-colors data-[checked]:bg-af-status-info"
                       >
-                        <span className="pointer-events-none inline-block size-4 translate-x-0 rounded-full bg-white shadow transition group-data-[checked]:translate-x-4" />
+                        <span className="pointer-events-none inline-block size-4 translate-x-0 rounded-full bg-af-light-primary shadow transition group-data-[checked]:translate-x-4" />
                       </Switch>
                     </div>
                   )}
@@ -167,19 +167,19 @@ const Optimization = ({
                   {normalizedMode !== 'fast' && (
                     <div className="pt-2 mt-1 border-t border-light-200 dark:border-dark-200 px-2 pb-1 flex items-center justify-between gap-2">
                       <div>
-                        <p className="text-xs font-medium text-black dark:text-white">
+                        <p className="text-xs font-medium text-af-dark-primary dark:text-af-light-primary">
                           Disable timeouts
                         </p>
-                        <p className="text-[11px] text-black/55 dark:text-white/55">
+                        <p className="text-xs text-af-dark-primary/55 dark:text-af-light-primary/55">
                           Let long-horizon subagents run without wall-clock caps
                         </p>
                       </div>
                       <Switch
                         checked={disableTimeouts}
                         onChange={setDisableTimeouts}
-                        className="group relative flex h-5 w-9 shrink-0 cursor-pointer rounded-full bg-light-200 dark:bg-white/15 p-0.5 transition-colors data-[checked]:bg-amber-500"
+                        className="group relative flex h-5 w-9 shrink-0 cursor-pointer rounded-full bg-light-200 dark:bg-af-light-primary/15 p-0.5 transition-colors data-[checked]:bg-af-status-warning"
                       >
-                        <span className="pointer-events-none inline-block size-4 translate-x-0 rounded-full bg-white shadow transition group-data-[checked]:translate-x-4" />
+                        <span className="pointer-events-none inline-block size-4 translate-x-0 rounded-full bg-af-light-primary shadow transition group-data-[checked]:translate-x-4" />
                       </Switch>
                     </div>
                   )}

@@ -35,14 +35,14 @@ const MessageSources = ({ sources }: { sources: Chunk[] }) => {
             href={url || undefined}
             target={url ? '_blank' : undefined}
           >
-            <p className="dark:text-white text-xs overflow-hidden whitespace-nowrap text-ellipsis">
+            <p className="dark:text-af-light-primary text-xs overflow-hidden whitespace-nowrap text-ellipsis">
               {source.metadata?.title || 'Source'}
             </p>
             <div className="flex flex-row items-center justify-between">
               <div className="flex flex-row items-center space-x-1">
                 {isFile ? (
                   <div className="bg-dark-200 hover:bg-dark-100 transition duration-200 flex items-center justify-center w-6 h-6 rounded-full">
-                    <File size={12} className="text-white/70" />
+                    <File size={12} className="text-af-light-primary/70" />
                   </div>
                 ) : (
                   <img
@@ -53,7 +53,7 @@ const MessageSources = ({ sources }: { sources: Chunk[] }) => {
                     className="rounded-lg h-4 w-4"
                   />
                 )}
-                <p className="text-xs text-black/50 dark:text-white/50 overflow-hidden whitespace-nowrap text-ellipsis">
+                <p className="text-xs text-af-dark-primary/50 dark:text-af-light-primary/50 overflow-hidden whitespace-nowrap text-ellipsis">
                   {url.includes('file_id://')
                     ? 'Uploaded File'
                     : url
@@ -61,8 +61,8 @@ const MessageSources = ({ sources }: { sources: Chunk[] }) => {
                       : source.metadata?.mcpServer || 'MCP'}
                 </p>
               </div>
-              <div className="flex flex-row items-center space-x-1 text-black/50 dark:text-white/50 text-xs">
-                <div className="bg-black/50 dark:bg-white/50 h-[4px] w-[4px] rounded-full" />
+              <div className="flex flex-row items-center space-x-1 text-af-dark-primary/50 dark:text-af-light-primary/50 text-xs">
+                <div className="bg-af-dark-primary/50 dark:bg-af-light-primary/50 h-1 w-1 rounded-full" />
                 <span>{i + 1}</span>
               </div>
             </div>
@@ -82,7 +82,7 @@ const MessageSources = ({ sources }: { sources: Chunk[] }) => {
                   key={i}
                   className="bg-dark-200 hover:bg-dark-100 transition duration-200 flex items-center justify-center w-6 h-6 rounded-full"
                 >
-                  <File size={12} className="text-white/70" />
+                  <File size={12} className="text-af-light-primary/70" />
                 </div>
               ) : (
                 <img
@@ -96,7 +96,7 @@ const MessageSources = ({ sources }: { sources: Chunk[] }) => {
               );
             })}
           </div>
-          <p className="text-xs text-black/50 dark:text-white/50">
+          <p className="text-xs text-af-dark-primary/50 dark:text-af-light-primary/50">
             View {sources.length - 3} more
           </p>
         </button>
@@ -115,10 +115,10 @@ const MessageSources = ({ sources }: { sources: Chunk[] }) => {
                 leaveTo="opacity-0 scale-95"
               >
                 <DialogPanel className="w-full max-w-md transform rounded-2xl bg-light-secondary dark:bg-dark-secondary border border-light-200 dark:border-dark-200 p-6 text-left align-middle shadow-xl transition-all">
-                  <DialogTitle className="text-lg font-medium leading-6 dark:text-white">
+                  <DialogTitle className="text-lg font-medium leading-6 dark:text-af-light-primary">
                     Sources
                   </DialogTitle>
-                  <div className="grid grid-cols-2 gap-2 overflow-auto max-h-[300px] mt-2 pr-2">
+                  <div className="grid grid-cols-2 gap-2 overflow-auto max-h-72 mt-2 pr-2">
                     {sources.map((source, i) => {
                       const url = String(source.metadata?.url || '');
                       return (
@@ -128,14 +128,14 @@ const MessageSources = ({ sources }: { sources: Chunk[] }) => {
                           href={url || undefined}
                           target={url ? '_blank' : undefined}
                         >
-                          <p className="dark:text-white text-xs overflow-hidden whitespace-nowrap text-ellipsis">
+                          <p className="dark:text-af-light-primary text-xs overflow-hidden whitespace-nowrap text-ellipsis">
                             {source.metadata?.title || 'Source'}
                           </p>
                           <div className="flex flex-row items-center justify-between">
                             <div className="flex flex-row items-center space-x-1">
                               {url === 'File' || !url ? (
                                 <div className="bg-dark-200 hover:bg-dark-100 transition duration-200 flex items-center justify-center w-6 h-6 rounded-full">
-                                  <File size={12} className="text-white/70" />
+                                  <File size={12} className="text-af-light-primary/70" />
                                 </div>
                               ) : (
                                 <img
@@ -146,14 +146,14 @@ const MessageSources = ({ sources }: { sources: Chunk[] }) => {
                                   className="rounded-lg h-4 w-4"
                                 />
                               )}
-                              <p className="text-xs text-black/50 dark:text-white/50 overflow-hidden whitespace-nowrap text-ellipsis">
+                              <p className="text-xs text-af-dark-primary/50 dark:text-af-light-primary/50 overflow-hidden whitespace-nowrap text-ellipsis">
                                 {url
                                   ? url.replace(/.+\/\/|www.|\..+/g, '')
                                   : source.metadata?.mcpServer || 'MCP'}
                               </p>
                             </div>
-                            <div className="flex flex-row items-center space-x-1 text-black/50 dark:text-white/50 text-xs">
-                              <div className="bg-black/50 dark:bg-white/50 h-[4px] w-[4px] rounded-full" />
+                            <div className="flex flex-row items-center space-x-1 text-af-dark-primary/50 dark:text-af-light-primary/50 text-xs">
+                              <div className="bg-af-dark-primary/50 dark:bg-af-light-primary/50 h-1 w-1 rounded-full" />
                               <span>{i + 1}</span>
                             </div>
                           </div>

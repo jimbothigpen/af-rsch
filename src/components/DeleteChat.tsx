@@ -61,7 +61,7 @@ const DeleteChat = ({
         onClick={() => {
           setConfirmationDialogOpen(true);
         }}
-        className="bg-transparent text-red-400 hover:scale-105 transition duration-200"
+        className="bg-transparent text-af-status-error hover:scale-105 transition duration-200"
       >
         <Trash size={17} />
       </button>
@@ -75,7 +75,7 @@ const DeleteChat = ({
             }
           }}
         >
-          <DialogBackdrop className="fixed inset-0 bg-black/30" />
+          <DialogBackdrop className="fixed inset-0 bg-af-dark-primary/30" />
           <div className="fixed inset-0 overflow-y-auto">
             <div className="flex min-h-full items-center justify-center p-4 text-center">
               <TransitionChild
@@ -88,10 +88,10 @@ const DeleteChat = ({
                 leaveTo="opacity-0 scale-95"
               >
                 <DialogPanel className="w-full max-w-md transform rounded-2xl bg-light-secondary dark:bg-dark-secondary border border-light-200 dark:border-dark-200 p-6 text-left align-middle shadow-xl transition-all">
-                  <DialogTitle className="text-lg font-medium leading-6 dark:text-white">
+                  <DialogTitle className="text-lg font-medium leading-6 dark:text-af-light-primary">
                     Delete Confirmation
                   </DialogTitle>
-                  <Description className="text-sm dark:text-white/70 text-black/70">
+                  <Description className="text-sm dark:text-af-light-primary/70 text-af-dark-primary/70">
                     Are you sure you want to delete this chat?
                   </Description>
                   <div className="flex flex-row items-end justify-end space-x-4 mt-6">
@@ -101,13 +101,13 @@ const DeleteChat = ({
                           setConfirmationDialogOpen(false);
                         }
                       }}
-                      className="text-black/50 dark:text-white/50 text-sm hover:text-black/70 hover:dark:text-white/70 transition duration-200"
+                      className="text-af-dark-primary/50 dark:text-af-light-primary/50 text-sm hover:text-af-dark-primary/70 hover:dark:text-af-light-primary/70 transition duration-200"
                     >
                       Cancel
                     </button>
                     <button
                       onClick={handleDelete}
-                      className="text-red-400 text-sm hover:text-red-500 transition duration200"
+                      className="text-af-status-error text-sm hover:text-af-status-error transition duration200"
                     >
                       Delete
                     </button>

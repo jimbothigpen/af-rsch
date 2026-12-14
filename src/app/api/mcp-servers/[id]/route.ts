@@ -11,6 +11,7 @@ import {
   redactMcpServer,
   updateMcpClientServer,
 } from '@/lib/mcp/client';
+import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 
 function isActorAdmin(actor: { oidcEnabled: boolean; role: string }): boolean {
   return !actor.oidcEnabled || actor.role === 'admin';
@@ -27,6 +28,9 @@ export async function PATCH(
   if (!auth.ok) return auth.response;
 
   const { id } = await params;
+  const parsed = await parseJsonBody<any>(req);
+  if (!parsed.ok) return parsed.response;
+
   try {
     const existing = await getMcpClientServerById(id);
     if (!existing) {
@@ -36,7 +40,7 @@ export async function PATCH(
       );
     }
 
-    const body = (await req.json()) || {};
+    const body = parsed.data || {};
     const admin = isActorAdmin(auth.actor);
     const isOwner =
       existing.scope === 'user' &&

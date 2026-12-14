@@ -245,16 +245,16 @@ const Navbar = () => {
               href="/"
               className="lg:hidden mr-3 p-2 -ml-2 rounded-lg hover:bg-light-secondary dark:hover:bg-dark-secondary transition-colors duration-200"
             >
-              <Edit size={18} className="text-black/70 dark:text-white/70" />
+              <Edit size={18} className="text-af-dark-primary/70 dark:text-af-light-primary/70" />
             </Link>
-            <div className="hidden lg:flex items-center gap-2 text-black/50 dark:text-white/50 min-w-0">
+            <div className="hidden lg:flex items-center gap-2 text-af-dark-primary/50 dark:text-af-light-primary/50 min-w-0">
               <Clock size={14} />
               <span className="text-xs whitespace-nowrap">{timeAgo} ago</span>
             </div>
           </div>
 
           <div className="flex-1 mx-4 min-w-0">
-            <h1 className="text-center text-sm font-medium text-black/80 dark:text-white/90 truncate">
+            <h1 className="text-center text-sm font-medium text-af-dark-primary/80 dark:text-af-light-primary/90 truncate">
               {title || 'New Conversation'}
             </h1>
           </div>
@@ -266,7 +266,7 @@ const Navbar = () => {
             </div>
             <Popover className="relative">
               <PopoverButton className="p-2 rounded-lg hover:bg-light-secondary dark:hover:bg-dark-secondary transition-colors duration-200">
-                <Share size={16} className="text-black/60 dark:text-white/60" />
+                <Share size={16} className="text-af-dark-primary/60 dark:text-af-light-primary/60" />
               </PopoverButton>
               <Transition
                 as={Fragment}
@@ -277,10 +277,10 @@ const Navbar = () => {
                 leaveFrom="opacity-100 translate-y-0"
                 leaveTo="opacity-0 translate-y-1"
               >
-                <PopoverPanel className="absolute right-0 mt-2 w-64 origin-top-right rounded-2xl bg-light-primary dark:bg-dark-primary border border-light-200 dark:border-dark-200 shadow-xl shadow-black/10 dark:shadow-black/30 z-50">
+                <PopoverPanel className="absolute right-0 mt-2 w-64 origin-top-right rounded-2xl bg-light-primary dark:bg-dark-primary border border-light-200 dark:border-dark-200 shadow-xl shadow-af-dark-primary/10 dark:shadow-af-dark-primary/30 z-50">
                   <div className="p-3">
                     <div className="mb-2">
-                      <p className="text-xs font-medium text-black/40 dark:text-white/40 uppercase tracking-wide">
+                      <p className="text-xs font-medium text-af-dark-primary/40 dark:text-af-light-primary/40 uppercase tracking-wide">
                         Export Chat
                       </p>
                     </div>
@@ -289,12 +289,12 @@ const Navbar = () => {
                         className="w-full flex items-center gap-3 px-3 py-2 text-left rounded-xl hover:bg-light-secondary dark:hover:bg-dark-secondary transition-colors duration-200"
                         onClick={() => exportAsMarkdown(sections, title || '')}
                       >
-                        <FileText size={16} className="text-sky-500" />
+                        <FileText size={16} className="text-af-accent-500" />
                         <div>
-                          <p className="text-sm font-medium text-black dark:text-white">
+                          <p className="text-sm font-medium text-af-dark-primary dark:text-af-light-primary">
                             Markdown
                           </p>
-                          <p className="text-xs text-black/50 dark:text-white/50">
+                          <p className="text-xs text-af-dark-primary/50 dark:text-af-light-primary/50">
                             .md format
                           </p>
                         </div>
@@ -303,12 +303,12 @@ const Navbar = () => {
                         className="w-full flex items-center gap-3 px-3 py-2 text-left rounded-xl hover:bg-light-secondary dark:hover:bg-dark-secondary transition-colors duration-200"
                         onClick={() => exportAsPDF(sections, title || '')}
                       >
-                        <FileDown size={16} className="text-sky-500" />
+                        <FileDown size={16} className="text-af-accent-500" />
                         <div>
-                          <p className="text-sm font-medium text-black dark:text-white">
+                          <p className="text-sm font-medium text-af-dark-primary dark:text-af-light-primary">
                             PDF
                           </p>
-                          <p className="text-xs text-black/50 dark:text-white/50">
+                          <p className="text-xs text-af-dark-primary/50 dark:text-af-light-primary/50">
                             Document format
                           </p>
                         </div>

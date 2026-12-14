@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth, enforceCsrf } from '@/lib/auth/session';
 import { dbRepo } from '@/lib/db/repository';
+import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,8 +33,11 @@ export const POST = async (req: NextRequest) => {
     return NextResponse.json({ ok: true }, { status: 200 });
   }
 
+  const parsed = await parseJsonBody<Record<string, any>>(req);
+  if (!parsed.ok) return parsed.response;
+
   try {
-    const body = await req.json();
+    const body = parsed.data;
     const updated = await dbRepo.updateUserSettings(auth.user.id, {
       ...(body.preferences && typeof body.preferences === 'object'
         ? { preferences: body.preferences }

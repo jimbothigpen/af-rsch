@@ -2,6 +2,7 @@ import ModelRegistry from '@/lib/models/registry';
 import { Model } from '@/lib/models/types';
 import { NextRequest } from 'next/server';
 import { enforceCsrf, requireAdmin } from '@/lib/auth/session';
+import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 
 export const POST = async (
   req: NextRequest,
@@ -16,8 +17,9 @@ export const POST = async (
   try {
     const { id } = await params;
 
-    const body: Partial<Model> & { type: 'embedding' | 'chat' } =
-      await req.json();
+    const parsed = await parseJsonBody<Partial<Model> & { type: 'embedding' | 'chat' }>(req);
+    if (!parsed.ok) return parsed.response;
+    const body = parsed.data;
 
     if (!body.key || !body.name) {
       return Response.json(
@@ -32,7 +34,11 @@ export const POST = async (
 
     const registry = new ModelRegistry();
 
-    await registry.addProviderModel(id, body.type, body);
+    await registry.addProviderModel(id, body.type, {
+      ...body,
+      key: body.key,
+      name: body.name,
+    });
 
     return Response.json(
       {
@@ -68,7 +74,9 @@ export const DELETE = async (
   try {
     const { id } = await params;
 
-    const body: { key: string; type: 'embedding' | 'chat' } = await req.json();
+    const parsed = await parseJsonBody<{ key: string; type: 'embedding' | 'chat' }>(req);
+    if (!parsed.ok) return parsed.response;
+    const body = parsed.data;
 
     if (!body.key) {
       return Response.json(

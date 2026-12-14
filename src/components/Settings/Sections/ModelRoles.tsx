@@ -45,7 +45,7 @@ const CATEGORY_ORDER: RoleDef['category'][] = [
 ];
 
 const inputCls =
-  'w-full rounded-lg border border-light-200 dark:border-dark-200 bg-light-primary dark:bg-dark-primary px-3 py-2 !text-xs text-black/80 dark:text-white/80 placeholder:text-black/40 dark:placeholder:text-white/40 focus-visible:outline-none focus-visible:border-light-300 dark:focus-visible:border-dark-300';
+  'w-full rounded-lg border border-light-200 dark:border-dark-200 bg-light-primary dark:bg-dark-primary px-3 py-2 !text-xs text-af-dark-primary/80 dark:text-af-light-primary/80 placeholder:text-af-dark-primary/40 dark:placeholder:text-af-light-primary/40 focus-visible:outline-none focus-visible:border-light-300 dark:focus-visible:border-dark-300';
 
 const formatTargets = (targets: RoleTarget[]): string =>
   targets
@@ -149,7 +149,7 @@ const ModelRoles = (_props: { fields?: any; values?: any }) => {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center p-10 text-xs text-black/50 dark:text-white/50">
+      <div className="flex items-center justify-center p-10 text-xs text-af-dark-primary/50 dark:text-af-light-primary/50">
         <Loader2 className="h-4 w-4 animate-spin mr-2" />
         Loading model role routing...
       </div>
@@ -158,8 +158,8 @@ const ModelRoles = (_props: { fields?: any; values?: any }) => {
 
   return (
     <div className="flex-1 space-y-6 overflow-y-auto px-6 py-6">
-      <div className="rounded-lg border border-light-200 dark:border-dark-200 bg-light-secondary/40 dark:bg-dark-secondary/40 p-3 text-xs text-black/70 dark:text-white/70 flex items-start gap-2">
-        <Sparkles className="h-4 w-4 text-sky-500 shrink-0 mt-0.5" />
+      <div className="rounded-lg border border-light-200 dark:border-dark-200 bg-light-secondary/40 dark:bg-dark-secondary/40 p-3 text-xs text-af-dark-primary/70 dark:text-af-light-primary/70 flex items-start gap-2">
+        <Sparkles className="h-4 w-4 text-af-accent-500 shrink-0 mt-0.5" />
         <span>
           Enter comma-separated model keys for ordered failover (e.g.{' '}
           <code>large-local, medium-local</code>). Optional services fail open
@@ -173,7 +173,7 @@ const ModelRoles = (_props: { fields?: any; values?: any }) => {
 
         return (
           <div key={category} className="space-y-3">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-black/60 dark:text-white/60">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-af-dark-primary/60 dark:text-af-light-primary/60">
               {CATEGORY_LABELS[category]}
             </h3>
 
@@ -190,10 +190,10 @@ const ModelRoles = (_props: { fields?: any; values?: any }) => {
                 >
                   <div className="flex items-center justify-between gap-3">
                     <div>
-                      <h4 className="text-sm font-medium text-black dark:text-white">
+                      <h4 className="text-sm font-medium text-af-dark-primary dark:text-af-light-primary">
                         {def.name}
                       </h4>
-                      <p className="text-[11px] text-black/50 dark:text-white/50">
+                      <p className="text-xs text-af-dark-primary/50 dark:text-af-light-primary/50">
                         {def.description}{' '}
                         <span className="opacity-70">({def.env})</span>
                       </p>
@@ -206,9 +206,9 @@ const ModelRoles = (_props: { fields?: any; values?: any }) => {
                           [def.key]: { ...slot, enabled },
                         }))
                       }
-                      className="group relative flex h-6 w-12 shrink-0 cursor-pointer rounded-full bg-light-200 dark:bg-white/10 p-1 transition-colors data-[checked]:bg-sky-500"
+                      className="group relative flex h-6 w-12 shrink-0 cursor-pointer rounded-full bg-light-200 dark:bg-af-light-primary/10 p-1 transition-colors data-[checked]:bg-af-accent-500"
                     >
-                      <span className="pointer-events-none inline-block size-4 translate-x-0 rounded-full bg-white shadow-lg transition group-data-[checked]:translate-x-6" />
+                      <span className="pointer-events-none inline-block size-4 translate-x-0 rounded-full bg-af-light-primary shadow-lg transition group-data-[checked]:translate-x-6" />
                     </Switch>
                   </div>
 
@@ -241,7 +241,7 @@ const ModelRoles = (_props: { fields?: any; values?: any }) => {
 
                   {def.key === 'piiGuard' && (
                     <div className="flex items-center justify-between pt-1">
-                      <span className="text-[11px] text-black/60 dark:text-white/60">
+                      <span className="text-xs text-af-dark-primary/60 dark:text-af-light-primary/60">
                         Fail open when unavailable (continue without PII redaction)
                       </span>
                       <Switch
@@ -252,9 +252,9 @@ const ModelRoles = (_props: { fields?: any; values?: any }) => {
                             [def.key]: { ...slot, failOpen },
                           }))
                         }
-                        className="group relative flex h-5 w-10 shrink-0 cursor-pointer rounded-full bg-light-200 dark:bg-white/10 p-0.5 transition-colors data-[checked]:bg-emerald-500"
+                        className="group relative flex h-5 w-10 shrink-0 cursor-pointer rounded-full bg-light-200 dark:bg-af-light-primary/10 p-0.5 transition-colors data-[checked]:bg-af-status-success"
                       >
-                        <span className="pointer-events-none inline-block size-4 translate-x-0 rounded-full bg-white shadow transition group-data-[checked]:translate-x-5" />
+                        <span className="pointer-events-none inline-block size-4 translate-x-0 rounded-full bg-af-light-primary shadow transition group-data-[checked]:translate-x-5" />
                       </Switch>
                     </div>
                   )}
@@ -270,7 +270,7 @@ const ModelRoles = (_props: { fields?: any; values?: any }) => {
           type="button"
           disabled={saving}
           onClick={handleSave}
-          className="px-4 py-2 rounded-lg text-xs bg-sky-500 text-white font-medium disabled:opacity-70 hover:opacity-90 active:scale-95 transition flex items-center gap-1.5"
+          className="px-4 py-2 rounded-lg text-xs bg-af-accent-500 text-af-light-primary font-medium disabled:opacity-70 hover:opacity-90 active:scale-95 transition flex items-center gap-1.5"
         >
           {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
           Save Model Roles

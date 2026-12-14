@@ -17,6 +17,14 @@ export const register = async () => {
     }
 
     try {
+      const { assertProductionSecrets } = await import('./lib/config/crypto');
+      assertProductionSecrets();
+    } catch (error) {
+      console.error('Secret configuration is invalid:', error);
+      throw error;
+    }
+
+    try {
       const { assertAuthConfigured } = await import('./lib/auth/config');
       await assertAuthConfigured(process.env.HOSTNAME);
     } catch (error) {

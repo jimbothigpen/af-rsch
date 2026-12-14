@@ -1,5 +1,5 @@
 'use client';
-import { ThemeProvider } from 'next-themes';
+import { ThemeProvider } from '@agent-fabric/core/ui';
 
 const ThemeProviderComponent = ({
   children,
@@ -7,7 +7,7 @@ const ThemeProviderComponent = ({
   children: React.ReactNode;
 }) => {
   return (
-    <ThemeProvider attribute="class" enableSystem={false} defaultTheme="dark">
+    <ThemeProvider darkMode="class" defaultMode="dark">
       {children}
     </ThemeProvider>
   );

@@ -26,11 +26,11 @@ const ToggleSwitch = ({
   <HeadlessSwitch
     checked={checked}
     onChange={onChange}
-    className="group relative flex h-4 w-7 shrink-0 cursor-pointer rounded-full bg-light-200 dark:bg-white/10 p-0.5 duration-200 ease-in-out focus:outline-none transition-colors data-[checked]:bg-sky-500 dark:data-[checked]:bg-sky-500"
+    className="group relative flex h-4 w-7 shrink-0 cursor-pointer rounded-full bg-light-200 dark:bg-af-light-primary/10 p-0.5 duration-200 ease-in-out focus:outline-none transition-colors data-[checked]:bg-af-accent-500 dark:data-[checked]:bg-af-accent-500"
   >
     <span
       aria-hidden="true"
-      className="pointer-events-none inline-block size-3 translate-x-[1px] group-data-[checked]:translate-x-3 rounded-full bg-white shadow-lg ring-0 transition duration-200 ease-in-out"
+      className="pointer-events-none inline-block size-3 translate-x-[1px] group-data-[checked]:translate-x-3 rounded-full bg-af-light-primary shadow-lg ring-0 transition duration-200 ease-in-out"
     />
   </HeadlessSwitch>
 );
@@ -334,7 +334,7 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
 
   if (loading) {
     return (
-      <div className="flex items-center gap-2 text-xs text-black/60 dark:text-white/60 py-6">
+      <div className="flex items-center gap-2 text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 py-6">
         <Loader2 className="w-4 h-4 animate-spin" />
         Loading external MCP servers...
       </div>
@@ -357,34 +357,34 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 flex-wrap">
-              <p className="text-xs font-medium text-black dark:text-white truncate">
+              <p className="text-xs font-medium text-af-dark-primary dark:text-af-light-primary truncate">
                 {srv.name}
               </p>
               {srv.scope === 'global_required' && (
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400 text-[10px] font-medium">
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-af-status-warning/15 text-af-status-warning dark:text-af-status-warning text-xs font-medium">
                   <Lock className="w-2.5 h-2.5" />
                   Required
                 </span>
               )}
               {srv.scope === 'global_optional' && (
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-600 dark:text-sky-400 text-[10px] font-medium">
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-af-accent-500/15 text-af-accent-600 dark:text-af-accent-500 text-xs font-medium">
                   <Shield className="w-2.5 h-2.5" />
                   Org Optional
                 </span>
               )}
               {srv.scope === 'user' && (
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[10px] font-medium">
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-af-status-success/15 text-af-status-success dark:text-af-status-success text-xs font-medium">
                   <User className="w-2.5 h-2.5" />
                   Personal
                 </span>
               )}
             </div>
             {srv.canEdit && srv.url && (
-              <p className="text-[11px] text-black/60 dark:text-white/60 truncate mt-0.5">
+              <p className="text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 truncate mt-0.5">
                 {srv.url}
               </p>
             )}
-            <p className="text-[10px] text-black/50 dark:text-white/50 mt-0.5">
+            <p className="text-xs text-af-dark-primary/50 dark:text-af-light-primary/50 mt-0.5">
               Tools:{' '}
               {srv.allowedTools.length > 0
                 ? `${srv.allowedTools.length} selected (${srv.allowedTools.slice(0, 3).join(', ')}${srv.allowedTools.length > 3 ? '…' : ''})`
@@ -398,7 +398,7 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
 
           <div className="flex items-center gap-2.5 flex-wrap">
             {srv.scope === 'global_optional' && (
-              <label className="flex items-center gap-1.5 text-[11px] text-black/70 dark:text-white/70">
+              <label className="flex items-center gap-1.5 text-xs text-af-dark-primary/70 dark:text-af-light-primary/70">
                 <span>Default on</span>
                 <ToggleSwitch
                   checked={srv.userDefaultEnabled}
@@ -410,7 +410,7 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
             )}
 
             {srv.scope === 'user' && srv.canEdit && (
-              <label className="flex items-center gap-1.5 text-[11px] text-black/70 dark:text-white/70">
+              <label className="flex items-center gap-1.5 text-xs text-af-dark-primary/70 dark:text-af-light-primary/70">
                 <span>Default on</span>
                 <ToggleSwitch
                   checked={srv.defaultEnabled}
@@ -423,7 +423,7 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
 
             {srv.canEdit && (
               <>
-                <label className="flex items-center gap-1.5 text-[11px] text-black/70 dark:text-white/70">
+                <label className="flex items-center gap-1.5 text-xs text-af-dark-primary/70 dark:text-af-light-primary/70">
                   <span>Active</span>
                   <ToggleSwitch
                     checked={srv.enabled}
@@ -437,7 +437,7 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
                       ? setEditingServerId(null)
                       : startEditServer(srv)
                   }
-                  className="px-2 py-1 rounded border border-light-200 dark:border-dark-200 text-[11px] inline-flex items-center gap-1 hover:bg-light-200 dark:hover:bg-dark-200"
+                  className="px-2 py-1 rounded border border-light-200 dark:border-dark-200 text-xs inline-flex items-center gap-1 hover:bg-light-200 dark:hover:bg-dark-200"
                   title="Edit MCP server"
                 >
                   <Pencil className="w-3 h-3" />
@@ -447,7 +447,7 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
                   type="button"
                   disabled={testingId === srv.id}
                   onClick={() => handleTestExisting(srv)}
-                  className="px-2 py-1 rounded border border-light-200 dark:border-dark-200 text-[11px] inline-flex items-center gap-1 hover:bg-light-200 dark:hover:bg-dark-200"
+                  className="px-2 py-1 rounded border border-light-200 dark:border-dark-200 text-xs inline-flex items-center gap-1 hover:bg-light-200 dark:hover:bg-dark-200"
                 >
                   {testingId === srv.id ? (
                     <Loader2 className="w-3 h-3 animate-spin" />
@@ -459,7 +459,7 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
                 <button
                   type="button"
                   onClick={() => handleDelete(srv.id)}
-                  className="p-1.5 rounded text-red-500 hover:bg-red-500/10"
+                  className="p-1.5 rounded text-af-status-error hover:bg-af-status-error/10"
                   title="Delete MCP server"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
@@ -473,7 +473,7 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
           <div className="pt-2 border-t border-light-200 dark:border-dark-200 space-y-2.5">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
               <div>
-                <label className="text-[11px] text-black/70 dark:text-white/70 block mb-1">
+                <label className="text-xs text-af-dark-primary/70 dark:text-af-light-primary/70 block mb-1">
                   Name
                 </label>
                 <input
@@ -483,7 +483,7 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
                 />
               </div>
               <div>
-                <label className="text-[11px] text-black/70 dark:text-white/70 block mb-1">
+                <label className="text-xs text-af-dark-primary/70 dark:text-af-light-primary/70 block mb-1">
                   Streamable HTTP URL
                 </label>
                 <input
@@ -493,7 +493,7 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
                 />
               </div>
               <div>
-                <label className="text-[11px] text-black/70 dark:text-white/70 block mb-1">
+                <label className="text-xs text-af-dark-primary/70 dark:text-af-light-primary/70 block mb-1">
                   Auth Header Name
                 </label>
                 <input
@@ -503,7 +503,7 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
                 />
               </div>
               <div>
-                <label className="text-[11px] text-black/70 dark:text-white/70 block mb-1">
+                <label className="text-xs text-af-dark-primary/70 dark:text-af-light-primary/70 block mb-1">
                   Auth Header Value (leave blank to keep existing)
                 </label>
                 <input
@@ -515,7 +515,7 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
                 />
               </div>
               <div>
-                <label className="text-[11px] text-black/70 dark:text-white/70 block mb-1">
+                <label className="text-xs text-af-dark-primary/70 dark:text-af-light-primary/70 block mb-1">
                   Timeout (ms)
                 </label>
                 <input
@@ -532,7 +532,7 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
               {isAdmin && srv.scope !== 'user' && (
                 <>
                   <div>
-                    <label className="text-[11px] text-black/70 dark:text-white/70 block mb-1">
+                    <label className="text-xs text-af-dark-primary/70 dark:text-af-light-primary/70 block mb-1">
                       Scope / Tier
                     </label>
                     <select
@@ -551,7 +551,7 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
                     </select>
                   </div>
                   <div className="md:col-span-2">
-                    <label className="text-[11px] text-black/70 dark:text-white/70 block mb-1">
+                    <label className="text-xs text-af-dark-primary/70 dark:text-af-light-primary/70 block mb-1">
                       Allowed OIDC Groups (comma-separated, empty = all)
                     </label>
                     <input
@@ -567,7 +567,7 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
               <button
                 type="button"
                 onClick={() => setEditingServerId(null)}
-                className="px-2.5 py-1 rounded text-[11px] text-black/60 dark:text-white/60 hover:bg-light-200 dark:hover:bg-dark-200"
+                className="px-2.5 py-1 rounded text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 hover:bg-light-200 dark:hover:bg-dark-200"
               >
                 Cancel
               </button>
@@ -575,7 +575,7 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
                 type="button"
                 disabled={savingEditId === srv.id}
                 onClick={() => handleSaveEdit(srv)}
-                className="px-2.5 py-1 rounded bg-sky-500 text-white text-[11px] font-medium inline-flex items-center gap-1 hover:bg-sky-600 disabled:opacity-50"
+                className="px-2.5 py-1 rounded bg-af-accent-500 text-af-light-primary text-xs font-medium inline-flex items-center gap-1 hover:bg-af-accent-600 disabled:opacity-50"
               >
                 {savingEditId === srv.id ? (
                   <Loader2 className="w-3 h-3 animate-spin" />
@@ -591,14 +591,14 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
         {isEditingTools && discovered.length > 0 && (
           <div className="pt-2 border-t border-light-200 dark:border-dark-200 space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-medium text-black/80 dark:text-white/80">
+              <span className="text-xs font-medium text-af-dark-primary/80 dark:text-af-light-primary/80">
                 Select Allowed Tools ({selectedToolsDraft.length}/
                 {discovered.length})
               </span>
-              <div className="flex items-center gap-2 text-[10px]">
+              <div className="flex items-center gap-2 text-xs">
                 <button
                   type="button"
-                  className="text-sky-500 hover:underline"
+                  className="text-af-accent-500 hover:underline"
                   onClick={() =>
                     setSelectedToolsDraft(
                       discovered.filter((t) => t.isReadOnly).map((t) => t.name),
@@ -609,7 +609,7 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
                 </button>
                 <button
                   type="button"
-                  className="text-sky-500 hover:underline"
+                  className="text-af-accent-500 hover:underline"
                   onClick={() =>
                     setSelectedToolsDraft(discovered.map((t) => t.name))
                   }
@@ -618,7 +618,7 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
                 </button>
                 <button
                   type="button"
-                  className="text-black/50 dark:text-white/50 hover:underline"
+                  className="text-af-dark-primary/50 dark:text-af-light-primary/50 hover:underline"
                   onClick={() => setSelectedToolsDraft([])}
                 >
                   None (auto)
@@ -652,21 +652,21 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
-                        <span className="text-[11px] font-mono text-black/90 dark:text-white/90 truncate">
+                        <span className="text-xs font-mono text-af-dark-primary/90 dark:text-af-light-primary/90 truncate">
                           {tool.name}
                         </span>
                         <span
-                          className={`px-1 py-0.2 rounded text-[9px] font-medium shrink-0 ${
+                          className={`px-1 py-0.2 rounded text-xs font-medium shrink-0 ${
                             tool.isReadOnly
-                              ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                              : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                              ? 'bg-af-status-success/15 text-af-status-success dark:text-af-status-success'
+                              : 'bg-af-status-warning/15 text-af-status-warning dark:text-af-status-warning'
                           }`}
                         >
                           {tool.isReadOnly ? 'read' : 'write'}
                         </span>
                       </div>
                       {tool.description && (
-                        <p className="text-[10px] text-black/55 dark:text-white/55 line-clamp-1">
+                        <p className="text-xs text-af-dark-primary/55 dark:text-af-light-primary/55 line-clamp-1">
                           {tool.description}
                         </p>
                       )}
@@ -679,7 +679,7 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
               <button
                 type="button"
                 onClick={() => setEditingToolsId(null)}
-                className="px-2.5 py-1 rounded text-[11px] text-black/60 dark:text-white/60 hover:bg-light-200 dark:hover:bg-dark-200"
+                className="px-2.5 py-1 rounded text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 hover:bg-light-200 dark:hover:bg-dark-200"
               >
                 Cancel
               </button>
@@ -687,7 +687,7 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
                 type="button"
                 disabled={savingToolsId === srv.id}
                 onClick={() => handleSaveTools(srv)}
-                className="px-2.5 py-1 rounded bg-sky-500 text-white text-[11px] font-medium inline-flex items-center gap-1 hover:bg-sky-600 disabled:opacity-50"
+                className="px-2.5 py-1 rounded bg-af-accent-500 text-af-light-primary text-xs font-medium inline-flex items-center gap-1 hover:bg-af-accent-600 disabled:opacity-50"
               >
                 {savingToolsId === srv.id ? (
                   <Loader2 className="w-3 h-3 animate-spin" />
@@ -701,7 +701,7 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
         )}
 
         {isRequired && !srv.canEdit && (
-          <p className="text-[10px] text-black/45 dark:text-white/45">
+          <p className="text-xs text-af-dark-primary/45 dark:text-af-light-primary/45">
             Automatically attached to all research threads by your administrator.
           </p>
         )}
@@ -713,10 +713,10 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
     <div className="flex-1 space-y-6 overflow-y-auto py-6 px-6">
       <div className="rounded-xl border border-light-200 dark:border-dark-200 bg-light-secondary/40 dark:bg-dark-secondary/40 p-4 space-y-3">
         <div>
-          <p className="text-sm font-medium text-black dark:text-white">
+          <p className="text-sm font-medium text-af-dark-primary dark:text-af-light-primary">
             Add External MCP Server
           </p>
-          <p className="text-xs text-black/60 dark:text-white/60">
+          <p className="text-xs text-af-dark-primary/60 dark:text-af-light-primary/60">
             Connect any Streamable HTTP MCP server. Test first to inspect and
             pick individual tools (read-only tools are pre-selected by default).
           </p>
@@ -724,7 +724,7 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div>
-            <label className="text-xs text-black/70 dark:text-white/70 block mb-1">
+            <label className="text-xs text-af-dark-primary/70 dark:text-af-light-primary/70 block mb-1">
               Name
             </label>
             <input
@@ -736,7 +736,7 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
           </div>
 
           <div>
-            <label className="text-xs text-black/70 dark:text-white/70 block mb-1">
+            <label className="text-xs text-af-dark-primary/70 dark:text-af-light-primary/70 block mb-1">
               Streamable HTTP URL
             </label>
             <input
@@ -749,7 +749,7 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
 
           {isAdmin && (
             <div>
-              <label className="text-xs text-black/70 dark:text-white/70 block mb-1">
+              <label className="text-xs text-af-dark-primary/70 dark:text-af-light-primary/70 block mb-1">
                 Scope / Tier
               </label>
               <select
@@ -769,7 +769,7 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
           )}
 
           <div>
-            <label className="text-xs text-black/70 dark:text-white/70 block mb-1">
+            <label className="text-xs text-af-dark-primary/70 dark:text-af-light-primary/70 block mb-1">
               Timeout (ms)
             </label>
             <input
@@ -783,7 +783,7 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
           </div>
 
           <div>
-            <label className="text-xs text-black/70 dark:text-white/70 block mb-1">
+            <label className="text-xs text-af-dark-primary/70 dark:text-af-light-primary/70 block mb-1">
               Auth Header Name
             </label>
             <input
@@ -795,7 +795,7 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
           </div>
 
           <div>
-            <label className="text-xs text-black/70 dark:text-white/70 block mb-1">
+            <label className="text-xs text-af-dark-primary/70 dark:text-af-light-primary/70 block mb-1">
               Auth Header Value (encrypted at rest)
             </label>
             <input
@@ -809,7 +809,7 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
 
           {isAdmin && scope !== 'user' && (
             <div>
-              <label className="text-xs text-black/70 dark:text-white/70 block mb-1">
+              <label className="text-xs text-af-dark-primary/70 dark:text-af-light-primary/70 block mb-1">
                 Allowed OIDC Groups (optional, comma-separated)
               </label>
               <input
@@ -824,10 +824,10 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
           {scope !== 'global_required' && (
             <div className="flex items-center justify-between rounded-lg border border-light-200 dark:border-dark-200 px-3 py-2">
               <div>
-                <p className="text-xs text-black/80 dark:text-white/80">
+                <p className="text-xs text-af-dark-primary/80 dark:text-af-light-primary/80">
                   Enable by default on new threads
                 </p>
-                <p className="text-[10px] text-black/50 dark:text-white/50">
+                <p className="text-xs text-af-dark-primary/50 dark:text-af-light-primary/50">
                   Leave off for domain-specific tools you attach per thread.
                 </p>
               </div>
@@ -842,14 +842,14 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
         {newDiscoveredTools.length > 0 && (
           <div className="pt-2 border-t border-light-200 dark:border-dark-200 space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-medium text-black/80 dark:text-white/80">
+              <span className="text-xs font-medium text-af-dark-primary/80 dark:text-af-light-primary/80">
                 Discovered Tools ({allowedTools.length}/
                 {newDiscoveredTools.length} selected)
               </span>
-              <div className="flex items-center gap-2 text-[10px]">
+              <div className="flex items-center gap-2 text-xs">
                 <button
                   type="button"
-                  className="text-sky-500 hover:underline"
+                  className="text-af-accent-500 hover:underline"
                   onClick={() =>
                     setAllowedTools(
                       newDiscoveredTools
@@ -862,7 +862,7 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
                 </button>
                 <button
                   type="button"
-                  className="text-sky-500 hover:underline"
+                  className="text-af-accent-500 hover:underline"
                   onClick={() =>
                     setAllowedTools(newDiscoveredTools.map((t) => t.name))
                   }
@@ -895,14 +895,14 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
-                        <span className="text-[11px] font-mono truncate">
+                        <span className="text-xs font-mono truncate">
                           {tool.name}
                         </span>
                         <span
-                          className={`px-1 rounded text-[9px] font-medium shrink-0 ${
+                          className={`px-1 rounded text-xs font-medium shrink-0 ${
                             tool.isReadOnly
-                              ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                              : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                              ? 'bg-af-status-success/15 text-af-status-success dark:text-af-status-success'
+                              : 'bg-af-status-warning/15 text-af-status-warning dark:text-af-status-warning'
                           }`}
                         >
                           {tool.isReadOnly ? 'read' : 'write'}
@@ -934,7 +934,7 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
             type="button"
             disabled={saving}
             onClick={handleAdd}
-            className="px-3 py-2 rounded-lg bg-sky-500 text-white text-xs font-medium inline-flex items-center gap-1.5 hover:bg-sky-600 disabled:opacity-50"
+            className="px-3 py-2 rounded-lg bg-af-accent-500 text-af-light-primary text-xs font-medium inline-flex items-center gap-1.5 hover:bg-af-accent-600 disabled:opacity-50"
           >
             {saving ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -948,7 +948,7 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
 
       {orgServers.length > 0 && (
         <div className="rounded-xl border border-light-200 dark:border-dark-200 bg-light-secondary/40 dark:bg-dark-secondary/40 p-4 space-y-3">
-          <p className="text-sm font-medium text-black dark:text-white">
+          <p className="text-sm font-medium text-af-dark-primary dark:text-af-light-primary">
             Organization MCP Servers ({orgServers.length})
           </p>
           <div className="space-y-2">{orgServers.map(renderServerCard)}</div>
@@ -956,11 +956,11 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
       )}
 
       <div className="rounded-xl border border-light-200 dark:border-dark-200 bg-light-secondary/40 dark:bg-dark-secondary/40 p-4 space-y-3">
-        <p className="text-sm font-medium text-black dark:text-white">
+        <p className="text-sm font-medium text-af-dark-primary dark:text-af-light-primary">
           My Personal MCP Servers ({personalServers.length})
         </p>
         {personalServers.length === 0 ? (
-          <p className="text-xs text-black/50 dark:text-white/50">
+          <p className="text-xs text-af-dark-primary/50 dark:text-af-light-primary/50">
             No personal MCP servers registered yet. Add one above to attach it
             per thread from the Sources menu.
           </p>

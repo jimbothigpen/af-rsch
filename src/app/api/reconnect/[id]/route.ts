@@ -1,5 +1,6 @@
 import SessionManager from '@/lib/session';
 import { enforceCsrf, requireAuth } from '@/lib/auth/session';
+import { normalizeTenantId } from '@agent-fabric/core/auth';
 
 export const POST = async (
   req: Request,
@@ -17,6 +18,16 @@ export const POST = async (
     const session = await SessionManager.getSessionAsync(id);
 
     if (!session) {
+      return Response.json({ message: 'Session not found' }, { status: 404 });
+    }
+
+    const callerTenantId = normalizeTenantId(auth.user?.tenantId);
+    const callerUserId = auth.user?.id ?? null;
+    const isAdmin = auth.openDev || auth.user?.role === 'admin';
+    if (
+      session.ownerTenantId !== callerTenantId ||
+      (!isAdmin && session.ownerUserId !== callerUserId)
+    ) {
       return Response.json({ message: 'Session not found' }, { status: 404 });
     }
 

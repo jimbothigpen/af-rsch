@@ -9,6 +9,7 @@ import {
   listAccessibleDocuments,
   upsertNote,
 } from '@/lib/rag/service';
+import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 
 export async function GET(req: Request) {
   const auth = await requireApiKeyOrSession(req, ['rag:read']);
@@ -65,6 +66,7 @@ export async function POST(req: Request) {
       action,
       summary,
       outcome,
+      tenantId: actor.tenantId,
     });
 
   try {
@@ -97,7 +99,9 @@ export async function POST(req: Request) {
       return NextResponse.json(result, { status: 201 });
     }
 
-    const body = await req.json();
+    const parsed = await parseJsonBody<any>(req);
+    if (!parsed.ok) return parsed.response;
+    const body = parsed.data;
     const kind = body?.kind || (body?.url ? 'url' : 'note');
 
     if (kind === 'url') {

@@ -25,7 +25,7 @@ const PipelineTrace = ({ section }: { section: Section }) => {
                 ? `Scrubbed before web search: ${trace.piiEntityTypes.join(', ')}`
                 : 'Sensitive PII was scrubbed before outbound web search'
             }
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30"
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-af-status-success/15 text-af-status-success dark:text-af-status-success border border-af-status-success/30"
           >
             <ShieldCheck size={12} />
             PII Redacted
@@ -38,9 +38,9 @@ const PipelineTrace = ({ section }: { section: Section }) => {
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
-          className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] border border-light-200 dark:border-dark-200 text-black/65 dark:text-white/65 hover:bg-light-200/70 dark:hover:bg-dark-200/70 transition"
+          className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs border border-light-200 dark:border-dark-200 text-af-dark-primary/65 dark:text-af-light-primary/65 hover:bg-light-200/70 dark:hover:bg-dark-200/70 transition"
         >
-          <Activity size={12} className="text-sky-500" />
+          <Activity size={12} className="text-af-accent-500" />
           <span>
             Trace · {(trace.totalDurationMs / 1000).toFixed(2)}s ·{' '}
             {trace.stages.length} stages
@@ -51,22 +51,22 @@ const PipelineTrace = ({ section }: { section: Section }) => {
       </div>
 
       {expanded && (
-        <div className="rounded-lg border border-light-200 dark:border-dark-200 bg-light-secondary/60 dark:bg-dark-secondary/60 p-3 text-[11px] space-y-2">
-          <div className="flex flex-wrap gap-x-4 gap-y-1 text-black/65 dark:text-white/65">
+        <div className="rounded-lg border border-light-200 dark:border-dark-200 bg-light-secondary/60 dark:bg-dark-secondary/60 p-3 text-xs space-y-2">
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-af-dark-primary/65 dark:text-af-light-primary/65">
             <span>
-              Mode: <strong className="text-black dark:text-white">{trace.mode}</strong>
+              Mode: <strong className="text-af-dark-primary dark:text-af-light-primary">{trace.mode}</strong>
             </span>
             {trace.thinkingLevel && (
               <span>
                 Thinking:{' '}
-                <strong className="text-black dark:text-white">
+                <strong className="text-af-dark-primary dark:text-af-light-primary">
                   {trace.thinkingLevel}
                 </strong>
               </span>
             )}
             <span>
               Sources:{' '}
-              <strong className="text-black dark:text-white">
+              <strong className="text-af-dark-primary dark:text-af-light-primary">
                 {trace.sources.join(', ') || 'none'}
               </strong>{' '}
               ({trace.sourceCount} hits)
@@ -74,13 +74,13 @@ const PipelineTrace = ({ section }: { section: Section }) => {
             {trace.scraperBackends.length > 0 && (
               <span>
                 Scraper:{' '}
-                <strong className="text-black dark:text-white">
+                <strong className="text-af-dark-primary dark:text-af-light-primary">
                   {trace.scraperBackends.join(', ')}
                 </strong>
               </span>
             )}
             <span>
-              Output: ~<strong className="text-black dark:text-white">{trace.outputTokensApprox}</strong>{' '}
+              Output: ~<strong className="text-af-dark-primary dark:text-af-light-primary">{trace.outputTokensApprox}</strong>{' '}
               tokens
             </span>
           </div>
@@ -92,11 +92,11 @@ const PipelineTrace = ({ section }: { section: Section }) => {
                 className="flex items-center justify-between px-2.5 py-1.5 rounded bg-light-primary dark:bg-dark-primary border border-light-200 dark:border-dark-200"
               >
                 <div className="min-w-0">
-                  <span className="font-medium text-black dark:text-white">
+                  <span className="font-medium text-af-dark-primary dark:text-af-light-primary">
                     {st.name}
                   </span>
                   {st.model && (
-                    <span className="ml-1.5 text-[10px] text-black/50 dark:text-white/50">
+                    <span className="ml-1.5 text-xs text-af-dark-primary/50 dark:text-af-light-primary/50">
                       ({st.model})
                     </span>
                   )}
@@ -104,8 +104,8 @@ const PipelineTrace = ({ section }: { section: Section }) => {
                 <span
                   className={
                     st.status === 'error'
-                      ? 'text-red-500 font-medium'
-                      : 'text-black/60 dark:text-white/60'
+                      ? 'text-af-status-error font-medium'
+                      : 'text-af-dark-primary/60 dark:text-af-light-primary/60'
                   }
                 >
                   {st.durationMs}ms

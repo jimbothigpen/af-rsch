@@ -4,6 +4,7 @@ import Database from 'better-sqlite3';
 import { drizzle as drizzleSqlite, BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { drizzle as drizzlePg, NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { Pool, PoolConfig } from 'pg';
+import type { DbClient } from '@agent-fabric/core/db';
 import * as sqliteSchema from './schema.sqlite';
 import * as pgSchema from './schema.pg';
 import {
@@ -113,6 +114,28 @@ export function getPgReadDb(): PostgresDB {
     });
   }
   return globalForDb._afRschPgReadDb;
+}
+
+export function getCoreDbClient(): DbClient {
+  if (getDbBackend() === 'postgres') {
+    const readPool = getBootstrapConfig().postgres.readUrl ? getPgReadPool() : null;
+    return {
+      backend: 'postgres',
+      db: getPgDb() as any,
+      pool: getPgPool(),
+      readDb: readPool ? (getPgReadDb() as any) : null,
+      readPool,
+      async close() {},
+    };
+  }
+  const dataDir = process.env.DATA_DIR || process.cwd();
+  return {
+    backend: 'sqlite',
+    db: getSqliteDb() as any,
+    sqlite: getSqliteInstance(),
+    path: path.join(dataDir, 'data', 'db.sqlite'),
+    close() {},
+  };
 }
 
 export async function closeDbConnections(): Promise<void> {

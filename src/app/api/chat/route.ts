@@ -9,6 +9,7 @@ import { dbRepo } from '@/lib/db';
 import { enforceCsrf, requireAuth } from '@/lib/auth/session';
 import { actorFromAuth } from '@/lib/rag/service';
 import UploadManager from '@/lib/uploads/manager';
+import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -121,8 +122,11 @@ export const POST = async (req: Request) => {
   const auth = await requireAuth(req);
   if (!auth.ok) return auth.response;
 
+  const parsedJson = await parseJsonBody<Body>(req);
+  if (!parsedJson.ok) return parsedJson.response;
+
   try {
-    const reqBody = (await req.json()) as Body;
+    const reqBody = parsedJson.data;
 
     const parseBody = safeValidateBody(reqBody);
 
@@ -170,7 +174,10 @@ export const POST = async (req: Request) => {
     });
 
     const agent = new SearchAgent();
-    const session = SessionManager.createSession();
+    const session = SessionManager.createSession({
+      userId: auth.user?.id ?? null,
+      tenantId: auth.user?.tenantId ?? 'default',
+    });
 
     const responseStream = new TransformStream();
     const writer = responseStream.writable.getWriter();

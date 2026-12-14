@@ -41,7 +41,7 @@ export const classify = async (
     return systemOne;
   }
 
-  const output = await input.llm.generateObject<typeof schema>({
+  const output = await input.llm.generateObject<z.infer<typeof schema>>({
     messages: [
       {
         role: 'system',

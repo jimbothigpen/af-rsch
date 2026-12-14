@@ -304,7 +304,9 @@ export const executeSearch = async (input: {
     });
 
     const pickerLlm = resolveRoleLLM('utility', input.llm);
-    const pickerResponse = await pickerLlm.generateObject<typeof pickerSchema>({
+    const pickerResponse = await pickerLlm.generateObject<
+      z.infer<typeof pickerSchema>
+    >({
       schema: pickerSchema,
       messages: [
         {
@@ -422,7 +424,7 @@ export const executeSearch = async (input: {
             chunks.map(async (chunk) => {
               try {
                 const extractorOutput = await extractorLlm.generateObject<
-                  typeof extractorSchema
+                  z.infer<typeof extractorSchema>
                 >({
                   schema: extractorSchema,
                   messages: [

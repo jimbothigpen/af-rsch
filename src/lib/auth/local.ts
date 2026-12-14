@@ -1,15 +1,29 @@
 import crypto from 'node:crypto';
 import {
   authenticateLocalUser,
+  checkLocalSessionRevocation,
+  createCompositeLocalUserStore,
+  createDbLocalUserStore,
   createEnvLocalAdminStore,
+  createLocalSessionAuthenticator,
+  createLocalUserSession,
+  createLocalUsersHandlers,
   DEFAULT_SCRYPT_PARAMS,
   hashPassword,
   isLocalLoginEnabled,
   parsePasswordHash,
+  resolveLocalUserBySubject,
+  resolveLocalUserStore,
+  revokeLocalUserSession,
+  type LocalSessionActor,
+  type LocalUserRecord,
   type LocalUserStore,
+  type LocalUsersHandlers,
   type ScryptParams,
 } from '@agent-fabric/core/auth';
 import { getEnvOrFile } from '../config/env';
+import { getCoreDbClient } from '../db/client';
+import { runMigrations } from '../db/migrate';
 
 export interface LocalAdminConfig {
   username: string;
@@ -64,7 +78,7 @@ async function plaintextHash(password: string): Promise<string> {
  * unknown-username verify cost default-param work while the known-username
  * verify costs legacy-param work, re-enumerating the username by timing.
  */
-function dummyVerifyParams(): ScryptParams {
+export function dummyVerifyParams(env: NodeJS.ProcessEnv = process.env): ScryptParams {
   const cfg = getLocalAdminConfig();
   const parsed = cfg?.passwordHash ? parsePasswordHash(cfg.passwordHash) : null;
   return parsed?.params ?? DEFAULT_SCRYPT_PARAMS;
@@ -140,3 +154,75 @@ export async function verifyLocalAdmin(
 }
 
 export const LOCAL_ISSUER = 'local';
+
+/**
+ * Resolves the active `LocalUserStore`: DB `local_users` table + `LOCAL_ADMIN_*`
+ * break-glass fallback (including af-rsch's plaintext `LOCAL_ADMIN_PASSWORD`
+ * extension when `LOCAL_ADMIN_PASSWORD_HASH` is not set).
+ */
+export async function getLocalUserStore(
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<LocalUserStore | null> {
+  await runMigrations();
+  const dbStore = createDbLocalUserStore(getCoreDbClient());
+  const composite =
+    resolveLocalUserStore({ dbStore, env }) ??
+    createCompositeLocalUserStore({ dbStore, env });
+
+  const cfg = getLocalAdminConfig();
+  if (!cfg || cfg.passwordHash || !cfg.password || !isLocalLoginEnabled(env)) {
+    return composite;
+  }
+
+  const plaintextStore = await createPlaintextStore(cfg);
+  return {
+    ...composite,
+    async findByUsername(username, tenantId) {
+      const found = await composite.findByUsername(username, tenantId);
+      if (found) return found;
+      return plaintextStore.findByUsername(username, tenantId);
+    },
+    async findCandidatesByUsername(username, tenantId) {
+      const dbCandidates = composite.findCandidatesByUsername
+        ? await composite.findCandidatesByUsername(username, tenantId)
+        : [];
+      const envCandidate = await plaintextStore.findByUsername(
+        username,
+        tenantId,
+      );
+      if (!envCandidate) return dbCandidates;
+      const seen = new Set(dbCandidates.map((u) => u.id));
+      return seen.has(envCandidate.id)
+        ? dbCandidates
+        : [...dbCandidates, envCandidate];
+    },
+    async findById(id, tenantId) {
+      const found = composite.findById
+        ? await composite.findById(id, tenantId)
+        : null;
+      if (found) return found;
+      return plaintextStore.findById ? plaintextStore.findById(id, tenantId) : null;
+    },
+    async listUsers(tenantId) {
+      const dbUsers = composite.listUsers ? await composite.listUsers(tenantId) : [];
+      const envUsers = plaintextStore.listUsers
+        ? await plaintextStore.listUsers(tenantId)
+        : [];
+      const seen = new Set(dbUsers.map((u) => u.id));
+      return [...dbUsers, ...envUsers.filter((u) => !seen.has(u.id))];
+    },
+  };
+}
+
+export {
+  checkLocalSessionRevocation,
+  createLocalSessionAuthenticator,
+  createLocalUserSession,
+  createLocalUsersHandlers,
+  resolveLocalUserBySubject,
+  revokeLocalUserSession,
+  type LocalSessionActor,
+  type LocalUserRecord,
+  type LocalUserStore,
+  type LocalUsersHandlers,
+};

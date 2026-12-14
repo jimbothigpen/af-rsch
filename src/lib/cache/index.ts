@@ -1,5 +1,10 @@
 import crypto from 'node:crypto';
 import {
+  createCache,
+  publishChannel as corePublishChannel,
+  subscribeChannel as coreSubscribeChannel,
+} from '@agent-fabric/core/cache';
+import {
   getRedisClient,
   getRedisKeyPrefix,
   createRedisSubscriber,
@@ -12,6 +17,14 @@ export {
   getRedisClient,
   getRedisKeyPrefix,
   createRedisSubscriber,
+  parseSentinelHosts,
+  buildRedisOptions,
+  createRedisClient,
+  createRedisClients,
+  resolveRedisConfig,
+  isRedisConfigured,
+  probeRedis,
+  REDIS_SUBSCRIBER_OVERRIDES,
 } from './redis';
 
 function prefixed(key: string): string {
@@ -19,23 +32,19 @@ function prefixed(key: string): string {
   return key.startsWith(prefix) ? key : `${prefix}${key}`;
 }
 
+function getCache() {
+  return createCache({
+    client: getRedisClient(),
+    keyPrefix: getRedisKeyPrefix(),
+    log: (msg) => console.warn(msg),
+  });
+}
+
 /**
  * Fail-open cache GET: returns null on cache miss OR Redis outage.
  */
 export async function cacheGet<T = unknown>(key: string): Promise<T | null> {
-  const client = getRedisClient();
-  if (!client) return null;
-  try {
-    const raw = await client.get(prefixed(key));
-    if (!raw) return null;
-    return JSON.parse(raw) as T;
-  } catch (err) {
-    console.warn(
-      `Redis cacheGet fail-open for "${key}":`,
-      err instanceof Error ? err.message : err,
-    );
-    return null;
-  }
+  return getCache().get<T>(key);
 }
 
 /**
@@ -46,34 +55,11 @@ export async function cacheSet(
   value: unknown,
   ttlSeconds: number,
 ): Promise<void> {
-  const client = getRedisClient();
-  if (!client) return;
-  try {
-    await client.set(
-      prefixed(key),
-      JSON.stringify(value),
-      'EX',
-      Math.max(1, Math.floor(ttlSeconds)),
-    );
-  } catch (err) {
-    console.warn(
-      `Redis cacheSet fail-open for "${key}":`,
-      err instanceof Error ? err.message : err,
-    );
-  }
+  return getCache().set(key, value, ttlSeconds);
 }
 
 export async function cacheDel(key: string): Promise<void> {
-  const client = getRedisClient();
-  if (!client) return;
-  try {
-    await client.del(prefixed(key));
-  } catch (err) {
-    console.warn(
-      `Redis cacheDel fail-open for "${key}":`,
-      err instanceof Error ? err.message : err,
-    );
-  }
+  return getCache().del(key);
 }
 
 /**
@@ -84,13 +70,7 @@ export async function cacheGetOrSet<T>(
   ttlSeconds: number,
   loader: () => Promise<T>,
 ): Promise<T> {
-  const cached = await cacheGet<T>(key);
-  if (cached !== null) {
-    return cached;
-  }
-  const value = await loader();
-  await cacheSet(key, value, ttlSeconds);
-  return value;
+  return getCache().getOrSet<T>(key, ttlSeconds, loader);
 }
 
 /**
@@ -100,16 +80,7 @@ export async function publishChannel(
   channel: string,
   payload: unknown,
 ): Promise<void> {
-  const client = getRedisClient();
-  if (!client) return;
-  try {
-    await client.publish(prefixed(channel), JSON.stringify(payload));
-  } catch (err) {
-    console.warn(
-      `Redis publishChannel fail-open for "${channel}":`,
-      err instanceof Error ? err.message : err,
-    );
-  }
+  await corePublishChannel(getRedisClient(), prefixed(channel), payload);
 }
 
 export function subscribeChannel(
@@ -120,24 +91,10 @@ export function subscribeChannel(
   if (!sub) return () => undefined;
 
   const fullChannel = prefixed(channel);
-  sub.subscribe(fullChannel).catch((err) => {
-    console.warn(
-      `Redis subscribeChannel fail-open for "${fullChannel}":`,
-      err instanceof Error ? err.message : err,
-    );
-  });
-
-  sub.on('message', (ch, msg) => {
-    if (ch !== fullChannel) return;
-    try {
-      onMessage(JSON.parse(msg));
-    } catch {
-      onMessage(msg);
-    }
-  });
+  const unsubscribe = coreSubscribeChannel(sub, fullChannel, onMessage);
 
   return () => {
-    sub.unsubscribe(fullChannel).catch(() => undefined);
+    unsubscribe();
     sub.disconnect();
   };
 }

@@ -1,5 +1,5 @@
 'use client';
-import { useTheme } from 'next-themes';
+import { useTheme } from '@agent-fabric/core/ui';
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import Select from '../ui/Select';
 
@@ -10,7 +10,7 @@ type Theme = 'dark' | 'light' | 'system';
 const ThemeSwitcher = ({ className }: { className?: string }) => {
   const mounted = useSyncExternalStore(subscribe, () => true, () => false);
 
-  const { theme, setTheme } = useTheme();
+  const { mode: theme, setMode: setTheme } = useTheme();
 
   const isTheme = useCallback((t: Theme) => t === theme, [theme]);
 

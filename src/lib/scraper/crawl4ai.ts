@@ -1,5 +1,5 @@
 import { getScrapingConfig } from './config';
-import { fetchWithUrlValidation } from '../utils/urlSecurity';
+import { fetchWithUrlValidation, safeFetchService } from '../utils/urlSecurity';
 import {
   getScraperJsonMaxBytes,
   getPdfMaxBytes,
@@ -124,10 +124,11 @@ export class Crawl4AIScraper implements ScraperProvider {
     bypassCache: boolean,
     signal: AbortSignal,
   ): Promise<{ markdown: string; title?: string; rawHtml?: string; links?: string[] } | null> {
-    const res = await fetch(`${baseUrl}/md`, {
+    const res = await safeFetchService(`${baseUrl}/md`, {
       method: 'POST',
       headers: buildAuthHeaders(token),
       signal,
+      maxBytes: getScraperJsonMaxBytes(),
       body: JSON.stringify({
         url,
         f: mode,
@@ -192,10 +193,11 @@ export class Crawl4AIScraper implements ScraperProvider {
       crawlerParams.wait_for = `css:${opts.waitForSelector}`;
     }
 
-    const res = await fetch(`${baseUrl}/crawl`, {
+    const res = await safeFetchService(`${baseUrl}/crawl`, {
       method: 'POST',
       headers: buildAuthHeaders(token),
       signal,
+      maxBytes: getScraperJsonMaxBytes(),
       body: JSON.stringify({
         urls: [url],
         crawler_config: {
@@ -359,10 +361,12 @@ export async function testCrawl4AIHealth(
     if (cfg.crawl4aiApiToken) {
       headers.Authorization = `Bearer ${cfg.crawl4aiApiToken}`;
     }
-    const res = await fetch(`${baseUrl}/health`, {
+    const res = await safeFetchService(`${baseUrl}/health`, {
       method: 'GET',
       headers,
       signal: controller.signal,
+      timeoutMs: 10000,
+      maxBytes: getScraperJsonMaxBytes(),
     });
     if (!res.ok) {
       return {

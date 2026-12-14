@@ -15,7 +15,7 @@ const AttachSmall = () => {
   const { files, setFiles, setFileIds, fileIds } = useChat();
 
   const [loading, setLoading] = useState(false);
-  const fileInputRef = useRef<any>();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const handleChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const selectedFiles = e.target.files;
@@ -75,22 +75,22 @@ const AttachSmall = () => {
 
   return loading ? (
     <div className="flex flex-row items-center justify-between space-x-1 p-1 ">
-      <LoaderCircle size={20} className="text-sky-500 animate-spin" />
+      <LoaderCircle size={20} className="text-af-accent-500 animate-spin" />
     </div>
   ) : files.length > 0 ? (
-    <Popover className="max-w-[15rem] md:max-w-md lg:max-w-lg">
+    <Popover className="max-w-60 md:max-w-md lg:max-w-lg">
       {({ open }) => (
         <>
           <PopoverButton
             type="button"
-            className="flex flex-row items-center justify-between space-x-1 p-1 text-black/50 dark:text-white/50 rounded-xl hover:bg-light-secondary dark:hover:bg-dark-secondary active:scale-95 transition duration-200 hover:text-black dark:hover:text-white"
+            className="flex flex-row items-center justify-between space-x-1 p-1 text-af-dark-primary/50 dark:text-af-light-primary/50 rounded-xl hover:bg-light-secondary dark:hover:bg-dark-secondary active:scale-95 transition duration-200 hover:text-af-dark-primary dark:hover:text-af-light-primary"
           >
-            <File size={20} className="text-sky-500" />
+            <File size={20} className="text-af-accent-500" />
           </PopoverButton>
           <AnimatePresence>
             {open && (
               <PopoverPanel
-                className="absolute z-10 w-64 md:w-[350px] bottom-14"
+                className="absolute z-10 w-64 md:w-80 bottom-14"
                 static
               >
                 <motion.div
@@ -98,17 +98,17 @@ const AttachSmall = () => {
                   animate={{ opacity: 1, scale: 1 }}
                   exit={{ opacity: 0, scale: 0.9 }}
                   transition={{ duration: 0.1, ease: 'easeOut' }}
-                  className="origin-bottom-left bg-light-primary dark:bg-dark-primary border rounded-md border-light-200 dark:border-dark-200 w-full max-h-[200px] md:max-h-none overflow-y-auto flex flex-col"
+                  className="origin-bottom-left bg-light-primary dark:bg-dark-primary border rounded-md border-light-200 dark:border-dark-200 w-full max-h-52 md:max-h-none overflow-y-auto flex flex-col"
                 >
                   <div className="flex flex-row items-center justify-between px-3 py-2">
-                    <h4 className="text-black/70 dark:text-white/70 font-medium text-sm">
+                    <h4 className="text-af-dark-primary/70 dark:text-af-light-primary/70 font-medium text-sm">
                       Attached files
                     </h4>
                     <div className="flex flex-row items-center space-x-4">
                       <button
                         type="button"
-                        onClick={() => fileInputRef.current.click()}
-                        className="flex flex-row items-center space-x-1 text-black/70 dark:text-white/70 hover:text-black hover:dark:text-white transition duration-200"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="flex flex-row items-center space-x-1 text-af-dark-primary/70 dark:text-af-light-primary/70 hover:text-af-dark-primary hover:dark:text-af-light-primary transition duration-200"
                       >
                         <input
                           type="file"
@@ -126,14 +126,14 @@ const AttachSmall = () => {
                           setFiles([]);
                           setFileIds([]);
                         }}
-                        className="flex flex-row items-center space-x-1 text-black/70 dark:text-white/70 hover:text-black hover:dark:text-white transition duration-200"
+                        className="flex flex-row items-center space-x-1 text-af-dark-primary/70 dark:text-af-light-primary/70 hover:text-af-dark-primary hover:dark:text-af-light-primary transition duration-200"
                       >
                         <Trash size={13} />
                         <p className="text-xs">Clear</p>
                       </button>
                     </div>
                   </div>
-                  <div className="h-[0.5px] mx-2 bg-white/10" />
+                  <div className="h-px mx-2 bg-af-light-primary/10" />
                   <div className="flex flex-col items-center">
                     {files.map((file, i) => (
                       <div
@@ -143,10 +143,10 @@ const AttachSmall = () => {
                         <div className="bg-light-100 dark:bg-dark-100 flex items-center justify-center w-9 h-9 rounded-md">
                           <File
                             size={16}
-                            className="text-black/70 dark:text-white/70"
+                            className="text-af-dark-primary/70 dark:text-af-light-primary/70"
                           />
                         </div>
-                        <p className="text-black/70 dark:text-white/70 text-xs">
+                        <p className="text-af-dark-primary/70 dark:text-af-light-primary/70 text-xs">
                           {file.fileName.length > 25
                             ? file.fileName
                                 .replace(/\.\w+$/, '')
@@ -168,8 +168,8 @@ const AttachSmall = () => {
   ) : (
     <button
       type="button"
-      onClick={() => fileInputRef.current.click()}
-      className="flex flex-row items-center space-x-1 text-black/50 dark:text-white/50 rounded-xl hover:bg-light-secondary dark:hover:bg-dark-secondary transition duration-200 hover:text-black dark:hover:text-white p-1"
+      onClick={() => fileInputRef.current?.click()}
+      className="flex flex-row items-center space-x-1 text-af-dark-primary/50 dark:text-af-light-primary/50 rounded-xl hover:bg-light-secondary dark:hover:bg-dark-secondary transition duration-200 hover:text-af-dark-primary dark:hover:text-af-light-primary p-1"
     >
       <input
         type="file"

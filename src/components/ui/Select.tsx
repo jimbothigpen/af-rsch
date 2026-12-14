@@ -21,7 +21,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
           ref={ref}
           disabled={disabled || loading}
           className={cn(
-            'bg-light-secondary dark:bg-dark-secondary px-3 py-2 flex items-center overflow-hidden border border-light-200 dark:border-dark-200 dark:text-white rounded-lg appearance-none w-full pr-10 text-xs lg:text-sm',
+            'bg-light-secondary dark:bg-dark-secondary px-3 py-2 flex items-center overflow-hidden border border-light-200 dark:border-dark-200 dark:text-af-light-primary rounded-lg appearance-none w-full pr-10 text-xs lg:text-sm',
             className,
           )}
         >
@@ -33,7 +33,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
             );
           })}
         </select>
-        <span className="pointer-events-none absolute right-3 flex h-4 w-4 items-center justify-center text-black/50 dark:text-white/60">
+        <span className="pointer-events-none absolute right-3 flex h-4 w-4 items-center justify-center text-af-dark-primary/50 dark:text-af-light-primary/60">
           {loading ? (
             <Loader2 className="h-4 w-4 animate-spin" />
           ) : (

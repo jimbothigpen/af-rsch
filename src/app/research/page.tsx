@@ -57,7 +57,7 @@ type SearchHit = {
 };
 
 const inputCls =
-  'w-full rounded-lg border border-light-200 dark:border-dark-200 bg-light-primary dark:bg-dark-primary px-3 py-2 text-xs text-black dark:text-white placeholder:text-black/40 dark:placeholder:text-white/40 focus:outline-none focus:border-sky-500';
+  'w-full rounded-lg border border-light-200 dark:border-dark-200 bg-light-primary dark:bg-dark-primary px-3 py-2 text-xs text-af-dark-primary dark:text-af-light-primary placeholder:text-af-dark-primary/40 dark:placeholder:text-af-light-primary/40 focus:outline-none focus:border-af-accent-500';
 
 export default function ResearchLibraryPage() {
   const [collections, setCollections] = useState<Collection[]>([]);
@@ -345,7 +345,7 @@ export default function ResearchLibraryPage() {
           <button
             type="button"
             onClick={() => setShowNewCol(!showNewCol)}
-            className="px-3.5 py-2 rounded-lg text-xs bg-sky-500 text-white font-medium flex items-center gap-1.5 hover:opacity-90 transition"
+            className="px-3.5 py-2 rounded-lg text-xs bg-af-accent-500 text-af-light-primary font-medium flex items-center gap-1.5 hover:opacity-90 transition"
           >
             <Plus size={14} />
             New Collection
@@ -388,7 +388,7 @@ export default function ResearchLibraryPage() {
             <button
               type="button"
               onClick={handleCreateCollection}
-              className="shrink-0 px-3 py-1.5 rounded-lg text-xs bg-sky-500 text-white font-medium"
+              className="shrink-0 px-3 py-1.5 rounded-lg text-xs bg-af-accent-500 text-af-light-primary font-medium"
             >
               Create
             </button>
@@ -404,8 +404,8 @@ export default function ResearchLibraryPage() {
             onClick={() => setSelectedCollection('')}
             className={`w-full text-left px-3 py-2 rounded-lg text-xs transition flex items-center justify-between ${
               selectedCollection === ''
-                ? 'bg-sky-500/15 text-sky-600 dark:text-sky-400 font-medium'
-                : 'hover:bg-light-200 dark:hover:bg-dark-200 text-black/75 dark:text-white/75'
+                ? 'bg-af-accent-500/15 text-af-accent-600 dark:text-af-accent-500 font-medium'
+                : 'hover:bg-light-200 dark:hover:bg-dark-200 text-af-dark-primary/75 dark:text-af-light-primary/75'
             }`}
           >
             <span>All Collections</span>
@@ -416,13 +416,13 @@ export default function ResearchLibraryPage() {
               onClick={() => setSelectedCollection(col.id)}
               className={`group cursor-pointer px-3 py-2 rounded-lg text-xs transition flex items-center justify-between ${
                 selectedCollection === col.id
-                  ? 'bg-sky-500/15 text-sky-600 dark:text-sky-400 font-medium'
-                  : 'hover:bg-light-200 dark:hover:bg-dark-200 text-black/75 dark:text-white/75'
+                  ? 'bg-af-accent-500/15 text-af-accent-600 dark:text-af-accent-500 font-medium'
+                  : 'hover:bg-light-200 dark:hover:bg-dark-200 text-af-dark-primary/75 dark:text-af-light-primary/75'
               }`}
             >
               <div className="min-w-0">
                 <div className="truncate">{col.name}</div>
-                <div className="text-[10px] opacity-60">
+                <div className="text-xs opacity-60">
                   {col.visibility} &middot; {col.documentCount ?? 0} docs
                 </div>
               </div>
@@ -432,7 +432,7 @@ export default function ResearchLibraryPage() {
                   e.stopPropagation();
                   handleDeleteCollection(col);
                 }}
-                className="opacity-0 group-hover:opacity-100 p-1 text-red-500 hover:bg-red-500/10 rounded"
+                className="opacity-0 group-hover:opacity-100 p-1 text-af-status-error hover:bg-af-status-error/10 rounded"
                 title="Delete collection"
               >
                 <Trash2 size={12} />
@@ -453,8 +453,8 @@ export default function ResearchLibraryPage() {
                   onClick={() => setIngestTab(tab)}
                   className={`px-3 py-1 rounded-md text-xs font-medium transition ${
                     ingestTab === tab
-                      ? 'bg-sky-500 text-white'
-                      : 'text-black/60 dark:text-white/60 hover:bg-light-200 dark:hover:bg-dark-200'
+                      ? 'bg-af-accent-500 text-af-light-primary'
+                      : 'text-af-dark-primary/60 dark:text-af-light-primary/60 hover:bg-light-200 dark:hover:bg-dark-200'
                   }`}
                 >
                   {tab === 'url'
@@ -493,7 +493,7 @@ export default function ResearchLibraryPage() {
                     type="button"
                     disabled={ingesting}
                     onClick={handleIngestUrl}
-                    className="shrink-0 px-3 py-1.5 rounded-lg text-xs bg-sky-500 text-white font-medium disabled:opacity-70 flex items-center gap-1"
+                    className="shrink-0 px-3 py-1.5 rounded-lg text-xs bg-af-accent-500 text-af-light-primary font-medium disabled:opacity-70 flex items-center gap-1"
                   >
                     {ingesting && <Loader2 size={12} className="animate-spin" />}
                     Index
@@ -503,8 +503,8 @@ export default function ResearchLibraryPage() {
             )}
 
             {ingestTab === 'file' && (
-              <label className="flex flex-col items-center justify-center border border-dashed border-light-200 dark:border-dark-200 rounded-lg p-5 cursor-pointer hover:border-sky-500 transition text-xs text-black/60 dark:text-white/60">
-                <Upload size={18} className="mb-1.5 text-sky-500" />
+              <label className="flex flex-col items-center justify-center border border-dashed border-light-200 dark:border-dark-200 rounded-lg p-5 cursor-pointer hover:border-af-accent-500 transition text-xs text-af-dark-primary/60 dark:text-af-light-primary/60">
+                <Upload size={18} className="mb-1.5 text-af-accent-500" />
                 <span>
                   {ingesting
                     ? 'Indexing file(s)...'
@@ -548,7 +548,7 @@ export default function ResearchLibraryPage() {
                     type="button"
                     disabled={ingesting}
                     onClick={handleIngestNote}
-                    className="px-4 py-1.5 rounded-lg text-xs bg-sky-500 text-white font-medium disabled:opacity-70 flex items-center gap-1.5"
+                    className="px-4 py-1.5 rounded-lg text-xs bg-af-accent-500 text-af-light-primary font-medium disabled:opacity-70 flex items-center gap-1.5"
                   >
                     {ingesting && <Loader2 size={12} className="animate-spin" />}
                     Save Note
@@ -587,7 +587,7 @@ export default function ResearchLibraryPage() {
                   setSearchHits(null);
                   setSearchQuery('');
                 }}
-                className="shrink-0 px-2.5 py-2 rounded-lg text-xs text-black/60 dark:text-white/60 hover:bg-light-200 dark:hover:bg-dark-200"
+                className="shrink-0 px-2.5 py-2 rounded-lg text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 hover:bg-light-200 dark:hover:bg-dark-200"
               >
                 Clear
               </button>
@@ -597,11 +597,11 @@ export default function ResearchLibraryPage() {
           {/* Search Hits */}
           {searchHits !== null && (
             <div className="space-y-2">
-              <h3 className="text-xs font-medium text-black/70 dark:text-white/70">
+              <h3 className="text-xs font-medium text-af-dark-primary/70 dark:text-af-light-primary/70">
                 Search Results ({searchHits.length})
               </h3>
               {searchHits.length === 0 ? (
-                <div className="text-xs text-black/50 dark:text-white/50 p-4 rounded-lg border border-light-200 dark:border-dark-200">
+                <div className="text-xs text-af-dark-primary/50 dark:text-af-light-primary/50 p-4 rounded-lg border border-light-200 dark:border-dark-200">
                   No matching passages found.
                 </div>
               ) : (
@@ -609,18 +609,18 @@ export default function ResearchLibraryPage() {
                   <div
                     key={`${hit.documentId}-${i}`}
                     onClick={() => handleViewDoc(hit.documentId)}
-                    className="cursor-pointer rounded-lg border border-light-200 dark:border-dark-200 p-3 hover:border-sky-500/60 transition space-y-1"
+                    className="cursor-pointer rounded-lg border border-light-200 dark:border-dark-200 p-3 hover:border-af-accent-500/60 transition space-y-1"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-medium text-black dark:text-white">
+                      <span className="text-xs font-medium text-af-dark-primary dark:text-af-light-primary">
                         {hit.title}
                         {hit.headingPath ? ` — ${hit.headingPath}` : ''}
                       </span>
-                      <span className="text-[10px] text-black/50 dark:text-white/50">
+                      <span className="text-xs text-af-dark-primary/50 dark:text-af-light-primary/50">
                         {hit.collectionName}
                       </span>
                     </div>
-                    <p className="text-xs text-black/70 dark:text-white/70 line-clamp-3 whitespace-pre-wrap">
+                    <p className="text-xs text-af-dark-primary/70 dark:text-af-light-primary/70 line-clamp-3 whitespace-pre-wrap">
                       {hit.content}
                     </p>
                   </div>
@@ -631,16 +631,16 @@ export default function ResearchLibraryPage() {
 
           {/* Documents List */}
           <div className="space-y-2">
-            <h3 className="text-xs font-medium text-black/70 dark:text-white/70">
+            <h3 className="text-xs font-medium text-af-dark-primary/70 dark:text-af-light-primary/70">
               Documents ({documents.length})
             </h3>
             {loading ? (
-              <div className="flex items-center gap-2 text-xs text-black/50 dark:text-white/50 py-6">
+              <div className="flex items-center gap-2 text-xs text-af-dark-primary/50 dark:text-af-light-primary/50 py-6">
                 <Loader2 size={14} className="animate-spin" />
                 Loading Research Library...
               </div>
             ) : documents.length === 0 ? (
-              <div className="rounded-xl border border-light-200 dark:border-dark-200 p-8 text-center text-xs text-black/50 dark:text-white/50">
+              <div className="rounded-xl border border-light-200 dark:border-dark-200 p-8 text-center text-xs text-af-dark-primary/50 dark:text-af-light-primary/50">
                 No documents yet. Crawl a URL, upload a file, write a note, or
                 click &ldquo;Save to Research KB&rdquo; on any af-rsch answer.
               </div>
@@ -656,27 +656,27 @@ export default function ResearchLibraryPage() {
                   >
                     <div className="flex items-center gap-2 flex-wrap">
                       {doc.kind === 'url' ? (
-                        <Globe size={13} className="text-sky-500 shrink-0" />
+                        <Globe size={13} className="text-af-accent-500 shrink-0" />
                       ) : (
-                        <FileText size={13} className="text-emerald-500 shrink-0" />
+                        <FileText size={13} className="text-af-status-success shrink-0" />
                       )}
-                      <span className="text-xs font-medium text-black dark:text-white truncate">
+                      <span className="text-xs font-medium text-af-dark-primary dark:text-af-light-primary truncate">
                         {doc.title}
                       </span>
-                      <span className="px-1.5 py-0.5 rounded bg-light-200 dark:bg-dark-200 text-[10px] uppercase">
+                      <span className="px-1.5 py-0.5 rounded bg-light-200 dark:bg-dark-200 text-xs uppercase">
                         {doc.kind}
                       </span>
-                      <span className="text-[10px] text-black/50 dark:text-white/50">
+                      <span className="text-xs text-af-dark-primary/50 dark:text-af-light-primary/50">
                         {doc.chunkCount} chunks
                       </span>
                       {doc.refreshIntervalHours && (
-                        <span className="text-[10px] text-sky-500">
+                        <span className="text-xs text-af-accent-500">
                           auto-refresh {doc.refreshIntervalHours}h ({doc.crawlStatus})
                         </span>
                       )}
                     </div>
                     {doc.summary && (
-                      <p className="text-[11px] text-black/60 dark:text-white/60 line-clamp-2">
+                      <p className="text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 line-clamp-2">
                         {doc.summary}
                       </p>
                     )}
@@ -685,7 +685,7 @@ export default function ResearchLibraryPage() {
                         {doc.tags.map((t) => (
                           <span
                             key={t}
-                            className="px-1.5 py-0.5 rounded-full bg-sky-500/10 text-sky-600 dark:text-sky-400 text-[10px]"
+                            className="px-1.5 py-0.5 rounded-full bg-af-accent-500/10 text-af-accent-600 dark:text-af-accent-500 text-xs"
                           >
                             #{t}
                           </span>
@@ -701,7 +701,7 @@ export default function ResearchLibraryPage() {
                         disabled={recrawlingId === doc.id}
                         onClick={() => handleRecrawl(doc.id)}
                         title="Re-crawl URL now"
-                        className="p-1.5 rounded-lg hover:bg-light-200 dark:hover:bg-dark-200 text-black/70 dark:text-white/70"
+                        className="p-1.5 rounded-lg hover:bg-light-200 dark:hover:bg-dark-200 text-af-dark-primary/70 dark:text-af-light-primary/70"
                       >
                         <RefreshCw
                           size={13}
@@ -715,7 +715,7 @@ export default function ResearchLibraryPage() {
                       type="button"
                       onClick={() => handleDeleteDoc(doc.id)}
                       title="Delete document"
-                      className="p-1.5 rounded-lg hover:bg-red-500/10 text-red-500"
+                      className="p-1.5 rounded-lg hover:bg-af-status-error/10 text-af-status-error"
                     >
                       <Trash2 size={13} />
                     </button>
@@ -729,11 +729,11 @@ export default function ResearchLibraryPage() {
 
       {/* Document Viewer Modal */}
       {viewingDoc && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-3xl max-h-[85vh] flex flex-col rounded-xl border border-light-200 dark:border-dark-200 bg-light-primary dark:bg-dark-primary shadow-xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-af-dark-primary/50 p-4">
+          <div className="w-full max-w-3xl max-h-screen flex flex-col rounded-xl border border-light-200 dark:border-dark-200 bg-light-primary dark:bg-dark-primary shadow-xl">
             <div className="flex items-center justify-between px-5 py-3.5 border-b border-light-200 dark:border-dark-200">
               <div className="min-w-0">
-                <h3 className="text-sm font-medium text-black dark:text-white truncate">
+                <h3 className="text-sm font-medium text-af-dark-primary dark:text-af-light-primary truncate">
                   {viewingDoc.title}
                 </h3>
                 {viewingDoc.sourceUrl && (
@@ -741,7 +741,7 @@ export default function ResearchLibraryPage() {
                     href={viewingDoc.sourceUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-[11px] text-sky-500 hover:underline break-all"
+                    className="text-xs text-af-accent-500 hover:underline break-all"
                   >
                     {viewingDoc.sourceUrl}
                   </a>
@@ -756,12 +756,12 @@ export default function ResearchLibraryPage() {
               </button>
             </div>
             <div className="flex-1 overflow-y-auto p-5 space-y-4">
-              <pre className="text-xs whitespace-pre-wrap font-sans text-black/85 dark:text-white/85 leading-relaxed">
+              <pre className="text-xs whitespace-pre-wrap font-sans text-af-dark-primary/85 dark:text-af-light-primary/85 leading-relaxed">
                 {viewingDoc.markdown || ''}
               </pre>
               {viewingDoc.citations && viewingDoc.citations.length > 0 && (
                 <div className="border-t border-light-200 dark:border-dark-200 pt-3 space-y-1">
-                  <div className="text-[11px] font-medium text-black/60 dark:text-white/60">
+                  <div className="text-xs font-medium text-af-dark-primary/60 dark:text-af-light-primary/60">
                     Citations
                   </div>
                   {viewingDoc.citations.map((c, idx) => (
@@ -770,7 +770,7 @@ export default function ResearchLibraryPage() {
                       href={c.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="block text-xs text-sky-500 hover:underline truncate"
+                      className="block text-xs text-af-accent-500 hover:underline truncate"
                     >
                       [{idx + 1}] {c.title}
                     </a>

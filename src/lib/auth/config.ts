@@ -68,11 +68,21 @@ export function getOidcConfig(): OidcRuntimeConfig {
 export function resolvePublicBaseUrl(req?: Request): string {
   const cfg = getOidcConfig();
   if (cfg.publicUrl) return cfg.publicUrl;
+  const configuredPublic =
+    process.env.PUBLIC_URL?.trim() || process.env.AF_RSCH_PUBLIC_URL?.trim();
+  if (configuredPublic) return stripTrailingSlashes(configuredPublic);
   if (req) {
-    const fwdProto = req.headers.get('x-forwarded-proto');
-    const fwdHost = req.headers.get('x-forwarded-host') || req.headers.get('host');
-    if (fwdHost) {
-      return `${fwdProto || 'http'}://${fwdHost}`.replace(/\/+$/, '');
+    if (Number(process.env.TRUST_PROXY || 0) >= 1) {
+      const fwdProto = req.headers
+        .get('x-forwarded-proto')
+        ?.split(',')[0]
+        ?.trim();
+      const fwdHost =
+        req.headers.get('x-forwarded-host')?.split(',')[0]?.trim() ||
+        req.headers.get('host')?.split(',')[0]?.trim();
+      if (fwdHost) {
+        return `${fwdProto || 'http'}://${fwdHost}`.replace(/\/+$/, '');
+      }
     }
     try {
       const parsed = new URL(req.url);

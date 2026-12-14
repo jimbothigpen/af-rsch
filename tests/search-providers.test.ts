@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { mockSafeFetchTransport } from './mockSafeFetch';
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-search-providers-'));
 process.env.DATA_DIR = tmpDir;
@@ -103,10 +104,10 @@ test('brave provider: sends auth header and maps web results', async (t) => {
   process.env.BRAVE_SEARCH_API_URL = 'https://brave.test/res/v1/web/search';
 
   const calls: { url: URL; headers: Record<string, string> }[] = [];
-  t.mock.method(globalThis, 'fetch', async (input: any, init?: RequestInit) => {
+  mockSafeFetchTransport(t, (req) => {
     calls.push({
-      url: new URL(String(input)),
-      headers: (init?.headers || {}) as Record<string, string>,
+      url: new URL(req.url),
+      headers: req.headers,
     });
     return Response.json({
       web: {
@@ -152,7 +153,7 @@ test('brave provider: surfaces HTTP errors', async (t) => {
   const saved = saveEnv();
   clearEnv();
   process.env.BRAVE_SEARCH_API_KEY = 'brave-key';
-  t.mock.method(globalThis, 'fetch', async () =>
+  mockSafeFetchTransport(t, () =>
     new Response('nope', { status: 429, statusText: 'Too Many Requests' }),
   );
   try {
@@ -171,8 +172,8 @@ test('searxng provider: builds query params and passes results through', async (
   clearEnv();
   const restore = setSearxng('http://searxng.test');
   const calls: URL[] = [];
-  t.mock.method(globalThis, 'fetch', async (input: any) => {
-    calls.push(new URL(String(input)));
+  mockSafeFetchTransport(t, (req) => {
+    calls.push(new URL(req.url));
     return Response.json({
       results: [{ title: 'T', url: 'https://example.com/x', content: 'C' }],
       suggestions: ['s'],
@@ -209,8 +210,8 @@ test('searchWeb: dispatches to the configured provider', async (t) => {
   process.env.SEARCH_PROVIDER = 'brave';
   process.env.BRAVE_SEARCH_API_KEY = 'brave-key';
   const calls: URL[] = [];
-  t.mock.method(globalThis, 'fetch', async (input: any) => {
-    calls.push(new URL(String(input)));
+  mockSafeFetchTransport(t, (req) => {
+    calls.push(new URL(req.url));
     return Response.json({ web: { results: [] } });
   });
 

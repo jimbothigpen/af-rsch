@@ -149,16 +149,21 @@ Every secret variable accepts either `<VAR>` or `<VAR>_FILE` (for example `/run/
 
 ## Local Development
 
+Built on `@agent-fabric/core@^0.2.0` (`SuiteShell`, `ThemeProvider`, `LocalUsersPanel`, auth/config/ops) and `@agent-fabric/models@^0.1.0`.
+
 ```bash
-yarn install --frozen-lockfile
-yarn dev
+cp .env.example .env
+npm ci
+npm run dev
 ```
 
 Run verification:
 ```bash
-./node_modules/.bin/tsc --noEmit
-npx tsx --test tests/phase*.test.ts
-yarn build
+npm run typecheck
+npm run lint
+npm test
+npm run build
+npx --no-install af-verify . --checks ui --strict-ui-tokens --skip http
 ```
 
 ---

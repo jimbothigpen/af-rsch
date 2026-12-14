@@ -57,7 +57,7 @@ type ConfigModelProvider = {
   chatModels: Model[];
   embeddingModels: Model[];
   config: { [key: string]: any };
-  hash: string;
+  hash?: string;
 };
 
 type Config = {

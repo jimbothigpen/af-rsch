@@ -1,4 +1,3 @@
-import z from 'zod';
 import BaseLLM from './base/llm';
 import {
   GenerateObjectInput,
@@ -140,7 +139,7 @@ class FallbackLLM extends BaseLLM<FallbackLLMConfig> {
       : new Error(`All targets failed for role "${this.role}"`);
   }
 
-  async generateObject<T>(input: GenerateObjectInput): Promise<z.infer<T>> {
+  async generateObject<T>(input: GenerateObjectInput): Promise<T> {
     let lastError: unknown;
     for (const candidate of await this.getOrderedCandidates()) {
       try {
@@ -169,7 +168,7 @@ class FallbackLLM extends BaseLLM<FallbackLLMConfig> {
 
   async *streamObject<T>(
     input: GenerateObjectInput,
-  ): AsyncGenerator<Partial<z.infer<T>>> {
+  ): AsyncGenerator<Partial<T>> {
     let lastError: unknown;
     for (const candidate of await this.getOrderedCandidates()) {
       let emittedAny = false;

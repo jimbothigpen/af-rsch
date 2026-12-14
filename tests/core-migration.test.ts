@@ -463,14 +463,19 @@ test('POST /api/auth/logout succeeds; GET and DELETE return 405 with Allow: POST
   const post = await POST(
     new NextRequest('http://localhost:3000/api/auth/logout', { method: 'POST' }),
   );
-  assert.equal(post.status, 200);
-  assert.deepEqual(await post.json(), { ok: true });
+  assert.equal(post.status, 204);
 
-  const get = await GET();
+  const get = await GET(
+    new NextRequest('http://localhost:3000/api/auth/logout', { method: 'GET' }),
+  );
   assert.equal(get.status, 405);
   assert.equal(get.headers.get('allow'), 'POST');
 
-  const del = await DELETE();
+  const del = await DELETE(
+    new NextRequest('http://localhost:3000/api/auth/logout', {
+      method: 'DELETE',
+    }),
+  );
   assert.equal(del.status, 405);
   assert.equal(del.headers.get('allow'), 'POST');
 });

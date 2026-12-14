@@ -19,7 +19,7 @@ const Citation = ({
 }) => {
   if (!isSafeCitationHref(href)) {
     return (
-      <span className="bg-light-secondary dark:bg-dark-secondary px-1 rounded ml-1 text-xs text-black/70 dark:text-white/70 relative">
+      <span className="bg-light-secondary dark:bg-dark-secondary px-1 rounded ml-1 text-xs text-af-dark-primary/70 dark:text-af-light-primary/70 relative">
         {children}
       </span>
     );
@@ -30,7 +30,7 @@ const Citation = ({
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      className="bg-light-secondary dark:bg-dark-secondary px-1 rounded ml-1 no-underline text-xs text-black/70 dark:text-white/70 relative"
+      className="bg-light-secondary dark:bg-dark-secondary px-1 rounded ml-1 no-underline text-xs text-af-dark-primary/70 dark:text-af-light-primary/70 relative"
     >
       {children}
     </a>

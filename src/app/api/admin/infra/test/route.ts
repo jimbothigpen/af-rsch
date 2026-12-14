@@ -11,6 +11,7 @@ import { createPgPoolConfig } from '@/lib/db/client';
 import { testRedisConfig } from '@/lib/cache';
 import { testS3Config } from '@/lib/storage';
 import { requireAdmin, enforceCsrf } from '@/lib/auth/session';
+import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,8 +27,11 @@ export const POST = async (req: NextRequest) => {
   const auth = await requireAdmin(req);
   if (!auth.ok) return auth.response;
 
+  const parsed = await parseJsonBody<TestBody>(req);
+  if (!parsed.ok) return parsed.response;
+
   try {
-    const body = (await req.json()) as TestBody;
+    const body = parsed.data;
     const current = getBootstrapConfig();
 
     if (body.target === 'postgres') {

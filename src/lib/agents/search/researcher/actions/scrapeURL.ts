@@ -155,7 +155,7 @@ const scrapeURLAction: ResearchAction<typeof schema> = {
               await Promise.all(
                 chunks.map(async (chunk) => {
                   const extracted = await extractorLlm.generateObject<
-                    typeof extractorSchema
+                    z.infer<typeof extractorSchema>
                   >({
                     messages: [
                       {

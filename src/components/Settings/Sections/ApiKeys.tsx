@@ -29,7 +29,7 @@ const ALL_SCOPES = [
 ];
 
 const inputCls =
-  'w-full rounded-lg border border-light-200 dark:border-dark-200 bg-light-primary dark:bg-dark-primary px-3 py-2 !text-xs text-black/80 dark:text-white/80 placeholder:text-black/40 dark:placeholder:text-white/40 focus-visible:outline-none focus-visible:border-light-300 dark:focus-visible:border-dark-300';
+  'w-full rounded-lg border border-light-200 dark:border-dark-200 bg-light-primary dark:bg-dark-primary px-3 py-2 !text-xs text-af-dark-primary/80 dark:text-af-light-primary/80 placeholder:text-af-dark-primary/40 dark:placeholder:text-af-light-primary/40 focus-visible:outline-none focus-visible:border-light-300 dark:focus-visible:border-dark-300';
 
 const ApiKeys = (_props: { fields?: any; values?: any }) => {
   const [keys, setKeys] = useState<ApiKeyItem[]>([]);
@@ -162,7 +162,7 @@ const ApiKeys = (_props: { fields?: any; values?: any }) => {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center p-10 text-xs text-black/50 dark:text-white/50">
+      <div className="flex items-center justify-center p-10 text-xs text-af-dark-primary/50 dark:text-af-light-primary/50">
         <Loader2 className="h-4 w-4 animate-spin mr-2" />
         Loading API keys...
       </div>
@@ -174,12 +174,12 @@ const ApiKeys = (_props: { fields?: any; values?: any }) => {
       {/* Mint New Key */}
       <section className="rounded-xl border border-light-200 bg-light-primary/80 p-5 space-y-4 dark:border-dark-200 dark:bg-dark-primary/80">
         <div className="flex items-center gap-2">
-          <KeyRound className="h-4 w-4 text-sky-500" />
+          <KeyRound className="h-4 w-4 text-af-accent-500" />
           <div>
-            <h4 className="text-sm font-medium text-black dark:text-white">
+            <h4 className="text-sm font-medium text-af-dark-primary dark:text-af-light-primary">
               API Keys &amp; MCP Server Access
             </h4>
-            <p className="text-[11px] text-black/50 dark:text-white/50">
+            <p className="text-xs text-af-dark-primary/50 dark:text-af-light-primary/50">
               Create scoped keys for the stateless MCP server (
               <code>/api/mcp</code>) and programmatic search/RAG APIs.
             </p>
@@ -188,7 +188,7 @@ const ApiKeys = (_props: { fields?: any; values?: any }) => {
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <div>
-            <label className="block text-[11px] text-black/60 dark:text-white/60 mb-1">
+            <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
               Key Name
             </label>
             <input
@@ -199,7 +199,7 @@ const ApiKeys = (_props: { fields?: any; values?: any }) => {
             />
           </div>
           <div>
-            <label className="block text-[11px] text-black/60 dark:text-white/60 mb-1">
+            <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
               Rate Limit (req / min)
             </label>
             <input
@@ -212,7 +212,7 @@ const ApiKeys = (_props: { fields?: any; values?: any }) => {
             />
           </div>
           <div>
-            <label className="block text-[11px] text-black/60 dark:text-white/60 mb-1">
+            <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
               Expires In Days (optional)
             </label>
             <input
@@ -227,7 +227,7 @@ const ApiKeys = (_props: { fields?: any; values?: any }) => {
         </div>
 
         <div>
-          <label className="block text-[11px] text-black/60 dark:text-white/60 mb-1.5">
+          <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1.5">
             Scopes
           </label>
           <div className="flex flex-wrap gap-2">
@@ -238,10 +238,10 @@ const ApiKeys = (_props: { fields?: any; values?: any }) => {
                   key={s.id}
                   type="button"
                   onClick={() => toggleScope(s.id)}
-                  className={`px-2.5 py-1 rounded-md text-[11px] border transition ${
+                  className={`px-2.5 py-1 rounded-md text-xs border transition ${
                     active
-                      ? 'bg-sky-500 text-white border-sky-500'
-                      : 'border-light-200 dark:border-dark-200 text-black/70 dark:text-white/70 hover:bg-light-200 dark:hover:bg-dark-200'
+                      ? 'bg-af-accent-500 text-af-light-primary border-af-accent-500'
+                      : 'border-light-200 dark:border-dark-200 text-af-dark-primary/70 dark:text-af-light-primary/70 hover:bg-light-200 dark:hover:bg-dark-200'
                   }`}
                 >
                   {s.label}
@@ -256,7 +256,7 @@ const ApiKeys = (_props: { fields?: any; values?: any }) => {
             type="button"
             disabled={creating}
             onClick={handleCreate}
-            className="px-4 py-2 rounded-lg text-xs bg-sky-500 text-white font-medium disabled:opacity-70 flex items-center gap-1.5"
+            className="px-4 py-2 rounded-lg text-xs bg-af-accent-500 text-af-light-primary font-medium disabled:opacity-70 flex items-center gap-1.5"
           >
             {creating ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -268,8 +268,8 @@ const ApiKeys = (_props: { fields?: any; values?: any }) => {
         </div>
 
         {newToken && (
-          <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 space-y-1.5">
-            <div className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+          <div className="rounded-lg border border-af-status-success/40 bg-af-status-success/10 p-3 space-y-1.5">
+            <div className="text-xs font-medium text-af-status-success dark:text-af-status-success">
               One-Time API Key (copy now—cannot be viewed again):
             </div>
             <div className="flex items-center gap-2">
@@ -292,11 +292,11 @@ const ApiKeys = (_props: { fields?: any; values?: any }) => {
       {/* Existing Keys */}
       <section className="rounded-xl border border-light-200 bg-light-primary/80 p-5 space-y-3 dark:border-dark-200 dark:bg-dark-primary/80">
         <div className="flex items-center justify-between">
-          <h4 className="text-sm font-medium text-black dark:text-white">
+          <h4 className="text-sm font-medium text-af-dark-primary dark:text-af-light-primary">
             Existing Keys ({keys.length})
           </h4>
           {isAdmin && (
-            <label className="flex items-center gap-1.5 text-[11px] text-black/60 dark:text-white/60 cursor-pointer">
+            <label className="flex items-center gap-1.5 text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 cursor-pointer">
               <input
                 type="checkbox"
                 checked={showAll}
@@ -308,7 +308,7 @@ const ApiKeys = (_props: { fields?: any; values?: any }) => {
         </div>
 
         {keys.length === 0 ? (
-          <p className="text-xs text-black/50 dark:text-white/50">
+          <p className="text-xs text-af-dark-primary/50 dark:text-af-light-primary/50">
             No API keys yet.
           </p>
         ) : (
@@ -320,14 +320,14 @@ const ApiKeys = (_props: { fields?: any; values?: any }) => {
               >
                 <div className="min-w-0 space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-xs font-medium text-black dark:text-white">
+                    <span className="text-xs font-medium text-af-dark-primary dark:text-af-light-primary">
                       {k.name}
                     </span>
-                    <code className="text-[11px] text-black/60 dark:text-white/60">
+                    <code className="text-xs text-af-dark-primary/60 dark:text-af-light-primary/60">
                       {k.keyPrefix}...
                     </code>
                     {k.revokedAt && (
-                      <span className="px-1.5 py-0.5 rounded bg-red-500/15 text-red-500 text-[10px]">
+                      <span className="px-1.5 py-0.5 rounded bg-af-status-error/15 text-af-status-error text-xs">
                         revoked
                       </span>
                     )}
@@ -336,12 +336,12 @@ const ApiKeys = (_props: { fields?: any; values?: any }) => {
                     {k.scopes.map((s) => (
                       <span
                         key={s}
-                        className="px-1.5 py-0.5 rounded bg-light-200 dark:bg-dark-200 text-[10px]"
+                        className="px-1.5 py-0.5 rounded bg-light-200 dark:bg-dark-200 text-xs"
                       >
                         {s}
                       </span>
                     ))}
-                    <span className="text-[10px] text-black/50 dark:text-white/50 ml-1">
+                    <span className="text-xs text-af-dark-primary/50 dark:text-af-light-primary/50 ml-1">
                       {k.rateLimitRpm} rpm
                       {k.lastUsedAt
                         ? ` · last used ${new Date(k.lastUsedAt).toLocaleDateString()}`
@@ -354,7 +354,7 @@ const ApiKeys = (_props: { fields?: any; values?: any }) => {
                     <button
                       type="button"
                       onClick={() => handleRevoke(k.id, false)}
-                      className="px-2.5 py-1 rounded-md text-[11px] border border-amber-500/40 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10"
+                      className="px-2.5 py-1 rounded-md text-xs border border-af-status-warning/40 text-af-status-warning dark:text-af-status-warning hover:bg-af-status-warning/10"
                     >
                       Revoke
                     </button>
@@ -363,7 +363,7 @@ const ApiKeys = (_props: { fields?: any; values?: any }) => {
                     type="button"
                     onClick={() => handleRevoke(k.id, true)}
                     title="Delete key"
-                    className="p-1.5 rounded-md text-red-500 hover:bg-red-500/10"
+                    className="p-1.5 rounded-md text-af-status-error hover:bg-af-status-error/10"
                   >
                     <Trash2 size={13} />
                   </button>
@@ -378,10 +378,10 @@ const ApiKeys = (_props: { fields?: any; values?: any }) => {
       <section className="rounded-xl border border-light-200 bg-light-primary/80 p-5 space-y-2.5 dark:border-dark-200 dark:bg-dark-primary/80">
         <div className="flex items-center justify-between">
           <div>
-            <h4 className="text-sm font-medium text-black dark:text-white">
+            <h4 className="text-sm font-medium text-af-dark-primary dark:text-af-light-primary">
               MCP Client Configuration
             </h4>
-            <p className="text-[11px] text-black/50 dark:text-white/50">
+            <p className="text-xs text-af-dark-primary/50 dark:text-af-light-primary/50">
               Stateless Streamable HTTP endpoint compatible with Claude,
               Cursor, Windsurf, and OpenAI MCP clients.
             </p>
@@ -395,7 +395,7 @@ const ApiKeys = (_props: { fields?: any; values?: any }) => {
             Copy JSON
           </button>
         </div>
-        <pre className="text-[11px] p-3 rounded-lg bg-light-secondary dark:bg-dark-secondary border border-light-200 dark:border-dark-200 overflow-x-auto text-black/80 dark:text-white/80">
+        <pre className="text-xs p-3 rounded-lg bg-light-secondary dark:bg-dark-secondary border border-light-200 dark:border-dark-200 overflow-x-auto text-af-dark-primary/80 dark:text-af-light-primary/80">
           {mcpSnippet}
         </pre>
       </section>
@@ -403,16 +403,16 @@ const ApiKeys = (_props: { fields?: any; values?: any }) => {
       {/* Native Android Companion App */}
       <section className="rounded-xl border border-light-200 bg-light-primary/80 p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 dark:border-dark-200 dark:bg-dark-primary/80">
         <div className="flex items-start gap-3">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-500/10 border border-sky-500/20 text-sky-500">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-af-accent-500/10 border border-af-accent-500/20 text-af-accent-500">
             <Smartphone size={18} />
           </div>
           <div>
-            <h4 className="text-sm font-medium text-black dark:text-white">
+            <h4 className="text-sm font-medium text-af-dark-primary dark:text-af-light-primary">
               Android Native Client (AG-UI + A2UI)
             </h4>
-            <p className="text-[11px] text-black/55 dark:text-white/55 mt-0.5">
+            <p className="text-xs text-af-dark-primary/55 dark:text-af-light-primary/55 mt-0.5">
               Download the signed Android APK, then enter{' '}
-              <code className="text-sky-600 dark:text-sky-400">{origin}</code>{' '}
+              <code className="text-af-accent-600 dark:text-af-accent-500">{origin}</code>{' '}
               and a scoped API key (<code>agui</code>, <code>search</code>,{' '}
               <code>rag:read</code>, <code>rag:write</code>) in the app&apos;s Settings tab.
             </p>
@@ -420,7 +420,7 @@ const ApiKeys = (_props: { fields?: any; values?: any }) => {
         </div>
         <a
           href="/api/downloads/android"
-          className="shrink-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium bg-sky-500 text-white hover:opacity-90 transition"
+          className="shrink-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium bg-af-accent-500 text-af-light-primary hover:opacity-90 transition"
         >
           <Download size={14} />
           Download APK

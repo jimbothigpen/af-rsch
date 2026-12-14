@@ -64,13 +64,13 @@ export default function ChartBlock({ data }: { data: ChartBlockData }) {
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-light-200 dark:border-dark-200">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <BarChart3 className="w-4 h-4 text-sky-500 shrink-0" />
-            <h4 className="text-sm font-semibold text-black dark:text-white truncate">
+            <BarChart3 className="w-4 h-4 text-af-accent-500 shrink-0" />
+            <h4 className="text-sm font-semibold text-af-dark-primary dark:text-af-light-primary truncate">
               {data.title}
             </h4>
           </div>
           {data.subtitle && (
-            <p className="text-xs text-black/55 dark:text-white/55 mt-0.5">
+            <p className="text-xs text-af-dark-primary/55 dark:text-af-light-primary/55 mt-0.5">
               {data.subtitle}
             </p>
           )}
@@ -78,7 +78,7 @@ export default function ChartBlock({ data }: { data: ChartBlockData }) {
 
         <div className="flex items-center gap-3 flex-wrap">
           {series.map((s, idx) => (
-            <div key={s.name} className="flex items-center gap-1.5 text-xs text-black/75 dark:text-white/75">
+            <div key={s.name} className="flex items-center gap-1.5 text-xs text-af-dark-primary/75 dark:text-af-light-primary/75">
               <span
                 className="w-2.5 h-2.5 rounded-sm shrink-0"
                 style={{ backgroundColor: s.color || PALETTE[idx % PALETTE.length] }}
@@ -91,11 +91,11 @@ export default function ChartBlock({ data }: { data: ChartBlockData }) {
 
       <div className="p-4 bg-light-primary dark:bg-dark-primary">
         {hovered && (
-          <div className="mb-2 text-xs text-black/75 dark:text-white/80 flex items-center gap-2">
+          <div className="mb-2 text-xs text-af-dark-primary/75 dark:text-af-light-primary/80 flex items-center gap-2">
             <span className="font-medium">{hovered.label}</span>
             <span className="opacity-60">·</span>
             <span>{hovered.seriesName}:</span>
-            <span className="font-semibold text-sky-600 dark:text-sky-400">
+            <span className="font-semibold text-af-accent-600 dark:text-af-accent-500">
               {formatNum(hovered.value, data.unit)}
             </span>
           </div>
@@ -105,7 +105,7 @@ export default function ChartBlock({ data }: { data: ChartBlockData }) {
           <div className="space-y-3">
             {categories.map((cat) => (
               <div key={cat} className="space-y-1">
-                <div className="flex items-center justify-between text-xs text-black/80 dark:text-white/80">
+                <div className="flex items-center justify-between text-xs text-af-dark-primary/80 dark:text-af-light-primary/80">
                   <span className="font-medium truncate pr-2">{cat}</span>
                 </div>
                 <div className="space-y-1">
@@ -123,13 +123,13 @@ export default function ChartBlock({ data }: { data: ChartBlockData }) {
                         onMouseLeave={() => setHovered(null)}
                         className="flex items-center gap-2"
                       >
-                        <div className="flex-1 h-5 rounded bg-black/5 dark:bg-white/10 overflow-hidden">
+                        <div className="flex-1 h-5 rounded bg-af-dark-primary/5 dark:bg-af-light-primary/10 overflow-hidden">
                           <div
                             className="h-full rounded transition-all duration-300"
                             style={{ width: `${pct}%`, backgroundColor: color }}
                           />
                         </div>
-                        <span className="text-[11px] font-mono tabular-nums text-black/70 dark:text-white/75 w-24 text-right shrink-0">
+                        <span className="text-xs font-mono tabular-nums text-af-dark-primary/70 dark:text-af-light-primary/75 w-24 text-right shrink-0">
                           {formatNum(pt.value, data.unit)}
                         </span>
                       </div>
@@ -160,7 +160,7 @@ export default function ChartBlock({ data }: { data: ChartBlockData }) {
               return (
                 <svg
                   viewBox={`0 0 ${width} ${height}`}
-                  className="w-full h-auto max-h-72 text-black/60 dark:text-white/60"
+                  className="w-full h-auto max-h-72 text-af-dark-primary/60 dark:text-af-light-primary/60"
                 >
                   {[0, 0.25, 0.5, 0.75, 1].map((t) => {
                     const y = padT + plotH * (1 - t);
@@ -261,7 +261,7 @@ export default function ChartBlock({ data }: { data: ChartBlockData }) {
               return (
                 <svg
                   viewBox={`0 0 ${width} ${height}`}
-                  className="w-full h-auto max-h-72 text-black/60 dark:text-white/60"
+                  className="w-full h-auto max-h-72 text-af-dark-primary/60 dark:text-af-light-primary/60"
                 >
                   {[0, 0.25, 0.5, 0.75, 1].map((t) => {
                     const y = padT + plotH * (1 - t);
@@ -349,7 +349,7 @@ export default function ChartBlock({ data }: { data: ChartBlockData }) {
         )}
 
         {(data.xLabel || data.yLabel || data.unit) && (
-          <div className="mt-2 flex items-center justify-between text-[11px] text-black/50 dark:text-white/50">
+          <div className="mt-2 flex items-center justify-between text-xs text-af-dark-primary/50 dark:text-af-light-primary/50">
             <span>{data.yLabel ? `Y: ${data.yLabel}` : ''}</span>
             <span>{data.xLabel ? `X: ${data.xLabel}` : ''}</span>
             <span>{data.unit ? `Unit: ${data.unit}` : ''}</span>

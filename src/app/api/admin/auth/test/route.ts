@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin, enforceCsrf } from '@/lib/auth/session';
+import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 import { fetchOidcDiscovery } from '@/lib/auth/oidc';
 
 export const dynamic = 'force-dynamic';
@@ -11,9 +12,12 @@ export const POST = async (req: NextRequest) => {
   const auth = await requireAdmin(req);
   if (!auth.ok) return auth.response;
 
+  const parsed = await parseJsonBody<{ issuer?: string }>(req);
+  if (!parsed.ok) return parsed.response;
+
   const start = Date.now();
   try {
-    const body = (await req.json()) as { issuer?: string };
+    const body = parsed.data;
     if (!body.issuer) {
       return NextResponse.json(
         { ok: false, error: 'Issuer URL is required.' },
@@ -21,7 +25,7 @@ export const POST = async (req: NextRequest) => {
       );
     }
 
-    const doc = await fetchOidcDiscovery(body.issuer, true);
+    const doc = await fetchOidcDiscovery(body.issuer, true, { blockPrivate: true });
     return NextResponse.json(
       {
         ok: true,

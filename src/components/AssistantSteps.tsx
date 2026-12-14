@@ -88,16 +88,16 @@ const AssistantSteps = ({
         className="w-full flex items-center justify-between p-3 hover:bg-light-200 dark:hover:bg-dark-200 transition duration-200"
       >
         <div className="flex items-center gap-2">
-          <Brain className="w-4 h-4 text-black dark:text-white" />
-          <span className="text-sm font-medium text-black dark:text-white">
+          <Brain className="w-4 h-4 text-af-dark-primary dark:text-af-light-primary" />
+          <span className="text-sm font-medium text-af-dark-primary dark:text-af-light-primary">
             Research Progress ({block.data.subSteps.length}{' '}
             {block.data.subSteps.length === 1 ? 'step' : 'steps'})
           </span>
         </div>
         {isExpanded ? (
-          <ChevronUp className="w-4 h-4 text-black/70 dark:text-white/70" />
+          <ChevronUp className="w-4 h-4 text-af-dark-primary/70 dark:text-af-light-primary/70" />
         ) : (
-          <ChevronDown className="w-4 h-4 text-black/70 dark:text-white/70" />
+          <ChevronDown className="w-4 h-4 text-af-dark-primary/70 dark:text-af-light-primary/70" />
         )}
       </button>
 
@@ -125,39 +125,39 @@ const AssistantSteps = ({
                   >
                     <div className="flex flex-col items-center -mt-0.5">
                       <div
-                        className={`rounded-full p-1.5 bg-light-100 dark:bg-dark-100 text-black/70 dark:text-white/70 ${isStreaming ? 'animate-pulse' : ''}`}
+                        className={`rounded-full p-1.5 bg-light-100 dark:bg-dark-100 text-af-dark-primary/70 dark:text-af-light-primary/70 ${isStreaming ? 'animate-pulse' : ''}`}
                       >
                         {getStepIcon(step)}
                       </div>
                       {index < block.data.subSteps.length - 1 && (
-                        <div className="w-0.5 flex-1 min-h-[20px] bg-light-200 dark:bg-dark-200 mt-1.5" />
+                        <div className="w-0.5 flex-1 min-h-5 bg-light-200 dark:bg-dark-200 mt-1.5" />
                       )}
                     </div>
 
                     <div className="flex-1 pb-1">
-                      <span className="text-sm font-medium text-black dark:text-white">
+                      <span className="text-sm font-medium text-af-dark-primary dark:text-af-light-primary">
                         {getStepTitle(step, isStreaming)}
                       </span>
 
                       {step.type === 'reasoning' && (
                         <>
                           {step.reasoning && (
-                            <p className="text-xs text-black/70 dark:text-white/70 mt-0.5">
+                            <p className="text-xs text-af-dark-primary/70 dark:text-af-light-primary/70 mt-0.5">
                               {step.reasoning}
                             </p>
                           )}
                           {isStreaming && !step.reasoning && (
                             <div className="flex items-center gap-1.5 mt-0.5">
                               <div
-                                className="w-1.5 h-1.5 bg-black/40 dark:bg-white/40 rounded-full animate-bounce"
+                                className="w-1.5 h-1.5 bg-af-dark-primary/40 dark:bg-af-light-primary/40 rounded-full animate-bounce"
                                 style={{ animationDelay: '0ms' }}
                               />
                               <div
-                                className="w-1.5 h-1.5 bg-black/40 dark:bg-white/40 rounded-full animate-bounce"
+                                className="w-1.5 h-1.5 bg-af-dark-primary/40 dark:bg-af-light-primary/40 rounded-full animate-bounce"
                                 style={{ animationDelay: '150ms' }}
                               />
                               <div
-                                className="w-1.5 h-1.5 bg-black/40 dark:bg-white/40 rounded-full animate-bounce"
+                                className="w-1.5 h-1.5 bg-af-dark-primary/40 dark:bg-af-light-primary/40 rounded-full animate-bounce"
                                 style={{ animationDelay: '300ms' }}
                               />
                             </div>
@@ -172,7 +172,7 @@ const AssistantSteps = ({
                             {step.searching.map((query, idx) => (
                               <span
                                 key={idx}
-                                className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-light-100 dark:bg-dark-100 text-black/70 dark:text-white/70 border border-light-200 dark:border-dark-200"
+                                className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-light-100 dark:bg-dark-100 text-af-dark-primary/70 dark:text-af-light-primary/70 border border-light-200 dark:border-dark-200"
                               >
                                 {query}
                               </span>
@@ -197,7 +197,7 @@ const AssistantSteps = ({
                                   key={idx}
                                   href={url}
                                   target="_blank"
-                                  className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-medium bg-light-100 dark:bg-dark-100 text-black/70 dark:text-white/70 border border-light-200 dark:border-dark-200"
+                                  className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-medium bg-light-100 dark:bg-dark-100 text-af-dark-primary/70 dark:text-af-light-primary/70 border border-light-200 dark:border-dark-200"
                                 >
                                   {faviconUrl && (
                                     <img
@@ -222,7 +222,7 @@ const AssistantSteps = ({
                             {step.queries.map((query, idx) => (
                               <span
                                 key={idx}
-                                className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-light-100 dark:bg-dark-100 text-black/70 dark:text-white/70 border border-light-200 dark:border-dark-200"
+                                className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-light-100 dark:bg-dark-100 text-af-dark-primary/70 dark:text-af-light-primary/70 border border-light-200 dark:border-dark-200"
                               >
                                 {query}
                               </span>
@@ -245,11 +245,11 @@ const AssistantSteps = ({
                                   key={idx}
                                   className="flex flex-row space-x-3 rounded-lg border border-light-200 dark:border-dark-200 bg-light-100 dark:bg-dark-100 p-2 cursor-pointer"
                                 >
-                                  <div className="mt-0.5 h-10 w-10 rounded-md bg-cyan-100 text-cyan-800 dark:bg-sky-500 dark:text-cyan-50 flex items-center justify-center">
+                                  <div className="mt-0.5 h-10 w-10 rounded-md bg-af-accent-500/15 text-af-accent-600 dark:bg-af-accent-500 dark:text-af-accent-500/15 flex items-center justify-center">
                                     <FileText className="w-5 h-5" />
                                   </div>
                                   <div className="flex flex-col justify-center">
-                                    <p className="text-[13px] text-black dark:text-white line-clamp-1">
+                                    <p className="text-sm text-af-dark-primary dark:text-af-light-primary line-clamp-1">
                                       {title}
                                     </p>
                                   </div>

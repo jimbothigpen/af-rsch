@@ -1,9 +1,4 @@
-import { Chunk } from '@/lib/types';
+import { BaseEmbedding } from '@agent-fabric/models';
 
-abstract class BaseEmbedding<CONFIG> {
-  constructor(protected config: CONFIG) {}
-  abstract embedText(texts: string[]): Promise<number[][]>;
-  abstract embedChunks(chunks: Chunk[]): Promise<number[][]>;
-}
-
+export { BaseEmbedding };
 export default BaseEmbedding;

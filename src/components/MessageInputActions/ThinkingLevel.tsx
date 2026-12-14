@@ -36,14 +36,14 @@ const ThinkingLevel = () => {
             className={cn(
               'flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs transition duration-200 active:scale-95 focus:outline-none',
               thinkingLevel === 'off'
-                ? 'text-black/45 dark:text-white/45 hover:bg-light-200 hover:dark:bg-dark-200'
+                ? 'text-af-dark-primary/45 dark:text-af-light-primary/45 hover:bg-light-200 hover:dark:bg-dark-200'
                 : thinkingLevel === 'auto'
-                  ? 'text-emerald-600 dark:text-emerald-400 hover:bg-light-200 hover:dark:bg-dark-200'
-                  : 'text-sky-600 dark:text-sky-400 hover:bg-light-200 hover:dark:bg-dark-200',
+                  ? 'text-af-status-success dark:text-af-status-success hover:bg-light-200 hover:dark:bg-dark-200'
+                  : 'text-af-accent-600 dark:text-af-accent-500 hover:bg-light-200 hover:dark:bg-dark-200',
             )}
           >
             <Brain size={15} />
-            <span className="hidden sm:inline text-[11px] font-medium">
+            <span className="hidden sm:inline text-xs font-medium">
               {current.label}
             </span>
           </PopoverButton>
@@ -61,10 +61,10 @@ const ThinkingLevel = () => {
                   className="origin-top-right bg-light-primary dark:bg-dark-primary border rounded-lg border-light-200 dark:border-dark-200 p-3 shadow-lg space-y-2.5"
                 >
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium text-black dark:text-white">
+                    <span className="text-xs font-medium text-af-dark-primary dark:text-af-light-primary">
                       Thinking Level
                     </span>
-                    <span className="text-[11px] text-sky-600 dark:text-sky-400 font-medium">
+                    <span className="text-xs text-af-accent-600 dark:text-af-accent-500 font-medium">
                       {current.label}
                     </span>
                   </div>
@@ -79,19 +79,19 @@ const ThinkingLevel = () => {
                       const next = LEVELS[Number(e.target.value)];
                       if (next) setThinkingLevel(next.value);
                     }}
-                    className="w-full accent-sky-500 cursor-pointer"
+                    className="w-full accent-af-accent-500 cursor-pointer"
                   />
 
-                  <div className="flex justify-between text-[10px] text-black/60 dark:text-white/60">
+                  <div className="flex justify-between text-xs text-af-dark-primary/60 dark:text-af-light-primary/60">
                     {LEVELS.map((l) => (
                       <button
                         key={l.value}
                         type="button"
                         onClick={() => setThinkingLevel(l.value)}
                         className={cn(
-                          'px-1 py-0.5 rounded hover:text-black dark:hover:text-white',
+                          'px-1 py-0.5 rounded hover:text-af-dark-primary dark:hover:text-af-light-primary',
                           l.value === thinkingLevel &&
-                            'text-sky-600 dark:text-sky-400 font-semibold',
+                            'text-af-accent-600 dark:text-af-accent-500 font-semibold',
                         )}
                       >
                         {l.label}
@@ -99,7 +99,7 @@ const ThinkingLevel = () => {
                     ))}
                   </div>
 
-                  <p className="text-[10px] text-black/50 dark:text-white/50 leading-snug">
+                  <p className="text-xs text-af-dark-primary/50 dark:text-af-light-primary/50 leading-snug">
                     {current.hint}. Sends <code>reasoning_effort</code> to the
                     active model without switching models.
                   </p>

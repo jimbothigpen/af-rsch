@@ -1,8 +1,10 @@
 import { NextResponse } from 'next/server';
+import { normalizeTenantId } from '@agent-fabric/core/auth';
 import { requireAuth, enforceCsrf } from '@/lib/auth/session';
 import { logAuditEvent } from '@/lib/audit/logger';
 import { actorFromAuth } from '@/lib/rag/service';
 import { API_KEY_SCOPES, createApiKey, listApiKeys } from '@/lib/auth/apiKeys';
+import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 
 export async function GET(req: Request) {
   const auth = await requireAuth(req);
@@ -27,8 +29,11 @@ export async function POST(req: Request) {
   const auth = await requireAuth(req);
   if (!auth.ok) return auth.response;
 
+  const parsed = await parseJsonBody<any>(req);
+  if (!parsed.ok) return parsed.response;
+
   try {
-    const body = await req.json();
+    const body = parsed.data;
     const result = await createApiKey(
       {
         name: body?.name,
@@ -46,6 +51,7 @@ export async function POST(req: Request) {
       action: 'create',
       summary: `Created API key "${body?.name || 'unnamed'}"`,
       outcome: 'success',
+      tenantId: normalizeTenantId(auth.user?.tenantId),
     });
     return NextResponse.json(result, { status: 201 });
   } catch (err: any) {
@@ -57,6 +63,7 @@ export async function POST(req: Request) {
       action: 'create',
       summary: 'Failed to create API key',
       outcome: 'failure',
+      tenantId: normalizeTenantId(auth.user?.tenantId),
     });
     const status = msg.startsWith('Forbidden') ? 403 : 400;
     return NextResponse.json({ error: msg }, { status });
