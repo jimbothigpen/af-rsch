@@ -16,7 +16,7 @@ export { ENCRYPTED_PREFIX, isBaoRef, isEncryptedSecret as isEncryptedValue };
 
 export const REDACTED = '********';
 
-const PLACEHOLDER_SECRET_RE = /^change-me/i;
+const PLACEHOLDER_SECRET_RE = /^(change-me|replace-with)/i;
 
 function keyOptions(rawKey?: string): EncryptionOptions {
   const allowInsecureDevKey =
@@ -70,7 +70,7 @@ function validateSecretStrength(
   }
   if (PLACEHOLDER_SECRET_RE.test(trimmed)) {
     throw invalidSecretsError(
-      `${name} must not use a "change-me*" placeholder value in production`,
+      `${name} must not use a "change-me*" or "replace-with*" placeholder value in production`,
     );
   }
 }

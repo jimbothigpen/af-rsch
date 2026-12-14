@@ -39,6 +39,7 @@ const PLACEHOLDER_PREFIXES = [
   'af-core-development-key',
   'dev-session-secret',
   'dev-encryption-key',
+  'replace-with',
 ];
 
 function isWeakProductionSecret(secret: string): boolean {

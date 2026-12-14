@@ -46,7 +46,10 @@ import { getLocalUserStore } from '../src/lib/auth/local';
 import {
   getLocalUsersHandlers,
   getSessionManager,
+  resolveSessionSecret,
 } from '../src/lib/auth/session';
+import { assertProductionSecrets } from '../src/lib/config/crypto';
+import { createPlaywrightSsrfWebSocketHandler } from '../src/lib/scraper/playwrightScraper';
 import { listAuditLogs } from '../src/lib/audit/logger';
 import { parseMultipartWithLimit } from '../src/lib/utils/uploadLimits';
 
@@ -395,6 +398,103 @@ test('F16: parseMultipartWithLimit enforces MAX_UPLOAD_BYTES without Content-Len
   if (accepted.ok) {
     assert.equal(accepted.formData.get('note'), 'hello');
   }
+});
+
+test('F34: replace-with-* placeholder secrets are rejected in production', () => {
+  const validSecret = 'a'.repeat(64);
+  const validKey = 'b'.repeat(64);
+
+  assert.throws(
+    () =>
+      resolveSessionSecret({
+        NODE_ENV: 'production',
+        AUTH_SESSION_SECRET: 'replace-with-64-char-hex-secret',
+      }),
+    /placeholder/i,
+  );
+  assert.throws(
+    () =>
+      resolveSessionSecret({
+        NODE_ENV: 'production',
+        AUTH_SESSION_SECRET: 'REPLACE-WITH-64-CHAR-HEX-SECRET',
+      }),
+    /placeholder/i,
+  );
+
+  assert.throws(
+    () =>
+      assertProductionSecrets({
+        NODE_ENV: 'production',
+        AUTH_SESSION_SECRET: 'replace-with-64-char-hex-secret',
+        APP_ENCRYPTION_KEY: validKey,
+      }),
+    /placeholder/i,
+  );
+  assert.throws(
+    () =>
+      assertProductionSecrets({
+        NODE_ENV: 'production',
+        AUTH_SESSION_SECRET: validSecret,
+        APP_ENCRYPTION_KEY: 'replace-with-64-char-hex-key',
+      }),
+    /placeholder/i,
+  );
+  assert.throws(
+    () =>
+      assertProductionSecrets({
+        NODE_ENV: 'production',
+        AUTH_SESSION_SECRET: validSecret,
+        APP_ENCRYPTION_KEY: 'Replace-With-64-Char-Hex-Key',
+      }),
+    /placeholder/i,
+  );
+
+  assert.doesNotThrow(() =>
+    assertProductionSecrets({
+      NODE_ENV: 'production',
+      AUTH_SESSION_SECRET: validSecret,
+      APP_ENCRYPTION_KEY: validKey,
+    }),
+  );
+});
+
+test('F35: createPlaywrightSsrfWebSocketHandler blocks internal/metadata WebSocket targets and allows public targets', async () => {
+  const handler = createPlaywrightSsrfWebSocketHandler();
+
+  for (const blockedUrl of [
+    'ws://127.0.0.1:8080/ws',
+    'wss://169.254.169.254/latest/meta-data',
+    'ws://localhost:3000/ws',
+    `wss://${[10, 0, 0, 5].join('.')}/internal`,
+  ]) {
+    let closed = false;
+    let connected = false;
+    await handler({
+      url: () => blockedUrl,
+      close: async () => {
+        closed = true;
+      },
+      connectToServer: () => {
+        connected = true;
+      },
+    });
+    assert.equal(closed, true, `Expected ${blockedUrl} to be closed`);
+    assert.equal(connected, false, `Expected ${blockedUrl} not to connect`);
+  }
+
+  let publicClosed = false;
+  let publicConnected = false;
+  await handler({
+    url: () => 'wss://93.184.216.34/ws',
+    close: async () => {
+      publicClosed = true;
+    },
+    connectToServer: () => {
+      publicConnected = true;
+    },
+  });
+  assert.equal(publicClosed, false);
+  assert.equal(publicConnected, true);
 });
 
 test.after(async () => {

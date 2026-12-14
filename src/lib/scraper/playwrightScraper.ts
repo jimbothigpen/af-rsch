@@ -25,6 +25,12 @@ export interface PlaywrightRouteLike {
   abort(errorCode?: string): Promise<void>;
 }
 
+export interface PlaywrightWebSocketRouteLike {
+  url(): string;
+  close(options?: { code?: number; reason?: string }): Promise<void>;
+  connectToServer(): unknown;
+}
+
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
 function getHeaderCaseInsensitive(
@@ -105,6 +111,41 @@ export function createPlaywrightSsrfRouteHandler(): (
       }
     } catch {
       await route.abort('failed').catch(() => undefined);
+    }
+  };
+}
+
+function wsUrlToHttpUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (/^ws:\/\//i.test(trimmed)) {
+    return `http://${trimmed.slice(5)}`;
+  }
+  if (/^wss:\/\//i.test(trimmed)) {
+    return `https://${trimmed.slice(6)}`;
+  }
+  return trimmed;
+}
+
+/**
+ * Intercepts WebSocket connections initiated by scraped pages and validates
+ * the target URL via `validateScrapeUrl` (mapping `ws://` -> `http://` and
+ * `wss://` -> `https://`) to prevent SSRF over WebSockets.
+ */
+export function createPlaywrightSsrfWebSocketHandler(): (
+  ws: PlaywrightWebSocketRouteLike,
+) => Promise<void> {
+  return async (ws: PlaywrightWebSocketRouteLike) => {
+    try {
+      const check = await validateScrapeUrl(wsUrlToHttpUrl(ws.url()));
+      if (!check.allowed) {
+        await ws
+          .close({ code: 1008, reason: 'Blocked by SSRF policy' })
+          .catch(() => undefined);
+        return;
+      }
+      ws.connectToServer();
+    } catch {
+      await ws.close().catch(() => undefined);
     }
   };
 }
@@ -207,6 +248,12 @@ export class PlaywrightScraper implements ScraperProvider {
 
     try {
       await page.route('**/*', createPlaywrightSsrfRouteHandler());
+      if (typeof page.routeWebSocket === 'function') {
+        await page.routeWebSocket(
+          '**/*',
+          createPlaywrightSsrfWebSocketHandler(),
+        );
+      }
 
       await page.goto(url, {
         waitUntil: 'domcontentloaded',
