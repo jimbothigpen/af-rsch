@@ -16,6 +16,7 @@ import {
   type SessionManager,
 } from '@agent-fabric/core/auth';
 import { NextResponse } from 'next/server';
+import { logAuditEvent, type AuditOutcome } from '../audit/logger';
 import { cacheDel, cacheGet, cacheSet, isRedisEnabled } from '../cache';
 import { dbRepo, UserRecord } from '../db/repository';
 import { getAuthMode, getOidcConfig } from './config';
@@ -93,6 +94,27 @@ export async function getLocalUsersHandlers(
     store,
     sessionManager,
     requireRevocationClaims: true,
+    auditStore: {
+      insert(row) {
+        const resource = row.resourceId
+          ? `${row.resourceType ?? 'local_user'}:${row.resourceId}`
+          : (row.resourceType ?? 'local_user');
+        const summary = row.summary ?? `${row.action} ${resource}`;
+        const outcome: AuditOutcome =
+          row.action.includes('denied') || row.action.includes('fail')
+            ? 'failure'
+            : 'success';
+        logAuditEvent({
+          actor: row.actor,
+          authMethod: row.authMethod ?? 'local',
+          resource,
+          action: row.action,
+          summary,
+          outcome,
+          tenantId: row.tenantId,
+        });
+      },
+    },
     csrf: {
       publicUrl,
       sessionCookieName: sessionManager.cookieName,

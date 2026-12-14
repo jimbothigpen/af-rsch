@@ -44,6 +44,7 @@ import {
 import { createAfRschMcpTools } from '../src/lib/mcp/server';
 import {
   createCollection,
+  ensureDefaultCollection,
   listAccessibleCollections,
   resolveCollectionForWrite,
   searchRag,
@@ -621,7 +622,7 @@ test('F05: HA topology guard rejects HA_MODE=true or REPLICAS=3 without DATABASE
   }
 });
 
-test('F06: Playwright SSRF route handler aborts loopback, link-local, and private redirect targets', async () => {
+test('F06: Playwright SSRF route handler aborts loopback, link-local, and private targets, and aborts 302 redirects to blocked targets', async () => {
   const handler = createPlaywrightSsrfRouteHandler();
 
   const blockedTargets = [
@@ -632,31 +633,102 @@ test('F06: Playwright SSRF route handler aborts loopback, link-local, and privat
 
   for (const url of blockedTargets) {
     let aborted = false;
-    let continued = false;
+    let fetched = false;
+    let fulfilled = false;
     await handler({
       request: () => ({ url: () => url }),
+      fetch: async () => {
+        fetched = true;
+        return { status: () => 200, headers: () => ({}) };
+      },
+      fulfill: async () => {
+        fulfilled = true;
+      },
       abort: async () => {
         aborted = true;
       },
-      continue: async () => {
-        continued = true;
-      },
     });
     assert.equal(aborted, true, `expected abort for ${url}`);
-    assert.equal(continued, false, `expected no continue for ${url}`);
+    assert.equal(fetched, false, `expected no fetch for ${url}`);
+    assert.equal(fulfilled, false, `expected no fulfill for ${url}`);
   }
 
+  // Public URL returning 200 OK is fetched and fulfilled
   let publicAborted = false;
-  let publicContinued = false;
+  let publicFulfilled = false;
   await handler({
     request: () => ({ url: () => 'https://93.184.216.34/public-page' }),
+    fetch: async () => ({
+      status: () => 200,
+      headers: () => ({ 'content-type': 'text/html' }),
+    }),
+    fulfill: async () => {
+      publicFulfilled = true;
+    },
     abort: async () => {
       publicAborted = true;
     },
-    continue: async () => {
-      publicContinued = true;
-    },
   });
   assert.equal(publicAborted, false);
-  assert.equal(publicContinued, true);
+  assert.equal(publicFulfilled, true);
+
+  // 302 redirect from public URL to blocked address aborts without fetching blocked target
+  for (const blockedLocation of [
+    'http://127.0.0.1:8080/admin',
+    'http://169.254.169.254/latest/meta-data/',
+  ]) {
+    const fetchedUrls: string[] = [];
+    let abortCode: string | undefined;
+    let fulfilled = false;
+    await handler({
+      request: () => ({ url: () => 'https://93.184.216.34/redirect' }),
+      fetch: async (opts) => {
+        fetchedUrls.push(opts?.url ?? 'https://93.184.216.34/redirect');
+        return {
+          status: () => 302,
+          headers: () => ({ location: blockedLocation }),
+        };
+      },
+      fulfill: async () => {
+        fulfilled = true;
+      },
+      abort: async (code) => {
+        abortCode = code;
+      },
+    });
+    assert.equal(abortCode, 'blockedbyclient', `expected blockedbyclient for ${blockedLocation}`);
+    assert.equal(fulfilled, false);
+    assert.deepEqual(fetchedUrls, ['https://93.184.216.34/redirect']);
+  }
+});
+
+test('F29: Tenant A and Tenant B can both call ensureDefaultCollection and createCollection({ name: "Papers" }) on the same DB', async () => {
+  await ensureDb();
+
+  const actorA: RagActor = {
+    userId: 'f29-user-a',
+    groups: [],
+    role: 'admin',
+    oidcEnabled: true,
+    tenantId: 'f29-tenant-a',
+  };
+  const actorB: RagActor = {
+    userId: 'f29-user-b',
+    groups: [],
+    role: 'admin',
+    oidcEnabled: true,
+    tenantId: 'f29-tenant-b',
+  };
+
+  const defaultA = await ensureDefaultCollection(actorA);
+  const defaultB = await ensureDefaultCollection(actorB);
+  assert.equal(defaultA.slug, 'general');
+  assert.equal(defaultB.slug, 'general');
+  assert.notEqual(defaultA.id, defaultB.id);
+
+  const papersA = await createCollection({ name: 'Papers' }, actorA);
+  const papersB = await createCollection({ name: 'Papers' }, actorB);
+  assert.equal(papersA.slug, 'papers');
+  assert.equal(papersB.slug, 'papers');
+  assert.notEqual(papersA.id, papersB.id);
 });

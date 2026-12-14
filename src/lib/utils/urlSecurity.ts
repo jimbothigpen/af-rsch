@@ -17,9 +17,10 @@ import { getPdfMaxBytes } from './httpBody';
  *   all private, loopback, link-local, metadata, and reserved IP ranges
  *   (unless explicitly allowlisted via `SCRAPER_ALLOW_INTERNAL_URLS` or
  *   `SCRAPER_ALLOWED_INTERNAL_HOSTS`).
- * - Operator-configured backend services (`safeFetchService`) allow RFC 1918 /
- *   ULA internal networks while still blocking loopback (`127.0.0.0/8`, `::1`)
- *   and link-local (`169.254.0.0/16`, `fe80::/10`) on every hop.
+ * - Operator-configured backend services (`safeFetchService`) allow loopback
+ *   (`127.0.0.0/8`, `::1`, `localhost`) and RFC 1918 / ULA internal networks
+ *   while still strictly blocking link-local / cloud metadata (`169.254.0.0/16`,
+ *   `fe80::/10`, and IPv4-mapped `::ffff:169.254.0.0/16`) on every hop.
  */
 
 const TRACKING_PARAMS = new Set([
@@ -117,33 +118,35 @@ export function isPrivateOrReservedIp(ip: string): boolean {
   return isBlockedAddress(bare) || hasExtraBlockedIpv6Prefix(bare);
 }
 
-function isRfc1918OrUla(bare: string): boolean {
-  if (net.isIPv4(bare)) {
-    const [a, b] = bare.split('.').map(Number);
-    return (
-      a === 10 ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168)
-    );
-  }
-  if (net.isIPv6(bare)) {
-    const lower = bare.toLowerCase();
-    return (
-      (lower.startsWith('fc') || lower.startsWith('fd')) &&
-      !lower.includes('.')
-    );
-  }
-  return false;
-}
-
 /**
- * True when `ip` is loopback, link-local (`169.254.0.0/16`, `fe80::/10`),
- * unspecified, or another non-RFC1918/ULA blocked address.
+ * True when `ip` is a link-local / cloud metadata address (`169.254.0.0/16`,
+ * `fe80::/10`, or IPv4-mapped `::ffff:169.254.0.0/16`), or not a valid IP.
  */
-export function isLoopbackOrLinkLocalIp(ip: string): boolean {
-  const bare = stripBrackets(ip);
-  if (!isBlockedAddress(bare)) return false;
-  return !isRfc1918OrUla(bare);
+export function isLinkLocalIp(ip: string): boolean {
+  const bare = stripBrackets(ip).split('%')[0].toLowerCase();
+  const family = net.isIP(bare);
+  if (family === 4) {
+    const [a, b] = bare.split('.').map(Number);
+    return a === 169 && b === 254;
+  }
+  if (family === 6) {
+    // Link-local fe80::/10 (fe80..febf)
+    if (/^fe[89ab][0-9a-f]:/.test(bare)) return true;
+    // IPv4-mapped ::ffff:169.254.0.0/16 (dotted or hex)
+    if (bare.startsWith('::ffff:')) {
+      const rest = bare.slice('::ffff:'.length);
+      if (net.isIPv4(rest)) return isLinkLocalIp(rest);
+      const parts = rest.split(':');
+      if (parts.length === 2 && parts.every((p) => /^[0-9a-f]{1,4}$/.test(p))) {
+        const hi = Number.parseInt(parts[0], 16);
+        const lo = Number.parseInt(parts[1], 16);
+        const v4 = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+        return isLinkLocalIp(v4);
+      }
+    }
+    return false;
+  }
+  return true;
 }
 
 function getAllowedInternalHosts(): Set<string> {
@@ -285,9 +288,10 @@ export async function fetchWithUrlValidation(
 
 /**
  * `safeFetch` wrapper for operator-configured internal services (SearXNG,
- * Crawl4AI, OIDC). Allows RFC 1918 / ULA destinations and explicit service
- * ports while still blocking loopback (`127.0.0.0/8`, `::1`) and link-local
- * (`169.254.0.0/16`, `fe80::/10`) on every hop.
+ * Crawl4AI, OIDC, local embeddings/reranker). Allows loopback, RFC 1918 / ULA
+ * destinations, and explicit service ports while still strictly blocking
+ * link-local / cloud metadata (`169.254.0.0/16`, `fe80::/10`, and IPv4-mapped
+ * `::ffff:169.254.0.0/16`) on every hop.
  */
 export async function safeFetchService(
   rawUrl: string,
@@ -306,31 +310,41 @@ export async function safeFetchService(
   ]);
 
   const defaultResolve = async (hostname: string) => {
-    const family = net.isIP(hostname);
+    const bare = stripBrackets(hostname);
+    const family = net.isIP(bare);
     if (family !== 0) {
-      return [{ address: hostname, family }];
+      return [{ address: bare, family }];
     }
-    const records = await dns.lookup(hostname, { all: true, verbatim: true });
+    const records = await dns.lookup(bare, { all: true, verbatim: true });
     return records.map((r) => ({ address: r.address, family: r.family }));
   };
 
   const baseResolve = options.resolve ?? defaultResolve;
+  let blockedError: SafeFetchError | null = null;
 
-  return safeFetch(rawUrl, {
-    ...options,
-    allowPrivate: options.allowPrivate ?? true,
-    allowedPorts: allowedPorts.size > 0 ? allowedPorts : undefined,
-    resolve: async (hostname: string) => {
-      const records = await baseResolve(hostname);
-      for (const r of records) {
-        if (isLoopbackOrLinkLocalIp(r.address)) {
-          throw new SafeFetchError(
-            'blocked_address',
-            `Refusing to fetch ${hostname}: resolves to loopback or link-local address`,
-          );
+  try {
+    return await safeFetch(rawUrl, {
+      ...options,
+      allowPrivate: options.allowPrivate ?? true,
+      allowedPorts: allowedPorts.size > 0 ? allowedPorts : undefined,
+      resolve: async (hostname: string) => {
+        const records = await baseResolve(hostname);
+        for (const r of records) {
+          if (isLinkLocalIp(r.address)) {
+            blockedError = new SafeFetchError(
+              'blocked_address',
+              `Refusing to fetch ${hostname}: resolves to link-local/metadata address (${r.address})`,
+            );
+            throw blockedError;
+          }
         }
-      }
-      return records;
-    },
-  });
+        return records;
+      },
+    });
+  } catch (err) {
+    if (blockedError) {
+      throw blockedError;
+    }
+    throw err;
+  }
 }

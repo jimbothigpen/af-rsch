@@ -4,8 +4,8 @@ import UploadManager from '@/lib/uploads/manager';
 import { enforceCsrf, requireAuth } from '@/lib/auth/session';
 import { logAuditEvent } from '@/lib/audit/logger';
 import {
-  checkUploadContentLength,
   checkUploadedFilesSize,
+  parseMultipartWithLimit,
 } from '@/lib/utils/uploadLimits';
 
 export async function POST(req: Request) {
@@ -15,11 +15,10 @@ export async function POST(req: Request) {
   const auth = await requireAuth(req);
   if (!auth.ok) return auth.response;
 
-  const contentLengthRejection = checkUploadContentLength(req);
-  if (contentLengthRejection) return contentLengthRejection;
-
   try {
-    const formData = await req.formData();
+    const parsed = await parseMultipartWithLimit(req);
+    if (!parsed.ok) return parsed.response;
+    const formData = parsed.formData;
 
     const files = formData.getAll('files') as File[];
     const sizeRejection = checkUploadedFilesSize(files);

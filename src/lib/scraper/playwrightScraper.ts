@@ -7,41 +7,130 @@ import {
   formatScrapedContent,
 } from './fetchScraper';
 import { ScrapeOptions, ScraperProvider, ScrapeResult } from './types';
-import { validateScrapeUrl } from '../utils/urlSecurity';
+import { MAX_REDIRECT_HOPS, validateScrapeUrl } from '../utils/urlSecurity';
+
+export interface PlaywrightApiResponseLike {
+  status(): number;
+  headers(): Record<string, string>;
+}
 
 export interface PlaywrightRouteLike {
-  request(): { url(): string };
-  continue(): Promise<void>;
+  request(): { url(): string; method?: () => string };
+  fetch(options?: {
+    url?: string;
+    method?: string;
+    maxRedirects?: number;
+  }): Promise<PlaywrightApiResponseLike>;
+  fulfill(options?: { response?: PlaywrightApiResponseLike }): Promise<void>;
   abort(errorCode?: string): Promise<void>;
+}
+
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+function getHeaderCaseInsensitive(
+  headers: Record<string, string>,
+  name: string,
+): string | undefined {
+  const target = name.toLowerCase();
+  for (const [k, v] of Object.entries(headers)) {
+    if (k.toLowerCase() === target) return v;
+  }
+  return undefined;
 }
 
 /**
  * Intercepts every Playwright navigation, redirect, and subresource request
- * and validates the target URL with `validateScrapeUrl` to prevent SSRF.
+ * and validates the target URL with `validateScrapeUrl` on every redirect hop
+ * to prevent SSRF. Uses `route.fetch({ maxRedirects: 0 })` because Playwright's
+ * `route.continue()` does not re-run route handlers for HTTP 3xx redirects.
  */
 export function createPlaywrightSsrfRouteHandler(): (
   route: PlaywrightRouteLike,
 ) => Promise<void> {
   return async (route: PlaywrightRouteLike) => {
-    const reqUrl = route.request().url();
-    const check = await validateScrapeUrl(reqUrl);
-    if (!check.allowed) {
+    let currentUrl = route.request().url();
+    const initialCheck = await validateScrapeUrl(currentUrl);
+    if (!initialCheck.allowed) {
       await route.abort('blockedbyclient');
       return;
     }
-    await route.continue();
+
+    let method = route.request().method?.();
+
+    try {
+      for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop++) {
+        const response = await route.fetch(
+          hop === 0
+            ? { maxRedirects: 0 }
+            : {
+                url: currentUrl,
+                ...(method ? { method } : {}),
+                maxRedirects: 0,
+              },
+        );
+
+        const status = response.status();
+        const location = REDIRECT_STATUSES.has(status)
+          ? getHeaderCaseInsensitive(response.headers(), 'location')
+          : undefined;
+
+        if (!location) {
+          await route.fulfill({ response });
+          return;
+        }
+
+        if (hop >= MAX_REDIRECT_HOPS) {
+          await route.abort('blockedbyclient');
+          return;
+        }
+
+        let nextUrl: string;
+        try {
+          nextUrl = new URL(location, currentUrl).toString();
+        } catch {
+          await route.abort('blockedbyclient');
+          return;
+        }
+
+        const hopCheck = await validateScrapeUrl(nextUrl);
+        if (!hopCheck.allowed) {
+          await route.abort('blockedbyclient');
+          return;
+        }
+
+        if (status === 301 || status === 302 || status === 303) {
+          method = 'GET';
+        }
+        currentUrl = nextUrl;
+      }
+    } catch {
+      await route.abort('failed').catch(() => undefined);
+    }
   };
 }
 
 const CHROMIUM_CHANNEL = 'chromium-headless-shell';
+const SYSTEM_CHROMIUM_PATH = '/usr/bin/chromium';
 let chromiumAvailable: boolean | undefined;
+
+function resolveChromiumExecutablePath(): string | undefined {
+  const configured = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH?.trim();
+  if (configured) return configured;
+  if (fs.existsSync(SYSTEM_CHROMIUM_PATH)) return SYSTEM_CHROMIUM_PATH;
+  return undefined;
+}
 
 export function isPlaywrightAvailable(): boolean {
   if (chromiumAvailable === undefined) {
     try {
-      const { registry } = require('playwright-core/lib/server/registry/index');
-      const executable = registry.findExecutable(CHROMIUM_CHANNEL)?.executablePath();
-      chromiumAvailable = Boolean(executable && fs.existsSync(executable));
+      const configured = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH?.trim();
+      if (configured) {
+        chromiumAvailable = fs.existsSync(configured);
+      } else {
+        const { registry } = require('playwright-core/lib/server/registry/index');
+        const executable = registry.findExecutable(CHROMIUM_CHANNEL)?.executablePath();
+        chromiumAvailable = Boolean(executable && fs.existsSync(executable));
+      }
     } catch {
       chromiumAvailable = false;
     }
@@ -63,9 +152,12 @@ export class PlaywrightScraper implements ScraperProvider {
     await this.browserMutex.runExclusive(async () => {
       if (!this.browser) {
         const playwright = await import('playwright');
+        const executablePath = resolveChromiumExecutablePath();
         this.browser = await playwright.chromium.launch({
           headless: true,
-          channel: CHROMIUM_CHANNEL,
+          ...(executablePath
+            ? { executablePath }
+            : { channel: CHROMIUM_CHANNEL }),
           args: [
             '--no-sandbox',
             '--disable-setuid-sandbox',

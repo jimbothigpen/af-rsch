@@ -1,6 +1,11 @@
 import { sql } from 'drizzle-orm';
 import { coreSqliteTables } from '@agent-fabric/core/db';
-import { text, integer, sqliteTable } from 'drizzle-orm/sqlite-core';
+import {
+  text,
+  integer,
+  sqliteTable,
+  uniqueIndex,
+} from 'drizzle-orm/sqlite-core';
 import type { Block } from '../types';
 import type { SearchSources } from '../agents/search/types';
 
@@ -113,23 +118,32 @@ export interface ResearchCitation {
   url: string;
 }
 
-export const researchCollections = sqliteTable('research_collections', {
-  id: text('id').primaryKey(),
-  slug: text('slug').notNull(),
-  name: text('name').notNull(),
-  description: text('description').notNull().default(''),
-  ownerUserId: text('ownerUserId'),
-  visibility: text('visibility', { enum: ['private', 'group', 'shared'] })
-    .notNull()
-    .default('private'),
-  allowedGroups: text('allowedGroups', { mode: 'json' })
-    .$type<string[]>()
-    .notNull()
-    .default(sql`'[]'`),
-  createdAt: text('createdAt').notNull(),
-  updatedAt: text('updatedAt').notNull(),
-  tenantId: text('tenant_id').notNull().default('default'),
-});
+export const researchCollections = sqliteTable(
+  'research_collections',
+  {
+    id: text('id').primaryKey(),
+    slug: text('slug').notNull(),
+    name: text('name').notNull(),
+    description: text('description').notNull().default(''),
+    ownerUserId: text('ownerUserId'),
+    visibility: text('visibility', { enum: ['private', 'group', 'shared'] })
+      .notNull()
+      .default('private'),
+    allowedGroups: text('allowedGroups', { mode: 'json' })
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'`),
+    createdAt: text('createdAt').notNull(),
+    updatedAt: text('updatedAt').notNull(),
+    tenantId: text('tenant_id').notNull().default('default'),
+  },
+  (table) => [
+    uniqueIndex('idx_research_collections_tenant_slug').on(
+      table.tenantId,
+      table.slug,
+    ),
+  ],
+);
 
 export const researchDocuments = sqliteTable('research_documents', {
   id: text('id').primaryKey(),

@@ -108,7 +108,7 @@ printf '%s' '<CRAWL4AI_API_TOKEN>'      | <create secret vane_crawl4ai_token -
 
 ## 2. Build & Push Lean App-Only Image
 
-The primary `Dockerfile` builds a lean `node:24-slim` image with **no SearXNG and no Playwright/Chromium** (SearXNG and Crawl4AI are reached over the network when configured).
+The primary `Dockerfile` builds a lean `node:26.14.0-slim` image with **no SearXNG and no Playwright/Chromium** (SearXNG and Crawl4AI are reached over the network when configured).
 
 ```bash
 cd /path/to/af-rsch

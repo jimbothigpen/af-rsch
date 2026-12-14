@@ -3,8 +3,8 @@ import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
 import { enforceCsrf } from '@/lib/auth/session';
 import { transcribeAudio } from '@/lib/models/specialists';
 import {
-  checkUploadContentLength,
   checkUploadedFilesSize,
+  parseMultipartWithLimit,
 } from '@/lib/utils/uploadLimits';
 
 export const dynamic = 'force-dynamic';
@@ -16,11 +16,10 @@ export const POST = async (req: NextRequest) => {
   const auth = await requireApiKeyOrSession(req, ['search']);
   if (!auth.ok) return auth.response;
 
-  const contentLengthRejection = checkUploadContentLength(req);
-  if (contentLengthRejection) return contentLengthRejection;
-
   try {
-    const formData = await req.formData();
+    const parsed = await parseMultipartWithLimit(req);
+    if (!parsed.ok) return parsed.response;
+    const formData = parsed.formData;
     const file = formData.get('file') as File | null;
     if (!file) {
       return NextResponse.json({ error: 'missing_audio_file' }, { status: 400 });

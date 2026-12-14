@@ -91,8 +91,9 @@ docker run -d \
   --name af-rsch \
   -p 3000:3000 \
   -v af-rsch-data:/home/af-rsch/data \
-  -e AUTH_SESSION_SECRET=$(openssl rand -hex 32) \
-  -e APP_ENCRYPTION_KEY=$(openssl rand -hex 32) \
+  -e AUTH_SESSION_SECRET=replace-with-64-char-hex-secret \
+  -e APP_ENCRYPTION_KEY=replace-with-64-char-hex-key \
+  -e LOCAL_ADMIN_USERNAME=admin \
   -e LOCAL_ADMIN_PASSWORD=replace-with-strong-password \
   -e SEARXNG_API_URL=https://searx.example.com \
   -e OPENAI_BASE_URL=https://llm.example.com/v1 \

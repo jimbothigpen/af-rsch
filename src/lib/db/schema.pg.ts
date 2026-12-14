@@ -7,6 +7,7 @@ import {
   integer,
   boolean,
   jsonb,
+  uniqueIndex,
 } from 'drizzle-orm/pg-core';
 import type { Block } from '../types';
 import type { SearchSources } from '../agents/search/types';
@@ -113,23 +114,32 @@ export const userSessionsPg = pgTable('user_sessions', {
   createdAt: text('created_at').notNull(),
 });
 
-export const researchCollectionsPg = pgTable('research_collections', {
-  id: text('id').primaryKey(),
-  slug: text('slug').notNull(),
-  name: text('name').notNull(),
-  description: text('description').notNull().default(''),
-  ownerUserId: text('owner_user_id'),
-  visibility: text('visibility', { enum: ['private', 'group', 'shared'] })
-    .notNull()
-    .default('private'),
-  allowedGroups: jsonb('allowed_groups')
-    .$type<string[]>()
-    .notNull()
-    .default(sql`'[]'::jsonb`),
-  createdAt: text('created_at').notNull(),
-  updatedAt: text('updated_at').notNull(),
-  tenantId: text('tenant_id').notNull().default('default'),
-});
+export const researchCollectionsPg = pgTable(
+  'research_collections',
+  {
+    id: text('id').primaryKey(),
+    slug: text('slug').notNull(),
+    name: text('name').notNull(),
+    description: text('description').notNull().default(''),
+    ownerUserId: text('owner_user_id'),
+    visibility: text('visibility', { enum: ['private', 'group', 'shared'] })
+      .notNull()
+      .default('private'),
+    allowedGroups: jsonb('allowed_groups')
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+    tenantId: text('tenant_id').notNull().default('default'),
+  },
+  (table) => [
+    uniqueIndex('idx_research_collections_tenant_slug').on(
+      table.tenantId,
+      table.slug,
+    ),
+  ],
+);
 
 export const researchDocumentsPg = pgTable('research_documents', {
   id: text('id').primaryKey(),

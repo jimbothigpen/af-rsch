@@ -582,6 +582,15 @@ export async function authenticateApiKey(
 
   let rawScopes: string[] = [...rec.scopes];
   let localUserGroups: string[] | null = null;
+  let owner: Awaited<ReturnType<typeof dbRepo.findUserById>> = null;
+  const stripAdminScopes = (scopesList: string[]) =>
+    scopesList.filter(
+      (s) =>
+        s !== 'admin' &&
+        s !== 'rsch:config:write' &&
+        s !== 'rsch:*' &&
+        s !== '*',
+    );
   if (rec.userId) {
     const localStore = await getLocalUserStore();
     const localUser = localStore?.findById
@@ -592,15 +601,14 @@ export async function authenticateApiKey(
         return { ok: false, status: 403, error: 'user account is disabled' };
       }
       if (localUser.role !== 'admin') {
-        rawScopes = rawScopes.filter(
-          (s) =>
-            s !== 'admin' &&
-            s !== 'rsch:config:write' &&
-            s !== 'rsch:*' &&
-            s !== '*',
-        );
+        rawScopes = stripAdminScopes(rawScopes);
       }
       localUserGroups = localUser.role === 'admin' ? ['local-admins'] : [];
+    } else {
+      owner = await dbRepo.findUserById(rec.userId);
+      if (owner && owner.role !== 'admin') {
+        rawScopes = stripAdminScopes(rawScopes);
+      }
     }
   }
 
@@ -622,7 +630,6 @@ export async function authenticateApiKey(
   // enabled. An OIDC-off deployment must never promote a scoped key to admin.
   let actor: RagActor;
   if (rec.userId) {
-    const owner = localUserGroups !== null ? null : await dbRepo.findUserById(rec.userId);
     actor = {
       userId: rec.userId,
       subject: rec.userId,

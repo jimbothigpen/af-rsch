@@ -18,7 +18,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '26'
           cache: 'npm'
 
       - name: Install dependencies and verify
@@ -33,6 +33,7 @@ jobs:
     needs: [ci]
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         variant:
           - name: full
@@ -104,6 +105,7 @@ jobs:
     needs: [ci]
     runs-on: ubuntu-24.04-arm
     strategy:
+      fail-fast: false
       matrix:
         variant:
           - name: full
@@ -175,6 +177,7 @@ jobs:
     needs: [build-amd64, build-arm64]
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         variant: [full, lean, slim]
     steps:

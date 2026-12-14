@@ -1,6 +1,7 @@
 import path from 'path';
 import fs from 'fs';
 import { coreMigrations, runAdvisoryMigrations } from '@agent-fabric/core/db';
+import { getEnvOrFile } from '../config/env';
 import { getCoreDbClient, getDbBackend, getPgPool, getSqliteInstance } from './client';
 
 const PG_MIGRATION_ADVISORY_LOCK_ID = 88421001;
@@ -373,14 +374,15 @@ function runSqliteMigrations() {
     );
     CREATE TABLE IF NOT EXISTS research_collections (
       id TEXT PRIMARY KEY,
-      slug TEXT NOT NULL UNIQUE,
+      slug TEXT NOT NULL,
       name TEXT NOT NULL,
       description TEXT NOT NULL DEFAULT '',
       ownerUserId TEXT,
       visibility TEXT NOT NULL DEFAULT 'private',
       allowedGroups TEXT NOT NULL DEFAULT '[]',
       createdAt TEXT NOT NULL,
-      updatedAt TEXT NOT NULL
+      updatedAt TEXT NOT NULL,
+      tenant_id TEXT NOT NULL DEFAULT 'default'
     );
     CREATE TABLE IF NOT EXISTS research_documents (
       id TEXT PRIMARY KEY,
@@ -553,6 +555,45 @@ function runSqliteMigrations() {
     }
   }
 
+  // F29: migrate legacy global UNIQUE(slug) on research_collections to UNIQUE(tenant_id, slug)
+  const collectionIndexes = db
+    .prepare("PRAGMA index_list('research_collections')")
+    .all() as { name: string; unique: number; origin: string }[];
+  const hasGlobalSlugAutoIndex = collectionIndexes.some((idx) => {
+    if (!idx.unique || idx.origin !== 'u') return false;
+    const cols = db
+      .prepare(`PRAGMA index_info('${idx.name.replace(/'/g, "''")}')`)
+      .all() as { name: string }[];
+    return cols.length === 1 && cols[0].name === 'slug';
+  });
+  if (hasGlobalSlugAutoIndex) {
+    db.transaction(() => {
+      db.exec(`
+        CREATE TABLE research_collections_new (
+          id TEXT PRIMARY KEY,
+          slug TEXT NOT NULL,
+          name TEXT NOT NULL,
+          description TEXT NOT NULL DEFAULT '',
+          ownerUserId TEXT,
+          visibility TEXT NOT NULL DEFAULT 'private',
+          allowedGroups TEXT NOT NULL DEFAULT '[]',
+          createdAt TEXT NOT NULL,
+          updatedAt TEXT NOT NULL,
+          tenant_id TEXT NOT NULL DEFAULT 'default'
+        );
+        INSERT INTO research_collections_new (
+          id, slug, name, description, ownerUserId, visibility, allowedGroups, createdAt, updatedAt, tenant_id
+        )
+        SELECT
+          id, slug, name, description, ownerUserId, visibility, allowedGroups, createdAt, updatedAt, COALESCE(tenant_id, 'default')
+        FROM research_collections;
+        DROP TABLE research_collections;
+        ALTER TABLE research_collections_new RENAME TO research_collections;
+      `);
+    })();
+  }
+  db.exec('DROP INDEX IF EXISTS idx_research_collections_slug;');
+
   db.exec(`
     CREATE TABLE IF NOT EXISTS audit_logs (
       id TEXT PRIMARY KEY,
@@ -578,7 +619,7 @@ function runSqliteMigrations() {
     CREATE INDEX IF NOT EXISTS idx_upload_chunks_file_id ON upload_chunks(fileId);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_users_issuer_sub ON users(issuer, oidcSub);
     CREATE INDEX IF NOT EXISTS idx_user_sessions_user_id ON user_sessions(userId);
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_research_collections_slug ON research_collections(slug);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_research_collections_tenant_slug ON research_collections(tenant_id, slug);
     CREATE INDEX IF NOT EXISTS idx_research_collections_owner ON research_collections(ownerUserId);
     CREATE INDEX IF NOT EXISTS idx_research_documents_collection ON research_documents(collectionId);
     CREATE INDEX IF NOT EXISTS idx_research_documents_canonical ON research_documents(collectionId, canonicalUrl);
@@ -693,14 +734,15 @@ async function runPostgresMigrations() {
 
       CREATE TABLE IF NOT EXISTS research_collections (
         id TEXT PRIMARY KEY,
-        slug TEXT NOT NULL UNIQUE,
+        slug TEXT NOT NULL,
         name TEXT NOT NULL,
         description TEXT NOT NULL DEFAULT '',
         owner_user_id TEXT,
         visibility TEXT NOT NULL DEFAULT 'private',
         allowed_groups JSONB NOT NULL DEFAULT '[]'::jsonb,
         created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
+        updated_at TEXT NOT NULL,
+        tenant_id TEXT NOT NULL DEFAULT 'default'
       );
 
       CREATE TABLE IF NOT EXISTS research_documents (
@@ -907,6 +949,14 @@ async function runPostgresMigrations() {
         `ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default';`,
       );
     }
+    // F29: replace legacy global UNIQUE(slug) on research_collections with composite UNIQUE(tenant_id, slug)
+    await client.query(`
+      ALTER TABLE research_collections DROP CONSTRAINT IF EXISTS research_collections_slug_key;
+      DROP INDEX IF EXISTS research_collections_slug_key;
+      DROP INDEX IF EXISTS idx_research_collections_slug;
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_research_collections_tenant_slug
+        ON research_collections(tenant_id, slug);
+    `);
     await client.query(`
       CREATE TABLE IF NOT EXISTS audit_logs (
         id TEXT PRIMARY KEY,
@@ -964,6 +1014,92 @@ async function runPostgresMigrations() {
   }
 }
 
+/**
+ * F31: Migrates legacy local-admin ownership IDs (from pre-core `users` rows
+ * where `issuer = 'local'` and `oidcSub = 'local:<username>'`) to the
+ * normalized `env:<username>` owner ID across all user-owned tables.
+ * Idempotent: safe to run on every boot when `LOCAL_ADMIN_USERNAME` is set.
+ */
+export async function migrateLegacyLocalAdminOwnership(
+  usernameOverride?: string,
+): Promise<void> {
+  const username = (
+    usernameOverride ??
+    getEnvOrFile('LOCAL_ADMIN_USERNAME', '') ??
+    ''
+  ).trim();
+  if (!username) return;
+
+  const targetOwnerId = `env:${username}`;
+  const legacyOidcSub = `local:${username}`;
+
+  if (getDbBackend() === 'postgres') {
+    const pool = getPgPool();
+    const client = await pool.connect();
+    try {
+      const res = await client.query<{ id: string }>(
+        "SELECT id FROM users WHERE issuer = 'local' AND oidc_sub = $1 LIMIT 1",
+        [legacyOidcSub],
+      );
+      const legacyId = res.rows[0]?.id;
+      if (!legacyId || legacyId === targetOwnerId) return;
+
+      await client.query('BEGIN');
+      try {
+        const updates: ReadonlyArray<[string, string]> = [
+          ['chats', 'user_id'],
+          ['mcp_client_servers', 'owner_user_id'],
+          ['research_collections', 'owner_user_id'],
+          ['research_documents', 'owner_user_id'],
+          ['research_jobs', 'user_id'],
+          ['upload_files', 'user_id'],
+          ['api_keys', 'user_id'],
+        ];
+        for (const [table, col] of updates) {
+          await client.query(
+            `UPDATE ${table} SET ${col} = $1 WHERE ${col} = $2`,
+            [targetOwnerId, legacyId],
+          );
+        }
+        await client.query('COMMIT');
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        throw err;
+      }
+    } finally {
+      client.release();
+    }
+    return;
+  }
+
+  const db = getSqliteInstance();
+  const row = db
+    .prepare(
+      "SELECT id FROM users WHERE issuer = 'local' AND oidcSub = ? LIMIT 1",
+    )
+    .get(legacyOidcSub) as { id?: string } | undefined;
+  const legacyId = row?.id;
+  if (!legacyId || legacyId === targetOwnerId) return;
+
+  const updates: ReadonlyArray<[string, string]> = [
+    ['chats', 'userId'],
+    ['mcp_client_servers', 'ownerUserId'],
+    ['research_collections', 'ownerUserId'],
+    ['research_documents', 'ownerUserId'],
+    ['research_jobs', 'userId'],
+    ['upload_files', 'userId'],
+    ['api_keys', 'userId'],
+  ];
+  db.transaction(() => {
+    for (const [table, col] of updates) {
+      db.prepare(`UPDATE ${table} SET ${col} = ? WHERE ${col} = ?`).run(
+        targetOwnerId,
+        legacyId,
+      );
+    }
+  })();
+}
+
 export function runMigrations(): Promise<void> {
   if (!migrationsPromise) {
     migrationsPromise = (async () => {
@@ -981,6 +1117,7 @@ export function runMigrations(): Promise<void> {
         lockKey: 'af_rsch_core_migrations',
         migrations: localUserMigrations,
       });
+      await migrateLegacyLocalAdminOwnership();
     })().catch((err) => {
       migrationsPromise = null;
       throw err;

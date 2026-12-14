@@ -11,8 +11,8 @@ import {
 } from '@/lib/rag/service';
 import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 import {
-  checkUploadContentLength,
   checkUploadedFilesSize,
+  parseMultipartWithLimit,
 } from '@/lib/utils/uploadLimits';
 
 export async function GET(req: Request) {
@@ -75,10 +75,9 @@ export async function POST(req: Request) {
 
   try {
     if (contentType.includes('multipart/form-data')) {
-      const contentLengthRejection = checkUploadContentLength(req);
-      if (contentLengthRejection) return contentLengthRejection;
-
-      const formData = await req.formData();
+      const parsed = await parseMultipartWithLimit(req);
+      if (!parsed.ok) return parsed.response;
+      const formData = parsed.formData;
       const file = formData.get('file') as File | null;
       if (!file) {
         return NextResponse.json(

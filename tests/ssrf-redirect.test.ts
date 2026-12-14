@@ -305,6 +305,37 @@ test('fetchWithUrlValidation: multi-hop chain ending at metadata is blocked at t
   );
 });
 
+test('F28: safeFetchService allows localhost/127.0.0.1 while blocking link-local/metadata with blocked_address', async (t) => {
+  const calls = mockSafeFetchTransport(
+    t,
+    (req) => new Response(`ok:${req.url}`, { status: 200 }),
+    { dnsAddress: '127.0.0.1', dnsFamily: 4 },
+  );
+  const { safeFetchService } = await import('../src/lib/utils/urlSecurity');
+
+  const resLocalhost = await safeFetchService('http://localhost:8080/search?q=test');
+  assert.equal(resLocalhost.status, 200);
+
+  const resLoopback = await safeFetchService('http://127.0.0.1:8080/health');
+  assert.equal(resLoopback.status, 200);
+  assert.equal(calls.length, 2);
+
+  for (const blockedUrl of [
+    'http://169.254.169.254/latest/meta-data/',
+    'http://[::ffff:169.254.169.254]/latest/meta-data/',
+    'http://[fe80::1]/',
+  ]) {
+    await assert.rejects(
+      () => safeFetchService(blockedUrl),
+      (err: unknown) =>
+        err instanceof SafeFetchError &&
+        err.code === 'blocked_address' &&
+        !/Could not resolve/i.test(err.message),
+    );
+  }
+  assert.equal(calls.length, 2, 'link-local/metadata targets must never be requested');
+});
+
 test.after(() => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
