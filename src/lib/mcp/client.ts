@@ -16,8 +16,26 @@ import type { Chunk } from '../types';
 import type { Tool } from '../models/types';
 import { withTelemetrySpan } from '../telemetry/otel';
 import { jsonSchemaToZodObject } from './schemaToZod';
+import { validateScrapeUrl } from '../utils/urlSecurity';
+import { SafeFetchError } from '@agent-fabric/core/net';
 
 export type McpServerScope = 'global_required' | 'global_optional' | 'user';
+
+/**
+ * Guard every outbound MCP server request against SSRF. Delegates to
+ * `validateScrapeUrl`, which enforces the http/https allowlist, private /
+ * loopback / link-local / metadata IP blocklist, and the operator
+ * `SCRAPER_ALLOW_INTERNAL_URLS` / `SCRAPER_ALLOWED_INTERNAL_HOSTS` allowlist.
+ *
+ * Throws a `SafeFetchError`-shaped error (a plain `Error` carrying the same
+ * message) when the URL is not safe, so callers can surface the block reason.
+ */
+export async function assertMcpServerUrlSafe(url: string): Promise<void> {
+  const result = await validateScrapeUrl(url);
+  if (!result.allowed) {
+    throw new SafeFetchError('blocked_address', result.reason || 'URL is not allowed.');
+  }
+}
 
 export type McpClientServerRecord = {
   id: string;
@@ -205,6 +223,7 @@ export async function createMcpClientServer(input: {
   const url = (input.url || '').trim();
   if (!name) throw new Error('name required');
   if (!/^https?:\/\//i.test(url)) throw new Error('valid http(s) url required');
+  await assertMcpServerUrlSafe(url);
 
   const now = new Date().toISOString();
   const authHeader = (input.authHeader || '').trim();
@@ -437,6 +456,8 @@ async function mcpJsonRpcCall(
     server.timeoutMs || 10000,
   );
   try {
+    await assertMcpServerUrlSafe(server.url);
+
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       Accept: 'application/json, text/event-stream',
@@ -563,6 +584,7 @@ export async function testExternalMcpServer(server: {
 }> {
   const started = Date.now();
   try {
+    await assertMcpServerUrlSafe(server.url);
     const tools = await discoverMcpServerTools(server, true);
     return {
       ok: true,

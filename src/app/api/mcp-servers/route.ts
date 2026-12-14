@@ -11,6 +11,7 @@ import {
   normalizeMcpScope,
   redactMcpServer,
 } from '@/lib/mcp/client';
+import { validateScrapeUrl } from '@/lib/utils/urlSecurity';
 
 function isActorAdmin(actor: { oidcEnabled: boolean; role: string }): boolean {
   return !actor.oidcEnabled || actor.role === 'admin';
@@ -118,6 +119,14 @@ export async function POST(req: Request) {
       return NextResponse.json(
         { error: 'Authenticated user required to add personal MCP servers' },
         { status: 401 },
+      );
+    }
+
+    const urlCheck = await validateScrapeUrl(String(body.url ?? '').trim());
+    if (!urlCheck.allowed) {
+      return NextResponse.json(
+        { error: urlCheck.reason || 'MCP server URL is not allowed' },
+        { status: 400 },
       );
     }
 

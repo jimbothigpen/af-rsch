@@ -11,6 +11,10 @@ process.env.DB_BACKEND = 'sqlite';
 process.env.REDIS_ENABLED = 'false';
 process.env.S3_ENABLED = 'false';
 process.env.API_KEY_REQUIRED = 'true';
+// This suite drives the outbound MCP client against a local mock server. The
+// outbound SSRF guard (H2) blocks loopback by default; the mock reaches the
+// documented operator allowlist so the loopback fixture stays reachable.
+process.env.SCRAPER_ALLOWED_INTERNAL_HOSTS = '127.0.0.1';
 
 test('Phase 6: OpenAI /api/v1/models and resolveVirtualModel enforce scopes and expose collection models', async () => {
   const { runMigrations } = await import('../src/lib/db/migrate');

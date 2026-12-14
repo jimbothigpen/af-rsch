@@ -6,6 +6,7 @@ import {
   getMcpClientServerById,
   testExternalMcpServer,
 } from '@/lib/mcp/client';
+import { validateScrapeUrl } from '@/lib/utils/urlSecurity';
 
 function isActorAdmin(actor: { oidcEnabled: boolean; role: string }): boolean {
   return !actor.oidcEnabled || actor.role === 'admin';
@@ -58,6 +59,14 @@ export async function POST(req: Request) {
     if (!url || !/^https?:\/\//i.test(String(url))) {
       return NextResponse.json(
         { ok: false, error: 'Valid http(s) URL required' },
+        { status: 400 },
+      );
+    }
+
+    const urlCheck = await validateScrapeUrl(String(url));
+    if (!urlCheck.allowed) {
+      return NextResponse.json(
+        { ok: false, error: urlCheck.reason || 'MCP server URL is not allowed' },
         { status: 400 },
       );
     }
