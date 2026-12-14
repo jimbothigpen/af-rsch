@@ -158,7 +158,7 @@ test('MCP format: precedence, backcompat, digest fallback, and deep digest cachi
     const { createApiKey } = await import('../src/lib/auth/apiKeys');
     const { SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
     const { POST } = await import('../src/app/api/mcp/route');
-    const { token } = await createApiKey(
+    const { token, apiKey: fmtKey } = await createApiKey(
       { name: 'fmt', scopes: ['search'], rateLimitRpm: 1000 },
       SYSTEM_ADMIN_ACTOR,
     );
@@ -223,6 +223,7 @@ test('MCP format: precedence, backcompat, digest fallback, and deep digest cachi
       id: jobId,
       chatId: 'async_job_fmt',
       messageId: 'msg_job_fmt',
+      userId: `key:${fmtKey.id}`,
       status: 'completed',
       effort: 'deep',
       query: 'deep q',
@@ -310,6 +311,7 @@ test('MCP format: precedence, backcompat, digest fallback, and deep digest cachi
       id: failJobId,
       chatId: 'async_job_fmt_fail',
       messageId: 'msg_job_fmt_fail',
+      userId: `key:${fmtKey.id}`,
       status: 'completed',
       effort: 'deep',
       query: 'deep q2',

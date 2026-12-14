@@ -9,6 +9,7 @@ import {
   resolveGatewayEndpoint,
 } from './roles';
 import { getActivePipelineTrace } from '../telemetry/traceCollector';
+import { safeFetchService } from '../utils/urlSecurity';
 
 export interface RerankResult {
   index: number;
@@ -54,7 +55,7 @@ export async function rerankDocuments(
     if (!endpoint) continue;
 
     try {
-      const res = await fetch(`${endpoint.baseURL}/rerank`, {
+      const res = await safeFetchService(`${endpoint.baseURL}/rerank`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

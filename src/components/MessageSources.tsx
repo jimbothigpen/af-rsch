@@ -1,4 +1,3 @@
-/* eslint-disable @next/next/no-img-element */
 import {
   Dialog,
   DialogPanel,
@@ -6,7 +5,7 @@ import {
   Transition,
   TransitionChild,
 } from '@headlessui/react';
-import { File } from 'lucide-react';
+import { File, Globe } from 'lucide-react';
 import { Fragment, useState } from 'react';
 import { Chunk } from '@/lib/types';
 
@@ -45,12 +44,9 @@ const MessageSources = ({ sources }: { sources: Chunk[] }) => {
                     <File size={12} className="text-af-light-primary/70" />
                   </div>
                 ) : (
-                  <img
-                    src={`https://s2.googleusercontent.com/s2/favicons?domain_url=${url}`}
-                    width={16}
-                    height={16}
-                    alt="favicon"
-                    className="rounded-lg h-4 w-4"
+                  <Globe
+                    size={14}
+                    className="text-af-dark-primary/60 dark:text-af-light-primary/60 shrink-0"
                   />
                 )}
                 <p className="text-xs text-af-dark-primary/50 dark:text-af-light-primary/50 overflow-hidden whitespace-nowrap text-ellipsis">
@@ -85,13 +81,10 @@ const MessageSources = ({ sources }: { sources: Chunk[] }) => {
                   <File size={12} className="text-af-light-primary/70" />
                 </div>
               ) : (
-                <img
+                <Globe
                   key={i}
-                  src={`https://s2.googleusercontent.com/s2/favicons?domain_url=${url}`}
-                  width={16}
-                  height={16}
-                  alt="favicon"
-                  className="rounded-lg h-4 w-4"
+                  size={14}
+                  className="text-af-dark-primary/60 dark:text-af-light-primary/60 shrink-0"
                 />
               );
             })}
@@ -138,12 +131,9 @@ const MessageSources = ({ sources }: { sources: Chunk[] }) => {
                                   <File size={12} className="text-af-light-primary/70" />
                                 </div>
                               ) : (
-                                <img
-                                  src={`https://s2.googleusercontent.com/s2/favicons?domain_url=${url}`}
-                                  width={16}
-                                  height={16}
-                                  alt="favicon"
-                                  className="rounded-lg h-4 w-4"
+                                <Globe
+                                  size={14}
+                                  className="text-af-dark-primary/60 dark:text-af-light-primary/60 shrink-0"
                                 />
                               )}
                               <p className="text-xs text-af-dark-primary/50 dark:text-af-light-primary/50 overflow-hidden whitespace-nowrap text-ellipsis">

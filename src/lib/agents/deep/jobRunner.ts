@@ -17,7 +17,8 @@ import {
 } from '@/lib/telemetry/traceCollector';
 import { stripThinkingBlocks } from '@/lib/utils/formatHistory';
 import { resolveDefaultModels } from '@/lib/search/executeSearch';
-import { ingestReport } from '@/lib/rag/service';
+import { getActorOwnerSubject, ingestReport } from '@/lib/rag/service';
+import { hasScopes } from '@/lib/auth/apiKeys';
 import type { RagActor } from '@/lib/rag/types';
 import type { SearchSources } from '@/lib/agents/search/types';
 import type { ChatTurnMessage, Chunk, RichUIBlockData } from '@/lib/types';
@@ -89,6 +90,14 @@ export interface AsyncJobSnapshot {
 export async function startAsyncResearchJob(
   input: StartAsyncResearchJobInput,
 ): Promise<{ jobId: string; status: 'queued'; effort: EffortMode }> {
+  if (
+    input.saveToCollection &&
+    input.ragActor?.scopes &&
+    !hasScopes(input.ragActor.scopes, ['rag:write']).ok
+  ) {
+    throw new Error('Forbidden: requires "rag:write" scope for saveToCollection');
+  }
+
   const effort = normalizeEffortMode(input.mode || 'deep');
   const sources: SearchSources[] =
     Array.isArray(input.sources) && input.sources.length > 0
@@ -105,7 +114,7 @@ export async function startAsyncResearchJob(
     id: jobId,
     chatId,
     messageId,
-    userId: input.userId ?? input.ragActor?.userId ?? null,
+    userId: input.userId ?? getActorOwnerSubject(input.ragActor),
     tenantId: input.ragActor?.tenantId ?? 'default',
     status: 'queued',
     effort,
@@ -145,7 +154,7 @@ async function runAsyncJobInBackground(
   input: StartAsyncResearchJobInput,
 ): Promise<void> {
   const session = SessionManager.createSession({
-    userId: input.userId ?? input.ragActor?.userId ?? null,
+    userId: input.userId ?? getActorOwnerSubject(input.ragActor),
     tenantId: input.ragActor?.tenantId ?? 'default',
   });
   const trace = new PipelineTraceCollector({
@@ -259,7 +268,7 @@ async function runAsyncJobInBackground(
             jobId,
             chatId,
             messageId,
-            userId: input.userId ?? input.ragActor?.userId ?? null,
+            userId: input.userId ?? getActorOwnerSubject(input.ragActor),
             query: input.query,
             standaloneQuery: classification.standaloneFollowUp || input.query,
             chatHistory: cleanHistory,
@@ -406,7 +415,10 @@ async function runAsyncJobInBackground(
       }
 
       let savedDocumentId: string | null = null;
-      if (input.saveToCollection && input.ragActor && cleanedText) {
+      const canWriteRag =
+        !input.ragActor?.scopes ||
+        hasScopes(input.ragActor.scopes, ['rag:write']).ok;
+      if (input.saveToCollection && input.ragActor && cleanedText && canWriteRag) {
         try {
           const saved = await ingestReport(
             {

@@ -373,9 +373,8 @@ test('mcp-refinements: .claude-plugin/plugin.json is valid and scrub-safe', asyn
   );
   assert.deepEqual(plugin, {
     name: 'af-rsch',
-    version: '0.5.2',
+    version: '0.2.0',
     description: 'Agent Fabric research, web scraping, deep research, and hybrid RAG MCP server',
-    mcpServers: './.mcp.json',
   });
   assertNoPrivateValues(plugin);
 });

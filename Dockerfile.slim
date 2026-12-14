@@ -35,7 +35,9 @@ RUN mkdir /home/af-rsch/uploads
 RUN npx playwright install --with-deps --only-shell chromium
 
 COPY entrypoint.sh ./entrypoint.sh
-RUN chmod +x ./entrypoint.sh
+RUN chmod +x ./entrypoint.sh && chown -R node:node /home/af-rsch
+
+USER node
 
 EXPOSE 3000
 

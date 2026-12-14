@@ -3,7 +3,7 @@ import { getOidcConfig } from '@/lib/auth/config';
 
 export const dynamic = 'force-dynamic';
 
-export { handleLogoutRequest as POST } from '@/app/api/auth/session/route';
+export { handleLogoutRequest as POST } from '@/lib/auth/logout';
 
 function methodNotAllowedHandler(req: Request): Response {
   const publicUrl = getOidcConfig().publicUrl || process.env.PUBLIC_URL || undefined;

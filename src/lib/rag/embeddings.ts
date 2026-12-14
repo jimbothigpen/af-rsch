@@ -10,6 +10,7 @@ import {
   recordTargetSuccess,
   resolveGatewayEndpoint,
 } from '../models/roles';
+import { safeFetchService } from '../utils/urlSecurity';
 
 const EMBED_BATCH_SIZE = 16;
 
@@ -41,7 +42,7 @@ async function embedViaRoleGateway(
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), endpoint.timeoutMs);
         try {
-          const res = await fetch(`${endpoint.baseURL}/embeddings`, {
+          const res = await safeFetchService(`${endpoint.baseURL}/embeddings`, {
             method: 'POST',
             signal: controller.signal,
             headers: {

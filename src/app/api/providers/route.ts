@@ -2,6 +2,7 @@ import ModelRegistry from '@/lib/models/registry';
 import configManager from '@/lib/config';
 import { NextRequest } from 'next/server';
 import { enforceCsrf, requireAdmin, requireAuth } from '@/lib/auth/session';
+import { logAuditEvent } from '@/lib/audit/logger';
 import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 
 export const GET = async (req: Request) => {
@@ -66,6 +67,20 @@ export const POST = async (req: NextRequest) => {
     const registry = new ModelRegistry();
 
     const newProvider = await registry.addProvider(type, name, config);
+
+    logAuditEvent({
+      actor: auth.user?.id ?? null,
+      authMethod: auth.openDev
+        ? 'open_dev'
+        : auth.oidcEnabled
+          ? 'oidc_session'
+          : 'local',
+      resource: '/api/providers',
+      action: 'create',
+      summary: `Created provider "${name}" (${type})`,
+      outcome: 'success',
+      tenantId: auth.user?.tenantId,
+    });
 
     return Response.json(
       {

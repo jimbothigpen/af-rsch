@@ -38,6 +38,25 @@ export const SYSTEM_ADMIN_ACTOR: RagActor = {
   tenantId: DEFAULT_TENANT_ID,
 };
 
+/**
+ * Resolves a stable owner subject for an actor. When `userId` is null (e.g.
+ * a service API key without a bound user), falls back to `actor.subject` or
+ * `key:${actor.keyId}` so two different null-userId keys never share ownership.
+ */
+export function getActorOwnerSubject(
+  actor?: {
+    userId?: string | null;
+    subject?: string | null;
+    keyId?: string | null;
+  } | null,
+): string | null {
+  if (!actor) return null;
+  if (actor.userId) return actor.userId;
+  if (actor.subject) return actor.subject;
+  if (actor.keyId) return `key:${actor.keyId}`;
+  return null;
+}
+
 export function actorFromAuth(auth: {
   user: {
     id: string;
@@ -66,10 +85,18 @@ export function actorFromAuth(auth: {
   };
 }
 
+function isSameTenant(
+  record: { tenantId?: string | null },
+  actor: RagActor,
+): boolean {
+  return normalizeTenantId(record.tenantId) === normalizeTenantId(actor.tenantId);
+}
+
 export function canReadCollection(
   col: ResearchCollectionRecord,
   actor: RagActor,
 ): boolean {
+  if (!isSameTenant(col, actor)) return false;
   if (actor.role === 'admin') return true;
   if (col.visibility === 'shared') return true;
   if (col.ownerUserId && actor.userId && col.ownerUserId === actor.userId) {
@@ -86,6 +113,7 @@ export function canWriteCollection(
   col: ResearchCollectionRecord,
   actor: RagActor,
 ): boolean {
+  if (!isSameTenant(col, actor)) return false;
   if (actor.role === 'admin') return true;
   if (col.ownerUserId && actor.userId && col.ownerUserId === actor.userId) {
     return true;
@@ -102,6 +130,7 @@ export function canManageCollection(
   col: ResearchCollectionRecord,
   actor: RagActor,
 ): boolean {
+  if (!isSameTenant(col, actor)) return false;
   if (actor.role === 'admin') return true;
   return Boolean(col.ownerUserId && actor.userId && col.ownerUserId === actor.userId);
 }
@@ -157,12 +186,13 @@ async function deleteBlobFailOpen(key: string | null | undefined): Promise<void>
 export async function ensureDefaultCollection(
   actor: RagActor,
 ): Promise<ResearchCollectionRecord> {
-  const existing = await ragRepo.getCollectionBySlug('general');
+  const tenantId = normalizeTenantId(actor.tenantId);
+  const existing = await ragRepo.getCollectionBySlug('general', tenantId);
   if (existing && canReadCollection(existing, actor)) {
     return existing;
   }
 
-  const all = await ragRepo.listCollections();
+  const all = await ragRepo.listCollections(tenantId);
   const accessible = all.find((c) => canWriteCollection(c, actor));
   if (accessible) return accessible;
 
@@ -175,6 +205,7 @@ export async function ensureDefaultCollection(
     ownerUserId: actor.userId,
     visibility: existing ? 'private' : 'shared',
     allowedGroups: [],
+    tenantId,
     createdAt: now,
     updatedAt: now,
   };
@@ -190,9 +221,10 @@ export async function resolveCollectionForWrite(
     return ensureDefaultCollection(actor);
   }
   const key = collectionIdOrSlug.trim();
+  const tenantId = normalizeTenantId(actor.tenantId);
   const col =
-    (await ragRepo.getCollectionById(key)) ||
-    (await ragRepo.getCollectionBySlug(key));
+    (await ragRepo.getCollectionById(key, tenantId)) ||
+    (await ragRepo.getCollectionBySlug(key, tenantId));
   if (!col) {
     throw new Error(`Collection not found: ${key}`);
   }
@@ -205,7 +237,7 @@ export async function resolveCollectionForWrite(
 export async function listAccessibleCollections(
   actor: RagActor,
 ): Promise<ResearchCollectionRecord[]> {
-  const all = await ragRepo.listCollections();
+  const all = await ragRepo.listCollections(normalizeTenantId(actor.tenantId));
   return all.filter((c) => canReadCollection(c, actor));
 }
 
@@ -222,8 +254,9 @@ export async function createCollection(
   const name = (input.name || '').trim();
   if (!name) throw new Error('Collection name is required');
 
+  const tenantId = normalizeTenantId(actor.tenantId);
   let slug = slugifyCollectionName(input.slug || name);
-  const existing = await ragRepo.getCollectionBySlug(slug);
+  const existing = await ragRepo.getCollectionBySlug(slug, tenantId);
   if (existing) {
     slug = `${slug}-${crypto.randomBytes(2).toString('hex')}`;
   }
@@ -253,6 +286,7 @@ export async function createCollection(
             ),
           )
         : [],
+    tenantId,
     createdAt: now,
     updatedAt: now,
   };
@@ -270,7 +304,7 @@ export async function updateCollection(
   },
   actor: RagActor,
 ): Promise<ResearchCollectionRecord> {
-  const col = await ragRepo.getCollectionById(id);
+  const col = await ragRepo.getCollectionById(id, normalizeTenantId(actor.tenantId));
   if (!col) throw new Error('Collection not found');
   if (!canManageCollection(col, actor)) {
     throw new Error('Forbidden: only the owner or an admin can edit this collection');
@@ -299,13 +333,14 @@ export async function deleteCollection(
   id: string,
   actor: RagActor,
 ): Promise<void> {
-  const col = await ragRepo.getCollectionById(id);
+  const tenantId = normalizeTenantId(actor.tenantId);
+  const col = await ragRepo.getCollectionById(id, tenantId);
   if (!col) throw new Error('Collection not found');
   if (!canManageCollection(col, actor)) {
     throw new Error('Forbidden: only the owner or an admin can delete this collection');
   }
 
-  const docs = await ragRepo.listDocumentsByCollectionIds([id], 5000);
+  const docs = await ragRepo.listDocumentsByCollectionIds([id], 5000, tenantId);
   await ragRepo.deleteCollection(id);
 
   for (const d of docs) {
@@ -337,6 +372,7 @@ export async function listAccessibleDocuments(
   const docs = await ragRepo.listDocumentsByCollectionIds(
     targetIds,
     opts.limit ?? 200,
+    normalizeTenantId(actor.tenantId),
   );
 
   return docs.filter((d) => {
@@ -353,9 +389,10 @@ export async function getAccessibleDocument(
   document: ResearchDocumentRecord;
   collection: ResearchCollectionRecord;
 } | null> {
-  const doc = await ragRepo.getDocumentById(id);
+  const tenantId = normalizeTenantId(actor.tenantId);
+  const doc = await ragRepo.getDocumentById(id, tenantId);
   if (!doc) return null;
-  const col = await ragRepo.getCollectionById(doc.collectionId);
+  const col = await ragRepo.getCollectionById(doc.collectionId, tenantId);
   if (!col || !canReadCollection(col, actor)) return null;
   return { document: doc, collection: col };
 }
@@ -364,9 +401,10 @@ export async function deleteAccessibleDocument(
   id: string,
   actor: RagActor,
 ): Promise<void> {
-  const doc = await ragRepo.getDocumentById(id);
+  const tenantId = normalizeTenantId(actor.tenantId);
+  const doc = await ragRepo.getDocumentById(id, tenantId);
   if (!doc) throw new Error('Document not found');
-  const col = await ragRepo.getCollectionById(doc.collectionId);
+  const col = await ragRepo.getCollectionById(doc.collectionId, tenantId);
   if (!col) throw new Error('Collection not found');
 
   const isDocOwner =
@@ -502,6 +540,7 @@ export async function ingestReport(
     nextCrawlAt: null,
     crawlStatus: 'idle',
     crawlError: null,
+    tenantId: normalizeTenantId(actor.tenantId),
     createdAt: now,
     updatedAt: now,
   });
@@ -620,6 +659,7 @@ export async function ingestUrl(
     nextCrawlAt: computeNextCrawlAt(nextInterval, now),
     crawlStatus: 'ok',
     crawlError: null,
+    tenantId: normalizeTenantId(actor.tenantId),
     createdAt: existing?.createdAt || nowIso,
     updatedAt: nowIso,
   });
@@ -634,9 +674,10 @@ export async function recrawlDocument(
   document: ResearchDocumentRecord;
   unchanged: boolean;
 }> {
-  const existing = await ragRepo.getDocumentById(documentId);
+  const tenantId = normalizeTenantId(actor.tenantId);
+  const existing = await ragRepo.getDocumentById(documentId, tenantId);
   if (!existing) throw new Error('Document not found');
-  const col = await ragRepo.getCollectionById(existing.collectionId);
+  const col = await ragRepo.getCollectionById(existing.collectionId, tenantId);
   if (!col || !canWriteCollection(col, actor)) {
     throw new Error('Forbidden: cannot recrawl this document');
   }
@@ -791,6 +832,7 @@ export async function ingestFile(
     nextCrawlAt: null,
     crawlStatus: 'idle',
     crawlError: null,
+    tenantId: normalizeTenantId(actor.tenantId),
     createdAt: now,
     updatedAt: now,
   });
@@ -810,6 +852,7 @@ export async function upsertNote(
   },
   actor: RagActor,
 ): Promise<{ document: ResearchDocumentRecord; deduplicated: boolean }> {
+  const tenantId = normalizeTenantId(actor.tenantId);
   const col = await resolveCollectionForWrite(input.collectionId, actor);
   const title = (input.title || '').trim();
   const markdown = (input.markdown || '').trim();
@@ -821,9 +864,9 @@ export async function upsertNote(
 
   let existing: ResearchDocumentRecord | null = null;
   if (input.id) {
-    existing = await ragRepo.getDocumentById(input.id);
+    existing = await ragRepo.getDocumentById(input.id, tenantId);
     if (existing && existing.collectionId !== col.id) {
-      const existingCol = await ragRepo.getCollectionById(existing.collectionId);
+      const existingCol = await ragRepo.getCollectionById(existing.collectionId, tenantId);
       if (!existingCol || !canWriteCollection(existingCol, actor)) {
         throw new Error('Forbidden');
       }
@@ -868,6 +911,7 @@ export async function upsertNote(
     nextCrawlAt: null,
     crawlStatus: 'idle',
     crawlError: null,
+    tenantId,
     createdAt: existing?.createdAt || now,
     updatedAt: now,
   });
@@ -1010,7 +1054,10 @@ export async function searchRag(
   }
 
   const docIds = Array.from(new Set(candidates.map((c) => c.hit.documentId)));
-  const docMap = await ragRepo.getDocumentsByIds(docIds);
+  const docMap = await ragRepo.getDocumentsByIds(
+    docIds,
+    normalizeTenantId(actor.tenantId),
+  );
   const requiredTags = normalizeTags(input.tags);
 
   const enriched: RagSearchHit[] = [];

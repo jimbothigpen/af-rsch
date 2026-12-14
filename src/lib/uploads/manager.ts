@@ -34,11 +34,14 @@ type UploadManagerParams = {
   embeddingModel: BaseEmbedding<any>;
   embeddingModelKey?: string;
   userId?: string | null;
+  tenantId?: string | null;
 };
 
 export type RecordedFile = {
   id: string;
   name: string;
+  userId?: string | null;
+  tenantId?: string | null;
   filePath?: string | null;
   contentPath?: string | null;
   s3Key?: string | null;
@@ -55,6 +58,7 @@ class UploadManager {
   private embeddingModel: BaseEmbedding<any>;
   private embeddingModelKey?: string;
   private userId?: string | null;
+  private tenantId?: string | null;
   private static recordMutex = new Mutex();
   static uploadsDir = path.join(
     process.env.DATA_DIR || process.cwd(),
@@ -70,6 +74,7 @@ class UploadManager {
     this.embeddingModel = params.embeddingModel;
     this.embeddingModelKey = params.embeddingModelKey;
     this.userId = params.userId;
+    this.tenantId = params.tenantId;
   }
 
   private static getLegacyRecordedFiles(): RecordedFile[] {
@@ -99,6 +104,8 @@ class UploadManager {
         return {
           id: row.id,
           name: row.name,
+          userId: row.userId ?? null,
+          tenantId: row.tenantId ?? 'default',
           filePath: row.localPath,
           s3Key: row.s3Key,
           uploadedAt: row.createdAt,
@@ -258,6 +265,7 @@ class UploadManager {
         await dbRepo.createUploadFile({
           id: fileId,
           userId: this.userId ?? null,
+          tenantId: this.tenantId ?? 'default',
           name: file.name,
           mimeType: file.type,
           sizeBytes: buffer.length,

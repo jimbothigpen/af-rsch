@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { normalizeTenantId } from '@agent-fabric/core/auth';
 import { requireAdmin, enforceCsrf } from '@/lib/auth/session';
 import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 import { logAuditEvent } from '@/lib/audit/logger';
@@ -12,7 +13,9 @@ export async function GET(req: Request) {
   const auth = await requireAdmin(req);
   if (!auth.ok) return auth.response;
 
-  const servers = await listMcpClientServers();
+  const servers = await listMcpClientServers(
+    normalizeTenantId(auth.user?.tenantId),
+  );
   return NextResponse.json({
     servers: servers.map(redactMcpServer),
   });
@@ -30,7 +33,10 @@ export async function POST(req: Request) {
 
   try {
     const body = parsed.data;
-    const created = await createMcpClientServer(body || {});
+    const created = await createMcpClientServer({
+      ...(body || {}),
+      tenantId: normalizeTenantId(auth.user?.tenantId),
+    });
     logAuditEvent({
       actor: auth.user,
       authMethod: auth.oidcEnabled ? 'oidc_session' : 'local',

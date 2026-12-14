@@ -24,7 +24,7 @@ export async function GET(
 
   const callerTenantId = normalizeTenantId(auth.user?.tenantId);
   const callerUserId = auth.user?.id ?? null;
-  const callerRole = auth.user?.role;
+  const callerRole = auth.openDev ? 'admin' : auth.user?.role;
   const jobTenantId = normalizeTenantId(job.tenantId);
 
   if (

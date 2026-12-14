@@ -1,4 +1,4 @@
-# Vane Fork Architecture (`jimbothigpen/vane`)
+# `af-rsch` Architecture (`jimbothigpen/af-rsch`)
 
 **Public URL:** `https://af-rsch.example.com`
 
@@ -19,7 +19,7 @@
    - **Universal `*_FILE` Secret Support:** Every credential env var supports a `*_FILE` sibling for file-based secrets (container-orchestrator secret mounts).
 4. **Role-Based Local AI with Graceful Fallbacks:** Every internal pipeline step routes to a dedicated specialist role on `llm-gateway`, backed by ordered fallback chains and circuit-breaker timeouts.
 5. **Lean App-Only Primary Docker Image:** Omits bundled SearXNG, Python/uwsgi, and Playwright/Chromium. Built-in fetch scraping and a provider-agnostic search layer mean no external service is mandatory; self-hosted `searxng`/`crawl4ai` (or a hosted Brave Search key) remain available as optional upgrades.
-6. **Fail-Open Optional Services (Default Policy):** Whenever any optional capability is unavailable or times out, Vane must **fail open**—logging a structured warning, recording the degradation in the per-answer pipeline trace, and continuing without blocking the user:
+6. **Fail-Open Optional Services (Default Policy):** Whenever any optional capability is unavailable or times out, `af-rsch` must **fail open**—logging a structured warning, recording the degradation in the per-answer pipeline trace, and continuing without blocking the user:
    - **PII Guard (`pii-tracer-local`):** Continue search unmasked (do not block query; omit redacted badge).
    - **Reranker (`reranker-local`):** Walk fallback chain -> fall back to RRF / cosine similarity (or raw SearXNG ordering).
    - **Specialist LLM Roles (`decision`, `utility`, `extractor`, `ocr`, `stt`, `tts`):** Walk fallback chain -> default `chatModel` -> graceful feature skip (e.g., skip follow-up suggestions/widgets, fall back to `pdf-parse` text or browser Web Speech TTS).
@@ -40,18 +40,18 @@ flowchart TD
     Browser["Web Browser (OIDC)"] --> RP["Reverse Proxy (af-rsch.example.com)"]
     Agent["MCP / OpenAI-API Client (Bearer API Key)"] --> RP
 
-    RP --> Vane["Container Service: vane (node:24-slim, replicas=1..N)"]
+    RP --> App["Container Service: af-rsch (node:26.14.0-slim, replicas=1..N)"]
 
-    Vane --> PG["PostgreSQL 18.7 (with pgvector, pg_trgm)"]
-    Vane --> RD["Redis (standalone or Sentinel)"]
-    Vane --> S3["S3-compatible object store (path-style)"]
-    Vane --> Auth["OIDC provider"]
+    App --> PG["PostgreSQL 18.7 (with pgvector, pg_trgm)"]
+    App --> RD["Redis (standalone or Sentinel)"]
+    App --> S3["S3-compatible object store (path-style)"]
+    App --> Auth["OIDC provider"]
 
-    Vane --> SX["SearXNG (optional)"]
-    Vane --> C4["Crawl4AI (optional)"]
-    Vane --> OR["OpenAI-compatible LLM gateway"]
-    Vane --> LF["OTLP observability collector (optional)"]
-    Vane --> ExtMCP["External MCP Servers (optional)"]
+    App --> SX["SearXNG (optional)"]
+    App --> C4["Crawl4AI (optional)"]
+    App --> OR["OpenAI-compatible LLM gateway"]
+    App --> LF["OTLP observability collector (optional)"]
+    App --> ExtMCP["External MCP Servers (optional)"]
 ```
 
 ### Expected Dependency Capabilities
@@ -82,22 +82,22 @@ flowchart TD
 2. **`chats`**: `id`, `userId` (nullable in single-user mode), `title`, `createdAt`, `sources` (JSONB), `files` (JSONB).
 3. **`messages`**: `id`, `messageId`, `chatId` (FK `ON DELETE CASCADE`), `backendId`, `query`, `createdAt`, `responseBlocks` (JSONB), `status` (`answering` | `completed` | `error`), `traceMetadata` (JSONB: per-role latency/tokens/fallbacks/PII badge).
 4. **`app_config`**: `key`, `value` (JSONB with AES-256-GCM encrypted secrets via `APP_ENCRYPTION_KEY`), `version`, `updatedBy`, `updatedAt`.
-5. **`api_keys`**: `id`, `userId`, `name`, `keyPrefix` (`vane_live_...`), `keyHash` (SHA-256), `scopes` (JSONB array: `search`, `scrape`, `rag:read`, `rag:write`, `uploads`, `openai`, `admin`), `rateLimitRpm`, `expiresAt`, `lastUsedAt`, `revokedAt`, `createdAt`.
+5. **`api_keys`**: `id`, `userId`, `name`, `keyPrefix` (`af_rsch_...`), `keyHash` (SHA-256), `scopes` (JSONB array: `search`, `scrape`, `rag:read`, `rag:write`, `openai`, `a2a`, `agui`, `admin`), `rateLimitRpm`, `expiresAt`, `lastUsedAt`, `revokedAt`, `createdAt`.
 6. **`upload_files` & `upload_chunks`**: Chat-scoped attachments. Raw binary stored in the S3-compatible store (`uploads/<userId>/<fileId>`) when S3 is enabled (or local disk fallback). Chunks store `embeddingModel`, `content`, `tsv tsvector`, and `embedding halfvec(2560)` (HNSW cosine index).
 7. **Web-Research RAG Tables:**
    - **`research_collections`**: `id`, `slug`, `name`, `description`, `ownerUserId`, `visibility` (`private` | `group` | `shared`), `allowedGroups` (JSONB), `defaultRefreshHours`, `createdAt`, `updatedAt`.
-   - **`research_documents`**: `id`, `collectionId` (FK), `ownerUserId`, `title`, `sourceType` (`vane_report` | `web_url` | `upload` | `mcp_note`), `sourceUrl`, `canonicalUrl`, `contentHash`, `s3Key`, `markdownContent`, `tags` (JSONB), `metadata` (JSONB), `embeddingModel`, `refreshIntervalHours`, `lastCrawledAt`, `nextCrawlAt`, `crawlStatus`, `createdAt`, `updatedAt`.
+   - **`research_documents`**: `id`, `collectionId` (FK), `ownerUserId`, `title`, `sourceType` (`report` | `url` | `file` | `note`), `sourceUrl`, `canonicalUrl`, `contentHash`, `s3Key`, `markdownContent`, `tags` (JSONB), `metadata` (JSONB), `embeddingModel`, `refreshIntervalHours`, `lastCrawledAt`, `nextCrawlAt`, `crawlStatus`, `createdAt`, `updatedAt`.
    - **`research_chunks`**: `id`, `documentId` (FK `ON DELETE CASCADE`), `collectionId`, `chunkIndex`, `headingPath`, `content`, `tokenCount`, `tsv tsvector`, `embedding halfvec(2560)` (HNSW index + GIN index on `tsv` + GIN trigram index on `content`/`title`).
-8. **`mcp_client_servers`**: Configured external MCP servers Vane can query as search sources (`id`, `name`, `url`, `authType`, `encryptedCredentials`, `enabledTools`, `enabled`, `allowedGroups`, `timeoutMs`).
+8. **`mcp_client_servers`**: Configured external MCP servers `af-rsch` can query as search sources (`id`, `name`, `url`, `authType`, `encryptedCredentials`, `enabledTools`, `enabled`, `allowedGroups`, `timeoutMs`).
 
 ---
 
 ## 4. Redis Responsibilities
 
 When `REDIS_BACKEND=sentinel` (or `standalone`), `ioredis` handles:
-1. **Multi-Replica SSE Streaming & Reconnects:** Replaces process-local `SessionManager` `EventEmitter` with Redis Pub/Sub (`vane:session:<id>:pub`) + capped event replay list (`vane:session:<id>:events`, 30-min TTL).
-2. **OIDC State & Sessions:** Short-lived PKCE `state`/`nonce`/`code_verifier` (10-min TTL) + revocable user sessions (`vane:auth:sess:<id>`).
-3. **Cross-Replica Config Cache Invalidation:** Publishes invalidation events on `vane:config:invalidate` whenever an admin updates runtime config in Postgres.
+1. **Multi-Replica SSE Streaming & Reconnects:** Replaces process-local `SessionManager` `EventEmitter` with Redis Pub/Sub (`af-rsch:session:<id>:pub`) + capped event replay list (`af-rsch:session:<id>:events`, 30-min TTL).
+2. **OIDC State & Sessions:** Short-lived PKCE `state`/`nonce`/`code_verifier` (10-min TTL) + revocable user sessions (`auth:sess:<id>`).
+3. **Cross-Replica Config Cache Invalidation:** Publishes invalidation events on `af-rsch:config:invalidate` whenever an admin updates runtime config in Postgres.
 4. **Hot Caches:** `/api/discover` (eliminates 12 SearXNG queries/load), provider `/v1/models` lists, weather/stock widgets, and short-TTL SearXNG/Crawl4AI scrape caches.
 5. **Distributed Locks & Rate Limits:** Sliding-window per-API-key and per-user rate limits, plus leader lock (`SET NX PX`) for the scheduled URL re-crawl worker so only one replica executes periodic refreshes.
 
@@ -105,7 +105,7 @@ When `REDIS_BACKEND=sentinel` (or `standalone`), `ioredis` handles:
 
 ## 5. Per-Role LLM Routing & Fallback Chains
 
-Vane replaces its single `chatModel` with `ModelRoles` (`src/lib/models/roles.ts`). Each role defines an ordered fallback list (`[{ providerId, modelKey, timeoutMs }, ...]`) with per-target circuit-breaker cooldowns:
+`af-rsch` replaces its single `chatModel` with `ModelRoles` (`src/lib/models/roles.ts`). Each role defines an ordered fallback list (`[{ providerId, modelKey, timeoutMs }, ...]`) with per-target circuit-breaker cooldowns:
 
 | Role | Primary (`llm-gateway`) | Default Fallback Chain | Pipeline Stage |
 | :--- | :--- | :--- | :--- |
@@ -131,12 +131,12 @@ Vane replaces its single `chatModel` with `ModelRoles` (`src/lib/models/roles.ts
 1. **Provider-Agnostic Web Search (`src/lib/search/providers/`):** A `SearchProvider` interface with two adapters — self-hosted SearXNG JSON (`SEARXNG_API_URL`) and the Brave Search API (`BRAVE_SEARCH_API_KEY`, `BRAVE_SEARCH_API_URL` override). `searchWeb()` resolves the provider per request (`auto` prefers SearXNG, then Brave), applies outbound PII scrubbing once, and is the single entry point used by `webLookup`, researcher search actions, and image/video search. `searchSearxng` is kept as a back-compat alias. Language codes are mapped onto Brave's `search_lang` list (unsupported values such as `all` are dropped), `BRAVE_SEARCH_API_URL` must be https, and since Brave has no `engines`/`categories`, image and video search return empty results on a Brave-only deployment (configure SearXNG for those sources).
 2. **Pluggable Scraper (`src/lib/scraper/`):** The built-in `FetchScraper` is the default backend — zero external services, no Chromium, with per-hop SSRF-checked redirects and Readability extraction. `Crawl4AIScraper` (`https://crawl4ai.example.com`) remains optional and is selected automatically when `CRAWL4AI_URL` is set; `PlaywrightScraper` is available only in full/slim builds and stays explicitly opt-in via `SCRAPER_BACKEND=playwright`.
 3. **Research KB Ingestion:**
-   - One-click **"Save to Research KB"** on any Vane answer (stores Markdown report + citations + archived crawled pages in S3).
-   - **URL / Crawl Ingestion** via Web UI or MCP (`vane_rag_ingest_url`) -> Crawl4AI -> S3 raw archive -> heading-aware Markdown chunking -> `embedding-local` (`halfvec(2560)`).
+   - One-click **"Save to Research KB"** on any `af-rsch` answer (stores Markdown report + citations + archived crawled pages in S3).
+   - **URL / Crawl Ingestion** via Web UI or MCP (`rag_ingest_url`) -> Crawl4AI -> S3 raw archive -> heading-aware Markdown chunking -> `embedding-local` (`halfvec(2560)`).
    - **File / Media Ingestion:** Markdown, PDF, DOCX, images (`ocr-local`), audio (`stt-local`).
-   - **Direct Agent Notes** via MCP (`vane_rag_store`) with `canonicalUrl` / `contentHash` deduplication.
+   - **Direct Agent Notes** via MCP (`rag_store`) with `canonicalUrl` / `contentHash` deduplication.
 4. **Hybrid Retrieval + Rerank:** Parallel dense (`halfvec(2560)` HNSW) + lexical (`tsvector` + `pg_trgm`) -> Reciprocal Rank Fusion (top 40) -> `reranker-local` -> cited passages with document/URL provenance and freshness metadata.
-5. **Integrated Search Source:** `"research_kb"` appears alongside `"web"`, `"academic"`, `"discussions"`, and enabled external MCP client sources in Vane's chat UI.
+5. **Integrated Search Source:** `"research_kb"` appears alongside `"web"`, `"academic"`, `"discussions"`, and enabled external MCP client sources in `af-rsch`'s chat UI.
 6. **Scheduled URL Re-Crawl Worker:** Runs on an interval (Redis-locked across replicas), selects `research_documents` where `nextCrawlAt <= NOW()`, re-fetches via Crawl4AI, compares `contentHash`, and re-chunks/re-embeds only when content changed (archiving prior version hash/timestamp).
 
 ### 6.1 SSRF Protections (interim scope)
@@ -154,14 +154,15 @@ Vane replaces its single `chatModel` with `ModelRoles` (`src/lib/models/roles.ts
 
 ## 7. Auth, API Surfaces & Observability
 
-- **OIDC (`src/lib/auth/` + `src/middleware.ts`):** Optional (`OIDC_ENABLED=true`). Maps the configured `groups` claim to `admin`/`user` via `OIDC_ROLE_MAPPING` (e.g. `<admin-group>:admin`). Both `admin` and `user` can mint/revoke their own API keys; admins manage global settings, collections, and all keys.
-- **Stateless Streamable HTTP MCP Server (`/api/mcp`):** Built with `@modelcontextprotocol/sdk`, API-key gated (`Authorization: Bearer vane_...` / `X-API-Key`), scoped & Redis rate-limited. Exposes:
-  - `vane_search` (supports `responseFormat`: `full` | `metadata-only` | `summary-only`, plus optional `saveToCollection`)
-  - `vane_scrape`
-  - `vane_rag_search`, `vane_rag_store`, `vane_rag_ingest_url`, `vane_rag_list_collections`, `vane_rag_get_document`, `vane_rag_delete_document`
-  - `vane_list_models`
-- **Vane as MCP Client (`src/lib/mcp/client.ts`):** Admin-configurable external Streamable HTTP/SSE MCP servers (e.g., Blinko, Wiki, Forgejo) exposed as selectable researcher tools/sources.
-- **OpenAI-Compatible API (`/api/v1/models`, `/api/v1/chat/completions`):** API-key gated, exposes `vane-speed`, `vane-balanced`, `vane-quality`, and `vane-rag` (plus `vane-rag:<collection>`) with streaming SSE support.
+- **OIDC & Security Proxy (`src/lib/auth/` + `src/proxy.ts`):** Optional (`OIDC_ENABLED=true`). Maps the configured `groups` claim to `admin`/`user` via `OIDC_ROLE_MAPPING` (e.g. `<admin-group>:admin`). Both `admin` and `user` can mint/revoke their own API keys; admins manage global settings, collections, and all keys.
+- **Stateless Streamable HTTP MCP Server (`/api/mcp`):** Built with `@modelcontextprotocol/sdk`, API-key gated (`Authorization: Bearer af_rsch_...` / `X-API-Key`), scoped & Redis rate-limited. Exposes:
+  - `research_search` (supports `format`: `brief` | `full`, `responseFormat`: `full` | `metadata-only` | `summary-only`, plus optional `saveToCollection`)
+  - `research_start`, `research_status`, `research_result`, `research_cancel`
+  - `research_scrape`
+  - `rag_search`, `rag_store`, `rag_ingest_url`, `rag_list_collections`, `rag_get_document`, `rag_delete_document`
+  - `list_models`
+- **`af-rsch` as MCP Client (`src/lib/mcp/client.ts`):** Admin-configurable external Streamable HTTP/SSE MCP servers (e.g., Blinko, Wiki, Forgejo) exposed as selectable researcher tools/sources.
+- **OpenAI-Compatible API (`/api/v1/models`, `/api/v1/chat/completions`):** API-key gated, exposes `af-rsch-speed`, `af-rsch-balanced`, `af-rsch-quality`, and `af-rsch-rag` (plus `af-rsch-rag:<collection>`) with streaming SSE support.
 - **Observability:**
   - **Langfuse / OpenTelemetry:** Optional OTLP HTTP exporter (`OTEL_EXPORTER_OTLP_ENDPOINT=https://otel.example.com/api/public/otel`, `OTEL_EXPORTER_OTLP_HEADERS_FILE`) emitting spans per search stage (classifier, SearXNG, Crawl4AI, reranker, extractor, writer, fallbacks).
   - **Per-Answer Pipeline Trace & PII Badge:** Collapsible drawer on each assistant message showing models used, fallbacks triggered, timings, and a "PII redacted before web search" indicator when `pii-tracer-local` masks outbound queries.

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { normalizeTenantId } from '@agent-fabric/core/auth';
 import { requireAdmin, enforceCsrf } from '@/lib/auth/session';
 import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 import { logAuditEvent } from '@/lib/audit/logger';
@@ -24,7 +25,11 @@ export async function PATCH(
 
   try {
     const body = parsed.data;
-    const updated = await updateMcpClientServer(id, body || {});
+    const updated = await updateMcpClientServer(
+      id,
+      body || {},
+      normalizeTenantId(auth.user?.tenantId),
+    );
     logAuditEvent({
       actor: auth.user,
       authMethod: auth.oidcEnabled ? 'oidc_session' : 'local',
@@ -62,7 +67,7 @@ export async function DELETE(
 
   const { id } = await params;
   try {
-    await deleteMcpClientServer(id);
+    await deleteMcpClientServer(id, normalizeTenantId(auth.user?.tenantId));
     logAuditEvent({
       actor: auth.user,
       authMethod: auth.oidcEnabled ? 'oidc_session' : 'local',

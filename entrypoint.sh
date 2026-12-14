@@ -25,11 +25,19 @@ if [ -x "$SEARXNG_PYTHON" ]; then
 
     SEARXNG_SECRET=${SEARXNG_SECRET:-$($SEARXNG_PYTHON -c 'import secrets; print(secrets.token_hex(32))')}
 
-    sudo -H -u searxng env SEARXNG_SECRET="$SEARXNG_SECRET" bash -c \
-        "cd /usr/local/searxng/searxng-src && \
-         export SEARXNG_SETTINGS_PATH='/etc/searxng/settings.yml' && \
-         export FLASK_APP=searx/webapp.py && \
-         $SEARXNG_PYTHON -m flask run --host=0.0.0.0 --port=8080" &
+    if [ "$(id -u)" -eq 0 ] && command -v sudo >/dev/null 2>&1; then
+        sudo -H -u searxng env SEARXNG_SECRET="$SEARXNG_SECRET" bash -c \
+            "cd /usr/local/searxng/searxng-src && \
+             export SEARXNG_SETTINGS_PATH='/etc/searxng/settings.yml' && \
+             export FLASK_APP=searx/webapp.py && \
+             $SEARXNG_PYTHON -m flask run --host=0.0.0.0 --port=8080" &
+    else
+        env SEARXNG_SECRET="$SEARXNG_SECRET" bash -c \
+            "cd /usr/local/searxng/searxng-src && \
+             export SEARXNG_SETTINGS_PATH='/etc/searxng/settings.yml' && \
+             export FLASK_APP=searx/webapp.py && \
+             $SEARXNG_PYTHON -m flask run --host=0.0.0.0 --port=8080" &
+    fi
     SEARXNG_PID=$!
 
     echo "Waiting for SearXNG to be ready..."

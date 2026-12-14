@@ -10,8 +10,9 @@ import {
   requireEncryptionKey,
   type EncryptionOptions,
 } from '@agent-fabric/core/config';
+import { isBaoRef } from '@agent-fabric/core/secrets';
 
-export { ENCRYPTED_PREFIX, isEncryptedSecret as isEncryptedValue };
+export { ENCRYPTED_PREFIX, isBaoRef, isEncryptedSecret as isEncryptedValue };
 
 export const REDACTED = '********';
 
@@ -33,14 +34,16 @@ function keyOptions(rawKey?: string): EncryptionOptions {
 
 export function encryptString(plaintext: string, rawKey?: string): string {
   if (!plaintext) return plaintext;
-  if (isEncryptedSecret(plaintext)) return plaintext;
+  if (isEncryptedSecret(plaintext) || isBaoRef(plaintext)) return plaintext;
   const opts = keyOptions(rawKey);
   getEncryptionKey(opts);
   return coreEncryptSecret(plaintext, opts);
 }
 
 export function decryptString(ciphertext: string, rawKey?: string): string {
-  if (!ciphertext || !isEncryptedSecret(ciphertext)) return ciphertext;
+  if (!ciphertext || !isEncryptedSecret(ciphertext) || isBaoRef(ciphertext)) {
+    return ciphertext;
+  }
   const opts = keyOptions(rawKey);
   getEncryptionKey(opts);
   return coreDecryptSecret(ciphertext, opts);

@@ -1,6 +1,6 @@
 import path from 'path';
 
-export default {
+const drizzleConfig = {
   dialect: 'sqlite',
   schema: './src/lib/db/schema.ts',
   out: './drizzle',
@@ -8,3 +8,5 @@ export default {
     url: path.join(process.cwd(), 'data', 'db.sqlite'),
   },
 };
+
+export default drizzleConfig;

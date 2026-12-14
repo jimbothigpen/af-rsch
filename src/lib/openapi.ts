@@ -25,13 +25,56 @@ const errorResponseSchema = z.object({
 
 const okObjectSchema = z.record(z.string(), z.unknown());
 
+const modelRefSchema = z.object({
+  providerId: z.string(),
+  key: z.string(),
+});
+
 const searchRequestSchema = z.object({
   query: z.string().min(1),
-  focusMode: z.string().optional(),
-  optimizationMode: z.enum(['speed', 'balanced', 'quality']).optional(),
+  optimizationMode: z
+    .enum(['auto', 'fast', 'speed', 'balanced', 'quality', 'deep'])
+    .optional(),
+  sources: z.array(z.string()).optional(),
+  chatModel: modelRefSchema.optional(),
+  embeddingModel: modelRefSchema.optional(),
   history: z.array(z.tuple([z.string(), z.string()])).optional(),
-  chatId: z.string().optional(),
   stream: z.boolean().optional(),
+  systemInstructions: z.string().optional(),
+  responseFormat: z.enum(['full', 'metadata-only', 'summary-only']).optional(),
+  format: z.enum(['brief', 'full']).optional(),
+  collection: z.string().optional(),
+  saveToCollection: z.string().optional(),
+  disableTimeouts: z.boolean().optional(),
+  maxDurationSeconds: z.number().int().min(0).max(7200).optional(),
+});
+
+const chatRequestSchema = z.object({
+  message: z.object({
+    messageId: z.string().min(1),
+    chatId: z.string().min(1),
+    content: z.string().min(1),
+  }),
+  optimizationMode: z.enum([
+    'auto',
+    'fast',
+    'speed',
+    'balanced',
+    'quality',
+    'deep',
+  ]),
+  sources: z.array(z.string()).optional(),
+  mcpServerIds: z.array(z.string()).optional(),
+  history: z.array(z.tuple([z.string(), z.string()])).optional(),
+  files: z.array(z.string()).optional(),
+  chatModel: modelRefSchema,
+  embeddingModel: modelRefSchema,
+  systemInstructions: z.string().nullable().optional(),
+  piiScrub: z.boolean().optional(),
+  reviewPlanFirst: z.boolean().optional(),
+  disableTimeouts: z.boolean().optional(),
+  maxDurationSeconds: z.number().int().min(0).max(7200).optional(),
+  thinkingLevel: z.enum(['auto', 'off', 'low', 'medium', 'high']).optional(),
 });
 
 const webSearchRequestSchema = z.object({
@@ -75,10 +118,51 @@ const ragCrawlRequestSchema = z.object({
   tags: z.array(z.string()).optional(),
 });
 
-const jobControlRequestSchema = z.object({
-  action: z.enum(['cancel', 'pause', 'resume']),
-  reason: z.string().optional(),
-});
+const jobControlRequestSchema = z.discriminatedUnion('action', [
+  z.object({
+    action: z.literal('approve_plan'),
+    editedPlan: z
+      .object({
+        title: z.string(),
+        steps: z.array(
+          z.object({
+            id: z.string(),
+            title: z.string(),
+            specialist: z
+              .enum([
+                'web_researcher',
+                'academic_analyst',
+                'kb_and_mcp',
+                'fact_verifier',
+              ])
+              .optional(),
+            status: z
+              .enum(['pending', 'running', 'completed', 'skipped', 'failed'])
+              .optional(),
+            note: z.string().optional(),
+          }),
+        ),
+      })
+      .optional(),
+  }),
+  z.object({
+    action: z.literal('cancel'),
+    reason: z.string().optional(),
+  }),
+  z.object({
+    action: z.literal('cancel_subagent'),
+    subagentId: z.string().min(1),
+    reason: z.string().optional(),
+  }),
+  z.object({
+    action: z.literal('retry_subagent'),
+    subagentId: z.string().min(1),
+  }),
+  z.object({
+    action: z.literal('steer'),
+    instruction: z.string().min(1).max(2000),
+  }),
+]);
 
 const loginRequestSchema = z.object({
   username: z.string().min(1),
@@ -220,7 +304,7 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
     summary: 'Run interactive chat turn',
     tags: ['search'],
     security: [{ cookieAuth: [] }, { bearerAuth: ['search'] }],
-    requestBody: searchRequestSchema,
+    requestBody: chatRequestSchema,
     responses: {
       200: { description: 'Streaming chat response.', schema: okObjectSchema },
       401: { description: 'Unauthorized.', schema: errorResponseSchema },
@@ -584,6 +668,7 @@ export function getOpenApiOptions(): OpenApiDocumentOptions {
       schemas: {
         ErrorResponse: zodToOpenApi(errorResponseSchema),
         SearchRequest: zodToOpenApi(searchRequestSchema),
+        ChatRequest: zodToOpenApi(chatRequestSchema),
         WebSearchRequest: zodToOpenApi(webSearchRequestSchema),
         RagSearchRequest: zodToOpenApi(ragSearchRequestSchema),
         RagStoreRequest: zodToOpenApi(ragStoreRequestSchema),

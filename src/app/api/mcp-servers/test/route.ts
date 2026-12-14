@@ -1,3 +1,4 @@
+import { normalizeTenantId } from '@agent-fabric/core/auth';
 import { enforceCsrf } from '@/lib/auth/session';
 import { NextResponse } from 'next/server';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
@@ -9,15 +10,15 @@ import {
 import { validateScrapeUrl } from '@/lib/utils/urlSecurity';
 import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 
-function isActorAdmin(actor: { oidcEnabled: boolean; role: string }): boolean {
-  return !actor.oidcEnabled || actor.role === 'admin';
+function isActorAdmin(actor: { role: string }): boolean {
+  return actor.role === 'admin';
 }
 
 export async function POST(req: Request) {
   const csrf = enforceCsrf(req);
   if (csrf) return csrf;
 
-  const auth = await requireApiKeyOrSession(req);
+  const auth = await requireApiKeyOrSession(req, ['search']);
   if (!auth.ok) return auth.response;
 
   const parsed = await parseJsonBody<any>(req);
@@ -33,7 +34,10 @@ export async function POST(req: Request) {
 
     if (serverId) {
       const existing = await getMcpClientServerById(serverId);
-      if (!existing) {
+      if (
+        !existing ||
+        normalizeTenantId(existing.tenantId) !== normalizeTenantId(auth.actor.tenantId)
+      ) {
         return NextResponse.json(
           { ok: false, error: 'MCP server not found' },
           { status: 404 },
@@ -42,21 +46,22 @@ export async function POST(req: Request) {
       const admin = isActorAdmin(auth.actor);
       const isOwner =
         existing.scope === 'user' &&
-        ((!auth.actor.oidcEnabled && !existing.ownerUserId) ||
-          Boolean(
-            auth.actor.userId && existing.ownerUserId === auth.actor.userId,
-          ));
+        Boolean(
+          auth.actor.userId && existing.ownerUserId === auth.actor.userId,
+        );
       if (!admin && !isOwner) {
         return NextResponse.json(
           { ok: false, error: 'Forbidden' },
           { status: 403 },
         );
       }
-      url = url || existing.url;
+      const callerUrl = url ? String(url).trim() : '';
+      const urlChanged = Boolean(callerUrl && callerUrl !== existing.url);
+      url = callerUrl || existing.url;
       authHeaderName = authHeaderName || existing.authHeaderName;
       timeoutMs = timeoutMs || existing.timeoutMs;
       if (!authHeader || isRedactedSecret(authHeader)) {
-        authHeader = existing.authHeader;
+        authHeader = urlChanged ? '' : existing.authHeader;
       }
     }
 

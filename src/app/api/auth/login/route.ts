@@ -2,7 +2,11 @@ import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { getOidcConfig, resolvePublicBaseUrl } from '@/lib/auth/config';
 import { fetchOidcDiscovery, generatePkcePair } from '@/lib/auth/oidc';
-import { saveOidcTransaction } from '@/lib/auth/session';
+import {
+  OIDC_STATE_COOKIE,
+  createOidcStateCookieValue,
+  saveOidcTransaction,
+} from '@/lib/auth/session';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,7 +39,8 @@ export const GET = async (req: NextRequest) => {
       createdAt: Date.now(),
     });
 
-    const redirectUri = `${resolvePublicBaseUrl(req)}/api/auth/callback`;
+    const publicBase = resolvePublicBaseUrl(req);
+    const redirectUri = `${publicBase}/api/auth/callback`;
     const authUrl = new URL(discovery.authorization_endpoint);
     authUrl.searchParams.set('response_type', 'code');
     authUrl.searchParams.set('client_id', cfg.clientId);
@@ -46,13 +51,25 @@ export const GET = async (req: NextRequest) => {
     authUrl.searchParams.set('code_challenge', codeChallenge);
     authUrl.searchParams.set('code_challenge_method', 'S256');
 
-    return NextResponse.redirect(authUrl.toString());
+    const res = NextResponse.redirect(authUrl.toString());
+    res.cookies.set(
+      OIDC_STATE_COOKIE,
+      createOidcStateCookieValue(state, codeVerifier),
+      {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: publicBase.startsWith('https://'),
+        path: '/',
+        maxAge: 600,
+      },
+    );
+    return res;
   } catch (err) {
     console.error('OIDC login initiation failed:', err);
     return NextResponse.json(
       {
         error: 'oidc_login_failed',
-        message: err instanceof Error ? err.message : 'Login failed',
+        message: 'OIDC login initiation failed',
       },
       { status: 500 },
     );

@@ -4,7 +4,7 @@ import Database from 'better-sqlite3';
 import { drizzle as drizzleSqlite, BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { drizzle as drizzlePg, NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { Pool, PoolConfig } from 'pg';
-import type { DbClient } from '@agent-fabric/core/db';
+import { assertHaTopology, type DbClient, type HaTopology } from '@agent-fabric/core/db';
 import * as sqliteSchema from './schema.sqlite';
 import * as pgSchema from './schema.pg';
 import {
@@ -136,6 +136,38 @@ export function getCoreDbClient(): DbClient {
     path: path.join(dataDir, 'data', 'db.sqlite'),
     close() {},
   };
+}
+
+export function assertRschHaTopology(
+  env: Record<string, string | undefined> = process.env,
+): HaTopology {
+  if (env === process.env) {
+    const cfg = getBootstrapConfig(true);
+    const cache =
+      cfg.redis.backend === 'standalone' ? 'redis' : cfg.redis.backend;
+    return assertHaTopology({
+      backend: cfg.dbBackend,
+      cache,
+      env: env as NodeJS.ProcessEnv,
+    });
+  }
+  const dbBackendRaw = (env.DB_BACKEND || '').toLowerCase();
+  const backend: 'postgres' | 'sqlite' =
+    dbBackendRaw === 'postgres' ||
+    dbBackendRaw === 'postgresql' ||
+    (!dbBackendRaw && Boolean(env.DATABASE_URL || env.PGHOST))
+      ? 'postgres'
+      : 'sqlite';
+  const cache = env.REDIS_SENTINELS
+    ? 'sentinel'
+    : env.REDIS_URL
+      ? 'redis'
+      : 'memory';
+  return assertHaTopology({
+    backend,
+    cache,
+    env: env as NodeJS.ProcessEnv,
+  });
 }
 
 export async function closeDbConnections(): Promise<void> {

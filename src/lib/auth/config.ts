@@ -60,8 +60,11 @@ export function getOidcConfig(): OidcRuntimeConfig {
     ),
     sessionTtlSeconds:
       saved.sessionTtlSeconds ||
-      getEnvInt('AUTH_SESSION_TTL_SECONDS', 60 * 60 * 24 * 7) ||
-      60 * 60 * 24 * 7,
+      getEnvInt(
+        'OIDC_SESSION_TTL_SECONDS',
+        getEnvInt('AUTH_SESSION_TTL_SECONDS', 3600),
+      ) ||
+      3600,
   };
 }
 

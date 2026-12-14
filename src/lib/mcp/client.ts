@@ -16,6 +16,7 @@ import type { Chunk } from '../types';
 import type { Tool } from '../models/types';
 import { withTelemetrySpan } from '../telemetry/otel';
 import { jsonSchemaToZodObject } from './schemaToZod';
+import { normalizeTenantId } from '@agent-fabric/core/auth';
 import { validateScrapeUrl } from '../utils/urlSecurity';
 import { SafeFetchError, safeFetch } from '@agent-fabric/core/net';
 import { getScraperJsonMaxBytes } from '../utils/httpBody';
@@ -51,6 +52,7 @@ export type McpClientServerRecord = {
   scope: McpServerScope;
   ownerUserId: string | null;
   defaultEnabled: boolean;
+  tenantId: string;
   createdAt: string;
   updatedAt: string;
 };
@@ -137,6 +139,7 @@ function mapRow(row: any): McpClientServerRecord {
     scope: normalizeMcpScope(row.scope),
     ownerUserId: row.ownerUserId ? String(row.ownerUserId) : null,
     defaultEnabled: Boolean(row.defaultEnabled),
+    tenantId: normalizeTenantId(row.tenantId),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -152,20 +155,26 @@ export function redactMcpServer(
   };
 }
 
-export async function listMcpClientServers(): Promise<McpClientServerRecord[]> {
+export async function listMcpClientServers(
+  tenantId?: string,
+): Promise<McpClientServerRecord[]> {
   if (getDbBackend() === 'postgres') {
     const db = getPgReadDb();
-    const rows = await db
-      .select()
-      .from(mcpClientServersPg)
-      .orderBy(desc(mcpClientServersPg.updatedAt));
+    const base = db.select().from(mcpClientServersPg);
+    const rows = tenantId
+      ? await base
+          .where(eq(mcpClientServersPg.tenantId, normalizeTenantId(tenantId)))
+          .orderBy(desc(mcpClientServersPg.updatedAt))
+      : await base.orderBy(desc(mcpClientServersPg.updatedAt));
     return rows.map(mapRow);
   }
   const db = getSqliteDb();
-  const rows = await db
-    .select()
-    .from(mcpClientServers)
-    .orderBy(desc(mcpClientServers.updatedAt));
+  const base = db.select().from(mcpClientServers);
+  const rows = tenantId
+    ? await base
+        .where(eq(mcpClientServers.tenantId, normalizeTenantId(tenantId)))
+        .orderBy(desc(mcpClientServers.updatedAt))
+    : await base.orderBy(desc(mcpClientServers.updatedAt));
   return rows.map(mapRow);
 }
 
@@ -219,6 +228,7 @@ export async function createMcpClientServer(input: {
   scope?: McpServerScope;
   ownerUserId?: string | null;
   defaultEnabled?: boolean;
+  tenantId?: string;
 }): Promise<McpClientServerRecord> {
   const name = (input.name || '').trim();
   const url = (input.url || '').trim();
@@ -247,6 +257,7 @@ export async function createMcpClientServer(input: {
     ownerUserId: scope === 'user' ? input.ownerUserId ?? null : null,
     defaultEnabled:
       scope === 'global_required' ? true : Boolean(input.defaultEnabled),
+    tenantId: normalizeTenantId(input.tenantId),
     createdAt: now,
     updatedAt: now,
   };
@@ -276,17 +287,31 @@ export async function updateMcpClientServer(
     scope?: McpServerScope;
     defaultEnabled?: boolean;
   },
+  tenantId?: string,
 ): Promise<McpClientServerRecord> {
   const existing = await getMcpClientServerById(id);
-  if (!existing) throw new Error('MCP server not found');
+  if (
+    !existing ||
+    (tenantId !== undefined &&
+      normalizeTenantId(existing.tenantId) !== normalizeTenantId(tenantId))
+  ) {
+    throw new Error('MCP server not found');
+  }
 
   if (patch.url !== undefined && patch.url.trim()) {
     await assertMcpServerUrlSafe(patch.url.trim());
   }
 
+  const nextUrl = patch.url?.trim() || existing.url;
+  const urlChanged = nextUrl !== existing.url;
+
   let authHeader = existing.authHeader;
   if (patch.authHeader !== undefined && !isRedactedSecret(patch.authHeader)) {
     authHeader = patch.authHeader.trim();
+  } else if (urlChanged) {
+    // Drop stored auth headers when the URL changes without a newly supplied secret
+    // to prevent repointing a server at an attacker-controlled endpoint.
+    authHeader = '';
   }
 
   const nextScope =
@@ -341,7 +366,19 @@ export async function updateMcpClientServer(
   return (await getMcpClientServerById(id))!;
 }
 
-export async function deleteMcpClientServer(id: string): Promise<void> {
+export async function deleteMcpClientServer(
+  id: string,
+  tenantId?: string,
+): Promise<void> {
+  if (tenantId !== undefined) {
+    const existing = await getMcpClientServerById(id);
+    if (
+      !existing ||
+      normalizeTenantId(existing.tenantId) !== normalizeTenantId(tenantId)
+    ) {
+      throw new Error('MCP server not found');
+    }
+  }
   if (getDbBackend() === 'postgres') {
     const db = getPgDb();
     await db.delete(mcpClientServersPg).where(eq(mcpClientServersPg.id, id));
@@ -356,7 +393,7 @@ function matchesActorGroups(
   srv: McpClientServerRecord,
   actor: RagActor,
 ): boolean {
-  if (!actor.oidcEnabled || actor.role === 'admin') return true;
+  if (actor.role === 'admin') return true;
   if (srv.allowedGroups.length === 0) return true;
   const allowed = new Set(srv.allowedGroups);
   return (actor.groups || []).some((g) => allowed.has(g));
@@ -367,11 +404,11 @@ export function isMcpServerAccessibleToActor(
   actor: RagActor,
   includeDisabled = false,
 ): boolean {
+  if (normalizeTenantId(srv.tenantId) !== normalizeTenantId(actor.tenantId)) {
+    return false;
+  }
   if (!includeDisabled && !srv.enabled) return false;
   if (srv.scope === 'user') {
-    if (!actor.oidcEnabled) {
-      return !srv.ownerUserId || srv.ownerUserId === actor.userId;
-    }
     return Boolean(actor.userId && srv.ownerUserId === actor.userId);
   }
   return matchesActorGroups(srv, actor);

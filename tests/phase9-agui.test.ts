@@ -381,7 +381,7 @@ test('Phase 9: Tier 2 frontend tools handoff and HITL Plan Approval interrupt + 
     { name: 'agui-scrape-only', scopes: ['scrape'] },
     SYSTEM_ADMIN_ACTOR,
   );
-  const { token: aguiToken } = await createApiKey(
+  const { token: aguiToken, apiKey: aguiKey } = await createApiKey(
     { name: 'agui-allowed', scopes: ['agui'] },
     SYSTEM_ADMIN_ACTOR,
   );
@@ -451,6 +451,7 @@ test('Phase 9: Tier 2 frontend tools handoff and HITL Plan Approval interrupt + 
   let approvedReceived = false;
   registerActiveJob({
     jobId,
+    userId: `key:${aguiKey.id}`,
     approvePlan: () => {
       approvedReceived = true;
       setTimeout(() => {

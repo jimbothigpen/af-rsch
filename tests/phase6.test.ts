@@ -303,39 +303,31 @@ test('Phase 6: External MCP client CRUD, encryption, group ACL, live query, and 
   }
 });
 
-test('Phase 6: System-1 /v1/systemone classifier parses noul probabilities and falls back on 404', async () => {
+test('Phase 6: System-1 /v1/systemone classifier parses noul probabilities and falls back on 404', async (t) => {
+  const { mockSafeFetchTransport } = await import('./mockSafeFetch');
   let mode: 'ok' | '404' = 'ok';
-  const s1Server = http.createServer((req, res) => {
-    if (req.url === '/v1/systemone' && req.method === 'POST') {
+  mockSafeFetchTransport(t, async (req) => {
+    if (req.url.endsWith('/v1/systemone') && req.method === 'POST') {
       if (mode === '404') {
-        res.writeHead(404);
-        res.end('not found');
-        return;
+        return new Response('not found', { status: 404 });
       }
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(
-        JSON.stringify({
-          model: 'd3-mini',
-          answers: {
-            skipSearch: { type: 'noul', noul: 0.12 },
-            personalSearch: { type: 'noul', noul: 0.05 },
-            academicSearch: { type: 'noul', noul: 0.82 },
-            discussionSearch: { type: 'noul', noul: 0.1 },
-            showCalculationWidget: { type: 'noul', noul: 0.03 },
-          },
-        }),
-      );
-      return;
+      return Response.json({
+        model: 'd3-mini',
+        answers: {
+          skipSearch: { type: 'noul', noul: 0.12 },
+          personalSearch: { type: 'noul', noul: 0.05 },
+          academicSearch: { type: 'noul', noul: 0.82 },
+          discussionSearch: { type: 'noul', noul: 0.1 },
+          showCalculationWidget: { type: 'noul', noul: 0.03 },
+        },
+      });
     }
-    res.writeHead(404);
-    res.end();
+    return new Response(null, { status: 404 });
   });
 
-  await new Promise<void>((resolve) => s1Server.listen(0, '127.0.0.1', resolve));
-  const addr = s1Server.address() as { port: number };
   const prevBase = process.env.OPENAI_BASE_URL;
   const prevRole = process.env.AF_RSCH_ROLE_CLASSIFIER;
-  process.env.OPENAI_BASE_URL = `http://127.0.0.1:${addr.port}/v1`;
+  process.env.OPENAI_BASE_URL = 'http://systemone.test/v1';
   process.env.AF_RSCH_ROLE_CLASSIFIER = 'decision-local';
 
   try {
@@ -376,7 +368,6 @@ test('Phase 6: System-1 /v1/systemone classifier parses noul probabilities and f
     else process.env.OPENAI_BASE_URL = prevBase;
     if (prevRole === undefined) delete process.env.AF_RSCH_ROLE_CLASSIFIER;
     else process.env.AF_RSCH_ROLE_CLASSIFIER = prevRole;
-    s1Server.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

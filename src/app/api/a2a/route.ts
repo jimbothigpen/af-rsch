@@ -1,10 +1,12 @@
 import { NextResponse } from 'next/server';
+import { normalizeTenantId } from '@agent-fabric/core/auth';
 import {
   hasScopes,
   requireApiKeyOrSession,
 } from '@/lib/auth/apiKeys';
 import { enforceCsrf } from '@/lib/auth/session';
 import { parseJsonBody } from '@/lib/utils/parseJsonBody';
+import { getActorOwnerSubject } from '@/lib/rag/service';
 import type { RagActor } from '@/lib/rag/types';
 import {
   dispatchJobControl,
@@ -48,9 +50,12 @@ function canAccessResearchJob(
   snap: { userId?: string | null; tenantId: string },
   actor: RagActor,
 ): boolean {
-  if (snap.tenantId !== actor.tenantId) return false;
+  if (normalizeTenantId(snap.tenantId) !== normalizeTenantId(actor.tenantId)) {
+    return false;
+  }
   if (actor.role === 'admin') return true;
-  return (snap.userId ?? null) === (actor.userId ?? null);
+  const callerSubject = getActorOwnerSubject(actor);
+  return Boolean(callerSubject && snap.userId === callerSubject);
 }
 
 export async function POST(req: Request) {
@@ -129,6 +134,16 @@ export async function POST(req: Request) {
     if (!parsed.query) {
       return rpcError(id, -32602, 'Invalid params: message text is required');
     }
+    if (
+      parsed.saveToCollection &&
+      auth.apiKey &&
+      !hasScopes(auth.apiKey.scopes, ['rag:write']).ok
+    ) {
+      return NextResponse.json(
+        { error: 'forbidden: requires "rag:write" scope for saveToCollection' },
+        { status: 403 },
+      );
+    }
 
     const started = await startAsyncResearchJob({
       query: parsed.query,
@@ -139,7 +154,7 @@ export async function POST(req: Request) {
       maxDurationSeconds: parsed.maxDurationSeconds,
       saveToCollection: parsed.saveToCollection,
       ragActor: auth.actor,
-      userId: auth.actor.userId ?? null,
+      userId: getActorOwnerSubject(auth.actor),
     });
 
     const snapshot = parsed.blocking
@@ -164,6 +179,16 @@ export async function POST(req: Request) {
       const parsed = parseA2AMessageParams(params);
       if (!parsed.query) {
         return rpcError(id, -32602, 'Invalid params: message text is required');
+      }
+      if (
+        parsed.saveToCollection &&
+        auth.apiKey &&
+        !hasScopes(auth.apiKey.scopes, ['rag:write']).ok
+      ) {
+        return NextResponse.json(
+          { error: 'forbidden: requires "rag:write" scope for saveToCollection' },
+          { status: 403 },
+        );
       }
       const started = await startAsyncResearchJob({
         query: parsed.query,

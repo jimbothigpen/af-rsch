@@ -10,6 +10,7 @@ import {
   createLocalUsersHandlers,
   DEFAULT_SCRYPT_PARAMS,
   hashPassword,
+  isLocalAdminEnabled,
   isLocalLoginEnabled,
   parsePasswordHash,
   resolveLocalUserBySubject,
@@ -21,7 +22,7 @@ import {
   type LocalUsersHandlers,
   type ScryptParams,
 } from '@agent-fabric/core/auth';
-import { getEnvOrFile } from '../config/env';
+import { getEnvOrFile as coreGetEnvOrFile } from '@agent-fabric/core/config';
 import { getCoreDbClient } from '../db/client';
 import { runMigrations } from '../db/migrate';
 
@@ -33,10 +34,13 @@ export interface LocalAdminConfig {
 }
 
 /** Reads the local admin credentials from `LOCAL_ADMIN_*` env vars/secrets. */
-export function getLocalAdminConfig(): LocalAdminConfig | null {
-  const username = getEnvOrFile('LOCAL_ADMIN_USERNAME', '')?.trim();
-  const passwordHash = getEnvOrFile('LOCAL_ADMIN_PASSWORD_HASH', '')?.trim();
-  const password = getEnvOrFile('LOCAL_ADMIN_PASSWORD', '')?.trim();
+export function getLocalAdminConfig(
+  env: NodeJS.ProcessEnv = process.env,
+): LocalAdminConfig | null {
+  if (!isLocalAdminEnabled(env)) return null;
+  const username = coreGetEnvOrFile('LOCAL_ADMIN_USERNAME', env)?.trim();
+  const passwordHash = coreGetEnvOrFile('LOCAL_ADMIN_PASSWORD_HASH', env)?.trim();
+  const password = coreGetEnvOrFile('LOCAL_ADMIN_PASSWORD', env)?.trim();
   if (!username || (!passwordHash && !password)) return null;
   return {
     username,
@@ -79,7 +83,7 @@ async function plaintextHash(password: string): Promise<string> {
  * verify costs legacy-param work, re-enumerating the username by timing.
  */
 export function dummyVerifyParams(env: NodeJS.ProcessEnv = process.env): ScryptParams {
-  const cfg = getLocalAdminConfig();
+  const cfg = getLocalAdminConfig(env);
   const parsed = cfg?.passwordHash ? parsePasswordHash(cfg.passwordHash) : null;
   return parsed?.params ?? DEFAULT_SCRYPT_PARAMS;
 }
@@ -169,7 +173,7 @@ export async function getLocalUserStore(
     resolveLocalUserStore({ dbStore, env }) ??
     createCompositeLocalUserStore({ dbStore, env });
 
-  const cfg = getLocalAdminConfig();
+  const cfg = getLocalAdminConfig(env);
   if (!cfg || cfg.passwordHash || !cfg.password || !isLocalLoginEnabled(env)) {
     return composite;
   }

@@ -6,6 +6,7 @@ import type { RagActor } from '@/lib/rag/types';
 import {
 deleteAccessibleDocument,
 getAccessibleDocument,
+getActorOwnerSubject,
 ingestUrl,
 listAccessibleCollections,
 searchRag,
@@ -635,7 +636,7 @@ disableTimeouts: args.disableTimeouts,
 saveToCollection: args.saveToCollection,
 domains: args.domains,
 ragActor: actor,
-userId: actor.userId ?? null,
+userId: getActorOwnerSubject(actor),
 });
 audit(
 'create',
@@ -664,11 +665,12 @@ jobId: z
 .strict(),
 handler: async (args, context) => {
 const actor = withTenant(base, context);
+const callerSubject = getActorOwnerSubject(actor);
 const snap = await getResearchJobSnapshot(args.jobId);
 if (
 !snap ||
-snap.tenantId !== actor.tenantId ||
-(actor.role !== 'admin' && snap.userId !== (actor.userId ?? null))
+normalizeTenantId(snap.tenantId) !== normalizeTenantId(actor.tenantId) ||
+(actor.role !== 'admin' && (!callerSubject || snap.userId !== callerSubject))
 ) {
 throw new Error(`job not found: ${args.jobId}`);
 }
@@ -728,11 +730,12 @@ format: z
 .strict(),
 handler: async (args, context) => {
 const actor = withTenant(base, context);
+const callerSubject = getActorOwnerSubject(actor);
 const snap = await getResearchJobSnapshot(args.jobId);
 if (
 !snap ||
-snap.tenantId !== actor.tenantId ||
-(actor.role !== 'admin' && snap.userId !== (actor.userId ?? null))
+normalizeTenantId(snap.tenantId) !== normalizeTenantId(actor.tenantId) ||
+(actor.role !== 'admin' && (!callerSubject || snap.userId !== callerSubject))
 ) {
 throw new Error(`job not found: ${args.jobId}`);
 }
@@ -822,11 +825,12 @@ reason: z.string().optional().describe('Optional cancellation reason'),
 handler: async (args, context) => {
 const actor = withTenant(base, context);
 const audit = auditFor(base, actor);
+const callerSubject = getActorOwnerSubject(actor);
 const snap = await getResearchJobSnapshot(args.jobId);
 if (
 !snap ||
-snap.tenantId !== actor.tenantId ||
-(actor.role !== 'admin' && snap.userId !== (actor.userId ?? null))
+normalizeTenantId(snap.tenantId) !== normalizeTenantId(actor.tenantId) ||
+(actor.role !== 'admin' && (!callerSubject || snap.userId !== callerSubject))
 ) {
 throw new Error(`job not found: ${args.jobId}`);
 }

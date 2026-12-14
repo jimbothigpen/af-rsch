@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth, enforceCsrf } from '@/lib/auth/session';
+import { logAuditEvent } from '@/lib/audit/logger';
 import { dbRepo } from '@/lib/db/repository';
 import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 
@@ -45,6 +46,15 @@ export const POST = async (req: NextRequest) => {
       ...(body.personalization && typeof body.personalization === 'object'
         ? { personalization: body.personalization }
         : {}),
+    });
+    logAuditEvent({
+      actor: auth.user.id,
+      authMethod: auth.oidcEnabled ? 'oidc_session' : 'local',
+      resource: '/api/user/preferences',
+      action: 'update',
+      summary: 'Updated user preferences/personalization',
+      outcome: 'success',
+      tenantId: auth.user.tenantId,
     });
     return NextResponse.json(
       {

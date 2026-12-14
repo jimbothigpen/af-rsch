@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, inArray, lte } from 'drizzle-orm';
+import { normalizeTenantId } from '@agent-fabric/core/auth';
 import {
   getDbBackend,
   getPgDb,
@@ -33,6 +34,7 @@ function mapCollection(row: any): ResearchCollectionRecord {
     ownerUserId: row.ownerUserId ?? null,
     visibility: row.visibility || 'private',
     allowedGroups: Array.isArray(row.allowedGroups) ? row.allowedGroups : [],
+    tenantId: normalizeTenantId(row.tenantId),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -65,6 +67,7 @@ function mapDocument(row: any): ResearchDocumentRecord {
     nextCrawlAt: row.nextCrawlAt ?? null,
     crawlStatus: row.crawlStatus || 'idle',
     crawlError: row.crawlError ?? null,
+    tenantId: normalizeTenantId(row.tenantId),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -81,17 +84,26 @@ export type DenseOrLexicalChunkHit = {
 };
 
 export const ragRepo = {
-  async listCollections(): Promise<ResearchCollectionRecord[]> {
+  async listCollections(tenantId?: string): Promise<ResearchCollectionRecord[]> {
+    const resolvedTenant =
+      tenantId !== undefined ? normalizeTenantId(tenantId) : null;
     if (getDbBackend() === 'postgres') {
       const db = getPgReadDb();
-      const rows = await db
-        .select()
-        .from(researchCollectionsPg)
-        .orderBy(desc(researchCollectionsPg.updatedAt));
+      const baseQuery = db.select().from(researchCollectionsPg);
+      const rows = await (
+        resolvedTenant !== null
+          ? baseQuery.where(eq(researchCollectionsPg.tenantId, resolvedTenant))
+          : baseQuery
+      ).orderBy(desc(researchCollectionsPg.updatedAt));
       const pool = getPgPool();
-      const counts = await pool.query(
-        'SELECT collection_id, COUNT(*)::int AS cnt FROM research_documents GROUP BY collection_id',
-      );
+      const counts = resolvedTenant !== null
+        ? await pool.query(
+            'SELECT collection_id, COUNT(*)::int AS cnt FROM research_documents WHERE tenant_id = $1 GROUP BY collection_id',
+            [resolvedTenant],
+          )
+        : await pool.query(
+            'SELECT collection_id, COUNT(*)::int AS cnt FROM research_documents GROUP BY collection_id',
+          );
       const countMap = new Map<string, number>();
       for (const r of counts.rows) {
         countMap.set(r.collection_id, Number(r.cnt));
@@ -103,16 +115,26 @@ export const ragRepo = {
     }
 
     const db = getSqliteDb();
-    const rows = await db
-      .select()
-      .from(researchCollections)
-      .orderBy(desc(researchCollections.updatedAt));
+    const baseQuery = db.select().from(researchCollections);
+    const rows = await (
+      resolvedTenant !== null
+        ? baseQuery.where(eq(researchCollections.tenantId, resolvedTenant))
+        : baseQuery
+    ).orderBy(desc(researchCollections.updatedAt));
     const sqlite = getSqliteInstance();
-    const counts = sqlite
-      .prepare(
-        'SELECT collectionId, COUNT(*) AS cnt FROM research_documents GROUP BY collectionId',
-      )
-      .all() as { collectionId: string; cnt: number }[];
+    const counts = (
+      resolvedTenant !== null
+        ? sqlite
+            .prepare(
+              'SELECT collectionId, COUNT(*) AS cnt FROM research_documents WHERE tenant_id = ? GROUP BY collectionId',
+            )
+            .all(resolvedTenant)
+        : sqlite
+            .prepare(
+              'SELECT collectionId, COUNT(*) AS cnt FROM research_documents GROUP BY collectionId',
+            )
+            .all()
+    ) as { collectionId: string; cnt: number }[];
     const countMap = new Map(counts.map((c) => [c.collectionId, Number(c.cnt)]));
     return rows.map((r) => ({
       ...mapCollection(r),
@@ -120,13 +142,25 @@ export const ragRepo = {
     }));
   },
 
-  async getCollectionById(id: string): Promise<ResearchCollectionRecord | null> {
+  async getCollectionById(
+    id: string,
+    tenantId?: string,
+  ): Promise<ResearchCollectionRecord | null> {
+    const resolvedTenant =
+      tenantId !== undefined ? normalizeTenantId(tenantId) : null;
     if (getDbBackend() === 'postgres') {
       const db = getPgReadDb();
       const rows = await db
         .select()
         .from(researchCollectionsPg)
-        .where(eq(researchCollectionsPg.id, id))
+        .where(
+          resolvedTenant !== null
+            ? and(
+                eq(researchCollectionsPg.id, id),
+                eq(researchCollectionsPg.tenantId, resolvedTenant),
+              )
+            : eq(researchCollectionsPg.id, id),
+        )
         .limit(1);
       return rows[0] ? mapCollection(rows[0]) : null;
     }
@@ -134,20 +168,37 @@ export const ragRepo = {
     const rows = await db
       .select()
       .from(researchCollections)
-      .where(eq(researchCollections.id, id))
+      .where(
+        resolvedTenant !== null
+          ? and(
+              eq(researchCollections.id, id),
+              eq(researchCollections.tenantId, resolvedTenant),
+            )
+          : eq(researchCollections.id, id),
+      )
       .limit(1);
     return rows[0] ? mapCollection(rows[0]) : null;
   },
 
   async getCollectionBySlug(
     slug: string,
+    tenantId?: string,
   ): Promise<ResearchCollectionRecord | null> {
+    const resolvedTenant =
+      tenantId !== undefined ? normalizeTenantId(tenantId) : null;
     if (getDbBackend() === 'postgres') {
       const db = getPgReadDb();
       const rows = await db
         .select()
         .from(researchCollectionsPg)
-        .where(eq(researchCollectionsPg.slug, slug))
+        .where(
+          resolvedTenant !== null
+            ? and(
+                eq(researchCollectionsPg.slug, slug),
+                eq(researchCollectionsPg.tenantId, resolvedTenant),
+              )
+            : eq(researchCollectionsPg.slug, slug),
+        )
         .limit(1);
       return rows[0] ? mapCollection(rows[0]) : null;
     }
@@ -155,7 +206,14 @@ export const ragRepo = {
     const rows = await db
       .select()
       .from(researchCollections)
-      .where(eq(researchCollections.slug, slug))
+      .where(
+        resolvedTenant !== null
+          ? and(
+              eq(researchCollections.slug, slug),
+              eq(researchCollections.tenantId, resolvedTenant),
+            )
+          : eq(researchCollections.slug, slug),
+      )
       .limit(1);
     return rows[0] ? mapCollection(rows[0]) : null;
   },
@@ -173,6 +231,7 @@ export const ragRepo = {
         ownerUserId: col.ownerUserId,
         visibility: col.visibility,
         allowedGroups: col.allowedGroups,
+        tenantId: normalizeTenantId(col.tenantId),
         createdAt: col.createdAt,
         updatedAt: col.updatedAt,
       });
@@ -187,6 +246,7 @@ export const ragRepo = {
       ownerUserId: col.ownerUserId,
       visibility: col.visibility,
       allowedGroups: col.allowedGroups,
+      tenantId: normalizeTenantId(col.tenantId),
       createdAt: col.createdAt,
       updatedAt: col.updatedAt,
     });
@@ -238,14 +298,24 @@ export const ragRepo = {
   async listDocumentsByCollectionIds(
     collectionIds: string[],
     limit = 200,
+    tenantId?: string,
   ): Promise<ResearchDocumentRecord[]> {
     if (collectionIds.length === 0) return [];
+    const resolvedTenant =
+      tenantId !== undefined ? normalizeTenantId(tenantId) : null;
     if (getDbBackend() === 'postgres') {
       const db = getPgReadDb();
       const rows = await db
         .select()
         .from(researchDocumentsPg)
-        .where(inArray(researchDocumentsPg.collectionId, collectionIds))
+        .where(
+          resolvedTenant !== null
+            ? and(
+                inArray(researchDocumentsPg.collectionId, collectionIds),
+                eq(researchDocumentsPg.tenantId, resolvedTenant),
+              )
+            : inArray(researchDocumentsPg.collectionId, collectionIds),
+        )
         .orderBy(desc(researchDocumentsPg.updatedAt))
         .limit(limit);
       return rows.map(mapDocument);
@@ -254,19 +324,38 @@ export const ragRepo = {
     const rows = await db
       .select()
       .from(researchDocuments)
-      .where(inArray(researchDocuments.collectionId, collectionIds))
+      .where(
+        resolvedTenant !== null
+          ? and(
+              inArray(researchDocuments.collectionId, collectionIds),
+              eq(researchDocuments.tenantId, resolvedTenant),
+            )
+          : inArray(researchDocuments.collectionId, collectionIds),
+      )
       .orderBy(desc(researchDocuments.updatedAt))
       .limit(limit);
     return rows.map(mapDocument);
   },
 
-  async getDocumentById(id: string): Promise<ResearchDocumentRecord | null> {
+  async getDocumentById(
+    id: string,
+    tenantId?: string,
+  ): Promise<ResearchDocumentRecord | null> {
+    const resolvedTenant =
+      tenantId !== undefined ? normalizeTenantId(tenantId) : null;
     if (getDbBackend() === 'postgres') {
       const db = getPgReadDb();
       const rows = await db
         .select()
         .from(researchDocumentsPg)
-        .where(eq(researchDocumentsPg.id, id))
+        .where(
+          resolvedTenant !== null
+            ? and(
+                eq(researchDocumentsPg.id, id),
+                eq(researchDocumentsPg.tenantId, resolvedTenant),
+              )
+            : eq(researchDocumentsPg.id, id),
+        )
         .limit(1);
       return rows[0] ? mapDocument(rows[0]) : null;
     }
@@ -274,22 +363,39 @@ export const ragRepo = {
     const rows = await db
       .select()
       .from(researchDocuments)
-      .where(eq(researchDocuments.id, id))
+      .where(
+        resolvedTenant !== null
+          ? and(
+              eq(researchDocuments.id, id),
+              eq(researchDocuments.tenantId, resolvedTenant),
+            )
+          : eq(researchDocuments.id, id),
+      )
       .limit(1);
     return rows[0] ? mapDocument(rows[0]) : null;
   },
 
   async getDocumentsByIds(
     ids: string[],
+    tenantId?: string,
   ): Promise<Map<string, ResearchDocumentRecord>> {
     const out = new Map<string, ResearchDocumentRecord>();
     if (ids.length === 0) return out;
+    const resolvedTenant =
+      tenantId !== undefined ? normalizeTenantId(tenantId) : null;
     if (getDbBackend() === 'postgres') {
       const db = getPgReadDb();
       const rows = await db
         .select()
         .from(researchDocumentsPg)
-        .where(inArray(researchDocumentsPg.id, ids));
+        .where(
+          resolvedTenant !== null
+            ? and(
+                inArray(researchDocumentsPg.id, ids),
+                eq(researchDocumentsPg.tenantId, resolvedTenant),
+              )
+            : inArray(researchDocumentsPg.id, ids),
+        );
       for (const r of rows) out.set(r.id, mapDocument(r));
       return out;
     }
@@ -297,7 +403,14 @@ export const ragRepo = {
     const rows = await db
       .select()
       .from(researchDocuments)
-      .where(inArray(researchDocuments.id, ids));
+      .where(
+        resolvedTenant !== null
+          ? and(
+              inArray(researchDocuments.id, ids),
+              eq(researchDocuments.tenantId, resolvedTenant),
+            )
+          : inArray(researchDocuments.id, ids),
+      );
     for (const r of rows) out.set(r.id, mapDocument(r));
     return out;
   },
@@ -402,7 +515,10 @@ export const ragRepo = {
           })
           .where(eq(researchDocumentsPg.id, doc.id));
       } else {
-        await db.insert(researchDocumentsPg).values(doc);
+        await db.insert(researchDocumentsPg).values({
+          ...doc,
+          tenantId: normalizeTenantId(doc.tenantId),
+        });
       }
       await db
         .update(researchCollectionsPg)
@@ -445,7 +561,10 @@ export const ragRepo = {
         })
         .where(eq(researchDocuments.id, doc.id));
     } else {
-      await db.insert(researchDocuments).values(doc);
+      await db.insert(researchDocuments).values({
+        ...doc,
+        tenantId: normalizeTenantId(doc.tenantId),
+      });
     }
     await db
       .update(researchCollections)

@@ -4,6 +4,7 @@ import type { Metadata, Viewport } from 'next';
 import { Montserrat } from 'next/font/google';
 import { headers } from 'next/headers';
 import { SuiteShell, ThemeProvider, type NavItem } from '@agent-fabric/core/ui';
+import { createManifest } from '@agent-fabric/core/icons';
 import './globals.css';
 import { cn } from '@/lib/utils';
 import { Toaster } from 'sonner';
@@ -37,8 +38,13 @@ function activeIdFor(pathname: string): string {
   return 'home';
 }
 
+const suiteManifest = createManifest('af-rsch', {
+  name: 'af-rsch - Agent Fabric Research',
+  shortName: 'af-rsch',
+});
+
 export const metadata: Metadata = {
-  title: 'af-rsch - Agent Fabric Research',
+  title: String(suiteManifest.name || 'af-rsch - Agent Fabric Research'),
   description: 'af-rsch is an AI-powered research and answering engine.',
   manifest: '/manifest.json',
   appleWebApp: {

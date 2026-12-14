@@ -12,6 +12,7 @@ import {
 import type { ClassifierOutput } from '../agents/search/types';
 import type { ChatTurnMessage } from '../types';
 import formatChatHistoryAsString from '../utils/formatHistory';
+import { safeFetchService } from '../utils/urlSecurity';
 
 export type SystemOneNoulAnswer = {
   type?: string;
@@ -198,7 +199,7 @@ export async function classifyWithSystemOne(input: {
     const timer = setTimeout(() => controller.abort(), endpoint.timeoutMs);
 
     try {
-      const res = await fetch(`${endpoint.baseURL}/systemone`, {
+      const res = await safeFetchService(`${endpoint.baseURL}/systemone`, {
         method: 'POST',
         signal: controller.signal,
         headers: {

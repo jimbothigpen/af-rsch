@@ -3,7 +3,7 @@ import SessionManager from '@/lib/session';
 import { ChatTurnMessage } from '@/lib/types';
 import { SearchSources } from '@/lib/agents/search/types';
 import APISearchAgent from '@/lib/agents/search/api';
-import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
+import { hasScopes, requireApiKeyOrSession } from '@/lib/auth/apiKeys';
 import { enforceCsrf } from '@/lib/auth/session';
 import {
   formatSearchSources,
@@ -31,6 +31,7 @@ interface ChatRequestBody {
   responseFormat?: SearchResponseFormat;
   format?: 'brief' | 'full';
   collection?: string;
+  saveToCollection?: string;
   disableTimeouts?: boolean;
   maxDurationSeconds?: number;
 }
@@ -50,6 +51,17 @@ export const POST = async (req: Request) => {
 
     if (!body.query || typeof body.query !== 'string') {
       return Response.json({ error: 'query required' }, { status: 400 });
+    }
+
+    if (
+      body.saveToCollection &&
+      auth.apiKey &&
+      !hasScopes(auth.apiKey.scopes, ['rag:write']).ok
+    ) {
+      return Response.json(
+        { error: 'forbidden: requires "rag:write" scope for saveToCollection' },
+        { status: 403 },
+      );
     }
 
     if (

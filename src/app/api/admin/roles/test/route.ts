@@ -10,6 +10,7 @@ import {
 import { rerankDocuments } from '@/lib/models/reranker';
 import { scrubPii } from '@/lib/models/piiGuard';
 import { synthesizeSpeech } from '@/lib/models/specialists';
+import { safeFetchService } from '@/lib/utils/urlSecurity';
 
 export const dynamic = 'force-dynamic';
 
@@ -89,7 +90,7 @@ export const POST = async (req: NextRequest) => {
     }
 
     if (role === 'embedding') {
-      const res = await fetch(`${endpoint.baseURL}/embeddings`, {
+      const res = await safeFetchService(`${endpoint.baseURL}/embeddings`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -116,7 +117,7 @@ export const POST = async (req: NextRequest) => {
 
     if (role === 'stt' || role === 'audioUnderstanding') {
       // Verify model visibility via /models for audio endpoints
-      const res = await fetch(`${endpoint.baseURL}/models`, {
+      const res = await safeFetchService(`${endpoint.baseURL}/models`, {
         headers: endpoint.headers,
         signal: AbortSignal.timeout(8000),
       });
@@ -129,7 +130,7 @@ export const POST = async (req: NextRequest) => {
 
     if (role === 'classifier') {
       try {
-        const s1 = await fetch(`${endpoint.baseURL}/systemone`, {
+        const s1 = await safeFetchService(`${endpoint.baseURL}/systemone`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -164,7 +165,7 @@ export const POST = async (req: NextRequest) => {
     }
 
     // Standard chat completion ping for core LLM & OCR roles
-    const res = await fetch(`${endpoint.baseURL}/chat/completions`, {
+    const res = await safeFetchService(`${endpoint.baseURL}/chat/completions`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

@@ -10,6 +10,10 @@ import {
   upsertNote,
 } from '@/lib/rag/service';
 import { parseJsonBody } from '@/lib/utils/parseJsonBody';
+import {
+  checkUploadContentLength,
+  checkUploadedFilesSize,
+} from '@/lib/utils/uploadLimits';
 
 export async function GET(req: Request) {
   const auth = await requireApiKeyOrSession(req, ['rag:read']);
@@ -71,6 +75,9 @@ export async function POST(req: Request) {
 
   try {
     if (contentType.includes('multipart/form-data')) {
+      const contentLengthRejection = checkUploadContentLength(req);
+      if (contentLengthRejection) return contentLengthRejection;
+
       const formData = await req.formData();
       const file = formData.get('file') as File | null;
       if (!file) {
@@ -79,6 +86,8 @@ export async function POST(req: Request) {
           { status: 400 },
         );
       }
+      const sizeRejection = checkUploadedFilesSize([file]);
+      if (sizeRejection) return sizeRejection;
       const collectionId = (formData.get('collectionId') as string) || null;
       const title = (formData.get('title') as string) || undefined;
       const tags = (formData.get('tags') as string) || undefined;

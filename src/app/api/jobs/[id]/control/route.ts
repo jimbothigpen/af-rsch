@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
 import z from 'zod';
 import { enforceCsrf, requireAuth } from '@/lib/auth/session';
+import { logAuditEvent } from '@/lib/audit/logger';
 import dbRepo from '@/lib/db/repository';
 import { dispatchJobControl, getActiveJob } from '@/lib/agents/deep/jobControl';
 import { parseJsonBody } from '@/lib/utils/parseJsonBody';
@@ -76,7 +77,7 @@ export async function POST(
   const ownerTenantId = normalizeTenantId(active?.tenantId ?? jobRecord?.tenantId);
   const callerTenantId = normalizeTenantId(auth.user?.tenantId);
   const callerUserId = auth.user?.id ?? null;
-  const callerRole = auth.user?.role;
+  const callerRole = auth.openDev ? 'admin' : auth.user?.role;
 
   if (
     ownerTenantId !== callerTenantId ||
@@ -119,6 +120,19 @@ export async function POST(
   }
 
   const res = await dispatchJobControl(id, body);
+  logAuditEvent({
+    actor: auth.user?.id ?? null,
+    authMethod: auth.openDev
+      ? 'open_dev'
+      : auth.oidcEnabled
+        ? 'oidc_session'
+        : 'local',
+    resource: '/api/jobs/[id]/control',
+    action: body.action,
+    summary: `Dispatched "${body.action}" on job "${id}"`,
+    outcome: res.ok ? 'success' : 'failure',
+    tenantId: callerTenantId,
+  });
   return NextResponse.json(
     { ...res, action: body.action },
     { status: res.ok ? 200 : 400 },

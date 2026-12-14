@@ -1,6 +1,14 @@
 export const register = async () => {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
     try {
+      const { assertRschHaTopology } = await import('./lib/db/client');
+      assertRschHaTopology();
+    } catch (error) {
+      console.error('HA topology configuration is invalid:', error);
+      throw error;
+    }
+
+    try {
       console.log('Running database migrations...');
       const { runMigrations } = await import('./lib/db/migrate');
       await runMigrations();

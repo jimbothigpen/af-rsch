@@ -7,9 +7,11 @@ import { ChatTurnMessage } from '@/lib/types';
 import { SearchSources } from '@/lib/agents/search/types';
 import { dbRepo } from '@/lib/db';
 import { enforceCsrf, requireAuth } from '@/lib/auth/session';
+import { logAuditEvent } from '@/lib/audit/logger';
 import { actorFromAuth } from '@/lib/rag/service';
 import UploadManager from '@/lib/uploads/manager';
 import { parseJsonBody } from '@/lib/utils/parseJsonBody';
+import { normalizeTenantId } from '@agent-fabric/core/auth';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -149,6 +151,22 @@ export const POST = async (req: Request) => {
       );
     }
 
+    if (body.files && body.files.length > 0) {
+      const actorTenant = normalizeTenantId(auth.user?.tenantId);
+      const isAdmin = auth.user?.role === 'admin';
+      for (const fileId of body.files) {
+        const file = await UploadManager.getFileAsync(fileId);
+        if (!file) continue;
+        const fileTenant = normalizeTenantId(file.tenantId);
+        if (fileTenant !== actorTenant) {
+          return Response.json({ error: 'forbidden' }, { status: 403 });
+        }
+        if (file.userId && !isAdmin && file.userId !== auth.user?.id) {
+          return Response.json({ error: 'forbidden' }, { status: 403 });
+        }
+      }
+    }
+
     const registry = new ModelRegistry();
 
     const [llm, embedding] = await Promise.all([
@@ -177,6 +195,20 @@ export const POST = async (req: Request) => {
     const session = SessionManager.createSession({
       userId: auth.user?.id ?? null,
       tenantId: auth.user?.tenantId ?? 'default',
+    });
+
+    logAuditEvent({
+      actor: auth.user?.id ?? null,
+      authMethod: auth.openDev
+        ? 'open_dev'
+        : auth.oidcEnabled
+          ? 'oidc_session'
+          : 'local',
+      resource: '/api/chat',
+      action: 'create',
+      summary: `Started chat turn "${body.message.chatId}" (${body.optimizationMode})`,
+      outcome: 'success',
+      tenantId: auth.user?.tenantId,
     });
 
     const responseStream = new TransformStream();

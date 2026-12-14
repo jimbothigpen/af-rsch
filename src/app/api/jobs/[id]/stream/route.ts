@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
+import { getActorOwnerSubject } from '@/lib/rag/service';
 import dbRepo from '@/lib/db/repository';
 import {
   getResearchJobSnapshot,
@@ -29,13 +30,13 @@ export async function GET(
   }
 
   const callerTenantId = normalizeTenantId(auth.actor.tenantId);
-  const callerUserId = auth.actor.userId ?? null;
+  const callerSubject = getActorOwnerSubject(auth.actor);
   const callerRole = auth.actor.role;
   const jobTenantId = normalizeTenantId(job.tenantId);
 
   if (
     jobTenantId !== callerTenantId ||
-    (callerRole !== 'admin' && (!callerUserId || job.userId !== callerUserId))
+    (callerRole !== 'admin' && (!callerSubject || job.userId !== callerSubject))
   ) {
     return Response.json({ error: 'forbidden' }, { status: 403 });
   }

@@ -3,6 +3,7 @@ import ModelRegistry from '@/lib/models/registry';
 import { NextRequest, NextResponse } from 'next/server';
 import { ConfigModelProvider } from '@/lib/config/types';
 import { requireAdmin, requireAuth, enforceCsrf } from '@/lib/auth/session';
+import { logAuditEvent } from '@/lib/audit/logger';
 import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 
 type SaveConfigBody = {
@@ -80,6 +81,20 @@ export const POST = async (req: NextRequest) => {
     }
 
     configManager.updateConfig(body.key, body.value);
+
+    logAuditEvent({
+      actor: auth.user?.id ?? null,
+      authMethod: auth.openDev
+        ? 'open_dev'
+        : auth.oidcEnabled
+          ? 'oidc_session'
+          : 'local',
+      resource: '/api/config',
+      action: 'update',
+      summary: `Updated config key "${body.key}"`,
+      outcome: 'success',
+      tenantId: auth.user?.tenantId,
+    });
 
     return Response.json(
       {

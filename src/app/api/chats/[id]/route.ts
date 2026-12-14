@@ -2,6 +2,7 @@ import { enforceCsrf } from '@/lib/auth/session';
 import { dbRepo } from '@/lib/db';
 import { ALL_CHATS } from '@/lib/db/repository';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
+import { logAuditEvent } from '@/lib/audit/logger';
 
 const chatScope = (actor: {
   userId: string | null;
@@ -15,7 +16,7 @@ export const GET = async (
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) => {
-  const auth = await requireApiKeyOrSession(req);
+  const auth = await requireApiKeyOrSession(req, ['search']);
   if (!auth.ok) return auth.response;
 
   try {
@@ -56,7 +57,7 @@ export const DELETE = async (
   const csrf = enforceCsrf(req);
   if (csrf) return csrf;
 
-  const auth = await requireApiKeyOrSession(req);
+  const auth = await requireApiKeyOrSession(req, ['search']);
   if (!auth.ok) return auth.response;
 
   try {
@@ -71,6 +72,20 @@ export const DELETE = async (
     if (!deleted) {
       return Response.json({ message: 'Chat not found' }, { status: 404 });
     }
+
+    logAuditEvent({
+      actor: auth.actor.userId,
+      authMethod: auth.apiKey
+        ? 'api_key'
+        : auth.actor.oidcEnabled
+          ? 'oidc_session'
+          : 'local',
+      resource: '/api/chats/[id]',
+      action: 'delete',
+      summary: `Deleted chat "${id}"`,
+      outcome: 'success',
+      tenantId: auth.actor.tenantId,
+    });
 
     return Response.json(
       { message: 'Chat deleted successfully' },

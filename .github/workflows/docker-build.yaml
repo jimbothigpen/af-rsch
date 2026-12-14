@@ -9,12 +9,35 @@ on:
     types: [published]
 
 jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies and verify
+        run: |
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm run lint
+          npm test
+          npx --no-install af-verify . --checks ui --strict-ui-tokens --skip http
+
   build-amd64:
+    needs: [ci]
     runs-on: ubuntu-latest
     strategy:
       matrix:
         variant:
           - name: full
+            dockerfile: Dockerfile.full
+          - name: lean
             dockerfile: Dockerfile
           - name: slim
             dockerfile: Dockerfile.slim
@@ -78,11 +101,14 @@ jobs:
             --push .
 
   build-arm64:
+    needs: [ci]
     runs-on: ubuntu-24.04-arm
     strategy:
       matrix:
         variant:
           - name: full
+            dockerfile: Dockerfile.full
+          - name: lean
             dockerfile: Dockerfile
           - name: slim
             dockerfile: Dockerfile.slim
@@ -150,7 +176,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        variant: [full, slim]
+        variant: [full, lean, slim]
     steps:
       - name: Log in to DockerHub
         uses: docker/login-action@v2

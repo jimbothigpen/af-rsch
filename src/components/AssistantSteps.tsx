@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ChevronUp,
   BookSearch,
+  Globe,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useState } from 'react';
@@ -187,10 +188,6 @@ const AssistantSteps = ({
                             {step.reading.slice(0, 4).map((result, idx) => {
                               const url = result.metadata.url || '';
                               const title = result.metadata.title || 'Untitled';
-                              const domain = url ? new URL(url).hostname : '';
-                              const faviconUrl = domain
-                                ? `https://s2.googleusercontent.com/s2/favicons?domain=${domain}&sz=128`
-                                : '';
 
                               return (
                                 <a
@@ -199,15 +196,8 @@ const AssistantSteps = ({
                                   target="_blank"
                                   className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-medium bg-light-100 dark:bg-dark-100 text-af-dark-primary/70 dark:text-af-light-primary/70 border border-light-200 dark:border-dark-200"
                                 >
-                                  {faviconUrl && (
-                                    <img
-                                      src={faviconUrl}
-                                      alt=""
-                                      className="w-3 h-3 rounded-sm flex-shrink-0"
-                                      onError={(e) => {
-                                        e.currentTarget.style.display = 'none';
-                                      }}
-                                    />
+                                  {url && (
+                                    <Globe className="w-3 h-3 flex-shrink-0 text-af-dark-primary/60 dark:text-af-light-primary/60" />
                                   )}
                                   <span className="line-clamp-1">{title}</span>
                                 </a>

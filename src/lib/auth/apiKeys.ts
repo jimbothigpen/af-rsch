@@ -19,6 +19,7 @@ import { dbRepo } from '../db/repository';
 import { cacheDel, cacheGet, cacheSet, checkRateLimit } from '../cache';
 import { getAuthContext } from './session';
 import { getOidcConfig } from './config';
+import { getLocalUserStore } from './local';
 import { actorFromAuth, SYSTEM_ADMIN_ACTOR } from '../rag/service';
 import type { RagActor } from '../rag/types';
 
@@ -403,6 +404,38 @@ export type ApiKeyAuthResult =
 
 const AF_CENTRAL_KEY_PREFIX = 'af_live_';
 
+function resolveCentralKeyRateLimitRpm(local?: ApiKeyRecord | null): number {
+  const raw =
+    local?.rateLimitRpm && local.rateLimitRpm > 0
+      ? local.rateLimitRpm
+      : Number(process.env.AF_CENTRAL_KEY_DEFAULT_RPM || 60);
+  return Math.max(1, Math.min(6000, Math.round(raw || 60)));
+}
+
+async function enforceApiKeyRateLimit(
+  keyId: string,
+  rateLimitRpm: number,
+): Promise<ApiKeyAuthResult | null> {
+  const rl = await checkRateLimit(`apikey:rl:${keyId}`, rateLimitRpm, 60);
+  if (!rl.allowed) {
+    const retryAfter = Math.max(
+      1,
+      Math.ceil((rl.resetAtMs - Date.now()) / 1000),
+    );
+    return {
+      ok: false,
+      status: 429,
+      error: 'rate limit exceeded',
+      headers: {
+        'Retry-After': String(retryAfter),
+        'X-RateLimit-Limit': String(rateLimitRpm),
+        'X-RateLimit-Remaining': '0',
+      },
+    };
+  }
+  return null;
+}
+
 /**
 * Authenticates an `af_live_*` bearer token by introspecting it against
 * af-keys. A central revocation or kill-switch always wins, even when local
@@ -444,7 +477,28 @@ async function authenticateCentralApiKey(
   const merged = Array.from(
     new Set([...centralGrants, ...(local?.scopes ?? [])]),
   );
-  const scopes = expandScopes(merged);
+  let scopes = expandScopes(merged);
+
+  if (local?.userId) {
+    const localStore = await getLocalUserStore();
+    const localUser = localStore?.findById
+      ? await localStore.findById(local.userId, normalizeTenantId(introspection.tenantId ?? local.tenantId))
+      : null;
+    if (localUser) {
+      if (!localUser.isActive) {
+        return { ok: false, status: 403, error: 'user account is disabled' };
+      }
+      if (localUser.role !== 'admin') {
+        scopes = scopes.filter(
+          (s) =>
+            s !== 'admin' &&
+            s !== 'rsch:config:write' &&
+            s !== 'rsch:*' &&
+            s !== '*',
+        );
+      }
+    }
+  }
 
   const scopeCheck = hasScopes(scopes, requiredScopes);
   if (!scopeCheck.ok) {
@@ -459,8 +513,18 @@ async function authenticateCentralApiKey(
     introspection.tenantId ?? local?.tenantId,
   );
 
+  const keyId =
+    local?.id ?? `af_keys:${introspection.subject ?? hashApiKey(token)}`;
+
+  const rateLimitRpm = resolveCentralKeyRateLimitRpm(local);
+  const rlFailure = await enforceApiKeyRateLimit(keyId, rateLimitRpm);
+  if (rlFailure) return rlFailure;
+
   const actor: RagActor = {
     userId: local?.userId ?? null,
+    subject: local?.userId ?? introspection.subject ?? `key:${keyId}`,
+    keyId,
+    scopes,
     groups: [],
     role: scopes.includes('admin') ? 'admin' : 'user',
     oidcEnabled: true,
@@ -468,12 +532,12 @@ async function authenticateCentralApiKey(
   };
 
   const apiKey: PublicApiKey = {
-    id: local?.id ?? `af_keys:${introspection.subject ?? hashApiKey(token)}`,
+    id: keyId,
     userId: local?.userId ?? null,
     name: local?.name ?? 'af-keys',
     keyPrefix: coreKeyPrefix(token, 18),
     scopes,
-    rateLimitRpm: local?.rateLimitRpm ?? 0,
+    rateLimitRpm,
     expiresAt: introspection.expiresAt ?? local?.expiresAt ?? null,
     lastUsedAt: local?.lastUsedAt ?? null,
     revokedAt: null,
@@ -515,7 +579,30 @@ export async function authenticateApiKey(
     return { ok: false, status: 401, error: 'api key expired' };
   }
 
-  const scopes = expandScopes(rec.scopes);
+  let scopes = expandScopes(rec.scopes);
+  let localUserGroups: string[] | null = null;
+  if (rec.userId) {
+    const localStore = await getLocalUserStore();
+    const localUser = localStore?.findById
+      ? await localStore.findById(rec.userId, normalizeTenantId(rec.tenantId))
+      : null;
+    if (localUser) {
+      if (!localUser.isActive) {
+        return { ok: false, status: 403, error: 'user account is disabled' };
+      }
+      if (localUser.role !== 'admin') {
+        scopes = scopes.filter(
+          (s) =>
+            s !== 'admin' &&
+            s !== 'rsch:config:write' &&
+            s !== 'rsch:*' &&
+            s !== '*',
+        );
+      }
+      localUserGroups = localUser.role === 'admin' ? ['local-admins'] : [];
+    }
+  }
+
   const scopeCheck = hasScopes(scopes, requiredScopes);
   if (!scopeCheck.ok) {
     return {
@@ -525,36 +612,20 @@ export async function authenticateApiKey(
     };
   }
 
-  const rl = await checkRateLimit(
-    `apikey:rl:${rec.id}`,
-    rec.rateLimitRpm,
-    60,
-  );
-  if (!rl.allowed) {
-    const retryAfter = Math.max(
-      1,
-      Math.ceil((rl.resetAtMs - Date.now()) / 1000),
-    );
-    return {
-      ok: false,
-      status: 429,
-      error: 'rate limit exceeded',
-      headers: {
-        'Retry-After': String(retryAfter),
-        'X-RateLimit-Limit': String(rec.rateLimitRpm),
-        'X-RateLimit-Remaining': '0',
-      },
-    };
-  }
+  const rlFailure = await enforceApiKeyRateLimit(rec.id, rec.rateLimitRpm);
+  if (rlFailure) return rlFailure;
 
   // API keys retain their own scopes and roles regardless of whether OIDC is
   // enabled. An OIDC-off deployment must never promote a scoped key to admin.
   let actor: RagActor;
   if (rec.userId) {
-    const owner = await dbRepo.findUserById(rec.userId);
+    const owner = localUserGroups !== null ? null : await dbRepo.findUserById(rec.userId);
     actor = {
       userId: rec.userId,
-      groups: owner?.groups || [],
+      subject: rec.userId,
+      keyId: rec.id,
+      scopes,
+      groups: localUserGroups ?? owner?.groups ?? [],
       role: scopes.includes('admin') ? 'admin' : 'user',
       oidcEnabled: true,
       tenantId: normalizeTenantId(rec.tenantId),
@@ -562,6 +633,9 @@ export async function authenticateApiKey(
   } else {
     actor = {
       userId: null,
+      subject: `key:${rec.id}`,
+      keyId: rec.id,
+      scopes,
       groups: [],
       role: scopes.includes('admin') ? 'admin' : 'user',
       oidcEnabled: true,

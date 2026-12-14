@@ -1,3 +1,4 @@
+import { assertRschHaTopology } from '@/lib/db/client';
 import { dbRepo } from '@/lib/db';
 import { checkRedisHealth, isRedisEnabled } from '@/lib/cache';
 import { getBlobStorage } from '@/lib/storage';
@@ -25,6 +26,9 @@ const CHECK_TIMEOUT_MS = 5000;
  */
 function shortCode(err: unknown): string {
   if (err instanceof Error) {
+    if (err.name === 'HaTopologyError') {
+      return 'ha_topology_invalid';
+    }
     if (err.name === 'AbortError' || /timed out/i.test(err.message)) {
       return 'timeout';
     }
@@ -104,6 +108,10 @@ const checkSecrets = () => {
   assertProductionSecrets();
 };
 
+const checkHaTopology = () => {
+  assertRschHaTopology();
+};
+
 const checkSearxng = async () => {
   const searxngUrl = getSearxngURL();
   if (!searxngUrl) return;
@@ -136,8 +144,9 @@ export const GET = async () => {
   const searxngConfigured = Boolean(getSearxngURL());
   const redisConfigured = isRedisEnabled();
 
-  const [secrets, database, redis, storage, searxng] = await Promise.all([
+  const [secrets, ha, database, redis, storage, searxng] = await Promise.all([
     runCheck(checkSecrets, true),
+    runCheck(checkHaTopology, true),
     runCheck(checkDatabase, true),
     redisConfigured
       ? runCheck(checkRedis, false)
@@ -150,6 +159,7 @@ export const GET = async () => {
 
   const checks: Record<string, CheckResult> = {
     secrets,
+    ha,
     database,
     redis,
     storage,

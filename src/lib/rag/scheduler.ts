@@ -39,7 +39,10 @@ export async function runDueRecrawlsOnce(batchSize?: number): Promise<{
     for (const doc of dueDocs) {
       processed++;
       try {
-        const res = await recrawlDocument(doc.id, SYSTEM_ADMIN_ACTOR);
+        const res = await recrawlDocument(doc.id, {
+          ...SYSTEM_ADMIN_ACTOR,
+          tenantId: doc.tenantId,
+        });
         if (res.unchanged) {
           unchanged++;
         } else {

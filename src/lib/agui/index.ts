@@ -13,6 +13,7 @@ import {
   type Tool as AgUiTool,
 } from '@ag-ui/core';
 import { EventEncoder } from '@ag-ui/encoder';
+import { normalizeTenantId } from '@agent-fabric/core/auth';
 import { NextResponse } from 'next/server';
 import SessionManager from '../session';
 import SearchAgent from '../agents/search';
@@ -22,7 +23,8 @@ import {
   type EffortMode,
   type ResearchPlan,
 } from '../agents/deep/types';
-import { dispatchJobControl } from '../agents/deep/jobControl';
+import { dispatchJobControl, getActiveJob } from '../agents/deep/jobControl';
+import { getActorOwnerSubject } from '../rag/service';
 import { resolveDefaultModels } from '../search/executeSearch';
 import { resolvePublicOrigin } from '../a2a';
 import { resolveRoleLLM } from '../models/roles';
@@ -118,6 +120,7 @@ export interface ParsedAgUiRun {
   maxDurationSeconds?: number;
   thinkingLevel: ThinkingLevel;
   ragCollection?: string;
+  saveToCollection?: string;
   piiScrub: boolean;
   webSearchLimit: number;
   webSearchRerank: boolean;
@@ -575,6 +578,11 @@ export function parseAgUiRunInput(
       ragCollection:
         typeof (forwarded.ragCollection ?? state.ragCollection) === 'string'
           ? String(forwarded.ragCollection ?? state.ragCollection).trim() ||
+            undefined
+          : undefined,
+      saveToCollection:
+        typeof (forwarded.saveToCollection ?? state.saveToCollection) === 'string'
+          ? String(forwarded.saveToCollection ?? state.saveToCollection).trim() ||
             undefined
           : undefined,
       piiScrub: Boolean(forwarded.piiScrub ?? state.piiScrub ?? false),
@@ -1431,6 +1439,57 @@ export async function handleAgUiRunPost(
   }
 
   const input = parsed.data;
+  if (
+    input.saveToCollection &&
+    auth.apiKey &&
+    !hasScopes(auth.apiKey.scopes, ['rag:write']).ok
+  ) {
+    return NextResponse.json(
+      { error: 'forbidden: requires "rag:write" scope for saveToCollection' },
+      { status: 403 },
+    );
+  }
+  const callerSubject = getActorOwnerSubject(auth.actor);
+  const callerTenantId = normalizeTenantId(auth.actor.tenantId);
+
+  const planResumePrecheck = input.resume.find(
+    (r) =>
+      typeof r?.interruptId === 'string' &&
+      r.interruptId.startsWith('plan_approval:'),
+  );
+  if (planResumePrecheck) {
+    const jobId = planResumePrecheck.interruptId.slice('plan_approval:'.length);
+    const active = getActiveJob(jobId);
+    const jobRecord = await dbRepo.getResearchJob(jobId).catch(() => null);
+    if (!active && !jobRecord) {
+      return NextResponse.json(
+        { error: 'Research job not found' },
+        { status: 404 },
+      );
+    }
+    const jobTenantId = normalizeTenantId(active?.tenantId ?? jobRecord?.tenantId);
+    const ownerSubject = active?.userId ?? jobRecord?.userId ?? null;
+    if (
+      jobTenantId !== callerTenantId ||
+      (auth.actor.role !== 'admin' &&
+        (!callerSubject || ownerSubject !== callerSubject))
+    ) {
+      return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+    }
+  } else {
+    const existingChat = await dbRepo.findChatById(input.threadId);
+    if (existingChat) {
+      const chatTenantId = normalizeTenantId(existingChat.tenantId);
+      if (
+        chatTenantId !== callerTenantId ||
+        (auth.actor.role !== 'admin' &&
+          (!callerSubject || existingChat.userId !== callerSubject))
+      ) {
+        return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+      }
+    }
+  }
+
   const a2uiEnabled = isA2UIRequested(
     req,
     input.enableA2UI ? true : undefined,
@@ -1810,13 +1869,14 @@ export async function handleAgUiRunPost(
       }
 
       // Check chat ownership if reusing an existing threadId
-      const callerUserId = auth.actor.userId ?? null;
-      if (callerUserId) {
-        const existingChat = await dbRepo.findChatById(input.threadId);
+      const callerUserId = callerSubject;
+      const existingChat = await dbRepo.findChatById(input.threadId);
+      if (existingChat) {
+        const chatTenantId = normalizeTenantId(existingChat.tenantId);
         if (
-          existingChat &&
-          existingChat.userId &&
-          existingChat.userId !== callerUserId
+          chatTenantId !== callerTenantId ||
+          (auth.actor.role !== 'admin' &&
+            (!callerUserId || existingChat.userId !== callerUserId))
         ) {
           emitEvent({
             type: EventType.RUN_ERROR,

@@ -10,7 +10,7 @@ export const POST = async (req: NextRequest) => {
   const csrf = enforceCsrf(req);
   if (csrf) return csrf;
 
-  const auth = await requireApiKeyOrSession(req);
+  const auth = await requireApiKeyOrSession(req, ['search']);
   if (!auth.ok) return auth.response;
 
   const parsed = await parseJsonBody<{ text?: string; voice?: string }>(req);

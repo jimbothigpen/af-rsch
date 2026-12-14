@@ -23,6 +23,7 @@ import { getLocalUserStore } from './local';
 
 export const SESSION_COOKIE_NAME = 'af_rsch_session';
 export const OIDC_STATE_COOKIE_NAME = 'af_rsch_oidc_tx';
+export const OIDC_STATE_COOKIE = OIDC_STATE_COOKIE_NAME;
 
 const DEV_SESSION_SECRET_KEY = Symbol.for('af-rsch/dev-session-secret');
 const PLACEHOLDER_EXACT = new Set([
@@ -391,6 +392,47 @@ throw err;
 }
 
 const localTxFallback = new Map<string, OidcTransaction>();
+
+function oidcStateMac(state: string, codeVerifier: string): string {
+  return crypto
+    .createHmac('sha256', resolveSessionSecret())
+    .update(`${state}:${codeVerifier}`)
+    .digest('base64url');
+}
+
+export function createOidcStateCookieValue(
+  state: string,
+  codeVerifier: string,
+): string {
+  return `${state}.${oidcStateMac(state, codeVerifier)}`;
+}
+
+export function verifyOidcStateCookieState(
+  cookieValue: string | undefined,
+  state: string,
+): boolean {
+  if (!cookieValue) return false;
+  const dot = cookieValue.indexOf('.');
+  if (dot <= 0) return false;
+  const cookieState = cookieValue.slice(0, dot);
+  const a = Buffer.from(cookieState, 'utf8');
+  const b = Buffer.from(state, 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+export function verifyOidcStateCookieValue(
+  cookieValue: string | undefined,
+  state: string,
+  codeVerifier: string,
+): boolean {
+  if (!cookieValue) return false;
+  const expected = createOidcStateCookieValue(state, codeVerifier);
+  const a = Buffer.from(cookieValue, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
 
 export async function saveOidcTransaction(tx: OidcTransaction): Promise<void> {
   if (isRedisEnabled()) {

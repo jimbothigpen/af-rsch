@@ -12,6 +12,7 @@ export type ResearchCollectionRecord = {
   ownerUserId: string | null;
   visibility: CollectionVisibility;
   allowedGroups: string[];
+  tenantId?: string;
   createdAt: string;
   updatedAt: string;
   documentCount?: number;
@@ -40,6 +41,7 @@ export type ResearchDocumentRecord = {
   nextCrawlAt: string | null;
   crawlStatus: ResearchCrawlStatus;
   crawlError: string | null;
+  tenantId?: string;
   createdAt: string;
   updatedAt: string;
 };
@@ -57,6 +59,11 @@ export type ResearchChunkRecord = {
 
 export type RagActor = {
   userId: string | null;
+  /** Stable subject identifier for ownership checks when userId is null (e.g. `key:<keyId>`). */
+  subject?: string | null;
+  keyId?: string | null;
+  /** Granted scopes when authenticated via API key. */
+  scopes?: readonly string[];
   groups: string[];
   role: 'admin' | 'user';
   oidcEnabled: boolean;

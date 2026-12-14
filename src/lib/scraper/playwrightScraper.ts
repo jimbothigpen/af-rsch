@@ -7,6 +7,31 @@ import {
   formatScrapedContent,
 } from './fetchScraper';
 import { ScrapeOptions, ScraperProvider, ScrapeResult } from './types';
+import { validateScrapeUrl } from '../utils/urlSecurity';
+
+export interface PlaywrightRouteLike {
+  request(): { url(): string };
+  continue(): Promise<void>;
+  abort(errorCode?: string): Promise<void>;
+}
+
+/**
+ * Intercepts every Playwright navigation, redirect, and subresource request
+ * and validates the target URL with `validateScrapeUrl` to prevent SSRF.
+ */
+export function createPlaywrightSsrfRouteHandler(): (
+  route: PlaywrightRouteLike,
+) => Promise<void> {
+  return async (route: PlaywrightRouteLike) => {
+    const reqUrl = route.request().url();
+    const check = await validateScrapeUrl(reqUrl);
+    if (!check.allowed) {
+      await route.abort('blockedbyclient');
+      return;
+    }
+    await route.continue();
+  };
+}
 
 const CHROMIUM_CHANNEL = 'chromium-headless-shell';
 let chromiumAvailable: boolean | undefined;
@@ -89,6 +114,8 @@ export class PlaywrightScraper implements ScraperProvider {
     PlaywrightScraper.userCount++;
 
     try {
+      await page.route('**/*', createPlaywrightSsrfRouteHandler());
+
       await page.goto(url, {
         waitUntil: 'domcontentloaded',
         timeout: opts?.timeoutMs ?? PlaywrightScraper.NAVIGATION_TIMEOUT,

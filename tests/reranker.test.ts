@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import configManager from '../src/lib/config';
 import { rerankDocuments, rerankItems } from '../src/lib/models/reranker';
 import { resetCircuitBreakers } from '../src/lib/models/roles';
+import { mockSafeFetchTransport } from './mockSafeFetch';
 
 function configureReranker(t: TestContext, timeoutMs?: number) {
   resetCircuitBreakers();
@@ -46,11 +47,10 @@ test('rerankDocuments caps requests at 16 documents and 450 characters with a 35
   documents[1] = 'y'.repeat(450);
   const signal = new AbortController().signal;
   const timeout = t.mock.method(AbortSignal, 'timeout', () => signal);
-  const fetchMock = t.mock.method(globalThis, 'fetch', async (url: string | URL | Request, init?: RequestInit) => {
-    assert.equal(url, 'http://reranker.test/v1/rerank');
-    assert.equal(init?.method, 'POST');
-    assert.equal(init?.signal, signal);
-    assert.deepEqual(JSON.parse(String(init?.body)), {
+  const calls = mockSafeFetchTransport(t, async (req) => {
+    assert.equal(req.url, 'http://reranker.test/v1/rerank');
+    assert.equal(req.method, 'POST');
+    assert.deepEqual(JSON.parse(req.body), {
       model: 'reranker-test',
       query: 'query',
       documents: documents.slice(0, 16).map((document) => document.slice(0, 450)),
@@ -63,14 +63,14 @@ test('rerankDocuments caps requests at 16 documents and 450 characters with a 35
     { index: 15, score: 0.9 },
     { index: 0, score: 0.5 },
   ]);
-  assert.equal(fetchMock.mock.callCount(), 1);
+  assert.equal(calls.length, 1);
   assert.deepEqual(timeout.mock.calls.map((call) => call.arguments), [[35000]]);
 });
 
 test('rerankDocuments reranks four documents and preserves target timeout overrides', async (t) => {
   configureReranker(t, 42000);
   const timeout = t.mock.method(AbortSignal, 'timeout', () => new AbortController().signal);
-  const fetchMock = t.mock.method(globalThis, 'fetch', async () =>
+  const calls = mockSafeFetchTransport(t, async () =>
     Response.json({ data: [{ index: 3, score: 0.9 }, { index: 1, score: 0.5 }] }),
   );
   const items = ['alpha', 'beta', 'gamma', 'delta'];
@@ -79,7 +79,7 @@ test('rerankDocuments reranks four documents and preserves target timeout overri
     items: ['delta', 'beta'],
     reranked: true,
   });
-  assert.equal(fetchMock.mock.callCount(), 1);
+  assert.equal(calls.length, 1);
   assert.deepEqual(timeout.mock.calls.map((call) => call.arguments), [[42000]]);
 });
 

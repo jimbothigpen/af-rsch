@@ -10,10 +10,14 @@ import {
   extractGroupsClaim,
 } from '@/lib/auth/oidc';
 import {
+  OIDC_STATE_COOKIE,
   SESSION_COOKIE_NAME,
   consumeOidcTransaction,
   createAuthSession,
+  verifyOidcStateCookieState,
+  verifyOidcStateCookieValue,
 } from '@/lib/auth/session';
+import { getEnvBool } from '@/lib/config/env';
 import { dbRepo } from '@/lib/db/repository';
 
 export const dynamic = 'force-dynamic';
@@ -39,9 +43,30 @@ export const GET = async (req: NextRequest) => {
       return NextResponse.redirect(`${publicBase}/?authError=missing_params`);
     }
 
+    const isSecure = publicBase.startsWith('https://');
+    const clearTxCookie = (res: NextResponse) => {
+      res.cookies.set(OIDC_STATE_COOKIE, '', {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: isSecure,
+        path: '/',
+        maxAge: 0,
+      });
+      return res;
+    };
+
+    const txCookie = req.cookies.get(OIDC_STATE_COOKIE)?.value;
+    if (!verifyOidcStateCookieState(txCookie, state)) {
+      return clearTxCookie(
+        NextResponse.redirect(`${publicBase}/?authError=invalid_state`),
+      );
+    }
+
     const tx = await consumeOidcTransaction(state);
-    if (!tx) {
-      return NextResponse.redirect(`${publicBase}/?authError=invalid_state`);
+    if (!tx || !verifyOidcStateCookieValue(txCookie, state, tx.codeVerifier)) {
+      return clearTxCookie(
+        NextResponse.redirect(`${publicBase}/?authError=invalid_state`),
+      );
     }
 
     const redirectUri = `${publicBase}/api/auth/callback`;
@@ -55,15 +80,14 @@ export const GET = async (req: NextRequest) => {
 
     const groups = extractGroupsClaim(claims, userinfo, cfg.groupsClaim);
     if (!isGroupAllowed(groups, cfg.allowedGroups)) {
-      return NextResponse.redirect(`${publicBase}/?authError=access_denied`);
+      return clearTxCookie(
+        NextResponse.redirect(`${publicBase}/?authError=access_denied`),
+      );
     }
 
-    const existingUserCount = await dbRepo.countUsers();
-    const role = resolveRoleFromGroups(
-      groups,
-      cfg.roleMapping,
-      existingUserCount === 0,
-    );
+    const allowFirstUserAdmin = getEnvBool('OIDC_FIRST_USER_ADMIN', false);
+    const isFirstUser = allowFirstUserAdmin && (await dbRepo.countUsers()) === 0;
+    const role = resolveRoleFromGroups(groups, cfg.roleMapping, isFirstUser);
 
     const username = String(
       userinfo[cfg.usernameClaim] ??
@@ -88,9 +112,10 @@ export const GET = async (req: NextRequest) => {
     });
 
     const { rawToken, expiresAt } = await createAuthSession(user);
-    const isSecure = publicBase.startsWith('https://');
 
-    const res = NextResponse.redirect(`${publicBase}${tx.returnTo || '/'}`);
+    const res = clearTxCookie(
+      NextResponse.redirect(`${publicBase}${tx.returnTo || '/'}`),
+    );
     res.cookies.set(SESSION_COOKIE_NAME, rawToken, {
       httpOnly: true,
       sameSite: 'lax',

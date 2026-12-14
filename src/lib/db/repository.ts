@@ -69,6 +69,7 @@ export interface UploadFileRecord {
   localPath?: string | null;
   embeddingModel?: string | null;
   createdAt: string;
+  tenantId?: string | null;
 }
 
 export interface UploadChunkRecord {
@@ -775,6 +776,7 @@ export const dbRepo = {
           localPath: record.localPath ?? null,
           embeddingModel: record.embeddingModel ?? null,
           createdAt: record.createdAt,
+          tenantId: normalizeTenantId(record.tenantId),
         })
         .onConflictDoNothing({ target: uploadFilesPg.id });
       return;
@@ -793,6 +795,7 @@ export const dbRepo = {
         localPath: record.localPath ?? null,
         embeddingModel: record.embeddingModel ?? null,
         createdAt: record.createdAt,
+        tenantId: normalizeTenantId(record.tenantId),
       })
       .onConflictDoNothing({ target: uploadFiles.id });
   },

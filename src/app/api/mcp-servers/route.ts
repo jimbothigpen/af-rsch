@@ -1,3 +1,4 @@
+import { normalizeTenantId } from '@agent-fabric/core/auth';
 import { enforceCsrf } from '@/lib/auth/session';
 import { NextResponse } from 'next/server';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
@@ -14,20 +15,19 @@ import {
 import { validateScrapeUrl } from '@/lib/utils/urlSecurity';
 import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 
-function isActorAdmin(actor: { oidcEnabled: boolean; role: string }): boolean {
-  return !actor.oidcEnabled || actor.role === 'admin';
+function isActorAdmin(actor: { role: string }): boolean {
+  return actor.role === 'admin';
 }
 
 function serializeServerForActor(
   srv: McpClientServerRecord,
-  actor: { userId?: string | null; oidcEnabled: boolean; role: string },
+  actor: { userId?: string | null; role: string },
   userOverrides: Record<string, boolean>,
 ) {
   const admin = isActorAdmin(actor);
   const isOwner =
     srv.scope === 'user' &&
-    ((!actor.oidcEnabled && !srv.ownerUserId) ||
-      Boolean(actor.userId && srv.ownerUserId === actor.userId));
+    Boolean(actor.userId && srv.ownerUserId === actor.userId);
   const canEdit = admin || isOwner;
   const redacted = redactMcpServer(srv);
 
@@ -67,10 +67,11 @@ function serializeServerForActor(
 }
 
 export async function GET(req: Request) {
-  const auth = await requireApiKeyOrSession(req);
+  const auth = await requireApiKeyOrSession(req, ['search']);
   if (!auth.ok) return auth.response;
 
   const admin = isActorAdmin(auth.actor);
+  const callerTenantId = normalizeTenantId(auth.actor.tenantId);
   const all = await listMcpClientServers();
 
   let userOverrides: Record<string, boolean> = {};
@@ -83,8 +84,9 @@ export async function GET(req: Request) {
   }
 
   const visible = all.filter((srv) => {
+    if (normalizeTenantId(srv.tenantId) !== callerTenantId) return false;
     if (admin) {
-      // Admins see all global servers + their own personal servers
+      // Admins see all global servers in their tenant + their own personal servers
       if (srv.scope !== 'user') return true;
       return isMcpServerAccessibleToActor(srv, auth.actor, true);
     }
@@ -107,7 +109,7 @@ export async function POST(req: Request) {
   const csrf = enforceCsrf(req);
   if (csrf) return csrf;
 
-  const auth = await requireApiKeyOrSession(req);
+  const auth = await requireApiKeyOrSession(req, ['search']);
   if (!auth.ok) return auth.response;
 
   const parsed = await parseJsonBody<any>(req);
@@ -119,7 +121,7 @@ export async function POST(req: Request) {
     const requestedScope = normalizeMcpScope(body.scope);
     const scope = admin ? requestedScope : 'user';
 
-    if (scope === 'user' && auth.actor.oidcEnabled && !auth.actor.userId) {
+    if (scope === 'user' && !auth.actor.userId) {
       return NextResponse.json(
         { error: 'Authenticated user required to add personal MCP servers' },
         { status: 401 },
@@ -146,6 +148,7 @@ export async function POST(req: Request) {
       scope,
       ownerUserId: scope === 'user' ? (auth.actor.userId ?? null) : null,
       defaultEnabled: body.defaultEnabled,
+      tenantId: normalizeTenantId(auth.actor.tenantId),
     });
 
     logAuditEvent({

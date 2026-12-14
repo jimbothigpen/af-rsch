@@ -3,7 +3,7 @@ import { ALL_CHATS } from '@/lib/db/repository';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
 
 export const GET = async (req: Request) => {
-  const auth = await requireApiKeyOrSession(req);
+  const auth = await requireApiKeyOrSession(req, ['search']);
   if (!auth.ok) return auth.response;
 
   try {

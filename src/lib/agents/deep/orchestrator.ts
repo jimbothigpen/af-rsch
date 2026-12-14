@@ -11,7 +11,7 @@ import type { Tool, ToolCall } from '@/lib/models/types';
 import dbRepo from '@/lib/db/repository';
 import formatChatHistoryAsString, { stripThinkingBlocks } from '@/lib/utils/formatHistory';
 import { buildNativeMcpTools } from '@/lib/mcp/client';
-import { SYSTEM_ADMIN_ACTOR } from '@/lib/rag/service';
+import { getActorOwnerSubject, SYSTEM_ADMIN_ACTOR } from '@/lib/rag/service';
 import { SourceRegistry } from './sourceRegistry';
 import { JobScratchpad } from './scratchpad';
 import { SubagentCoordinator } from './subagentCoordinator';
@@ -305,13 +305,18 @@ export class DeepResearchOrchestrator {
       },
     });
 
+    const ownerSubject =
+      input.userId ?? getActorOwnerSubject(input.ragActor);
+    const tenantId = normalizeTenantId(input.ragActor?.tenantId);
+
     if (persistToDb) {
       await dbRepo
         .createResearchJob({
           id: jobId,
           chatId: input.chatId,
           messageId: input.messageId,
-          userId: input.userId ?? null,
+          userId: ownerSubject,
+          tenantId,
           status: 'planning',
           effort: profile.effort,
           query: input.query,
@@ -337,8 +342,8 @@ export class DeepResearchOrchestrator {
 
     registerActiveJob({
       jobId,
-      userId: input.userId ?? null,
-      tenantId: normalizeTenantId(input.ragActor?.tenantId),
+      userId: ownerSubject,
+      tenantId,
       cancelJob: (reason) => {
         cancelled = true;
         status = 'cancelled';
