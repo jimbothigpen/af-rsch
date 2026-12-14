@@ -11,11 +11,11 @@ services:
     ports:
       - '${BIND_HOST:-127.0.0.1}:${PORT:-3000}:3000'
     volumes:
-      - af_rsch_data:/data
+      - af_rsch_data:/home/af-rsch/data
+      - af_rsch_uploads:/home/af-rsch/uploads
     environment:
       PORT: '3000'
       HOSTNAME: 0.0.0.0
-      DATA_DIR: /data
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:3000}
       AUTH_SESSION_SECRET: ${AUTH_SESSION_SECRET:?AUTH_SESSION_SECRET is required}
       APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:?APP_ENCRYPTION_KEY is required}
@@ -37,3 +37,4 @@ services:
 
 volumes:
   af_rsch_data:
+  af_rsch_uploads:
