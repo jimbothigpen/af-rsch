@@ -20,7 +20,7 @@ Auth: `Authorization: Bearer af_rsch_live_<token>` or `X-API-Key: af_rsch_live_<
 }
 ```
 
-### Tools & Required Scopes (13 Tools)
+### Tools & Required Scopes (14 Tools)
 
 | Tool | Scope(s) | Key Parameters | Purpose |
 | :--- | :--- | :--- | :--- |
@@ -37,6 +37,7 @@ Auth: `Authorization: Bearer af_rsch_live_<token>` or `X-API-Key: af_rsch_live_<
 | `rag_list_collections` | `rag:read` | *(none)* | List accessible Research KB collections |
 | `rag_get_document` | `rag:read` | `id` | Fetch full Research KB document by ID |
 | `rag_delete_document` | `rag:write` | `id` | Delete Research KB document by ID |
+| `rag_create_collection` | `rag:write` | `name`, `slug`, `description`, `visibility` (`private`/`group`/`shared`), `allowedGroups` | Create a Research KB collection with per-collection visibility/ACL |
 
 ### HTTP Error Codes
 - `401` — Missing, invalid, revoked, or expired API key.

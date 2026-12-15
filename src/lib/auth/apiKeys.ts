@@ -389,9 +389,13 @@ export function hasScopes(
   return { ok: true };
 }
 
+export type ApiKeyAuthMethod = 'api_key' | 'af_keys';
+
 export type ApiKeyAuthResult =
   | {
       ok: true;
+      /** How the key was authenticated: local store vs af-keys introspection. */
+      authMethod: ApiKeyAuthMethod;
       apiKey: PublicApiKey;
       actor: RagActor;
     }
@@ -521,12 +525,23 @@ async function authenticateCentralApiKey(
   const rlFailure = await enforceApiKeyRateLimit(keyId, rateLimitRpm);
   if (rlFailure) return rlFailure;
 
+  // Propagate groups so group-visibility RAG collections admit matching
+  // agents. The af-keys client normalizes introspection responses to a fixed
+  // shape without group claims, so groups come from the bound local user
+  // record; fail closed to `[]` when the key is not bound to a user.
+  const userId = local?.userId ?? null;
+  let boundUserGroups: string[] = [];
+  if (userId) {
+    const userRec = await dbRepo.findUserById(userId);
+    boundUserGroups = userRec?.groups ?? [];
+  }
+
   const actor: RagActor = {
-    userId: local?.userId ?? null,
-    subject: local?.userId ?? introspection.subject ?? `key:${keyId}`,
+    userId,
+    subject: userId ?? introspection.subject ?? `key:${keyId}`,
     keyId,
     scopes,
-    groups: [],
+    groups: boundUserGroups,
     role: scopes.includes('admin') ? 'admin' : 'user',
     oidcEnabled: true,
     tenantId,
@@ -550,7 +565,7 @@ async function authenticateCentralApiKey(
     touchLastUsed(local.id).catch(() => undefined);
   }
 
-  return { ok: true, apiKey, actor };
+  return { ok: true, authMethod: 'af_keys', apiKey, actor };
 }
 
 export async function authenticateApiKey(
@@ -657,6 +672,7 @@ export async function authenticateApiKey(
 
   return {
     ok: true,
+    authMethod: 'api_key',
     apiKey: { ...toPublicKey(rec), scopes },
     actor,
   };

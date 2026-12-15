@@ -23,5 +23,5 @@
    - Heading-aware Markdown chunker, canonical URL & SHA-256 deduplication, `private`/`group`/`shared` collection ACLs, hybrid dense + lexical RRF + reranker retrieval, and a Redis leader-locked background freshness re-crawl scheduler.
 5. **Auth, Agent Protocols & Observability (`src/lib/auth/`, `src/lib/agui/`, `src/lib/mcp/`, `src/lib/telemetry/`):**
    - Native WebCrypto OIDC PKCE (`S256`) + JWKS verification + RBAC, DB-backed `local_users`, break-glass `LOCAL_ADMIN_*`, central `af-keys` introspection (`AF_KEYS_URL`), and explicit loopback-only `AUTH_MODE=open-dev`.
-   - Full **AG-UI v1.0** (`/api/ag-ui`), **A2UI v0.8**, **A2A** (`/.well-known/agent.json`, `/api/a2a`), **MCP** (`/api/mcp`, 13 tools), and **OpenAI-compatible** (`/api/v1/*`) APIs gated by `requireApiKeyOrSession`.
+   - Full **AG-UI v1.0** (`/api/ag-ui`), **A2UI v0.8**, **A2A** (`/.well-known/agent.json`, `/api/a2a`), **MCP** (`/api/mcp`, 14 tools), and **OpenAI-compatible** (`/api/v1/*`) APIs gated by `requireApiKeyOrSession`.
    - Fail-open OTLP/HTTP trace export (`src/lib/telemetry/otel.ts`) and request-scoped `PipelineTraceCollector`.

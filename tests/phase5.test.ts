@@ -240,7 +240,7 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
     assert.equal(listRes.status, 200);
     const listJson = await listRes.json();
     const tools: any[] = listJson.result.tools;
-    assert.equal(tools.length, 13);
+    assert.equal(tools.length, 14);
     for (const t of tools) {
       // Coupled-parameter guardrails (format/responseFormat/maxDurationSeconds/saveToCollection)
       // intentionally lengthen these descriptions; keep the cap at 100.
@@ -265,13 +265,16 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
         readOnlyHint: false,
         destructiveHint: true,
       },
+      rag_create_collection: {
+        readOnlyHint: false,
+      },
       rag_store: { readOnlyHint: false },
       rag_ingest_url: { readOnlyHint: false },
       research_start: { readOnlyHint: false },
       research_cancel: { readOnlyHint: false },
       web_fetch: { readOnlyHint: false },
     };
-    assert.equal(Object.keys(expectedAnnotations).length, 13);
+    assert.equal(Object.keys(expectedAnnotations).length, 14);
     for (const t of tools) {
       const expected = expectedAnnotations[t.name];
       assert.ok(expected, `unexpected tool ${t.name}`);

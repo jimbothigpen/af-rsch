@@ -4,6 +4,7 @@ import type { McpToolDefinition } from '@agent-fabric/core/mcp';
 import type { ApiKeyScope } from '@/lib/auth/apiKeys';
 import type { RagActor } from '@/lib/rag/types';
 import {
+createCollection,
 deleteAccessibleDocument,
 getAccessibleDocument,
 getActorOwnerSubject,
@@ -46,6 +47,7 @@ rag_ingest_url: ['rag:write', 'scrape'],
 rag_list_collections: ['rag:read'],
 rag_get_document: ['rag:read'],
 rag_delete_document: ['rag:write'],
+rag_create_collection: ['rag:write'],
 };
 
 export type McpBaseContext = {
@@ -574,6 +576,69 @@ audit(
 'failure',
 );
 throw new Error(err?.message || 'delete failed');
+}
+},
+}),
+
+rag_create_collection: (base) =>
+defineTool({
+name: 'rag_create_collection',
+description:
+'Create a Research KB collection with visibility private (default), group (allowedGroups), or shared.',
+annotations: { readOnlyHint: false },
+scopes: ['rag:write'],
+inputSchema: z
+.object({
+name: z.string().min(1).describe('Collection name'),
+slug: z.string().optional().describe('Optional URL slug; derived from name when omitted'),
+description: z.string().optional().describe('Optional description'),
+visibility: z
+.enum(['private', 'group', 'shared'])
+.optional()
+.default('private')
+.describe('Visibility; "group" requires allowedGroups'),
+allowedGroups: z
+.array(z.string())
+.optional()
+.describe('Group allowlist honored when visibility is "group"'),
+})
+.strict(),
+handler: async (args, context) => {
+const actor = withTenant(base, context);
+const audit = auditFor(base, actor);
+try {
+const collection = await createCollection(
+{
+name: args.name,
+slug: args.slug,
+description: args.description,
+visibility: args.visibility,
+allowedGroups: args.allowedGroups,
+},
+actor,
+);
+audit(
+'create',
+'/api/rag/collections',
+`Created collection "${collection.name}"`,
+'success',
+);
+return {
+id: collection.id,
+slug: collection.slug,
+name: collection.name,
+visibility: collection.visibility,
+allowedGroups: collection.allowedGroups,
+documentCount: collection.documentCount ?? 0,
+};
+} catch (err: any) {
+audit(
+'create',
+'/api/rag/collections',
+`Failed to create collection "${args.name}"`,
+'failure',
+);
+throw new Error(err?.message || 'create collection failed');
 }
 },
 }),

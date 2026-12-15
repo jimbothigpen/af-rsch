@@ -94,7 +94,7 @@ if (!auth.ok) return null;
 const context: McpAuthContext = {
 subject: auth.actor.userId ?? auth.apiKey.id,
 scopes: auth.apiKey.scopes,
-authMethod: 'api_key',
+authMethod: auth.authMethod ?? 'api_key',
 tenantId: normalizeTenantId(auth.actor.tenantId),
 };
 const state: AuthState = { context, actor: auth.actor };

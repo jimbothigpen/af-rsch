@@ -48,6 +48,10 @@ test('mcp server: all 13 tools declare expected annotations, scopes, and strict 
       destructive: true,
       scopes: ['rag:write'],
     },
+    rag_create_collection: {
+      readOnly: false,
+      scopes: ['rag:write'],
+    },
     rag_store: { readOnly: false, scopes: ['rag:write'] },
     rag_ingest_url: {
       readOnly: false,
@@ -59,7 +63,7 @@ test('mcp server: all 13 tools declare expected annotations, scopes, and strict 
   };
 
   const tools = createAfRschMcpTools({ actor: SYSTEM_ADMIN_ACTOR });
-  assert.equal(tools.length, 13);
+  assert.equal(tools.length, 14);
   assert.equal(tools.length, Object.keys(expected).length);
 
   for (const tool of tools) {
