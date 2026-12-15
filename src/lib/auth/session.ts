@@ -16,6 +16,7 @@ import {
   type SessionManager,
 } from '@agent-fabric/core/auth';
 import { NextResponse } from 'next/server';
+import { isPlaceholderSecret } from '@agent-fabric/core/config';
 import { logAuditEvent, type AuditOutcome } from '../audit/logger';
 import { cacheDel, cacheGet, cacheSet, isRedisEnabled } from '../cache';
 import { dbRepo, UserRecord } from '../db/repository';
@@ -27,29 +28,20 @@ export const OIDC_STATE_COOKIE_NAME = 'af_rsch_oidc_tx';
 export const OIDC_STATE_COOKIE = OIDC_STATE_COOKIE_NAME;
 
 const DEV_SESSION_SECRET_KEY = Symbol.for('af-rsch/dev-session-secret');
-const PLACEHOLDER_EXACT = new Set([
-  'change-me',
-  'changeme',
-  'secret',
-  'dev-secret',
-  'replace-with-a-long-random-secret',
-]);
 const PLACEHOLDER_PREFIXES = [
   'test-session-secret',
   'af-core-development-key',
   'dev-session-secret',
   'dev-encryption-key',
-  'replace-with',
 ];
 
 function isWeakProductionSecret(secret: string): boolean {
   const trimmed = secret.trim();
   if (trimmed.length < 16) return true;
+  if (isPlaceholderSecret(trimmed)) return true;
   const lower = trimmed.toLowerCase();
-  if (PLACEHOLDER_EXACT.has(lower)) return true;
-  if (PLACEHOLDER_PREFIXES.some((prefix) => lower.startsWith(prefix))) return true;
   if (lower.includes('change-me') || lower.includes('changeme')) return true;
-  return false;
+  return PLACEHOLDER_PREFIXES.some((prefix) => lower.startsWith(prefix));
 }
 
 export function resolveSessionSecret(env: NodeJS.ProcessEnv = process.env): string {

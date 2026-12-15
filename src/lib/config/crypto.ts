@@ -8,6 +8,7 @@ import {
   getEnvOrFile,
   isEncryptedSecret,
   requireEncryptionKey,
+  validateSecret,
   type EncryptionOptions,
 } from '@agent-fabric/core/config';
 import { isBaoRef } from '@agent-fabric/core/secrets';
@@ -15,8 +16,6 @@ import { isBaoRef } from '@agent-fabric/core/secrets';
 export { ENCRYPTED_PREFIX, isBaoRef, isEncryptedSecret as isEncryptedValue };
 
 export const REDACTED = '********';
-
-const PLACEHOLDER_SECRET_RE = /^(change-me|replace-with)/i;
 
 function keyOptions(rawKey?: string): EncryptionOptions {
   const allowInsecureDevKey =
@@ -59,20 +58,16 @@ function validateSecretStrength(
   name: string,
   value: string | undefined,
 ): void {
-  const trimmed = (value || '').trim();
-  if (!trimmed) {
-    throw invalidSecretsError(`${name} is required in production`);
-  }
-  if (trimmed.length < MIN_ENCRYPTION_KEY_CHARS) {
-    throw invalidSecretsError(
-      `${name} must be at least ${MIN_ENCRYPTION_KEY_CHARS} characters in production`,
-    );
-  }
-  if (PLACEHOLDER_SECRET_RE.test(trimmed)) {
-    throw invalidSecretsError(
-      `${name} must not use a "change-me*" or "replace-with*" placeholder value in production`,
-    );
-  }
+  const result = validateSecret(value, {
+    name,
+    minLength: MIN_ENCRYPTION_KEY_CHARS,
+  });
+  if (result.valid) return;
+  throw invalidSecretsError(
+    result.reason === 'empty'
+      ? `${name} is required in production`
+      : `${result.message} in production`,
+  );
 }
 
 /**

@@ -1,11 +1,13 @@
 import {
 createMcpHandler,
 createSkillProvider,
+DEFAULT_MAX_OUTPUT_CHARS,
 formatBearerWwwAuthenticate,
 resolveOAuthAuthorizationServer,
 type McpAuthContext,
 type McpHandler,
 type ProtectedResourceMetadataOptions,
+type SkillDefinition,
 } from '@agent-fabric/core/mcp';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
 import packageJson from '../../../../package.json';
@@ -21,11 +23,12 @@ import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 
 export const dynamic = 'force-dynamic';
 
-const SKILLS = [
+const SKILLS: SkillDefinition[] = [
 {
 name: 'af-rsch-search',
 description:
 'Run AI web, academic, discussions, and research-KB searches returning a synthesized answer with citations.',
+scopes: ['search'],
 body: [
 '# af-rsch-search',
 '',
@@ -42,6 +45,7 @@ body: [
 name: 'af-rsch-rag',
 description:
 'Search, store, ingest, list, fetch, and delete documents in the af-rsch Research Knowledge Base.',
+scopes: ['rag:read'],
 body: [
 '# af-rsch-rag',
 '',
@@ -59,6 +63,7 @@ body: [
 name: 'af-rsch-deep-research',
 description:
 'Start, poll, fetch, and cancel durable async deep-research jobs with subagent traces.',
+scopes: ['search'],
 body: [
 '# af-rsch-deep-research',
 '',
@@ -196,7 +201,6 @@ return skillsPromise;
 // Deep-research "full" reports legitimately exceed the 24k default budget; the
 // complete-report path gets a larger deterministic bound instead of truncating.
 const FULL_REPORT_MAX_OUTPUT_CHARS = 200_000;
-const DEFAULT_MAX_OUTPUT_CHARS = 24000;
 
 async function buildHandler(
 actor: RagActor,

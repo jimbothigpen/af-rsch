@@ -577,6 +577,36 @@ test('POST /api/mcp: GET/DELETE return 405 with Allow: POST; resources expose SE
   assert.match(skillEntry.text, /# af-rsch-search/);
 });
 
+test('POST /api/mcp: per-skill scopes filter SEP-2640 skills/list and skills/get', async () => {
+await ensureDb();
+const { createApiKey } = await import('../src/lib/auth/apiKeys');
+const { SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
+const { POST } = await import('../src/app/api/mcp/route');
+
+const { token } = await createApiKey(
+{ name: 'mcp-skills-rag', scopes: ['rag:read'], rateLimitRpm: 1000 },
+SYSTEM_ADMIN_ACTOR,
+);
+
+const listRes = await POST(mcpRpc(token, 'skills/list', {}));
+assert.equal(listRes.status, 200);
+const listBody: any = await listRes.json();
+const names = (listBody.result.skills as Array<{ name: string }>).map((s) => s.name);
+assert.deepEqual(names, ['af-rsch-rag'], 'only skills covered by the key scopes are listed');
+
+const allowed = await POST(mcpRpc(token, 'skills/get', { name: 'af-rsch-rag' }));
+assert.equal(allowed.status, 200);
+const allowedBody: any = await allowed.json();
+assert.equal(allowedBody.result.skill.name, 'af-rsch-rag');
+
+const denied = await POST(
+mcpRpc(token, 'skills/get', { uri: 'skill://af-rsch-search/SKILL.md' }),
+);
+const deniedBody: any = await denied.json();
+assert.equal(deniedBody.result, undefined, 'unscoped skill is not readable');
+assert.ok(deniedBody.error, 'unscoped skills/get returns a JSON-RPC error');
+});
+
 test('GET /api/health and GET /api/ready return service: af-rsch', async () => {
   await ensureDb();
   const { GET: healthGet } = await import('../src/app/api/health/route');

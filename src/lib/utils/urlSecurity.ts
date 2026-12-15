@@ -84,38 +84,27 @@ function stripBrackets(ip: string): string {
     : trimmed;
 }
 
-function hasExtraBlockedIpv6Prefix(bare: string): boolean {
+/**
+ * Residual IPv6 hardening that `@agent-fabric/core/net` `isBlockedAddress()`
+ * (0.2.1) does not cover. Core already blocks site-local `fec0::/10`, Teredo
+ * `2001::/32`, IPv4-translated `::ffff:0:0:0/96`, and the RFC 6052 NAT64
+ * prefixes `64:ff9b::/96` and `64:ff9b:1::/48`; the remaining `64:ff9b::/32`
+ * prefixes embed IPv4 at a prefix-length-dependent offset, so they cannot be
+ * unwrapped safely and are blanket-blocked.
+ */
+function hasUncoveredNat64Prefix(bare: string): boolean {
   if (!net.isIPv6(bare)) return false;
   const lower = bare.toLowerCase().split('%')[0];
-  // Site-local fec0::/10 (fec0..feff)
-  if (/^fe[c-f][0-9a-f]:/.test(lower)) return true;
-  // Teredo 2001::/32 (2001:0:...)
-  if (lower === '2001::1' || lower.startsWith('2001:0:') || lower.startsWith('2001:0000:')) {
-    return true;
-  }
-  // Non-well-known NAT64 64:ff9b::/32 (e.g. 64:ff9b:1::/48, 64:ff9b:2::)
-  if (lower.startsWith('64:ff9b:') && !lower.startsWith('64:ff9b::')) {
-    return true;
-  }
-  // IPv4-translated ::ffff:0:0:0/96
-  if (lower.startsWith('::ffff:0:')) {
-    const rest = lower.slice('::ffff:0:'.length);
-    if (net.isIPv4(rest)) return isBlockedAddress(rest);
-    const parts = rest.split(':');
-    if (parts.length === 2 && parts.every((p) => /^[0-9a-f]{1,4}$/.test(p))) {
-      const hi = Number.parseInt(parts[0], 16);
-      const lo = Number.parseInt(parts[1], 16);
-      const v4 = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
-      return isBlockedAddress(v4);
-    }
-    if (rest === '0:0') return true;
-  }
-  return false;
+  return (
+    lower.startsWith('64:ff9b:') &&
+    !lower.startsWith('64:ff9b::') &&
+    !lower.startsWith('64:ff9b:1:')
+  );
 }
 
 export function isPrivateOrReservedIp(ip: string): boolean {
   const bare = stripBrackets(ip);
-  return isBlockedAddress(bare) || hasExtraBlockedIpv6Prefix(bare);
+  return isBlockedAddress(bare) || hasUncoveredNat64Prefix(bare);
 }
 
 /**

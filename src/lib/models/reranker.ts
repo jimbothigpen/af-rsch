@@ -1,12 +1,18 @@
 import {
-  circuitKey,
-  createHttpStatusError,
-  getModelRolesConfig,
-  isCircuitOpen,
-  prioritizeByLlamaSlotAvailability,
-  recordTargetFailure,
-  recordTargetSuccess,
-  resolveGatewayEndpoint,
+  MAX_RERANK_DOC_CHARS,
+  MAX_RERANK_DOCS,
+  RERANK_SKIP_THRESHOLD,
+  RERANK_TIMEOUT_MS,
+} from '@agent-fabric/models';
+import {
+circuitKey,
+createHttpStatusError,
+getModelRolesConfig,
+isCircuitOpen,
+prioritizeByLlamaSlotAvailability,
+recordTargetFailure,
+recordTargetSuccess,
+resolveGatewayEndpoint,
 } from './roles';
 import { getActivePipelineTrace } from '../telemetry/traceCollector';
 import { safeFetchService } from '../utils/urlSecurity';
@@ -15,9 +21,6 @@ export interface RerankResult {
   index: number;
   score: number;
 }
-
-const MAX_RERANK_DOC_CHARS = 450;
-const MAX_RERANK_DOCS = 16;
 
 /**
  * Calls an OpenAI/vLLM/Cohere/Jina-compatible `/rerank` endpoint across the
@@ -30,7 +33,7 @@ export async function rerankDocuments(
   documents: string[],
   topN?: number,
 ): Promise<RerankResult[] | null> {
-  if (!query || documents.length <= 3) return null;
+  if (!query || documents.length <= RERANK_SKIP_THRESHOLD) return null;
 
   const slot = getModelRolesConfig().reranker;
   if (!slot.enabled || slot.targets.length === 0) {
@@ -46,12 +49,12 @@ export async function rerankDocuments(
   );
   const candidates = await prioritizeByLlamaSlotAvailability(
     healthy.length > 0 ? healthy : slot.targets,
-    (t) => resolveGatewayEndpoint(t, 35000),
+    (t) => resolveGatewayEndpoint(t, RERANK_TIMEOUT_MS),
   );
 
   for (const target of candidates) {
     const cKey = circuitKey('reranker', target);
-    const endpoint = resolveGatewayEndpoint(target, 35000);
+    const endpoint = resolveGatewayEndpoint(target, RERANK_TIMEOUT_MS);
     if (!endpoint) continue;
 
     try {

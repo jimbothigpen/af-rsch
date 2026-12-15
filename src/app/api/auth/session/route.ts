@@ -1,13 +1,11 @@
 import { NextResponse } from 'next/server';
 import {
-  CsrfError,
-  assertCsrf,
   authenticateLocalUser,
+  createLocalLoginThrottler,
   createLocalUserSession,
+  guardLoginRequest,
   isLocalLoginEnabled,
-  localLoginThrottleResponse,
   normalizeTenantId,
-  throttleLocalLogin,
   toPublicLocalUser,
 } from '@agent-fabric/core/auth';
 import { getOidcConfig } from '@/lib/auth/config';
@@ -27,7 +25,14 @@ import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 export const dynamic = 'force-dynamic';
 
 const NO_STORE_HEADERS = { 'Cache-Control': 'no-store, max-age=0' } as const;
-const DEFAULT_UNKNOWN_IP_RPM = 20;
+
+/**
+ * Shared brute-force guard. The af-rsch-specific default for the no-trusted-IP
+ * ceiling stays at 20 attempts/window (core defaults to 100).
+ */
+const localLoginThrottler = createLocalLoginThrottler({
+  defaultUnknownIpRpm: 20,
+});
 
 function noStore(json: Record<string, unknown>, status = 200, extra?: HeadersInit) {
   const headers = new Headers(NO_STORE_HEADERS);
@@ -37,107 +42,17 @@ function noStore(json: Record<string, unknown>, status = 200, extra?: HeadersIni
   return NextResponse.json(json, { status, headers });
 }
 
-function resolveUnknownIpRpm(env: NodeJS.ProcessEnv = process.env): number {
-  const raw = env.LOCAL_LOGIN_UNKNOWN_IP_RPM;
-  if (raw !== undefined && raw.trim() !== '') {
-    const parsed = Number.parseInt(raw, 10);
-    if (Number.isFinite(parsed)) return parsed;
-  }
-  return DEFAULT_UNKNOWN_IP_RPM;
-}
-
-function normalizeOrigin(value: string | null | undefined): string | null {
-  if (!value) return null;
-  try {
-    return new URL(value).origin;
-  } catch {
-    return null;
-  }
-}
-
-function buildLoginAllowedOrigins(request: Request, publicUrl: string): string[] {
-  const origins = new Set<string>();
-  const publicOrigin = normalizeOrigin(publicUrl);
-  if (publicOrigin) origins.add(publicOrigin);
-
-  let requestProtocol = 'http';
-  try {
-    const parsedUrl = new URL(request.url);
-    origins.add(parsedUrl.origin);
-    requestProtocol = parsedUrl.protocol.replace(/:$/, '') || 'http';
-  } catch {
-    // ignore malformed URL
-  }
-
-  const trustProxy = Number(process.env.TRUST_PROXY || 0) >= 1;
-  const forwardedProto = trustProxy
-    ? request.headers
-        .get('x-forwarded-proto')
-        ?.split(',')[0]
-        ?.trim()
-        .toLowerCase()
-    : undefined;
-  const proto =
-    forwardedProto === 'https' || forwardedProto === 'http'
-      ? forwardedProto
-      : requestProtocol;
-
-  const hostCandidates = trustProxy
-    ? [request.headers.get('host'), request.headers.get('x-forwarded-host')]
-    : [request.headers.get('host')];
-
-  for (const rawHost of hostCandidates) {
-    const host = rawHost?.split(',')[0]?.trim();
-    if (!host) continue;
-    const candidate = normalizeOrigin(`${proto}://${host}`);
-    if (candidate) origins.add(candidate);
-  }
-
-  return [...origins];
-}
-
-function checkLoginOrigin(request: Request): Response | null {
-  const publicUrl = getOidcConfig().publicUrl || process.env.PUBLIC_URL || '';
-  const allowedOrigins = buildLoginAllowedOrigins(request, publicUrl);
-
-  try {
-    assertCsrf(request, {
-      publicUrl: publicUrl || undefined,
-      allowedOrigins,
-      prefersBearer: false,
-    });
-  } catch (err) {
-    if (err instanceof CsrfError) {
-      return noStore({ error: 'csrf_rejected', message: err.message }, 403);
-    }
-    throw err;
-  }
-
-  // Also check Referer when Origin is absent
-  if (request.headers.get('origin') === null) {
-    const referer = request.headers.get('referer');
-    if (referer !== null) {
-      const refererOrigin = normalizeOrigin(referer);
-      if (!refererOrigin || !allowedOrigins.includes(refererOrigin)) {
-        return noStore(
-          { error: 'csrf_rejected', message: 'Cross-site Referer rejected' },
-          403,
-        );
-      }
-    }
-  }
-
-  return null;
-}
-
 export async function POST(req: Request): Promise<Response> {
   // Reject before rate limiter when local login is disabled
   if (!isLocalLoginEnabled()) {
     return noStore({ error: 'local_login_disabled' }, 403);
   }
 
-  const originFailure = checkLoginOrigin(req);
-  if (originFailure) return originFailure;
+  // Core guard: same-origin CSRF (Origin/Sec-Fetch-Site/Referer) + JSON 415.
+  const guardFailure = guardLoginRequest(req, {
+    publicUrl: getOidcConfig().publicUrl || process.env.PUBLIC_URL || null,
+  });
+  if (guardFailure) return guardFailure;
 
   const parsedBody = await parseJsonBody<{
     username?: unknown;
@@ -157,12 +72,8 @@ export async function POST(req: Request): Promise<Response> {
       ? body.tenantId.trim()
       : undefined;
 
-  const throttle = throttleLocalLogin(req, {
-    username,
-    unknownIpRpm: resolveUnknownIpRpm(),
-  });
-  const throttleRes = localLoginThrottleResponse(throttle);
-  if (throttleRes) return throttleRes;
+  const throttleFailure = localLoginThrottler.guard(req, username);
+  if (throttleFailure) return throttleFailure;
 
   if (!username || !password) {
     return noStore({ error: 'missing_credentials' }, 400);

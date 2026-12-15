@@ -314,6 +314,43 @@ test('auth mode: ordinary actor helpers never become admin only because OIDC is 
   assert.equal(actor.role, 'user');
   assert.equal(actor.tenantId, 'tenant-a');
 });
+
+test('local route: guardLoginRequest rejects cross-site Origin with 403 and non-JSON with 415', async () => {
+  const { POST } = await import('../src/app/api/auth/session/route');
+  clearLocalEnv();
+  setPlaintextEnv();
+
+  const crossSite = await POST(
+    new Request('http://localhost/api/auth/local', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        origin: 'http://evil.example',
+        host: 'localhost',
+      },
+      body: JSON.stringify({ username: 'admin', password: 's3cret-pass' }),
+    }),
+  );
+  assert.equal(crossSite.status, 403);
+  assert.equal((await crossSite.json()).error, 'csrf_origin_mismatch');
+  assert.equal(crossSite.headers.get('cache-control'), 'no-store');
+
+  const wrongMedia = await POST(
+    new Request('http://localhost/api/auth/local', {
+      method: 'POST',
+      headers: {
+        'content-type': 'text/plain',
+        origin: 'http://localhost',
+        host: 'localhost',
+      },
+      body: 'username=admin&password=s3cret-pass',
+    }),
+  );
+  assert.equal(wrongMedia.status, 415);
+  assert.equal((await wrongMedia.json()).error, 'unsupported_media_type');
+  clearLocalEnv();
+});
+
 test.after(() => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
