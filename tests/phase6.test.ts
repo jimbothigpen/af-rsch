@@ -361,11 +361,20 @@ test('Phase 6: System-1 /v1/systemone classifier parses noul probabilities and f
     );
 
     mode = '404';
+    // 404 on /v1/systemone is unsupported (not a target failure): the circuit
+    // breaker must stay closed so the classifier can fall back to chat LLM.
     const fallback = await classifyWithSystemOne({
       query: 'hello',
       chatHistory: [],
     });
     assert.equal(fallback, null);
+    const { isCircuitOpen, circuitKey } = await import(
+      '../src/lib/models/roles'
+    );
+    assert.equal(
+      isCircuitOpen(circuitKey('classifier', { modelKey: 'decision-local' })),
+      false,
+    );
   } finally {
     if (prevBase === undefined) delete process.env.OPENAI_BASE_URL;
     else process.env.OPENAI_BASE_URL = prevBase;

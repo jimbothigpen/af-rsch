@@ -1,7 +1,13 @@
 import BaseLLM from './base/llm';
+import { SystemOneClient, SystemOneError } from '@agent-fabric/models';
+import type {
+  FetchLike,
+  SystemOneAnswersResponse,
+  SystemOneNoulAnswer,
+  SystemOneQuestion,
+} from '@agent-fabric/models';
 import {
   circuitKey,
-  createHttpStatusError,
   getModelRolesConfig,
   isCircuitOpen,
   prioritizeByLlamaSlotAvailability,
@@ -14,23 +20,28 @@ import type { ChatTurnMessage } from '../types';
 import formatChatHistoryAsString from '../utils/formatHistory';
 import { safeFetchService } from '../utils/urlSecurity';
 
-export type SystemOneNoulAnswer = {
-  type?: string;
-  noul?: number;
-  probability?: number;
-  score?: number;
-};
+export type { SystemOneNoulAnswer, SystemOneQuestion };
+export type SystemOneResponse = SystemOneAnswersResponse;
 
-export type SystemOneResponse = {
-  model?: string;
-  answers?: Record<string, SystemOneNoulAnswer>;
-  usage?: {
-    input_tokens?: number;
-    output_tokens?: number;
-  };
-};
+/**
+ * `FetchLike` adapter for the operator-configured SSRF-guarded transport,
+ * used to inject `safeFetchService` into `SystemOneClient` / `askSystemOne`.
+ */
+export const safeSystemOneFetch: FetchLike = (
+  input: RequestInfo | URL,
+  init?: RequestInit,
+) =>
+  safeFetchService(
+    typeof input === 'string' ? input : input.toString(),
+    {
+      method: init?.method,
+      headers: init?.headers as Record<string, string> | undefined,
+      body: typeof init?.body === 'string' ? init.body : undefined,
+      signal: init?.signal ?? undefined,
+    },
+  );
 
-const CLASSIFIER_SYSTEMONE_QUESTIONS = {
+const CLASSIFIER_SYSTEMONE_QUESTIONS: Record<string, SystemOneQuestion> = {
   skipSearch: {
     type: 'noul',
     instructions:
@@ -81,7 +92,7 @@ const CLASSIFIER_SYSTEMONE_QUESTIONS = {
     instructions:
       'Does this require an exhaustive, deeply customized multi-constraint report or program with independent fact-verification across many sources, rather than a focused technical comparison?',
   },
-} as const;
+};
 
 function readProb(ans?: SystemOneNoulAnswer): number {
   if (!ans || typeof ans !== 'object') return 0;
@@ -161,9 +172,10 @@ async function rewriteFollowUp(
 }
 
 /**
- * Attempts single-forward-pass System-1 classification via POST /v1/systemone
- * (e.g., Decision 3.0 / d3-mini). Returns null cleanly if unsupported (404/405/501)
- * or unavailable so caller can fall back to standard LLM generateObject().
+ * Attempts single-forward-pass System-1 classification via `POST /v1/systemone`
+ * (e.g., Decision 3.0 / d3-mini) using `SystemOneClient.ask()` with the
+ * SSRF-guarded `safeFetchService` transport. Returns null cleanly if unsupported
+ * (404/405/501) or unavailable so caller can fall back to standard LLM generateObject().
  */
 export async function classifyWithSystemOne(input: {
   query: string;
@@ -195,37 +207,17 @@ export async function classifyWithSystemOne(input: {
     const endpoint = resolveGatewayEndpoint(target, target.timeoutMs || 10_000);
     if (!endpoint) continue;
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), endpoint.timeoutMs);
-
     try {
-      const res = await safeFetchService(`${endpoint.baseURL}/systemone`, {
-        method: 'POST',
-        signal: controller.signal,
-        headers: {
-          'Content-Type': 'application/json',
-          ...endpoint.headers,
-        },
-        body: JSON.stringify({
-          model: endpoint.modelKey,
-          state,
-          questions: CLASSIFIER_SYSTEMONE_QUESTIONS,
-        }),
+      const data = await new SystemOneClient({
+        baseUrl: endpoint.baseURL,
+        headers: endpoint.headers,
+        timeoutMs: endpoint.timeoutMs,
+        fetch: safeSystemOneFetch,
+      }).ask({
+        model: endpoint.modelKey,
+        state,
+        questions: CLASSIFIER_SYSTEMONE_QUESTIONS,
       });
-
-      if (res.status === 404 || res.status === 405 || res.status === 501) {
-        // This target doesn't support /v1/systemone; try next candidate before falling back to chat
-        continue;
-      }
-
-      if (!res.ok) {
-        throw createHttpStatusError(res);
-      }
-
-      const data = (await res.json()) as SystemOneResponse;
-      if (!data?.answers || typeof data.answers !== 'object') {
-        throw new Error('Malformed /v1/systemone response (missing answers)');
-      }
 
       recordTargetSuccess(key);
       const classification = mapSystemOneAnswersToClassification(data.answers);
@@ -244,13 +236,18 @@ export async function classifyWithSystemOne(input: {
         recommendedEffortMode,
       };
     } catch (err) {
+      if (
+        err instanceof SystemOneError &&
+        (err.status === 404 || err.status === 405 || err.status === 501)
+      ) {
+        // This target doesn't support /v1/systemone; try next candidate before falling back to chat
+        continue;
+      }
       recordTargetFailure(key, err);
       console.warn(
         `System-1 classifier target "${endpoint.modelKey}" failed (falling back):`,
         err instanceof Error ? err.message : err,
       );
-    } finally {
-      clearTimeout(timer);
     }
   }
 

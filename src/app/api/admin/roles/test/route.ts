@@ -9,6 +9,8 @@ import {
 } from '@/lib/models/roles';
 import { rerankDocuments } from '@/lib/models/reranker';
 import { scrubPii } from '@/lib/models/piiGuard';
+import { safeSystemOneFetch } from '@/lib/models/systemOne';
+import { askSystemOne } from '@agent-fabric/models';
 import { synthesizeSpeech } from '@/lib/models/specialists';
 import { safeFetchService } from '@/lib/utils/urlSecurity';
 
@@ -130,13 +132,8 @@ export const POST = async (req: NextRequest) => {
 
     if (role === 'classifier') {
       try {
-        const s1 = await safeFetchService(`${endpoint.baseURL}/systemone`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...endpoint.headers,
-          },
-          body: JSON.stringify({
+        const data = await askSystemOne(
+          {
             model: endpoint.modelKey,
             state: 'User query: What is the latest Linux kernel LTS release?',
             questions: {
@@ -146,18 +143,20 @@ export const POST = async (req: NextRequest) => {
                   'Can this query be answered reliably without web search?',
               },
             },
-          }),
-          signal: AbortSignal.timeout(10000),
-        });
-        if (s1.ok) {
-          const data = await s1.json();
-          if (data?.answers) {
-            return NextResponse.json({
-              ok: true,
-              mode: 'systemone',
-              latencyMs: Date.now() - start,
-            });
-          }
+          },
+          {
+            baseUrl: endpoint.baseURL,
+            headers: endpoint.headers,
+            timeoutMs: 10000,
+            fetch: safeSystemOneFetch,
+          },
+        );
+        if (data?.answers && Object.keys(data.answers).length > 0) {
+          return NextResponse.json({
+            ok: true,
+            mode: 'systemone',
+            latencyMs: Date.now() - start,
+          });
         }
       } catch {
         // Fall through to standard chat completions ping
