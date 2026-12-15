@@ -1,6 +1,6 @@
 # af-rsch (Agent Fabric Research)
 
-Based on Perplexica (now Vane) by ItzCrazyKns, MIT licensed.
+Based on Perplexica by ItzCrazyKns, MIT licensed.
 
 An AI-powered research, synthesis, direct web search, and knowledge-base platform built for both single-node SQLite simplicity and HA self-hosted production deployments. Combines a 4-tier effort-driven Deep Research orchestrator with non-blocking specialist subagents, live inline Generative UI, a Web-Research RAG Knowledge Base, direct reranked Google-style web search, and full multi-protocol interoperability (**AG-UI v1.0**, **A2UI v0.8**, **A2A**, **MCP**, and **OpenAI-compatible** APIs).
 
@@ -29,8 +29,8 @@ An AI-powered research, synthesis, direct web search, and knowledge-base platfor
     - **Mermaid Diagrams:** Theme-synced (light/dark), zoomable, with SVG download.
     - **Artifacts:** Downloadable briefs/checklists/code with Copy, Download, and Save to Research KB actions.
   - Live **Research Plan** checklist (marking unstarted steps `skipped` on early completion) and **Subagent Activity Board**.
-- **Consistent UI, Installable PWA & Theme Controls:**
-  - Unified `Montserrat` typography, shared page headers and layout rails across **Home**, **Search**, **Library**, **Research**, and **Settings**, plus quick **Light / Dark** theme toggles in the sidebar, home view, and mobile headers.
+- **Unified Suite Shell & Theme Controls:**
+  - Powered by `@agent-fabric/core/ui` (`<SuiteShell>`, `ThemeProvider`, `LocalUsersPanel`, and `ConfigAssistant`), providing unified `Montserrat` typography, shared page headers, and navigation rails across **Home**, **Search**, **Library**, **Research**, and **Settings**, plus quick **Light / Dark** theme toggles.
   - Full **Progressive Web App (PWA)** support (`manifest.json`, icons, network-first `sw.js`, home-screen shortcuts, and Android **Web Share Target** `/share` so shared URLs/text launch directly into Research).
 
 ### Direct Google-Like Web Search (`/search`, `/api/web-search`, `web_search`)
@@ -72,11 +72,11 @@ An AI-powered research, synthesis, direct web search, and knowledge-base platfor
   - **S3-Compatible Object Storage:** Path-style S3 (Ceph RGW, MinIO, AWS S3) for uploads, RAG snapshots, and large scratchpad blobs with local filesystem fallback.
 - **Pluggable Scraping & Lean Primary Docker Image:**
   - External **Crawl4AI** integration (`fit_markdown` / `raw_markdown`, Bearer auth, Redis scrape cache, remote PDF extraction) with fail-open fallback to optional Playwright or HTTP Fetch + Readability.
-  - Primary `Dockerfile` builds a lean `node:26-slim` standalone image (no bundled SearXNG, Python, or Chromium). Full all-in-one image remains available as `Dockerfile.full`.
-- **Multi-User OIDC SSO, RBAC & OTLP Telemetry:**
-  - Zero-dependency WebCrypto OIDC Authorization Code + PKCE (`S256`) with JWKS verification, group-to-role mapping (`OIDC_ROLE_MAPPING=admins:admin`), and per-user data isolation.
+  - Primary `Dockerfile` builds a lean `node:26.14.0-slim` standalone image (no bundled SearXNG, Python, or Chromium). Full all-in-one image remains available as `Dockerfile.full`.
+- **Multi-User Auth, RBAC & OTLP Telemetry:**
+  - Zero-dependency WebCrypto OIDC Authorization Code + PKCE (`S256`) with JWKS verification, group-to-role mapping (`OIDC_ROLE_MAPPING=admins:admin`), DB-backed local users (`local_users`), break-glass `LOCAL_ADMIN_*`, and central `af-keys` introspection (`AF_KEYS_URL`).
   - Fail-open OTLP/HTTP trace export (Langfuse and standard OTel collectors) + collapsible per-answer **Pipeline Trace** drawer and **PII Redacted** badge.
-  - **Fail-Open Optional Services / Fail-Closed Auth:** Auxiliary integrations degrade gracefully while OIDC and API-key gates fail closed when enabled.
+  - **Fail-Open Optional Services / Fail-Closed Auth:** Auxiliary integrations degrade gracefully while `requireApiKeyOrSession`, OIDC, and API-key gates fail closed (`AUTH_MODE=open-dev` is restricted to explicit loopback dev).
 
 ---
 
@@ -94,7 +94,7 @@ docker run -d \
   -e AUTH_SESSION_SECRET=replace-with-64-char-hex-secret \
   -e APP_ENCRYPTION_KEY=replace-with-64-char-hex-key \
   -e LOCAL_ADMIN_USERNAME=admin \
-  -e LOCAL_ADMIN_PASSWORD=replace-with-strong-password \
+  -e LOCAL_ADMIN_PASSWORD_HASH=replace-with-scrypt-hash \
   -e SEARXNG_API_URL=https://searx.example.com \
   -e OPENAI_BASE_URL=https://llm.example.com/v1 \
   -e OPENAI_API_KEY=your-api-key \
@@ -134,11 +134,11 @@ Every secret variable accepts either `<VAR>` or `<VAR>_FILE` (for example `/run/
 
 | Group | Variables |
 | :--- | :--- |
-| **Core & Security** | `PUBLIC_URL`, `AF_RSCH_PUBLIC_URL`, `AF_RSCH_ANDROID_APK_URL`, `AF_RSCH_ANDROID_APK_PATH`, `DATA_DIR`, `APP_ENCRYPTION_KEY[_FILE]`, `INFRA_CONFIG_LOCKED`, `API_KEY_REQUIRED`, `SEARXNG_API_URL`, `SEARCH_PROVIDER=auto\|searxng\|brave`, `BRAVE_SEARCH_API_KEY[_FILE]`, `BRAVE_SEARCH_API_URL` (https only), `SEARCH_MAX_RESPONSE_BYTES` (default 2 MiB) |
-| **PostgreSQL** | `DB_BACKEND=postgres\|sqlite`, `DATABASE_URL[_FILE]` (or `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_NAME`, `DATABASE_USER`, `DATABASE_PASSWORD[_FILE]`, `DATABASE_SSL_MODE`), `DATABASE_READ_URL[_FILE]` |
-| **Redis / Sentinel** | `REDIS_BACKEND=none\|standalone\|sentinel`, `REDIS_URL[_FILE]`, `REDIS_SENTINEL_HOSTS`, `REDIS_SENTINEL_MASTER`, `REDIS_USERNAME`, `REDIS_PASSWORD[_FILE]`, `REDIS_SENTINEL_USERNAME`, `REDIS_SENTINEL_PASSWORD[_FILE]`, `REDIS_TLS`, `REDIS_KEY_PREFIX` |
+| **Core & Security** | `PUBLIC_URL`, `AF_RSCH_PUBLIC_URL`, `AF_RSCH_ANDROID_APK_URL`, `AF_RSCH_ANDROID_APK_PATH`, `DATA_DIR`, `MAX_UPLOAD_BYTES`, `TRUST_PROXY`, `UI_ENABLED`, `MCP_ENABLED`, `APP_ENCRYPTION_KEY[_FILE]`, `AUTH_SESSION_SECRET[_FILE]`, `INFRA_CONFIG_LOCKED`, `AUTH_MODE` (enforced via `requireApiKeyOrSession`), `AF_KEYS_URL`, `AF_CENTRAL_KEY_DEFAULT_RPM`, `SEARXNG_API_URL`, `SEARCH_PROVIDER=auto\|searxng\|brave`, `BRAVE_SEARCH_API_KEY[_FILE]`, `BRAVE_SEARCH_API_URL` (https only), `SEARCH_MAX_RESPONSE_BYTES` (default 2 MiB) |
+| **HA & PostgreSQL** | `HA_MODE`, `REPLICAS`, `DB_BACKEND=postgres\|sqlite`, `DATABASE_URL[_FILE]` (or `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_NAME`, `DATABASE_USER`, `DATABASE_PASSWORD[_FILE]`, `DATABASE_SSL_MODE`), `DATABASE_READ_URL[_FILE]` |
+| **Redis / Sentinel** | `REDIS_BACKEND=memory\|standalone\|sentinel` (default `memory`), `REDIS_URL[_FILE]`, `REDIS_SENTINEL_HOSTS`, `REDIS_SENTINEL_MASTER`, `REDIS_USERNAME`, `REDIS_PASSWORD[_FILE]`, `REDIS_SENTINEL_USERNAME`, `REDIS_SENTINEL_PASSWORD[_FILE]`, `REDIS_TLS`, `REDIS_KEY_PREFIX` (default `af_rsch:`) |
 | **S3 Object Storage** | `S3_ENABLED`, `S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION`, `S3_FORCE_PATH_STYLE`, `S3_ACCESS_KEY[_FILE]`, `S3_SECRET_KEY[_FILE]` |
-| **OIDC SSO & RBAC** | `OIDC_ENABLED`, `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET[_FILE]`, `OIDC_SCOPES`, `OIDC_GROUPS_CLAIM`, `OIDC_ROLE_MAPPING`, `OIDC_ALLOWED_GROUPS` |
+| **Auth, OIDC & Local** | `OIDC_ENABLED`, `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET[_FILE]`, `OIDC_SCOPES`, `OIDC_GROUPS_CLAIM`, `OIDC_ROLE_MAPPING`, `OIDC_ALLOWED_GROUPS`, `OIDC_SESSION_TTL_SECONDS`, `OIDC_FIRST_USER_ADMIN`, `LOCAL_LOGIN_ENABLED`, `LOCAL_ADMIN_ENABLED`, `LOCAL_ADMIN_USERNAME`, `LOCAL_ADMIN_PASSWORD_HASH[_FILE]` |
 | **Scraping / Crawl4AI** | `SCRAPER_BACKEND=fetch\|crawl4ai\|playwright` (default `fetch`; `crawl4ai` auto-selected when `CRAWL4AI_URL` is set), `CRAWL4AI_URL`, `CRAWL4AI_API_TOKEN[_FILE]`, `CRAWL4AI_MARKDOWN_MODE=fit\|raw`, `CRAWL4AI_TIMEOUT_MS`, `SCRAPER_CACHE_TTL_SECONDS`, `SCRAPER_FAIL_OPEN`, `SCRAPER_ALLOW_INTERNAL_URLS`, `SCRAPER_ALLOWED_INTERNAL_HOSTS`, `SCRAPER_MAX_BYTES` (default 5 MiB), `SCRAPER_MAX_PDF_BYTES` (default 25 MiB) |
 | **LLM & Specialist Roles** | `OPENAI_BASE_URL`, `OPENAI_API_KEY[_FILE]`, `OPENAI_CUSTOM_HEADERS`, `AF_RSCH_ROLE_WRITER_QUALITY`, `AF_RSCH_ROLE_WRITER_BALANCED`, `AF_RSCH_ROLE_WRITER_SPEED`, `AF_RSCH_ROLE_RESEARCHER`, `AF_RSCH_ROLE_EXTRACTOR`, `AF_RSCH_ROLE_CLASSIFIER`, `AF_RSCH_ROLE_UTILITY`, `AF_RSCH_ROLE_DEEP_PLANNER`, `AF_RSCH_ROLE_DEEP_SUBAGENT`, `AF_RSCH_ROLE_DEEP_VERIFIER`, `AF_RSCH_ROLE_EMBEDDING`, `AF_RSCH_ROLE_RERANKER`, `AF_RSCH_ROLE_OCR`, `AF_RSCH_ROLE_STT`, `AF_RSCH_ROLE_AUDIO`, `AF_RSCH_ROLE_TTS`, `AF_RSCH_ROLE_PII_GUARD` |
 | **Deep Research & Timeouts** | `AF_RSCH_DEEP_MAX_CONCURRENCY`, `AF_RSCH_DEEP_LLM_TIMEOUT_MS`, `AF_RSCH_DEEP_SUBAGENT_TIMEOUT_MS`, `AF_RSCH_WRITER_TIMEOUT_MS` |
@@ -153,7 +153,7 @@ Every secret variable accepts either `<VAR>` or `<VAR>_FILE` (for example `/run/
 
 ## Local Development
 
-Built on `@agent-fabric/core@^0.2.0` (`SuiteShell`, `ThemeProvider`, `LocalUsersPanel`, auth/config/ops) and `@agent-fabric/models@^0.1.0`.
+Built on `@agent-fabric/core@^0.2.0` (`SuiteShell`, `ThemeProvider`, `LocalUsersPanel`, `ConfigAssistantPanel`, auth/config/ops) and `@agent-fabric/models@^0.1.0`.
 
 ```bash
 cp .env.example .env
@@ -174,6 +174,8 @@ npx --no-install af-verify . --checks ui --strict-ui-tokens --skip http
 
 ## Documentation
 
+- [System Architecture](docs/ARCHITECTURE.md)
+- [Operational Deployment Runbook](docs/DEPLOYMENT.md)
 - [Architecture Overview](docs/architecture/README.md)
 - [Request Lifecycle](docs/architecture/WORKING.md)
 - [Search & OpenAI-Compatible API](docs/API/SEARCH.md)
@@ -182,7 +184,7 @@ npx --no-install af-verify . --checks ui --strict-ui-tokens --skip http
 
 ## Credits
 
-Originally forked from [ItzCrazyKns/Vane](https://github.com/ItzCrazyKns/Vane).
+Originally forked from Perplexica by ItzCrazyKns.
 
 ## License
 

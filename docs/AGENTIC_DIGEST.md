@@ -21,7 +21,7 @@ Preserve `af-rsch`'s rich, narrative, visual research reports for **human reader
 
 ## 4. Digest Generator (`src/lib/agents/search/digest.ts`)
 - Export `generateAgenticDigest(input: { query: string; humanAnswer: string; sources: Chunk[]; llm: BaseLLM<any> }): Promise<string>`:
-  - Uses `resolveRoleLLMChain(['extractor', 'utility', 'writerSpeed'], fallbackLlm)` so it runs on fast local models (`mellum2.1-12b-thinking` / `lfm3-1.7b` / `inkling-2-mini`) with zero heavy-writer contention.
+  - Uses `resolveRoleLLMChain(['extractor', 'utility', 'writerSpeed'], fallbackLlm)` so it runs on fast configured models (`<extractor-model>` / `<utility-model>` / `<writer-fast-model>`) with zero heavy-writer contention.
   - Strips `<think>...</think>` (including orphan `</think>`) and `<uiblock>...</uiblock>` before feeding the human answer to the digest prompt.
   - Enforces a clean system prompt demanding terse, direct, unambiguous bulleted output preserving `[N]` citations and quantitative facts.
   - Export `triggerAgenticDigestAsync(params)` that fires in the background after `SearchAgent` persists the completed message, updates `messages.agenticDigest` (and `research_jobs.agenticDigest` if deep), and catches/logs all errors fail-open.
