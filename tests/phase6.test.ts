@@ -161,8 +161,11 @@ test('Phase 6: PipelineTraceCollector records stages, PII, reranker, and exports
     assert.deepEqual(summary.scraperBackends, ['crawl4ai']);
     assert.equal(summary.stages.length, 2);
 
-    // Wait briefly for non-blocking OTLP POST
-    await new Promise((r) => setTimeout(r, 150));
+    // Wait for non-blocking OTLP POST (poll to avoid fixed-sleep flakiness)
+    const deadline = Date.now() + 2000;
+    while (receivedPayloads.length < 1 && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 25));
+    }
     assert.ok(receivedPayloads.length >= 1);
     const spans = receivedPayloads[0].resourceSpans[0].scopeSpans[0].spans;
     assert.equal(spans.length, 3); // root + 2 stages
