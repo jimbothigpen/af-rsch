@@ -23,9 +23,10 @@ export const REDACTED = '********';
 
 /**
  * Resolver that materializes `bao:` OpenBao references to plaintext secrets.
- * Registered at boot; when no resolver is registered, `decryptString` and
- * `decryptSecretsInObject` fail closed instead of returning raw `bao:`
- * reference strings as plaintext.
+ * Registered at boot and used by the async decrypt paths. The sync paths
+ * (`decryptString`, `decryptSecretsInObject`) always fail closed on `bao:`
+ * references regardless of resolver registration, because they cannot await
+ * resolution and must never return a raw reference string as plaintext.
  */
 export type BaoRefResolver = {
   resolveRef: (ref: string) => Promise<string>;
@@ -72,7 +73,8 @@ function redactBaoRefForLogging(ref: string): string {
 
 function failClosedOnBaoRef(ciphertext: string): void {
   if (!isBaoRef(ciphertext)) return;
-  if (baoResolver) return;
+  // Sync paths must always fail closed: a `bao:` reference is a vault pointer,
+  // never plaintext, regardless of whether an async resolver is registered.
   throw new UnresolvedBaoRefError(ciphertext);
 }
 
@@ -124,9 +126,8 @@ export async function decryptStringAsync(
   rawKey?: string,
 ): Promise<string> {
   if (ciphertext && isBaoRef(ciphertext)) {
-    failClosedOnBaoRef(ciphertext);
-    if (baoResolver) return baoResolver.resolveRef(ciphertext);
-    throw new UnresolvedBaoRefError(ciphertext);
+    if (!baoResolver) throw new UnresolvedBaoRefError(ciphertext);
+    return baoResolver.resolveRef(ciphertext);
   }
   if (!ciphertext || !isEncryptedSecret(ciphertext)) {
     return ciphertext;
@@ -266,10 +267,10 @@ export function decryptSecretsInObject(obj: any, rawKey?: string): any {
   const out: Record<string, any> = {};
   for (const [k, v] of Object.entries(obj)) {
     if (typeof v === 'string' && isBaoRef(v)) {
-      // `bao:` references are not `enc:v1:` ciphertext: without a resolver
-      // we fail closed rather than passing the reference through as
-      // plaintext. Callers that do use OpenBao should route through
-      // `resolveBaoRef` / `decryptBaoRef` after registering a resolver.
+      // `bao:` references are not `enc:v1:` ciphertext. The sync path always
+      // fails closed rather than passing the reference through as plaintext,
+      // even when an async resolver is registered. Callers that use OpenBao
+      // must route through `decryptSecretsInObjectAsync` / `resolveBaoRef`.
       failClosedOnBaoRef(v);
       out[k] = v;
       continue;

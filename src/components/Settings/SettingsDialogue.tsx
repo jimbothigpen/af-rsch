@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import Preferences from './Sections/Preferences';
 import { motion } from 'framer-motion';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import Loader from '../ui/Loader';
 import { cn } from '@/lib/utils';
@@ -167,8 +167,14 @@ const SettingsDialogue = ({
     meRole !== undefined
       ? meRole === 'admin'
       : !config?.oidcEnabled || config?.role === 'admin';
-  const visibleSections = sections.filter(
-    (s) => (!s.adminOnly || isAdmin) && (!s.requiresLocalAuth || localEnabled),
+  const visibleSections = useMemo(
+    () =>
+      sections.filter(
+        (s) =>
+          (!s.adminOnly || isAdmin) &&
+          (!s.requiresLocalAuth || localEnabled),
+      ),
+    [isAdmin, localEnabled],
   );
 
   useEffect(() => {

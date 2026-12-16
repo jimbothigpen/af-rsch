@@ -55,6 +55,7 @@ import {
   decryptSecretsInObject,
   decryptSecretsInObjectAsync,
   decryptString,
+  decryptStringAsync,
   encryptString,
   hasBaoResolver,
   registerBaoResolver,
@@ -564,6 +565,39 @@ test('F22: bao: references resolve via a registered resolver and encryptString s
     resolveBaoRef('bao:secret/af-rsch/none'),
     (err: unknown) => err instanceof UnresolvedBaoRefError,
   );
+});
+
+test('F22b: sync decrypt paths fail closed on bao: refs even with a resolver registered', async () => {
+  registerBaoResolver({
+    resolveRef: async (ref: string) =>
+      ref === 'bao:secret/af-rsch/app-token' ? 'resolved-secret' : ref,
+  });
+  try {
+    assert.throws(
+      () => decryptString('bao:secret/af-rsch/app-token'),
+      (err: unknown) => err instanceof UnresolvedBaoRefError,
+      'sync decryptString must always fail closed on bao: refs',
+    );
+
+    assert.throws(
+      () =>
+        decryptSecretsInObject({ apiKey: 'bao:secret/af-rsch/app-token' }),
+      (err: unknown) => err instanceof UnresolvedBaoRefError,
+      'sync decryptSecretsInObject must always fail closed on bao: refs',
+    );
+
+    // The async path still resolves via the registered resolver.
+    assert.equal(
+      await decryptStringAsync('bao:secret/af-rsch/app-token'),
+      'resolved-secret',
+    );
+    const out = await decryptSecretsInObjectAsync({
+      apiKey: 'bao:secret/af-rsch/app-token',
+    });
+    assert.equal(out.apiKey, 'resolved-secret');
+  } finally {
+    unregisterBaoResolver();
+  }
 });
 
 test('F26: live Chromium intercepts and blocks page-initiated WebSocket connections (SSRF)', { timeout: 120000 }, async (t) => {
