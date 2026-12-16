@@ -4,6 +4,7 @@ import { Message } from '@/components/ChatWindow';
 import { Block } from '@/lib/types';
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -609,7 +610,7 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
   const isReconnectingRef = useRef(false);
   const handledMessageEndRef = useRef<Set<string>>(new Set());
 
-  const checkReconnect = async () => {
+  const checkReconnect = useCallback(async () => {
     if (isReconnectingRef.current) return;
 
     setIsReady(true);
@@ -662,7 +663,7 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
         }
       }
     }
-  };
+  }, [messages]);
 
   useEffect(() => {
     checkConfig(
@@ -724,7 +725,7 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
     } else {
       setIsReady(false);
     }
-  }, [isMessagesLoaded, isConfigReady, newChatCreated]);
+  }, [isMessagesLoaded, isConfigReady, newChatCreated, checkReconnect]);
 
   const rewrite = (messageId: string) => {
     const index = messages.findIndex((msg) => msg.messageId === messageId);

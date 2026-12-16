@@ -38,7 +38,31 @@ export function mockSafeFetchTransport(
     ];
   });
 
-  const impl = (options: any, callback?: (res: any) => void) => {
+  // `http.request` is called two ways:
+  // - `request(options, callback?)` (our safeFetch path)
+  // - `request(url, options, callback?)` (playwright-core's APIRequestContext)
+  // Normalize both into a merged options object before mocking the transport.
+  const impl = (
+    first: any,
+    second?: any,
+    third?: any,
+  ): any => {
+    const firstIsUrl = typeof first === 'string' || first instanceof URL;
+    const target = firstIsUrl ? new URL(String(first)) : undefined;
+    const options: any = firstIsUrl
+      ? {
+          protocol: target?.protocol ?? 'http:',
+          hostname: target?.hostname ?? '',
+          port: target?.port ?? '',
+          path: `${target?.pathname ?? '/'}${target?.search ?? ''}`,
+          ...(typeof second === 'object' && second !== null ? second : {}),
+        }
+      : (first ?? {});
+    const callback: ((res: any) => void) | undefined =
+      [second, third].find((arg) => typeof arg === 'function') as
+        | ((res: any) => void)
+        | undefined;
+
     const req = new EventEmitter() as any;
     const chunks: Buffer[] = [];
     req.write = (chunk: any) => {

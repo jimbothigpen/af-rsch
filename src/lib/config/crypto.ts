@@ -11,11 +11,70 @@ import {
   validateSecret,
   type EncryptionOptions,
 } from '@agent-fabric/core/config';
-import { isBaoRef } from '@agent-fabric/core/secrets';
+import {
+  createSecretStore,
+  isBaoRef,
+  type SecretStore,
+} from '@agent-fabric/core/secrets';
 
 export { ENCRYPTED_PREFIX, isBaoRef, isEncryptedSecret as isEncryptedValue };
 
 export const REDACTED = '********';
+
+/**
+ * Resolver that materializes `bao:` OpenBao references to plaintext secrets.
+ * Registered at boot; when no resolver is registered, `decryptString` and
+ * `decryptSecretsInObject` fail closed instead of returning raw `bao:`
+ * reference strings as plaintext.
+ */
+export type BaoRefResolver = {
+  resolveRef: (ref: string) => Promise<string>;
+};
+
+let baoResolver: BaoRefResolver | undefined;
+
+export function registerBaoResolver(resolver: BaoRefResolver): void {
+  baoResolver = resolver;
+}
+
+export function unregisterBaoResolver(): void {
+  baoResolver = undefined;
+}
+
+export function hasBaoResolver(): boolean {
+  return baoResolver !== undefined;
+}
+
+/**
+ * Creates the default OpenBao-backed resolver from `@agent-fabric/core` when
+ * `OPENBAO_ADDR` is configured. Returns `undefined` when OpenBao is not
+ * configured, in which case `bao:` references must not be used.
+ */
+export function resolveDefaultBaoResolver(): BaoRefResolver | undefined {
+  const store = createSecretStore();
+  return store.backend === 'openbao' ? (store as SecretStore) : undefined;
+}
+
+export class UnresolvedBaoRefError extends Error {
+  readonly code = 'UNRESOLVED_BAO_REF';
+
+  constructor(ref: string) {
+    super(
+      `Unresolved OpenBao secret reference detected in encrypted config and no resolver is registered: refusing to treat the reference as a plaintext secret (reference: ${redactBaoRefForLogging(ref)}). Register a resolver via registerBaoResolver() (e.g. resolveDefaultBaoResolver()) or configure OPENBAO_ADDR.`,
+    );
+    this.name = 'UnresolvedBaoRefError';
+  }
+}
+
+function redactBaoRefForLogging(ref: string): string {
+  return isBaoRef(ref) ? `${ref.slice(0, 10)}…` : '<invalid>';
+}
+
+function failClosedOnBaoRef(ciphertext: string): void {
+  if (!isBaoRef(ciphertext)) return;
+  if (baoResolver) return;
+  throw new UnresolvedBaoRefError(ciphertext);
+}
 
 function keyOptions(rawKey?: string): EncryptionOptions {
   const allowInsecureDevKey =
@@ -33,19 +92,92 @@ function keyOptions(rawKey?: string): EncryptionOptions {
 
 export function encryptString(plaintext: string, rawKey?: string): string {
   if (!plaintext) return plaintext;
-  if (isEncryptedSecret(plaintext) || isBaoRef(plaintext)) return plaintext;
+  if (isEncryptedSecret(plaintext)) return plaintext;
+  // A `bao:` reference is already a pointer to a vault secret; storing it
+  // verbatim (rather than encrypting it) keeps the reference readable and
+  // resolvable.
+  if (isBaoRef(plaintext)) return plaintext;
   const opts = keyOptions(rawKey);
   getEncryptionKey(opts);
   return coreEncryptSecret(plaintext, opts);
 }
 
 export function decryptString(ciphertext: string, rawKey?: string): string {
-  if (!ciphertext || !isEncryptedSecret(ciphertext) || isBaoRef(ciphertext)) {
+  if (ciphertext && isBaoRef(ciphertext)) {
+    failClosedOnBaoRef(ciphertext);
+  }
+  if (!ciphertext || !isEncryptedSecret(ciphertext)) {
     return ciphertext;
   }
   const opts = keyOptions(rawKey);
   getEncryptionKey(opts);
   return coreDecryptSecret(ciphertext, opts);
+}
+
+/**
+ * Asynchronously decrypts `enc:v1:` ciphertext and resolves `bao:` OpenBao
+ * references via the registered resolver. Unlike `decryptString`, this
+ * never silently returns a `bao:` reference as plaintext.
+ */
+export async function decryptStringAsync(
+  ciphertext: string,
+  rawKey?: string,
+): Promise<string> {
+  if (ciphertext && isBaoRef(ciphertext)) {
+    failClosedOnBaoRef(ciphertext);
+    if (baoResolver) return baoResolver.resolveRef(ciphertext);
+    throw new UnresolvedBaoRefError(ciphertext);
+  }
+  if (!ciphertext || !isEncryptedSecret(ciphertext)) {
+    return ciphertext;
+  }
+  const opts = keyOptions(rawKey);
+  getEncryptionKey(opts);
+  return coreDecryptSecret(ciphertext, opts);
+}
+
+/**
+ * Resolves a registered `bao:` reference to its plaintext secret. Fails
+ * closed with `UnresolvedBaoRefError` when no resolver is registered.
+ */
+export async function resolveBaoRef(ref: string): Promise<string> {
+  if (!isBaoRef(ref)) return ref;
+  if (!baoResolver) {
+    throw new UnresolvedBaoRefError(ref);
+  }
+  return baoResolver.resolveRef(ref);
+}
+
+/**
+ * Asynchronous counterpart of `decryptSecretsInObject`: resolves `bao:`
+ * references through the registered resolver (or fails closed) instead of
+ * passing them through as plaintext.
+ */
+export async function decryptSecretsInObjectAsync(
+  obj: unknown,
+  rawKey?: string,
+): Promise<any> {
+  if (obj === null || obj === undefined || typeof obj !== 'object') return obj;
+  if (Array.isArray(obj)) {
+    return Promise.all(
+      obj.map((item) => decryptSecretsInObjectAsync(item, rawKey)),
+    );
+  }
+  const out: Record<string, any> = {};
+  for (const [k, v] of Object.entries(obj as Record<string, unknown>)) {
+    if (typeof v === 'string' && isBaoRef(v)) {
+      out[k] = await resolveBaoRef(v);
+      continue;
+    }
+    if (isEncryptedSecret(v)) {
+      out[k] = await decryptStringAsync(v, rawKey);
+    } else if (v && typeof v === 'object') {
+      out[k] = await decryptSecretsInObjectAsync(v, rawKey);
+    } else {
+      out[k] = v;
+    }
+  }
+  return out;
 }
 
 function invalidSecretsError(message: string): Error {
@@ -133,10 +265,20 @@ export function decryptSecretsInObject(obj: any, rawKey?: string): any {
   }
   const out: Record<string, any> = {};
   for (const [k, v] of Object.entries(obj)) {
+    if (typeof v === 'string' && isBaoRef(v)) {
+      // `bao:` references are not `enc:v1:` ciphertext: without a resolver
+      // we fail closed rather than passing the reference through as
+      // plaintext. Callers that do use OpenBao should route through
+      // `resolveBaoRef` / `decryptBaoRef` after registering a resolver.
+      failClosedOnBaoRef(v);
+      out[k] = v;
+      continue;
+    }
     if (isEncryptedSecret(v)) {
       try {
         out[k] = decryptString(v, rawKey);
       } catch (err) {
+        if (err instanceof UnresolvedBaoRefError) throw err;
         console.error(`Failed to decrypt secret field "${k}":`, err);
         out[k] = '';
       }

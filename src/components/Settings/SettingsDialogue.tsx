@@ -176,7 +176,7 @@ const SettingsDialogue = ({
       visibleSections.find((s) => s.key === activeSection) ||
         visibleSections[0],
     );
-  }, [activeSection, isAdmin]);
+  }, [activeSection, visibleSections]);
 
   useEffect(() => {
     if (isOpen) {

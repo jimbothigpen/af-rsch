@@ -30,8 +30,8 @@ export default function ComparisonTableBlock({
   const [filter, setFilter] = useState('');
   const [copiedMode, setCopiedMode] = useState<'csv' | 'md' | null>(null);
 
-  const columns = data.columns || [];
-  const rows = data.rows || [];
+  const columns = useMemo(() => data.columns || [], [data.columns]);
+  const rows = useMemo(() => data.rows || [], [data.rows]);
 
   const filteredAndSortedRows = useMemo(() => {
     const q = filter.trim().toLowerCase();

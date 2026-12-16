@@ -30,7 +30,7 @@ export default function ChartBlock({ data }: { data: ChartBlockData }) {
     value: number;
   } | null>(null);
 
-  const series = data.series || [];
+  const series = useMemo(() => data.series || [], [data.series]);
   const categories = useMemo(() => {
     const seen = new Set<string>();
     const list: string[] = [];

@@ -89,5 +89,8 @@
   },
   "optionalDependencies": {
     "@napi-rs/canvas": "^0.1.87"
+  },
+  "overrides": {
+    "postcss-selector-parser": "6.1.6"
   }
 }

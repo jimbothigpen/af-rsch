@@ -4,6 +4,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type * as http from 'node:http';
+import type * as net from 'node:net';
 import { eq } from 'drizzle-orm';
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-audit-pass2-'));
@@ -48,8 +50,23 @@ import {
   getSessionManager,
   resolveSessionSecret,
 } from '../src/lib/auth/session';
-import { assertProductionSecrets } from '../src/lib/config/crypto';
-import { createPlaywrightSsrfWebSocketHandler } from '../src/lib/scraper/playwrightScraper';
+import {
+  assertProductionSecrets,
+  decryptSecretsInObject,
+  decryptSecretsInObjectAsync,
+  decryptString,
+  encryptString,
+  hasBaoResolver,
+  registerBaoResolver,
+  resolveBaoRef,
+  UnresolvedBaoRefError,
+  unregisterBaoResolver,
+} from '../src/lib/config/crypto';
+import {
+  createPlaywrightSsrfWebSocketHandler,
+  isPlaywrightAvailable,
+  PlaywrightScraper,
+} from '../src/lib/scraper/playwrightScraper';
 import { listAuditLogs } from '../src/lib/audit/logger';
 import { parseMultipartWithLimit } from '../src/lib/utils/uploadLimits';
 
@@ -495,6 +512,127 @@ test('F35: createPlaywrightSsrfWebSocketHandler blocks internal/metadata WebSock
   });
   assert.equal(publicClosed, false);
   assert.equal(publicConnected, true);
+});
+
+test('F22: decryptString fails closed on unresolvable bao: references', () => {
+  unregisterBaoResolver();
+  assert.equal(hasBaoResolver(), false);
+
+  assert.throws(
+    () => decryptString('bao:secret/af-rsch/app-token'),
+    (err: unknown) => err instanceof UnresolvedBaoRefError,
+    'bao: refs must fail closed without a resolver',
+  );
+
+  assert.throws(
+    () => decryptSecretsInObject({ apiKey: 'bao:secret/af-rsch/app-token' }),
+    (err: unknown) => err instanceof UnresolvedBaoRefError,
+    'nested bao: refs must fail closed without a resolver',
+  );
+
+  // Non-bao values and non-encrypted values are untouched.
+  assert.equal(decryptString('plain-text'), 'plain-text');
+  assert.equal(decryptString(''), '');
+});
+
+test('F22: bao: references resolve via a registered resolver and encryptString stores refs verbatim', async () => {
+  try {
+    registerBaoResolver({
+      resolveRef: async (ref: string) =>
+        ref === 'bao:secret/af-rsch/app-token' ? 'resolved-secret' : ref,
+    });
+
+    assert.equal(hasBaoResolver(), true);
+    assert.equal(await resolveBaoRef('bao:secret/af-rsch/app-token'), 'resolved-secret');
+    assert.equal(await resolveBaoRef('not-a-ref'), 'not-a-ref');
+
+    const out = await decryptSecretsInObjectAsync({
+      apiKey: 'bao:secret/af-rsch/app-token',
+      plain: 'value',
+    });
+    assert.equal(out.apiKey, 'resolved-secret');
+    assert.equal(out.plain, 'value');
+
+    // encryptString must keep bao: refs verbatim (they are vault pointers,
+    // not secrets to encrypt).
+    assert.equal(encryptString('bao:secret/af-rsch/app-token'), 'bao:secret/af-rsch/app-token');
+  } finally {
+    unregisterBaoResolver();
+  }
+
+  assert.rejects(
+    resolveBaoRef('bao:secret/af-rsch/none'),
+    (err: unknown) => err instanceof UnresolvedBaoRefError,
+  );
+});
+
+test('F26: live Chromium intercepts and blocks page-initiated WebSocket connections (SSRF)', { timeout: 120000 }, async (t) => {
+  if (!isPlaywrightAvailable()) {
+    t.skip('Chromium not available in this environment');
+    return;
+  }
+
+  const httpModule = require('node:http') as typeof import('node:http');
+
+  // Records every raw HTTP upgrade attempt and closes the socket.
+  const wsConnections: string[] = [];
+  const upgradeServer = httpModule.createServer(() => undefined);
+  upgradeServer.on('upgrade', (req: http.IncomingMessage) => {
+    wsConnections.push(req.url || '/');
+    const sock = (req as unknown as { socket: net.Socket }).socket;
+    sock.destroy();
+  });
+
+  await new Promise<void>((resolve) =>
+    upgradeServer.listen(0, '127.0.0.1', () => resolve()),
+  );
+  const wsPort = (upgradeServer.address() as { port: number }).port;
+
+  const pageServer = httpModule.createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.end(
+      `<!doctype html><html><body><h1>ws-ssrf</h1><script>
+        const ws = new WebSocket('ws://127.0.0.1:${wsPort}/probe');
+        ws.onopen = () => { document.title = 'ws-open'; };
+        ws.onerror = () => { document.title = 'ws-error'; };
+        ws.onclose = () => { document.title = 'ws-closed'; };
+      </script></body></html>`,
+    );
+  });
+
+  await new Promise<void>((resolve) =>
+    pageServer.listen(0, '127.0.0.1', () => resolve()),
+  );
+  const pagePort = (pageServer.address() as { port: number }).port;
+
+  // Allowlist the page host (`localhost`) only. The page opens a WebSocket to
+  // `ws://127.0.0.1` which is NOT allowlisted, so the SSRF WebSocket handler
+  // must close it before it reaches the upgrade server.
+  process.env.SCRAPER_ALLOWED_INTERNAL_HOSTS = 'localhost';
+  delete process.env.SCRAPER_ALLOW_INTERNAL_URLS;
+  try {
+    const scraper = new PlaywrightScraper();
+    await scraper
+      .scrape(`http://localhost:${pagePort}/`, { timeoutMs: 90000 })
+      .catch(() => undefined);
+
+    // Allow any stray upgrade attempt to land before asserting.
+    await new Promise((r) => setTimeout(r, 1500));
+
+    assert.equal(
+      wsConnections.length,
+      0,
+      `expected the SSRF-guarded page to block all WebSocket upgrades, but ${wsConnections.length} reached the server: ${JSON.stringify(wsConnections)}`,
+    );
+  } finally {
+    delete process.env.SCRAPER_ALLOWED_INTERNAL_HOSTS;
+    await new Promise<void>((resolve) =>
+      pageServer.close(() => resolve()),
+    );
+    await new Promise<void>((resolve) =>
+      upgradeServer.close(() => resolve()),
+    );
+  }
 });
 
 test.after(async () => {
