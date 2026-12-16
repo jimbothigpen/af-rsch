@@ -410,6 +410,13 @@ function runSqliteMigrations() {
       createdAt TEXT NOT NULL,
       updatedAt TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS rag_idempotency_keys (
+      tenant_id TEXT NOT NULL DEFAULT 'default',
+      actor_key TEXT NOT NULL,
+      idempotency_key TEXT NOT NULL,
+      document_id TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS research_chunks (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       documentId TEXT NOT NULL,
@@ -634,6 +641,7 @@ function runSqliteMigrations() {
     CREATE INDEX IF NOT EXISTS idx_research_job_subagents_job ON research_job_subagents(jobId);
     CREATE INDEX IF NOT EXISTS idx_research_job_artifacts_job ON research_job_artifacts(jobId);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_research_job_artifacts_job_key ON research_job_artifacts(jobId, key);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_rag_idempotency_keys_unique ON rag_idempotency_keys(tenant_id, actor_key, idempotency_key);
   `);
 }
 
@@ -772,6 +780,14 @@ async function runPostgresMigrations() {
         updated_at TEXT NOT NULL
       );
 
+      CREATE TABLE IF NOT EXISTS rag_idempotency_keys (
+        tenant_id TEXT NOT NULL DEFAULT 'default',
+        actor_key TEXT NOT NULL,
+        idempotency_key TEXT NOT NULL,
+        document_id TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
       CREATE TABLE IF NOT EXISTS research_chunks (
         id SERIAL PRIMARY KEY,
         document_id TEXT NOT NULL REFERENCES research_documents(id) ON DELETE CASCADE,
@@ -882,6 +898,7 @@ async function runPostgresMigrations() {
       CREATE INDEX IF NOT EXISTS idx_research_job_subagents_job ON research_job_subagents(job_id);
       CREATE INDEX IF NOT EXISTS idx_research_job_artifacts_job ON research_job_artifacts(job_id);
       CREATE UNIQUE INDEX IF NOT EXISTS idx_research_job_artifacts_job_key ON research_job_artifacts(job_id, key);
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_rag_idempotency_keys_unique ON rag_idempotency_keys(tenant_id, actor_key, idempotency_key);
     `);
 
     // Add pg_trgm GIN index for fuzzy/substring lexical RAG search

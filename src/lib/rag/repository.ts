@@ -13,11 +13,13 @@ import {
   researchChunks,
   researchCollections,
   researchDocuments,
+  researchIdempotencyKeys,
 } from '../db/schema.sqlite';
 import {
   researchChunksPg,
   researchCollectionsPg,
   researchDocumentsPg,
+  researchIdempotencyKeysPg,
 } from '../db/schema.pg';
 import type {
   ResearchChunkRecord,
@@ -479,6 +481,111 @@ export const ragRepo = {
     return rows[0] ? mapDocument(rows[0]) : null;
   },
 
+  async findDocumentByIdempotencyKey(
+    tenantId: string,
+    actorKey: string,
+    idempotencyKey: string,
+  ): Promise<ResearchDocumentRecord | null> {
+    const resolvedTenant = normalizeTenantId(tenantId);
+    if (getDbBackend() === 'postgres') {
+      const db = getPgReadDb();
+      const rows = await db
+        .select({
+          documentId: researchIdempotencyKeysPg.documentId,
+        })
+        .from(researchIdempotencyKeysPg)
+        .where(
+          and(
+            eq(researchIdempotencyKeysPg.tenantId, resolvedTenant),
+            eq(researchIdempotencyKeysPg.actorKey, actorKey),
+            eq(researchIdempotencyKeysPg.idempotencyKey, idempotencyKey),
+          ),
+        )
+        .limit(1);
+      const docId = rows[0]?.documentId;
+      if (!docId) return null;
+      return this.getDocumentById(docId, resolvedTenant);
+    }
+    const db = getSqliteDb();
+    const rows = await db
+      .select({
+        documentId: researchIdempotencyKeys.documentId,
+      })
+      .from(researchIdempotencyKeys)
+      .where(
+        and(
+          eq(researchIdempotencyKeys.tenantId, resolvedTenant),
+          eq(researchIdempotencyKeys.actorKey, actorKey),
+          eq(researchIdempotencyKeys.idempotencyKey, idempotencyKey),
+        ),
+      )
+      .limit(1);
+    const docId = rows[0]?.documentId;
+    if (!docId) return null;
+    return this.getDocumentById(docId, resolvedTenant);
+  },
+
+  async recordIdempotencyKey(input: {
+    tenantId: string;
+    actorKey: string;
+    idempotencyKey: string;
+    documentId: string;
+  }): Promise<void> {
+    const createdAt = new Date().toISOString();
+    const resolvedTenant = normalizeTenantId(input.tenantId);
+    if (getDbBackend() === 'postgres') {
+      const db = getPgDb();
+      await db
+        .insert(researchIdempotencyKeysPg)
+        .values({
+          tenantId: resolvedTenant,
+          actorKey: input.actorKey,
+          idempotencyKey: input.idempotencyKey,
+          documentId: input.documentId,
+          createdAt,
+        })
+        .onConflictDoNothing({
+          target: [
+            researchIdempotencyKeysPg.tenantId,
+            researchIdempotencyKeysPg.actorKey,
+            researchIdempotencyKeysPg.idempotencyKey,
+          ],
+        });
+      return;
+    }
+    const db = getSqliteDb();
+    await db
+      .insert(researchIdempotencyKeys)
+      .values({
+        tenantId: resolvedTenant,
+        actorKey: input.actorKey,
+        idempotencyKey: input.idempotencyKey,
+        documentId: input.documentId,
+        createdAt,
+      })
+      .onConflictDoNothing({
+        target: [
+          researchIdempotencyKeys.tenantId,
+          researchIdempotencyKeys.actorKey,
+          researchIdempotencyKeys.idempotencyKey,
+        ],
+      });
+  },
+
+  async deleteIdempotencyKeysForDocument(documentId: string): Promise<void> {
+    if (getDbBackend() === 'postgres') {
+      const db = getPgDb();
+      await db
+        .delete(researchIdempotencyKeysPg)
+        .where(eq(researchIdempotencyKeysPg.documentId, documentId));
+      return;
+    }
+    const db = getSqliteDb();
+    await db
+      .delete(researchIdempotencyKeys)
+      .where(eq(researchIdempotencyKeys.documentId, documentId));
+  },
+
   async upsertDocument(doc: ResearchDocumentRecord): Promise<void> {
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
@@ -639,6 +746,7 @@ export const ragRepo = {
   },
 
   async deleteDocument(id: string): Promise<void> {
+    await this.deleteIdempotencyKeysForDocument(id);
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       await db

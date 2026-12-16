@@ -14,6 +14,7 @@ import { getBlobStorage } from '../storage';
 import computeSimilarity from '../utils/computeSimilarity';
 import { validateScrapeUrl } from '../utils/urlSecurity';
 import type { ResearchCitation } from '../db/schema.sqlite';
+import { getEnvInt } from '../config/env';
 import {
   canonicalizeUrl,
   chunkMarkdown,
@@ -181,6 +182,52 @@ async function deleteBlobFailOpen(key: string | null | undefined): Promise<void>
   } catch {
     // ignore fail-open
   }
+}
+
+/** Upper bound (ms) on the embedding/indexing phase of a `rag_store` upsert. */
+export function getRagIndexTimeoutMs(): number {
+  return Math.max(1, getEnvInt('RAG_INDEX_TIMEOUT_MS', 15_000) ?? 15_000);
+}
+
+/**
+ * Persists the document record and its markdown blob without embedding/indexing
+ * chunks. Used as the fast, bounded-latency fallback when the embedding phase
+ * would exceed the MCP client's timeout window.
+ */
+async function persistDocumentRecordFast(
+  doc: ResearchDocumentRecord,
+): Promise<ResearchDocumentRecord> {
+  const mdKey = await archiveBlobFailOpen(
+    `rag/${doc.collectionId}/${doc.id}/content.md`,
+    Buffer.from(doc.markdown, 'utf8'),
+    'text/markdown; charset=utf-8',
+  );
+  const finalDoc: ResearchDocumentRecord = {
+    ...doc,
+    s3MarkdownKey: mdKey ?? doc.s3MarkdownKey,
+    chunkCount: 0,
+    updatedAt: new Date().toISOString(),
+  };
+  await ragRepo.upsertDocument(finalDoc);
+  return finalDoc;
+}
+
+/** Detached, serialized background re-indexing queue (fail-open, idempotent). */
+let deferredIndexQueue: Promise<void> = Promise.resolve();
+
+function scheduleDeferredIndex(doc: ResearchDocumentRecord): void {
+  deferredIndexQueue = deferredIndexQueue
+    .catch(() => undefined)
+    .then(() => indexDocumentMarkdown(doc))
+    .then(
+      () => undefined,
+      (err) => {
+        console.warn(
+          `Deferred RAG indexing failed for doc ${doc.id}:`,
+          err instanceof Error ? err.message : err,
+        );
+      },
+    );
 }
 
 export async function ensureDefaultCollection(
@@ -849,15 +896,36 @@ export async function upsertNote(
     sourceUrl?: string | null;
     tags?: string[] | string;
     summary?: string | null;
+    idempotencyKey?: string | null;
+    boundedIndexing?: boolean;
   },
   actor: RagActor,
-): Promise<{ document: ResearchDocumentRecord; deduplicated: boolean }> {
+): Promise<{
+  document: ResearchDocumentRecord;
+  deduplicated: boolean;
+  indexing: 'complete' | 'deferred';
+}> {
   const tenantId = normalizeTenantId(actor.tenantId);
   const col = await resolveCollectionForWrite(input.collectionId, actor);
   const title = (input.title || '').trim();
   const markdown = (input.markdown || '').trim();
   if (!title) throw new Error('Note title is required');
   if (!markdown) throw new Error('Note markdown is required');
+
+  const idempotencyKey = (input.idempotencyKey || '').trim() || null;
+  let actorKey: string | null = null;
+  const identity = getActorOwnerSubject(actor);
+  if (idempotencyKey) {
+    actorKey = identity ?? `key:${actor.keyId ?? 'anonymous'}`;
+    const prior = await ragRepo.findDocumentByIdempotencyKey(
+      tenantId,
+      actorKey,
+      idempotencyKey,
+    );
+    if (prior) {
+      return { document: prior, deduplicated: true, indexing: 'complete' };
+    }
+  }
 
   const canonicalUrl = input.sourceUrl ? canonicalizeUrl(input.sourceUrl) : null;
   const contentHash = hashContent(markdown);
@@ -878,12 +946,20 @@ export async function upsertNote(
   if (!existing) {
     const dup = await ragRepo.findDocumentByContentHash(col.id, contentHash);
     if (dup) {
-      return { document: dup, deduplicated: true };
+      if (idempotencyKey && actorKey) {
+        await ragRepo.recordIdempotencyKey({
+          tenantId,
+          actorKey,
+          idempotencyKey,
+          documentId: dup.id,
+        });
+      }
+      return { document: dup, deduplicated: true, indexing: 'complete' };
     }
   }
 
   const now = new Date().toISOString();
-  const doc = await indexDocumentMarkdown({
+  const doc: ResearchDocumentRecord = {
     id: existing?.id || crypto.randomUUID(),
     collectionId: col.id,
     ownerUserId: existing?.ownerUserId ?? actor.userId,
@@ -914,9 +990,54 @@ export async function upsertNote(
     tenantId,
     createdAt: existing?.createdAt || now,
     updatedAt: now,
-  });
+  };
 
-  return { document: doc, deduplicated: Boolean(existing) };
+  const recordIdempotency = async () => {
+    if (idempotencyKey && actorKey) {
+      await ragRepo.recordIdempotencyKey({
+        tenantId,
+        actorKey,
+        idempotencyKey,
+        documentId: doc.id,
+      });
+    }
+  };
+
+  if (input.boundedIndexing) {
+    const timeoutMs = getRagIndexTimeoutMs();
+    const indexing = indexDocumentMarkdown(doc);
+    const result = await Promise.race([
+      indexing.then((d) => ({ timedOut: false as const, doc: d })),
+      new Promise<{ timedOut: true }>((resolve) => {
+        const timer = setTimeout(() => resolve({ timedOut: true }), timeoutMs);
+        if (typeof timer.unref === 'function') timer.unref();
+        indexing.catch(() => undefined).then(() => clearTimeout(timer));
+      }),
+    ]);
+
+    if (!result.timedOut) {
+      await recordIdempotency();
+      return {
+        document: result.doc,
+        deduplicated: Boolean(existing),
+        indexing: 'complete',
+      };
+    }
+
+    // Bounded latency: persist the record now (fast) and defer slow embedding.
+    const persisted = await persistDocumentRecordFast(doc);
+    await recordIdempotency();
+    scheduleDeferredIndex(persisted);
+    return { document: persisted, deduplicated: Boolean(existing), indexing: 'deferred' };
+  }
+
+  const docIndexed = await indexDocumentMarkdown(doc);
+  await recordIdempotency();
+  return {
+    document: docIndexed,
+    deduplicated: Boolean(existing),
+    indexing: 'complete',
+  };
 }
 
 function lexicalScoreInMemory(query: string, text: string): number {

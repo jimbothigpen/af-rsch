@@ -185,6 +185,24 @@ export const researchDocuments = sqliteTable('research_documents', {
   tenantId: text('tenant_id').notNull().default('default'),
 });
 
+export const researchIdempotencyKeys = sqliteTable(
+  'rag_idempotency_keys',
+  {
+    tenantId: text('tenant_id').notNull().default('default'),
+    actorKey: text('actor_key').notNull(),
+    idempotencyKey: text('idempotency_key').notNull(),
+    documentId: text('document_id').notNull(),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('idx_rag_idempotency_keys_unique').on(
+      table.tenantId,
+      table.actorKey,
+      table.idempotencyKey,
+    ),
+  ],
+);
+
 export const researchChunks = sqliteTable('research_chunks', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   documentId: text('documentId').notNull(),

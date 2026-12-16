@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { z } from 'zod';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
 import type { McpToolDefinition } from '@agent-fabric/core/mcp';
@@ -384,6 +385,14 @@ collection: z
 id: z.string().optional().describe('Existing document ID to update'),
 sourceUrl: z.string().url().optional().describe('Origin URL'),
 tags: z.array(z.string()).optional().describe('Tags'),
+idempotencyKey: z
+.string()
+.min(1)
+.max(512)
+.optional()
+.describe(
+'Idempotency key: retries with the same key return the existing document instead of duplicating',
+),
 })
 .strict(),
 handler: async (args, context) => {
@@ -398,6 +407,8 @@ title: args.title,
 markdown: args.markdown,
 sourceUrl: args.sourceUrl,
 tags: args.tags,
+idempotencyKey: args.idempotencyKey,
+boundedIndexing: true,
 },
 actor,
 );
@@ -413,6 +424,7 @@ collectionId: res.document.collectionId,
 title: res.document.title,
 chunkCount: res.document.chunkCount,
 deduplicated: res.deduplicated,
+indexing: res.indexing,
 updatedAt: res.document.updatedAt,
 };
 } catch (err: any) {
@@ -519,18 +531,43 @@ documentCount: c.documentCount ?? 0,
 rag_get_document: (base) =>
 defineTool({
 name: 'rag_get_document',
-description: 'Fetch full Research KB document by ID.',
+description: 'Fetch a Research KB document by ID with lossless paged range retrieval.',
 annotations: { readOnlyHint: true },
 scopes: ['rag:read'],
 inputSchema: z
 .object({
 id: z.string().min(1).describe('Document ID'),
+offsetChars: z
+.number()
+.int()
+.min(0)
+.optional()
+.default(0)
+.describe('Zero-based character offset to start the page; default 0'),
+maxChars: z
+.number()
+.int()
+.min(1)
+.max(200000)
+.optional()
+.default(50000)
+.describe('Max characters to return (1-200000); default 50000'),
 })
 .strict(),
 handler: async (args, context) => {
 const actor = withTenant(base, context);
 const res = await getAccessibleDocument(args.id, actor);
 if (!res) throw new Error('not found');
+const full = res.document.markdown;
+const totalChars = full.length;
+const offsetChars = Math.min(args.offsetChars, totalChars);
+const endChars = Math.min(totalChars, offsetChars + args.maxChars);
+const markdown = full.slice(offsetChars, endChars);
+const sha256 = crypto
+.createHash('sha256')
+.update(full, 'utf8')
+.digest('hex');
+const nextOffsetChars = endChars < totalChars ? endChars : null;
 return {
 id: res.document.id,
 collectionSlug: res.collection.slug,
@@ -539,7 +576,13 @@ title: res.document.title,
 sourceUrl: res.document.sourceUrl,
 tags: res.document.tags,
 citations: res.document.citations,
-markdown: res.document.markdown,
+markdown,
+totalChars,
+offsetChars,
+returnedChars: markdown.length,
+hasMore: endChars < totalChars,
+nextOffsetChars,
+sha256,
 updatedAt: res.document.updatedAt,
 };
 },
