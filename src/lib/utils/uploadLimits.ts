@@ -4,6 +4,81 @@ import { getEnvInt } from '../config/env';
 /** Default maximum multipart upload size (25 MiB). */
 export const DEFAULT_MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 
+/**
+ * Filename-extension allowlist for uploaded research documents, images, and
+ * audio. Mirrors `UploadManager.supportedMimeTypes` so a crafted filename
+ * (e.g. `.html`, `.svg`, `.exe`) cannot be archived or served later.
+ */
+export const ALLOWED_UPLOAD_EXTENSIONS: ReadonlySet<string> = new Set([
+  'md',
+  'markdown',
+  'txt',
+  'pdf',
+  'docx',
+  'png',
+  'jpg',
+  'jpeg',
+  'webp',
+  'mp3',
+  'wav',
+  'mp4',
+  'm4a',
+  'ogg',
+  'webm',
+]);
+
+/** Declared-MIME allowlist enforced before an upload is processed or archived. */
+export const ALLOWED_UPLOAD_MIME_TYPES: ReadonlySet<string> = new Set([
+  'application/pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'text/plain',
+  'text/markdown',
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'audio/mpeg',
+  'audio/wav',
+  'audio/mp4',
+  'audio/x-m4a',
+  'audio/ogg',
+  'audio/webm',
+]);
+
+/** Lowercased trailing extension of a filename, or `''` when absent. */
+export function getUploadExtension(fileName: string): string {
+  const base = String(fileName ?? '').split(/[\\/]/).pop() ?? '';
+  const dot = base.lastIndexOf('.');
+  if (dot <= 0) return '';
+  return base.slice(dot + 1).toLowerCase();
+}
+
+/**
+ * Validates a single upload against the extension and MIME allowlists. Returns
+ * `null` when allowed, otherwise an `Error` with `.code === 'unsupported_file_type'`.
+ */
+export function validateUploadFileType(file: {
+  name: string;
+  type: string;
+}): Error | null {
+  const extension = getUploadExtension(file.name);
+  if (!extension || !ALLOWED_UPLOAD_EXTENSIONS.has(extension)) {
+    return Object.assign(
+      new Error(`File extension ".${extension}" is not allowed`),
+      { code: 'unsupported_file_type' },
+    );
+  }
+
+  const mimeType = String(file.type ?? '').trim().toLowerCase();
+  if (!mimeType || !ALLOWED_UPLOAD_MIME_TYPES.has(mimeType)) {
+    return Object.assign(
+      new Error(`File type "${mimeType || '(none)'}" is not supported`),
+      { code: 'unsupported_file_type' },
+    );
+  }
+
+  return null;
+}
+
 export function getMaxUploadBytes(): number {
   const configured = getEnvInt('MAX_UPLOAD_BYTES', DEFAULT_MAX_UPLOAD_BYTES);
   if (configured === undefined || !Number.isFinite(configured) || configured <= 0) {

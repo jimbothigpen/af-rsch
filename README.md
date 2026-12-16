@@ -91,15 +91,17 @@ docker run -d \
   --name af-rsch \
   -p 3000:3000 \
   -v af-rsch-data:/home/af-rsch/data \
-  -e AUTH_SESSION_SECRET=replace-with-64-char-hex-secret \
-  -e APP_ENCRYPTION_KEY=replace-with-64-char-hex-key \
+  -e AUTH_SESSION_SECRET="$(openssl rand -hex 32)" \
+  -e APP_ENCRYPTION_KEY="$(openssl rand -hex 32)" \
   -e LOCAL_ADMIN_USERNAME=admin \
-  -e LOCAL_ADMIN_PASSWORD_HASH=replace-with-scrypt-hash \
+  -e LOCAL_ADMIN_PASSWORD="$(openssl rand -base64 24)" \
   -e SEARXNG_API_URL=https://searx.example.com \
   -e OPENAI_BASE_URL=https://llm.example.com/v1 \
   -e OPENAI_API_KEY=your-api-key \
   af-rsch:local
 ```
+
+> Generate real values for `AUTH_SESSION_SECRET`, `APP_ENCRYPTION_KEY`, `LOCAL_ADMIN_PASSWORD`, and `OPENAI_API_KEY` before starting in production. af-rsch refuses to start when any secret is a placeholder such as `change-me*` or `replace-with-*`.
 
 Open `http://localhost:3000` to complete setup in the browser, or configure everything declaratively via environment variables and `*_FILE` Docker secrets.
 
@@ -138,7 +140,7 @@ Every secret variable accepts either `<VAR>` or `<VAR>_FILE` (for example `/run/
 | **HA & PostgreSQL** | `HA_MODE`, `REPLICAS`, `DB_BACKEND=postgres\|sqlite`, `DATABASE_URL[_FILE]` (or `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_NAME`, `DATABASE_USER`, `DATABASE_PASSWORD[_FILE]`, `DATABASE_SSL_MODE`), `DATABASE_READ_URL[_FILE]` |
 | **Redis / Sentinel** | `REDIS_BACKEND=memory\|standalone\|sentinel` (default `memory`), `REDIS_URL[_FILE]`, `REDIS_SENTINEL_HOSTS`, `REDIS_SENTINEL_MASTER`, `REDIS_USERNAME`, `REDIS_PASSWORD[_FILE]`, `REDIS_SENTINEL_USERNAME`, `REDIS_SENTINEL_PASSWORD[_FILE]`, `REDIS_TLS`, `REDIS_KEY_PREFIX` (default `af_rsch:`) |
 | **S3 Object Storage** | `S3_ENABLED`, `S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION`, `S3_FORCE_PATH_STYLE`, `S3_ACCESS_KEY[_FILE]`, `S3_SECRET_KEY[_FILE]` |
-| **Auth, OIDC & Local** | `OIDC_ENABLED`, `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET[_FILE]`, `OIDC_SCOPES`, `OIDC_GROUPS_CLAIM`, `OIDC_ROLE_MAPPING`, `OIDC_ALLOWED_GROUPS`, `OIDC_SESSION_TTL_SECONDS`, `OIDC_FIRST_USER_ADMIN`, `LOCAL_LOGIN_ENABLED`, `LOCAL_ADMIN_ENABLED`, `LOCAL_ADMIN_USERNAME`, `LOCAL_ADMIN_PASSWORD_HASH[_FILE]` |
+| **Auth, OIDC & Local** | `OIDC_ENABLED`, `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET[_FILE]`, `OIDC_SCOPES`, `OIDC_GROUPS_CLAIM`, `OIDC_ROLE_MAPPING`, `OIDC_ALLOWED_GROUPS`, `OIDC_SESSION_TTL_SECONDS`, `OIDC_FIRST_USER_ADMIN`, `LOCAL_LOGIN_ENABLED`, `LOCAL_ADMIN_ENABLED`, `LOCAL_ADMIN_USERNAME`, `LOCAL_ADMIN_PASSWORD[_FILE]`, `LOCAL_ADMIN_PASSWORD_HASH[_FILE]` |
 | **Scraping / Crawl4AI** | `SCRAPER_BACKEND=fetch\|crawl4ai\|playwright` (default `fetch`; `crawl4ai` auto-selected when `CRAWL4AI_URL` is set), `CRAWL4AI_URL`, `CRAWL4AI_API_TOKEN[_FILE]`, `CRAWL4AI_MARKDOWN_MODE=fit\|raw`, `CRAWL4AI_TIMEOUT_MS`, `SCRAPER_CACHE_TTL_SECONDS`, `SCRAPER_FAIL_OPEN`, `SCRAPER_ALLOW_INTERNAL_URLS`, `SCRAPER_ALLOWED_INTERNAL_HOSTS`, `SCRAPER_MAX_BYTES` (default 5 MiB), `SCRAPER_MAX_PDF_BYTES` (default 25 MiB) |
 | **LLM & Specialist Roles** | `OPENAI_BASE_URL`, `OPENAI_API_KEY[_FILE]`, `OPENAI_CUSTOM_HEADERS`, `AF_RSCH_ROLE_WRITER_QUALITY`, `AF_RSCH_ROLE_WRITER_BALANCED`, `AF_RSCH_ROLE_WRITER_SPEED`, `AF_RSCH_ROLE_RESEARCHER`, `AF_RSCH_ROLE_EXTRACTOR`, `AF_RSCH_ROLE_CLASSIFIER`, `AF_RSCH_ROLE_UTILITY`, `AF_RSCH_ROLE_DEEP_PLANNER`, `AF_RSCH_ROLE_DEEP_SUBAGENT`, `AF_RSCH_ROLE_DEEP_VERIFIER`, `AF_RSCH_ROLE_EMBEDDING`, `AF_RSCH_ROLE_RERANKER`, `AF_RSCH_ROLE_OCR`, `AF_RSCH_ROLE_STT`, `AF_RSCH_ROLE_AUDIO`, `AF_RSCH_ROLE_TTS`, `AF_RSCH_ROLE_PII_GUARD` |
 | **Deep Research & Timeouts** | `AF_RSCH_DEEP_MAX_CONCURRENCY`, `AF_RSCH_DEEP_LLM_TIMEOUT_MS`, `AF_RSCH_DEEP_SUBAGENT_TIMEOUT_MS`, `AF_RSCH_WRITER_TIMEOUT_MS` |

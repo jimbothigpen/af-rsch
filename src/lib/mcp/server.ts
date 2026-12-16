@@ -252,7 +252,8 @@ throw new Error(err?.message || 'search failed');
 web_fetch: (base) =>
 defineTool({
 name: 'web_fetch',
-description: 'Extract Markdown, links, or query-focused excerpts from 1-3 URLs.',
+description:
+'Fetch 1-3 http(s) URLs to bounded Markdown/excerpts; SSRF-blocked private/local nets; scrape scope.',
 annotations: { readOnlyHint: false },
 scopes: ['scrape'],
 inputSchema: z

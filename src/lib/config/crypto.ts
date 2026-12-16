@@ -88,6 +88,13 @@ export function assertProductionSecrets(
     getEnvOrFile('APP_ENCRYPTION_KEY', env),
   );
 
+  // Plaintext local-admin break-glass password (af-rsch extension). Optional,
+  // but when it is set in production it must not be a placeholder or weak value.
+  const localAdminPassword = getEnvOrFile('LOCAL_ADMIN_PASSWORD', env)?.trim();
+  if (localAdminPassword) {
+    validateSecretStrength('LOCAL_ADMIN_PASSWORD', localAdminPassword);
+  }
+
   try {
     requireEncryptionKey(env);
   } catch (err) {

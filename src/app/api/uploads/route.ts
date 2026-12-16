@@ -6,6 +6,7 @@ import { logAuditEvent } from '@/lib/audit/logger';
 import {
   checkUploadedFilesSize,
   parseMultipartWithLimit,
+  validateUploadFileType,
 } from '@/lib/utils/uploadLimits';
 
 export async function POST(req: Request) {
@@ -23,6 +24,17 @@ export async function POST(req: Request) {
     const files = formData.getAll('files') as File[];
     const sizeRejection = checkUploadedFilesSize(files);
     if (sizeRejection) return sizeRejection;
+
+    for (const file of files) {
+      const rejection = validateUploadFileType(file);
+      if (rejection) {
+        return NextResponse.json(
+          { error: 'unsupported_file_type', message: rejection.message },
+          { status: 415 },
+        );
+      }
+    }
+
     const embeddingModel = formData.get('embedding_model_key') as string;
     const embeddingModelProvider = formData.get('embedding_model_provider_id') as string;
 
