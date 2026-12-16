@@ -653,7 +653,7 @@ assert.match(body, /rag_store/);
 assert.match(body, /idempotencyKey/);
 assert.match(body, /rag_search/);
 assert.match(body, /rag_get_document/);
-assert.match(body, /offset.*limit/);
+assert.match(body, /offsetChars.*maxChars/);
 
 const { token: readToken } = await createApiKey(
 { name: 'mcp-skills-ingest-read', scopes: ['rag:read'], rateLimitRpm: 1000 },
