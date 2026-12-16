@@ -561,7 +561,7 @@ test('F22: bao: references resolve via a registered resolver and encryptString s
     unregisterBaoResolver();
   }
 
-  assert.rejects(
+  await assert.rejects(
     resolveBaoRef('bao:secret/af-rsch/none'),
     (err: unknown) => err instanceof UnresolvedBaoRefError,
   );
