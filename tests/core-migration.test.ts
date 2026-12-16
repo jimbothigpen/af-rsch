@@ -607,6 +607,69 @@ assert.equal(deniedBody.result, undefined, 'unscoped skill is not readable');
 assert.ok(deniedBody.error, 'unscoped skills/get returns a JSON-RPC error');
 });
 
+test('POST /api/mcp: rag-corpus-ingest is listed/readable with rag:write and hidden without it', async () => {
+await ensureDb();
+const { createApiKey } = await import('../src/lib/auth/apiKeys');
+const { SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
+const { POST } = await import('../src/app/api/mcp/route');
+
+const { token } = await createApiKey(
+{ name: 'mcp-skills-ingest', scopes: ['rag:write'], rateLimitRpm: 1000 },
+SYSTEM_ADMIN_ACTOR,
+);
+
+const listRes = await POST(mcpRpc(token, 'skills/list', {}));
+assert.equal(listRes.status, 200);
+const listBody: any = await listRes.json();
+const ingest = (listBody.result.skills as Array<{
+name: string;
+description: string;
+}>).find((s) => s.name === 'rag-corpus-ingest');
+assert.ok(ingest, 'rag-corpus-ingest is listed with rag:write');
+assert.match(ingest.description, /bulk/i);
+
+const getRes = await POST(mcpRpc(token, 'skills/get', { name: 'rag-corpus-ingest' }));
+assert.equal(getRes.status, 200);
+const getBody: any = await getRes.json();
+const skillEntry = getBody.result.skill;
+assert.equal(skillEntry.name, 'rag-corpus-ingest');
+assert.ok(
+skillEntry.files.some((f: { path: string; uri: string }) => f.path === 'SKILL.md'),
+'skill manifests its SKILL.md body',
+);
+
+const bodyRes = await POST(
+mcpRpc(token, 'resources/read', { uri: 'skill://rag-corpus-ingest/SKILL.md' }),
+);
+assert.equal(bodyRes.status, 200);
+const bodyBody: any = await bodyRes.json();
+const body: string = bodyBody.result.contents[0].text;
+assert.equal(bodyBody.result.contents[0].mimeType, 'text/markdown');
+assert.match(body, /# rag-corpus-ingest/);
+assert.match(body, /rag_list_collections/);
+assert.match(body, /rag_create_collection/);
+assert.match(body, /rag_ingest_url/);
+assert.match(body, /rag_store/);
+assert.match(body, /idempotencyKey/);
+assert.match(body, /rag_search/);
+assert.match(body, /rag_get_document/);
+assert.match(body, /offset.*limit/);
+
+const { token: readToken } = await createApiKey(
+{ name: 'mcp-skills-ingest-read', scopes: ['rag:read'], rateLimitRpm: 1000 },
+SYSTEM_ADMIN_ACTOR,
+);
+const hiddenList = await POST(mcpRpc(readToken, 'skills/list', {}));
+const hiddenNames = (await hiddenList.json()).result.skills.map((s: { name: string }) => s.name);
+assert.ok(!hiddenNames.includes('rag-corpus-ingest'), 'hidden without rag:write');
+const denied = await POST(
+mcpRpc(readToken, 'skills/get', { name: 'rag-corpus-ingest' }),
+);
+const deniedBody: any = await denied.json();
+assert.equal(deniedBody.result, undefined, 'unreadable without rag:write');
+assert.ok(deniedBody.error, 'unscoped skills/get returns a JSON-RPC error');
+});
+
 test('GET /api/health and GET /api/ready return service: af-rsch', async () => {
   await ensureDb();
   const { GET: healthGet } = await import('../src/app/api/health/route');

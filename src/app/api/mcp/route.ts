@@ -57,6 +57,22 @@ body: [
 '- `rag_list_collections`: list accessible collections.',
 '- `rag_get_document`: fetch a full document by id.',
 '- `rag_delete_document`: delete a document by id.',
+'- `rag_create_collection`: create a collection; pass `slug` and `visibility` (requires `rag:write`).',
+].join('\n'),
+},
+{
+name: 'rag-corpus-ingest',
+description:
+'Ingest a bulk corpus of URLs or Markdown documents into a RAG collection and verify indexing.',
+scopes: ['rag:write'],
+body: [
+'# rag-corpus-ingest',
+'',
+'Bulk-ingest a corpus into one RAG collection, then verify indexing.',
+'',
+'1) Ensure the target collection exists: `rag_list_collections` (requires `rag:read`), then `rag_create_collection` with `slug` and `visibility` if missing (requires `rag:write`).',
+'2) Ingest with `rag_ingest_url` (requires `scrape` and `rag:write`) for pages, or `rag_store` for Markdown documents; pass an `idempotencyKey` on `rag_store` so retries are safe.',
+'3) Verify with `rag_search` (query, `offset`/`limit` paging for large docs) and `rag_get_document` (paged `offset`/`limit`) that documents are indexed.',
 ].join('\n'),
 },
 {
