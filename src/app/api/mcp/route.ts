@@ -14,6 +14,7 @@ import packageJson from '../../../../package.json';
 import {
 authenticateApiKey,
 hasScopes,
+type ApiKeyAuthResult,
 type ApiKeyScope,
 } from '@/lib/auth/apiKeys';
 import type { RagActor } from '@/lib/rag/types';
@@ -100,12 +101,39 @@ actor: RagActor;
 
 const authCache = new WeakMap<Request, AuthState>();
 
+// Only af-keys introspection denials (503 unavailable, 429 throttled) are
+// forwarded with their status and Retry-After. Every other auth failure,
+// including the local per-key rate limit, keeps the 401 challenge.
+type IntrospectionAuthFailure = Extract<ApiKeyAuthResult, { ok: false }>;
+const authIntrospectionFailures = new WeakMap<Request, IntrospectionAuthFailure>();
+
+function introspectionAuthFailureResponse(req: Request): Response | null {
+const failure = authIntrospectionFailures.get(req);
+if (!failure) return null;
+return Response.json(
+{
+error: failure.status === 429 ? 'rate_limited' : 'auth_unavailable',
+message: failure.error,
+},
+{
+status: failure.status,
+headers: {
+...failure.headers,
+'cache-control': 'no-store',
+},
+},
+);
+}
+
 async function resolveAuth(req: Request): Promise<AuthState | null> {
 const cached = authCache.get(req);
 if (cached) return cached;
 
 const auth = await authenticateApiKey(req);
-if (!auth.ok) return null;
+if (!auth.ok) {
+if (auth.fromIntrospection) authIntrospectionFailures.set(req, auth);
+return null;
+}
 
 const context: McpAuthContext = {
 subject: auth.actor.userId ?? auth.apiKey.id,
@@ -256,7 +284,7 @@ tenantId: event.tenantId,
 
 export async function POST(req: Request): Promise<Response> {
 const state = await resolveAuth(req);
-if (!state) return unauthorized(req);
+if (!state) return introspectionAuthFailureResponse(req) ?? unauthorized(req);
 
 const parsedBody = await parseJsonBody<unknown>(req.clone());
 if (!parsedBody.ok) return parsedBody.response;

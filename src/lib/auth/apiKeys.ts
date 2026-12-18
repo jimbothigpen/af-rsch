@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { desc, eq } from 'drizzle-orm';
 import {
+afKeysIntrospectionFailure,
 generateApiKey as coreGenerateApiKey,
 getEnvAfKeysClient,
 hashApiKey as coreHashApiKey,
@@ -404,6 +405,8 @@ export type ApiKeyAuthResult =
       status: number;
       error: string;
       headers?: Record<string, string>;
+      /** True only for af-keys unavailable (503) or throttled (429) denials. */
+      fromIntrospection?: true;
     };
 
 const AF_CENTRAL_KEY_PREFIX = 'af_live_';
@@ -456,6 +459,25 @@ async function authenticateCentralApiKey(
   }
 
   const introspection = await client.introspect(token);
+
+  // af-keys unavailable or throttled is not a bad credential: 503 or 429 with
+  // Retry-After so clients retry, never 401.
+  const introspectionFailure = afKeysIntrospectionFailure(introspection);
+  if (
+    introspectionFailure &&
+    (introspectionFailure.status === 503 || introspectionFailure.status === 429)
+  ) {
+    return {
+      ok: false,
+      status: introspectionFailure.status,
+      error: introspectionFailure.message,
+      headers:
+        introspectionFailure.retryAfter !== undefined
+          ? { 'Retry-After': String(introspectionFailure.retryAfter) }
+          : undefined,
+      fromIntrospection: true,
+    };
+  }
 
   // Central kill-switch always wins — check before consulting local grants.
   if (introspection.killSwitch) {
