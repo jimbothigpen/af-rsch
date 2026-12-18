@@ -720,11 +720,15 @@ test('central introspection 5xx maps to 503 + Retry-After at MCP and AG-UI', asy
   );
 });
 
-test('central introspection throttled by af-keys maps to 429 + Retry-After at MCP and AG-UI', async () => {
+// Core contract: af-keys' own 429 is an unavailable result (upstream_throttled),
+// which maps to 503 + Retry-After. Core returns 429 only for its client-side
+// per-key throttle (`throttled: true`), which this repo cannot trip across
+// requests because getEnvAfKeysClient builds a new client per call.
+test('af-keys upstream 429 maps to 503 + Retry-After at MCP and AG-UI', async () => {
   await ensureDb();
   const { POST } = await import('../src/app/api/mcp/route');
   const { handleAgUiCapabilitiesGet } = await import('../src/lib/agui');
-  const token = 'af_live_introspect_throttled';
+  const token = 'af_live_introspect_upstream_429';
 
   await withIntrospectUpstream(
     () =>
@@ -733,8 +737,8 @@ test('central introspection throttled by af-keys maps to 429 + Retry-After at MC
         headers: { 'retry-after': '7' },
       }),
     async () => {
-      assertRetryAfter(await POST(mcpRpc(token, 'initialize', MCP_INITIALIZE)), 429);
-      assertRetryAfter(await handleAgUiCapabilitiesGet(aguiDiscoveryRequest(token)), 429);
+      assertRetryAfter(await POST(mcpRpc(token, 'initialize', MCP_INITIALIZE)), 503);
+      assertRetryAfter(await handleAgUiCapabilitiesGet(aguiDiscoveryRequest(token)), 503);
     },
   );
 });

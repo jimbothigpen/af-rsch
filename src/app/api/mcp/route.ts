@@ -14,6 +14,7 @@ import packageJson from '../../../../package.json';
 import {
 authenticateApiKey,
 hasScopes,
+type ApiKeyAuthResult,
 type ApiKeyScope,
 } from '@/lib/auth/apiKeys';
 import type { RagActor } from '@/lib/rag/types';
@@ -84,12 +85,41 @@ actor: RagActor;
 
 const authCache = new WeakMap<Request, AuthState>();
 
+// Denials that must not read as a bad credential (503 unavailable, 429 throttled).
+type RetryableAuthFailure = Extract<ApiKeyAuthResult, { ok: false }> & {
+status: 429 | 503;
+};
+const authRetryableFailures = new WeakMap<Request, RetryableAuthFailure>();
+
+function retryableAuthFailureResponse(req: Request): Response | null {
+const failure = authRetryableFailures.get(req);
+if (!failure) return null;
+return Response.json(
+{
+error: failure.status === 429 ? 'rate_limited' : 'auth_unavailable',
+message: failure.error,
+},
+{
+status: failure.status,
+headers: {
+...failure.headers,
+'cache-control': 'no-store',
+},
+},
+);
+}
+
 async function resolveAuth(req: Request): Promise<AuthState | null> {
 const cached = authCache.get(req);
 if (cached) return cached;
 
 const auth = await authenticateApiKey(req);
-if (!auth.ok) return null;
+if (!auth.ok) {
+if (auth.status === 429 || auth.status === 503) {
+authRetryableFailures.set(req, auth as RetryableAuthFailure);
+}
+return null;
+}
 
 const context: McpAuthContext = {
 subject: auth.actor.userId ?? auth.apiKey.id,
@@ -240,7 +270,7 @@ tenantId: event.tenantId,
 
 export async function POST(req: Request): Promise<Response> {
 const state = await resolveAuth(req);
-if (!state) return unauthorized(req);
+if (!state) return retryableAuthFailureResponse(req) ?? unauthorized(req);
 
 const parsedBody = await parseJsonBody<unknown>(req.clone());
 if (!parsedBody.ok) return parsedBody.response;
