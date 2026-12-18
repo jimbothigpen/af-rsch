@@ -643,3 +643,134 @@ test('suite icons exist', () => {
     assert.ok(fs.existsSync(path.join(process.cwd(), file)), `${file} should exist`);
   }
 });
+type IntrospectUpstream = (input: string, init?: any) => Response | Promise<Response>;
+
+async function withIntrospectUpstream<T>(
+  upstream: IntrospectUpstream,
+  fn: () => Promise<T>,
+): Promise<T> {
+  process.env.AF_KEYS_URL = 'https://af-keys.example';
+  process.env.AF_KEYS_INTROSPECT_TOKEN = 'introspect-secret';
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: any, init?: any) => {
+    if (String(input) !== 'https://af-keys.example/api/keys/introspect') {
+      return originalFetch(input, init);
+    }
+    return upstream(String(input), init);
+  }) as typeof fetch;
+  try {
+    return await fn();
+  } finally {
+    globalThis.fetch = originalFetch;
+    delete process.env.AF_KEYS_URL;
+    delete process.env.AF_KEYS_INTROSPECT_TOKEN;
+  }
+}
+
+function assertRetryAfter(res: Response, status: number): void {
+  assert.equal(res.status, status);
+  const retryAfter = res.headers.get('retry-after');
+  assert.ok(
+    retryAfter && /^[1-9]\d*$/.test(retryAfter),
+    `Retry-After must be a positive integer of seconds, got ${retryAfter}`,
+  );
+}
+
+function aguiDiscoveryRequest(token: string): Request {
+  return new Request('http://localhost:3000/api/ag-ui', {
+    headers: { authorization: `Bearer ${token}` },
+  });
+}
+
+const MCP_INITIALIZE = {
+  protocolVersion: '2025-03-26',
+  capabilities: {},
+  clientInfo: { name: 'introspection-test', version: '1' },
+};
+
+test('central introspection timeout maps to 503 + Retry-After at MCP and AG-UI', async () => {
+  await ensureDb();
+  const { POST } = await import('../src/app/api/mcp/route');
+  const { handleAgUiCapabilitiesGet } = await import('../src/lib/agui');
+  const token = 'af_live_introspect_timeout';
+
+  await withIntrospectUpstream(
+    () => {
+      throw new DOMException('The operation timed out.', 'TimeoutError');
+    },
+    async () => {
+      assertRetryAfter(await POST(mcpRpc(token, 'initialize', MCP_INITIALIZE)), 503);
+      assertRetryAfter(await handleAgUiCapabilitiesGet(aguiDiscoveryRequest(token)), 503);
+    },
+  );
+});
+
+test('central introspection 5xx maps to 503 + Retry-After at MCP and AG-UI', async () => {
+  await ensureDb();
+  const { POST } = await import('../src/app/api/mcp/route');
+  const { handleAgUiCapabilitiesGet } = await import('../src/lib/agui');
+  const token = 'af_live_introspect_5xx';
+
+  await withIntrospectUpstream(
+    () => new Response('upstream down', { status: 503 }),
+    async () => {
+      assertRetryAfter(await POST(mcpRpc(token, 'initialize', MCP_INITIALIZE)), 503);
+      assertRetryAfter(await handleAgUiCapabilitiesGet(aguiDiscoveryRequest(token)), 503);
+    },
+  );
+});
+
+test('central introspection throttled by af-keys maps to 429 + Retry-After at MCP and AG-UI', async () => {
+  await ensureDb();
+  const { POST } = await import('../src/app/api/mcp/route');
+  const { handleAgUiCapabilitiesGet } = await import('../src/lib/agui');
+  const token = 'af_live_introspect_throttled';
+
+  await withIntrospectUpstream(
+    () =>
+      new Response('slow down', {
+        status: 429,
+        headers: { 'retry-after': '7' },
+      }),
+    async () => {
+      assertRetryAfter(await POST(mcpRpc(token, 'initialize', MCP_INITIALIZE)), 429);
+      assertRetryAfter(await handleAgUiCapabilitiesGet(aguiDiscoveryRequest(token)), 429);
+    },
+  );
+});
+
+test('revoked central key stays 401 at MCP and AG-UI', async () => {
+  await ensureDb();
+  const { POST } = await import('../src/app/api/mcp/route');
+  const { handleAgUiCapabilitiesGet } = await import('../src/lib/agui');
+  const token = 'af_live_introspect_revoked';
+
+  await withIntrospectUpstream(
+    () =>
+      new Response(JSON.stringify({ active: false, inactive_reason: 'revoked' }), {
+        headers: { 'content-type': 'application/json' },
+      }),
+    async () => {
+      assert.equal((await POST(mcpRpc(token, 'initialize', MCP_INITIALIZE))).status, 401);
+      assert.equal((await handleAgUiCapabilitiesGet(aguiDiscoveryRequest(token))).status, 401);
+    },
+  );
+});
+
+test('valid central key still authenticates at MCP and AG-UI', async () => {
+  await ensureDb();
+  const { POST } = await import('../src/app/api/mcp/route');
+  const { handleAgUiCapabilitiesGet } = await import('../src/lib/agui');
+  const token = 'af_live_introspect_valid';
+
+  await withIntrospectUpstream(
+    () =>
+      new Response(JSON.stringify({ active: true, scopes: ['search'], subject: 'central-valid' }), {
+        headers: { 'content-type': 'application/json' },
+      }),
+    async () => {
+      assert.equal((await POST(mcpRpc(token, 'initialize', MCP_INITIALIZE))).status, 200);
+      assert.equal((await handleAgUiCapabilitiesGet(aguiDiscoveryRequest(token))).status, 200);
+    },
+  );
+});
