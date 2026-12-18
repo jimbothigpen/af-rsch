@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { resolveRedisConfig } from '@agent-fabric/core/cache';
+import { getEnvOrFile as coreGetEnvOrFile } from '@agent-fabric/core/config';
 import { getEnvBool, getEnvInt, getEnvOrFile } from './env';
 import { mergeRedactedConfig, redactConfigObject } from './secrets';
 
@@ -62,6 +64,73 @@ export function isInfraConfigLocked(): boolean {
   return getEnvBool('INFRA_CONFIG_LOCKED', false);
 }
 
+// Legacy af-rsch Redis names, accepted for one release. Canonical names win.
+const LEGACY_REDIS_NAMES: Record<string, string> = {
+  REDIS_SENTINEL_HOSTS: 'REDIS_SENTINELS',
+  REDIS_SENTINEL_NODES: 'REDIS_SENTINELS',
+  REDIS_SENTINEL_MASTER: 'REDIS_MASTER_NAME',
+  REDIS_SENTINEL_MASTER_NAME: 'REDIS_MASTER_NAME',
+};
+
+function hasRedisEnv(env: NodeJS.ProcessEnv, name: string): boolean {
+  return Boolean(env[name]) || Boolean(env[`${name}_FILE`]);
+}
+
+/**
+ * Resolves Redis config through af-core's canonical reader. Legacy names fill
+ * in only when the canonical name is unset. An unreadable *_FILE throws, so
+ * the service never falls back to an empty or inline secret.
+ */
+function resolveRedisSeed(): BootstrapRedisConfig {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  const legacyBackend = (coreGetEnvOrFile('REDIS_BACKEND') || '').toLowerCase();
+  const legacyUsed: string[] = [];
+  if (hasRedisEnv(process.env, 'REDIS_BACKEND')) legacyUsed.push('REDIS_BACKEND');
+
+  for (const [legacy, canonical] of Object.entries(LEGACY_REDIS_NAMES)) {
+    if (!hasRedisEnv(process.env, legacy)) continue;
+    legacyUsed.push(legacy);
+    if (!hasRedisEnv(env, canonical)) {
+      env[canonical] = coreGetEnvOrFile(legacy) ?? '';
+    }
+  }
+
+  if (legacyUsed.length > 0) {
+    console.warn(
+      `Deprecated Redis env names in use: ${legacyUsed.join(', ')}. ` +
+        'Use REDIS_SENTINELS and REDIS_MASTER_NAME; canonical names win when both are set. ' +
+        'Legacy names are accepted for one release.',
+    );
+  }
+
+  if (!hasRedisEnv(env, 'REDIS_KEY_PREFIX')) env.REDIS_KEY_PREFIX = 'af_rsch:';
+
+  const core = resolveRedisConfig(env);
+  let backend: RedisBackendType = core.backend;
+  if (legacyBackend === 'sentinel' && backend !== 'sentinel') {
+    throw new Error(
+      'REDIS_BACKEND=sentinel requires REDIS_SENTINELS (or legacy REDIS_SENTINEL_HOSTS); refusing to fall back.',
+    );
+  }
+  if (legacyBackend === 'standalone' && backend === 'memory') {
+    backend = 'standalone';
+  }
+
+  return {
+    backend,
+    url: core.url ?? '',
+    sentinelHosts: core.sentinelHosts ?? '',
+    sentinelMaster: core.sentinelMaster ?? 'mymaster',
+    username: core.username ?? '',
+    password: core.password ?? '',
+    sentinelUsername: core.sentinelUsername ?? '',
+    sentinelPassword: core.sentinelPassword ?? '',
+    db: core.db ?? 0,
+    tls: core.tls ?? false,
+    keyPrefix: core.keyPrefix || 'af_rsch:',
+  };
+}
+
 function buildEnvSeedConfig(): BootstrapConfig {
   const dbBackendRaw = (getEnvOrFile('DB_BACKEND') || '').toLowerCase();
   const pgUrl = getEnvOrFile('DATABASE_URL', '') || '';
@@ -72,26 +141,6 @@ function buildEnvSeedConfig(): BootstrapConfig {
     (!dbBackendRaw && (Boolean(pgUrl) || Boolean(pgHost)))
       ? 'postgres'
       : 'sqlite';
-
-  const redisBackendRaw = (getEnvOrFile('REDIS_BACKEND') || '').toLowerCase();
-  const sentinelHosts =
-    getEnvOrFile('REDIS_SENTINEL_HOSTS') ||
-    getEnvOrFile('REDIS_SENTINEL_NODES') ||
-    '';
-  const redisUrl = getEnvOrFile('REDIS_URL', '') || '';
-
-  let redisBackend: RedisBackendType = 'memory';
-  if (
-    redisBackendRaw === 'sentinel' ||
-    (!redisBackendRaw && Boolean(sentinelHosts))
-  ) {
-    redisBackend = 'sentinel';
-  } else if (
-    redisBackendRaw === 'standalone' ||
-    (!redisBackendRaw && Boolean(redisUrl))
-  ) {
-    redisBackend = 'standalone';
-  }
 
   const sslModeRaw = (
     getEnvOrFile('DATABASE_SSL_MODE', 'require') || 'require'
@@ -116,22 +165,7 @@ function buildEnvSeedConfig(): BootstrapConfig {
       sslMode,
       poolMax: getEnvInt('DATABASE_POOL_MAX', 15) ?? 15,
     },
-    redis: {
-      backend: redisBackend,
-      url: redisUrl,
-      sentinelHosts,
-      sentinelMaster:
-        getEnvOrFile('REDIS_SENTINEL_MASTER') ||
-        getEnvOrFile('REDIS_SENTINEL_MASTER_NAME') ||
-        'mymaster',
-      username: getEnvOrFile('REDIS_USERNAME', '') || '',
-      password: getEnvOrFile('REDIS_PASSWORD', '') || '',
-      sentinelUsername: getEnvOrFile('REDIS_SENTINEL_USERNAME', '') || '',
-      sentinelPassword: getEnvOrFile('REDIS_SENTINEL_PASSWORD', '') || '',
-      db: getEnvInt('REDIS_DB', 0) ?? 0,
-      tls: getEnvBool('REDIS_TLS', false),
-      keyPrefix: getEnvOrFile('REDIS_KEY_PREFIX', 'af_rsch:') || 'af_rsch:',
-    },
+    redis: resolveRedisSeed(),
     s3: {
       enabled: getEnvBool('S3_ENABLED', false),
       endpoint: getEnvOrFile('S3_ENDPOINT', '') || '',
