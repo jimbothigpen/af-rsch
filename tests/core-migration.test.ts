@@ -871,3 +871,99 @@ test('valid central key still authenticates at MCP and AG-UI', async () => {
     },
   );
 });
+
+test('central kill-switch gives 403 without Retry-After at MCP and AG-UI', async () => {
+  await ensureDb();
+  const { POST } = await import('../src/app/api/mcp/route');
+  const { handleAgUiCapabilitiesGet } = await import('../src/lib/agui');
+  const token = 'af_live_introspect_kill_switch';
+
+  await withIntrospectUpstream(
+    () =>
+      new Response(JSON.stringify({ active: true, kill_switch: true }), {
+        headers: { 'content-type': 'application/json' },
+      }),
+    async () => {
+      const mcp = await POST(mcpRpc(token, 'initialize', MCP_INITIALIZE));
+      assert.equal(mcp.status, 403);
+      assert.equal(mcp.headers.get('retry-after'), null);
+      const body = (await mcp.json()) as { error?: unknown; message?: unknown };
+      assert.equal(typeof body.error, 'string');
+      assert.equal(typeof body.message, 'string');
+
+      const agui = await handleAgUiCapabilitiesGet(aguiDiscoveryRequest(token));
+      assert.equal(agui.status, 403);
+      assert.equal(agui.headers.get('retry-after'), null);
+    },
+  );
+});
+
+test('disabled central identity (bound local user inactive) gives 403 at MCP and AG-UI', async () => {
+  await ensureDb();
+  const { hashApiKey } = await import('../src/lib/auth/apiKeys');
+  const { getLocalUserStore } = await import('../src/lib/auth/local');
+  const { POST } = await import('../src/app/api/mcp/route');
+  const { handleAgUiCapabilitiesGet } = await import('../src/lib/agui');
+
+  const store = await getLocalUserStore();
+  assert.ok(store, 'local user store must be available');
+  const user = await store!.createUser({
+    username: 'disabled-identity-user',
+    passwordHash: 'not-a-real-password-hash',
+    role: 'user',
+    isActive: false,
+  });
+
+  const token = 'af_live_introspect_disabled_identity';
+  await getSqliteDb()
+    .insert(apiKeys)
+    .values({
+      id: 'localkey-disabled-identity',
+      userId: user.id,
+      name: 'disabled-identity',
+      keyPrefix: token.slice(0, 18),
+      keyHash: hashApiKey(token),
+      scopes: ['search'],
+      rateLimitRpm: 60,
+      expiresAt: null,
+      lastUsedAt: null,
+      revokedAt: null,
+      createdAt: new Date().toISOString(),
+      tenantId: 'default',
+    });
+
+  await withIntrospectUpstream(
+    () =>
+      new Response(JSON.stringify({ active: true, scopes: ['search'], subject: 'central-disabled' }), {
+        headers: { 'content-type': 'application/json' },
+      }),
+    async () => {
+      assert.equal((await POST(mcpRpc(token, 'initialize', MCP_INITIALIZE))).status, 403);
+      assert.equal((await handleAgUiCapabilitiesGet(aguiDiscoveryRequest(token))).status, 403);
+    },
+  );
+});
+
+test('AG-UI 503 is cache-control no-store with machine-readable error auth_unavailable (same as MCP)', async () => {
+  await ensureDb();
+  const { POST } = await import('../src/app/api/mcp/route');
+  const { handleAgUiCapabilitiesGet } = await import('../src/lib/agui');
+  const token = 'af_live_introspect_body_parity';
+
+  await withIntrospectUpstream(
+    () => new Response('upstream down', { status: 503 }),
+    async () => {
+      const agui = await handleAgUiCapabilitiesGet(aguiDiscoveryRequest(token));
+      assertRetryAfter(agui, 503);
+      assert.equal(agui.headers.get('cache-control'), 'no-store');
+      const aguiBody = (await agui.json()) as { error?: unknown; message?: unknown };
+      assert.equal(aguiBody.error, 'auth_unavailable');
+      assert.equal(typeof aguiBody.message, 'string');
+
+      const mcp = await POST(mcpRpc(token, 'initialize', MCP_INITIALIZE));
+      assertRetryAfter(mcp, 503);
+      const mcpBody = (await mcp.json()) as { error?: unknown };
+      assert.equal(mcpBody.error, 'auth_unavailable');
+    },
+  );
+});
