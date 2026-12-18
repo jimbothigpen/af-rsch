@@ -1406,6 +1406,18 @@ export async function handleAgUiCapabilitiesGet(
   if (presentedKey) {
     const check = await authenticateApiKey(req);
     if (!check.ok) {
+      if (check.fromIntrospection && (check.status === 503 || check.status === 429)) {
+        return NextResponse.json(
+          {
+            error: check.status === 503 ? 'auth_unavailable' : 'rate_limited',
+            message: check.error,
+          },
+          {
+            status: check.status,
+            headers: { ...check.headers, 'cache-control': 'no-store' },
+          },
+        );
+      }
       return NextResponse.json(
         { error: check.error },
         { status: check.status, headers: check.headers },

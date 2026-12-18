@@ -405,7 +405,11 @@ export type ApiKeyAuthResult =
       status: number;
       error: string;
       headers?: Record<string, string>;
-      /** True only for af-keys unavailable (503) or throttled (429) denials. */
+      /**
+       * Central-key denials the MCP route forwards with their status: 503 and
+       * 429 (af-keys unavailable or throttled), 403 (kill-switch or bound user
+       * disabled). Local-key failures and revoked keys never set it.
+       */
       fromIntrospection?: true;
     };
 
@@ -485,6 +489,7 @@ async function authenticateCentralApiKey(
       ok: false,
       status: 403,
       error: 'api key disabled by central kill-switch',
+      fromIntrospection: true,
     };
   }
   if (!introspection.active) {
@@ -511,7 +516,12 @@ async function authenticateCentralApiKey(
       : null;
     if (localUser) {
       if (!localUser.isActive) {
-        return { ok: false, status: 403, error: 'user account is disabled' };
+        return {
+          ok: false,
+          status: 403,
+          error: 'user account is disabled',
+          fromIntrospection: true,
+        };
       }
       if (localUser.role !== 'admin') {
         rawScopes = rawScopes.filter(

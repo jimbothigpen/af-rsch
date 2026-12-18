@@ -101,9 +101,10 @@ actor: RagActor;
 
 const authCache = new WeakMap<Request, AuthState>();
 
-// Only af-keys introspection denials (503 unavailable, 429 throttled) are
-// forwarded with their status and Retry-After. Every other auth failure,
-// including the local per-key rate limit, keeps the 401 challenge.
+// Only central-key denials flagged fromIntrospection are forwarded with their
+// status: 503 and 429 (with Retry-After), and 403 for kill-switch or disabled
+// identity. Every other auth failure, including the local per-key rate limit,
+// keeps the 401 challenge.
 type IntrospectionAuthFailure = Extract<ApiKeyAuthResult, { ok: false }>;
 const authIntrospectionFailures = new WeakMap<Request, IntrospectionAuthFailure>();
 
@@ -112,7 +113,12 @@ const failure = authIntrospectionFailures.get(req);
 if (!failure) return null;
 return Response.json(
 {
-error: failure.status === 429 ? 'rate_limited' : 'auth_unavailable',
+error:
+failure.status === 503
+? 'auth_unavailable'
+: failure.status === 403
+? 'api_key_disabled'
+: 'rate_limited',
 message: failure.error,
 },
 {
