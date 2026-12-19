@@ -2,7 +2,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { resolveRedisConfig } from '@agent-fabric/core/cache';
 import { getEnvOrFile as coreGetEnvOrFile } from '@agent-fabric/core/config';
-import { HaTopologyError } from '@agent-fabric/core/db';
 import { getEnvBool, getEnvInt, getEnvOrFile } from './env';
 import { mergeRedactedConfig, redactConfigObject } from './secrets';
 
@@ -251,19 +250,6 @@ function deepMergeSeed<T extends Record<string, any>>(
 
 let cachedBootstrap: BootstrapConfig | null = null;
 
-/**
- * Refuses a sentinel backend with no hosts. Runs on the effective (merged)
- * config, so hosts saved in bootstrap.json count, and the locked path, which
- * ignores the saved file, is checked too.
- */
-function assertSentinelHosts(cfg: BootstrapConfig): void {
-  if (cfg.redis.backend === 'sentinel' && !cfg.redis.sentinelHosts.trim()) {
-    throw new HaTopologyError(
-      'REDIS_BACKEND=sentinel requires REDIS_SENTINELS (or legacy REDIS_SENTINEL_HOSTS); refusing to start without sentinel hosts.',
-    );
-  }
-}
-
 function effectiveBootstrapConfig(seed: BootstrapConfig): BootstrapConfig {
   if (isInfraConfigLocked()) return seed;
 
@@ -282,29 +268,14 @@ function effectiveBootstrapConfig(seed: BootstrapConfig): BootstrapConfig {
   return seed;
 }
 
-/**
- * Loads the effective config and caches it. The sentinel check runs on every
- * path when `assert` is true, including cache hits, so a cached partial config
- * still refuses. Only the save path passes `assert: false`, so a partial config
- * can be repaired through the admin API.
- */
-function loadEffectiveBootstrapConfig(
-  reload: boolean,
-  opts: { assert: boolean },
-): BootstrapConfig {
+export function getBootstrapConfig(reload = false): BootstrapConfig {
   if (cachedBootstrap && !reload) {
-    if (opts.assert) assertSentinelHosts(cachedBootstrap);
     return cachedBootstrap;
   }
 
   const effective = effectiveBootstrapConfig(buildEnvSeedConfig());
-  if (opts.assert) assertSentinelHosts(effective);
   cachedBootstrap = effective;
   return effective;
-}
-
-export function getBootstrapConfig(reload = false): BootstrapConfig {
-  return loadEffectiveBootstrapConfig(reload, { assert: true });
 }
 
 export function getRedactedBootstrapConfig(): BootstrapConfig & {
@@ -326,7 +297,7 @@ export function saveBootstrapConfig(
     );
   }
 
-  const current = loadEffectiveBootstrapConfig(true, { assert: false });
+  const current = getBootstrapConfig(true);
   const merged = mergeRedactedConfig(current, {
     ...current,
     ...incoming,

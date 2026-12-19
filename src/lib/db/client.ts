@@ -4,7 +4,12 @@ import Database from 'better-sqlite3';
 import { drizzle as drizzleSqlite, BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { drizzle as drizzlePg, NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { Pool, PoolConfig } from 'pg';
-import { assertHaTopology, type DbClient, type HaTopology } from '@agent-fabric/core/db';
+import {
+  assertHaTopology,
+  HaTopologyError,
+  type DbClient,
+  type HaTopology,
+} from '@agent-fabric/core/db';
 import * as sqliteSchema from './schema.sqlite';
 import * as pgSchema from './schema.pg';
 import {
@@ -138,11 +143,22 @@ export function getCoreDbClient(): DbClient {
   };
 }
 
+const SENTINEL_HOSTS_REQUIRED =
+  'REDIS_BACKEND=sentinel requires REDIS_SENTINELS (or legacy REDIS_SENTINEL_HOSTS); refusing to start without sentinel hosts.';
+
+/** Refuses a sentinel backend with blank or whitespace-only hosts. */
+function assertSentinelHostsPresent(isSentinel: boolean, hosts: string): void {
+  if (isSentinel && !hosts.trim()) {
+    throw new HaTopologyError(SENTINEL_HOSTS_REQUIRED);
+  }
+}
+
 export function assertRschHaTopology(
   env: Record<string, string | undefined> = process.env,
 ): HaTopology {
   if (env === process.env) {
     const cfg = getBootstrapConfig(true);
+    assertSentinelHostsPresent(cfg.redis.backend === 'sentinel', cfg.redis.sentinelHosts);
     const cache =
       cfg.redis.backend === 'standalone' ? 'redis' : cfg.redis.backend;
     return assertHaTopology({
@@ -163,6 +179,17 @@ export function assertRschHaTopology(
     : env.REDIS_URL
       ? 'redis'
       : 'memory';
+  // Mirrors the bootstrap resolver: an explicit REDIS_BACKEND (even whitespace)
+  // wins; blank host values are unset and fall through to the legacy names.
+  const rawBackend = env.REDIS_BACKEND ?? '';
+  const sentinelHosts =
+    [env.REDIS_SENTINELS, env.REDIS_SENTINEL_HOSTS, env.REDIS_SENTINEL_NODES].find(
+      (v) => v !== undefined && v.trim() !== '',
+    ) ?? '';
+  assertSentinelHostsPresent(
+    rawBackend !== '' ? rawBackend.trim().toLowerCase() === 'sentinel' : Boolean(sentinelHosts.trim()),
+    sentinelHosts,
+  );
   return assertHaTopology({
     backend,
     cache,
