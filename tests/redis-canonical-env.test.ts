@@ -4,12 +4,21 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import * as bootstrapModule from '../src/lib/config/bootstrap';
 import {
   getBootstrapConfig,
   type BootstrapConfig,
 } from '../src/lib/config/bootstrap';
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-redis-env-'));
+
+// Test hook that clears the once-per-process deprecation state. Optional so
+// the file loads before the hook exists.
+function resetDeprecationWarnings(): void {
+  (
+    bootstrapModule as { resetRedisEnvWarningsForTests?: () => void }
+  ).resetRedisEnvWarningsForTests?.();
+}
 
 const RESET_PREFIXES = ['REDIS_'];
 const RESET_KEYS = ['DATA_DIR', 'INFRA_CONFIG_LOCKED'];
@@ -34,7 +43,11 @@ type Loaded = { result?: BootstrapConfig; error?: Error; logs: string[] };
  * Loads bootstrap config from exactly the given Redis env vars, capturing
  * every console line so tests can assert on what was logged.
  */
-function loadWithRedisEnv(vars: Record<string, string>): Loaded {
+function loadWithRedisEnv(
+  vars: Record<string, string>,
+  options: { keepWarnings?: boolean } = {},
+): Loaded {
+  if (!options.keepWarnings) resetDeprecationWarnings();
   const saved = { ...process.env };
   clearRedisEnv();
   Object.assign(process.env, { DATA_DIR: tmpDir, INFRA_CONFIG_LOCKED: 'true' }, vars);
@@ -161,4 +174,138 @@ test('Redis secrets never appear in logs; deprecation log names variables only',
   assert.ok(!output.includes('SECRET-MARKER-PW-7f3a'), 'password must not be logged');
   assert.ok(!output.includes('SECRET-MARKER-SENT-9c1e'), 'sentinel password must not be logged');
   assert.ok(/deprecat/i.test(output), 'deprecation log expected');
+});
+
+// ---- Explicit REDIS_BACKEND matrix -------------------------------------
+// Expected backends. An explicit REDIS_BACKEND always wins, sentinels or a URL
+// infer only when it is unset, and garbage values resolve to memory as on base.
+const MATRIX_SOURCES: Record<string, Record<string, string>> = {
+  none: {},
+  sentinels: { REDIS_SENTINELS: 'redis00.example:26379' },
+  url: { REDIS_URL: 'redis://redis00.example:6379/0' },
+  both: {
+    REDIS_SENTINELS: 'redis00.example:26379',
+    REDIS_URL: 'redis://redis00.example:6379/0',
+  },
+  legacy: { REDIS_SENTINEL_HOSTS: 'redis00.example:26379' },
+};
+
+const THROW = 'THROW';
+const MATRIX_EXPECTED: Record<string, Record<string, string>> = {
+  unset: { none: 'memory', sentinels: 'sentinel', url: 'standalone', both: 'sentinel', legacy: 'sentinel' },
+  memory: { none: 'memory', sentinels: 'memory', url: 'memory', both: 'memory', legacy: 'memory' },
+  standalone: { none: 'standalone', sentinels: 'standalone', url: 'standalone', both: 'standalone', legacy: 'standalone' },
+  sentinel: { none: THROW, sentinels: 'sentinel', url: THROW, both: 'sentinel', legacy: 'sentinel' },
+  garbage: { none: 'memory', sentinels: 'memory', url: 'memory', both: 'memory', legacy: 'memory' },
+};
+
+for (const [backend, row] of Object.entries(MATRIX_EXPECTED)) {
+  for (const [source, expected] of Object.entries(row)) {
+    test(`matrix: REDIS_BACKEND=${backend} with ${source} resolves to ${expected}`, () => {
+      const vars: Record<string, string> = { ...MATRIX_SOURCES[source] };
+      if (backend !== 'unset') {
+        vars.REDIS_BACKEND = backend === 'garbage' ? 'not-a-backend' : backend;
+      }
+      const loaded = loadWithRedisEnv(vars);
+      if (expected === THROW) {
+        assert.ok(loaded.error, 'expected bootstrap to refuse this combination');
+        return;
+      }
+      assert.equal(loaded.error, undefined, loaded.error?.message);
+      assert.equal(loaded.result!.redis.backend, expected);
+    });
+  }
+}
+
+// ---- Whitespace-only values count as unset -----------------------------
+
+test('whitespace-only REDIS_SENTINELS is unset: no sentinel inference', () => {
+  const loaded = loadWithRedisEnv({ REDIS_SENTINELS: '   ' });
+  assert.equal(loaded.error, undefined);
+  assert.equal(loaded.result!.redis.backend, 'memory');
+});
+
+test('whitespace-only legacy REDIS_SENTINEL_HOSTS is unset: no sentinel inference', () => {
+  const loaded = loadWithRedisEnv({ REDIS_SENTINEL_HOSTS: '  ' });
+  assert.equal(loaded.error, undefined);
+  assert.equal(loaded.result!.redis.backend, 'memory');
+});
+
+test('whitespace-only REDIS_SENTINELS with a URL infers standalone', () => {
+  const loaded = loadWithRedisEnv({
+    REDIS_SENTINELS: '   ',
+    REDIS_URL: 'redis://redis00.example:6379/0',
+  });
+  assert.equal(loaded.error, undefined);
+  assert.equal(loaded.result!.redis.backend, 'standalone');
+});
+
+test('explicit REDIS_BACKEND=sentinel with whitespace-only sentinels is refused', () => {
+  const loaded = loadWithRedisEnv({ REDIS_BACKEND: 'sentinel', REDIS_SENTINELS: '   ' });
+  assert.ok(loaded.error, 'sentinel without usable hosts must be refused');
+});
+
+// ---- Once-per-process deprecation warning ------------------------------
+
+test('deprecation warning fires once per process per variable name', () => {
+  const DEPRECATION = /Deprecated Redis env names/;
+  const first = loadWithRedisEnv({
+    REDIS_SENTINEL_HOSTS: 'redis00.example:26379',
+    REDIS_SENTINEL_MASTER: 'mymaster',
+  });
+  assert.equal(first.logs.filter((l) => DEPRECATION.test(l)).length, 1);
+
+  const second = loadWithRedisEnv(
+    { REDIS_SENTINEL_HOSTS: 'redis00.example:26379', REDIS_SENTINEL_MASTER: 'mymaster' },
+    { keepWarnings: true },
+  );
+  assert.equal(second.error, undefined);
+  assert.equal(second.logs.filter((l) => DEPRECATION.test(l)).length, 0, 'no repeat warning on reload');
+
+  const third = loadWithRedisEnv(
+    { REDIS_SENTINEL_NODES: 'redis00.example:26379' },
+    { keepWarnings: true },
+  );
+  const newWarnings = third.logs.filter((l) => DEPRECATION.test(l));
+  assert.equal(newWarnings.length, 1, 'a new legacy name warns once');
+  assert.ok(newWarnings[0].includes('REDIS_SENTINEL_NODES'));
+  assert.ok(!newWarnings[0].includes('REDIS_SENTINEL_HOSTS'), 'already-warned names are not repeated');
+});
+
+// ---- Unreadable secret file: name the variable, never a path -----------
+
+test('unreadable REDIS_PASSWORD_FILE error names the variable and no path', () => {
+  const missing = path.join(tmpDir, 'no-such-password-file');
+  const loaded = loadWithRedisEnv({
+    REDIS_SENTINELS: 'redis00.example:26379',
+    REDIS_PASSWORD_FILE: missing,
+  });
+  assert.ok(loaded.error, 'unreadable file must throw');
+  assert.ok(loaded.error!.message.includes('REDIS_PASSWORD_FILE'));
+  assert.ok(!loaded.error!.message.includes(tmpDir), 'error must not contain the file path');
+  assert.ok(!loaded.error!.message.includes('no-such-password-file'), 'error must not contain the file name');
+});
+
+// ---- Mutation killers ---------------------------------------------------
+
+test('REDIS_BACKEND=sentinel without any sentinel hosts is refused (mutation: removing the throw)', () => {
+  const loaded = loadWithRedisEnv({ REDIS_BACKEND: 'sentinel' });
+  assert.ok(loaded.error, 'explicit sentinel with no hosts must throw');
+});
+
+test('REDIS_PASSWORD_FILE wins over an inline REDIS_PASSWORD (mutation: inline beats file)', () => {
+  const loaded = loadWithRedisEnv({
+    REDIS_SENTINELS: 'redis00.example:26379',
+    REDIS_PASSWORD: 'inline-value-loses',
+    REDIS_PASSWORD_FILE: secretFile('precedence-redis-pw', 'file-value-wins'),
+  });
+  assert.equal(loaded.error, undefined);
+  assert.equal(loaded.result!.redis.password, 'file-value-wins');
+});
+
+test('legacy REDIS_SENTINEL_NODES alone configures sentinel hosts (mutation: dropping the alias)', () => {
+  const loaded = loadWithRedisEnv({ REDIS_SENTINEL_NODES: 'redis00.example:26379,redis01.example:26379' });
+  assert.equal(loaded.error, undefined);
+  assert.equal(loaded.result!.redis.backend, 'sentinel');
+  assert.equal(loaded.result!.redis.sentinelHosts, 'redis00.example:26379,redis01.example:26379');
 });
