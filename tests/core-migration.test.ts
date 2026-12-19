@@ -1,6 +1,7 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -575,6 +576,78 @@ test('POST /api/mcp: GET/DELETE return 405 with Allow: POST; resources expose SE
   assert.equal(skillEntry.uri, 'skill://af-rsch-search/SKILL.md');
   assert.equal(skillEntry.mimeType, 'text/markdown');
   assert.match(skillEntry.text, /# af-rsch-search/);
+});
+
+test('POST /api/mcp: embedded af-rsch skills carry valid SEP-2640 YAML frontmatter', async () => {
+  await ensureDb();
+  const { createApiKey } = await import('../src/lib/auth/apiKeys');
+  const { SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
+  const { POST } = await import('../src/app/api/mcp/route');
+  // js-yaml is present in node_modules (transitive); it ships no typings here.
+  const requireFromRoot = createRequire(path.resolve(process.cwd(), 'package.json'));
+  const { load: loadYaml } = requireFromRoot('js-yaml') as {
+    load: (source: string) => unknown;
+  };
+
+  const { token } = await createApiKey(
+    {
+      name: 'mcp-skills-frontmatter',
+      scopes: ['search', 'rag:read', 'rag:write'],
+      rateLimitRpm: 1000,
+    },
+    SYSTEM_ADMIN_ACTOR,
+  );
+
+  const indexRes = await POST(mcpRpc(token, 'resources/read', { uri: 'skill://index.json' }));
+  assert.equal(indexRes.status, 200);
+  const indexBody: any = await indexRes.json();
+  const index = JSON.parse(indexBody.result.contents[0].text) as Array<{
+    name: string;
+    description: string;
+  }>;
+  assert.deepEqual(
+    index.map((e) => e.name).sort(),
+    ['af-rsch-deep-research', 'af-rsch-rag', 'af-rsch-search', 'rag-corpus-ingest'],
+    'index lists the four embedded af-rsch skills',
+  );
+
+  for (const entry of index) {
+    const skillRes = await POST(
+      mcpRpc(token, 'resources/read', { uri: `skill://${entry.name}/SKILL.md` }),
+    );
+    assert.equal(skillRes.status, 200);
+    const skillBody: any = await skillRes.json();
+    const text: string = skillBody.result.contents[0].text;
+
+    const match = /^---\r?\n([\s\S]*?)\r?\n---(?=\r?\n|$)/.exec(text);
+    assert.ok(match, `${entry.name}: body must start with a leading --- frontmatter block`);
+    const block = match[1];
+    assert.ok(
+      Buffer.byteLength(block, 'utf8') <= 65536,
+      `${entry.name}: frontmatter block must be <= 65536 bytes`,
+    );
+
+    // Default js-yaml load rejects duplicate keys, so this is the strict check.
+    const meta = loadYaml(block);
+    assert.ok(
+      meta !== null && typeof meta === 'object' && !Array.isArray(meta),
+      `${entry.name}: frontmatter must be a YAML mapping`,
+    );
+    const fm = meta as Record<string, unknown>;
+    assert.equal(typeof fm.name, 'string', `${entry.name}: name must be a string`);
+    assert.ok((fm.name as string).length > 0, `${entry.name}: name must be non-empty`);
+    assert.equal(fm.name, entry.name, `${entry.name}: frontmatter name must equal skill name`);
+    assert.equal(typeof fm.description, 'string', `${entry.name}: description must be a string`);
+    assert.ok(
+      (fm.description as string).length > 0,
+      `${entry.name}: description must be non-empty`,
+    );
+    assert.equal(
+      fm.description,
+      entry.description,
+      `${entry.name}: frontmatter description must equal catalog description`,
+    );
+  }
 });
 
 test('POST /api/mcp: per-skill scopes filter SEP-2640 skills/list and skills/get', async () => {
