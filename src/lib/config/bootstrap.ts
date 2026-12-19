@@ -157,15 +157,10 @@ function resolveRedisSeed(): BootstrapRedisConfig {
   const explicitRaw = readRedisVar('REDIS_BACKEND') ?? '';
   let backend: RedisBackendType = core.backend;
   if (explicitRaw !== '') {
-    const explicit = explicitRaw.toLowerCase();
+    const explicit = explicitRaw.trim().toLowerCase();
     if (explicit === 'sentinel') backend = 'sentinel';
     else if (explicit === 'standalone') backend = 'standalone';
     else backend = 'memory';
-  }
-  if (backend === 'sentinel' && !core.sentinelHosts) {
-    throw new Error(
-      'REDIS_BACKEND=sentinel requires REDIS_SENTINELS (or legacy REDIS_SENTINEL_HOSTS); refusing to start without sentinel hosts.',
-    );
   }
 
   return {
@@ -255,23 +250,27 @@ function deepMergeSeed<T extends Record<string, any>>(
 
 let cachedBootstrap: BootstrapConfig | null = null;
 
-export function getBootstrapConfig(reload = false): BootstrapConfig {
-  if (cachedBootstrap && !reload) {
-    return cachedBootstrap;
+/**
+ * Refuses a sentinel backend with no hosts. Runs on the effective (merged)
+ * config, so hosts saved in bootstrap.json count, and the locked path, which
+ * ignores the saved file, is checked too.
+ */
+function assertSentinelHosts(cfg: BootstrapConfig): void {
+  if (cfg.redis.backend === 'sentinel' && !cfg.redis.sentinelHosts.trim()) {
+    throw new Error(
+      'REDIS_BACKEND=sentinel requires REDIS_SENTINELS (or legacy REDIS_SENTINEL_HOSTS); refusing to start without sentinel hosts.',
+    );
   }
+}
 
-  const seed = buildEnvSeedConfig();
-  if (isInfraConfigLocked()) {
-    cachedBootstrap = seed;
-    return seed;
-  }
+function effectiveBootstrapConfig(seed: BootstrapConfig): BootstrapConfig {
+  if (isInfraConfigLocked()) return seed;
 
   const filePath = getBootstrapConfigPath();
   if (fs.existsSync(filePath)) {
     try {
       const saved = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-      cachedBootstrap = deepMergeSeed(seed, saved);
-      return cachedBootstrap;
+      return deepMergeSeed(seed, saved);
     } catch (err) {
       console.error(
         `Failed to parse bootstrap config at ${filePath}, using env seeds:`,
@@ -279,9 +278,18 @@ export function getBootstrapConfig(reload = false): BootstrapConfig {
       );
     }
   }
-
-  cachedBootstrap = seed;
   return seed;
+}
+
+export function getBootstrapConfig(reload = false): BootstrapConfig {
+  if (cachedBootstrap && !reload) {
+    return cachedBootstrap;
+  }
+
+  const effective = effectiveBootstrapConfig(buildEnvSeedConfig());
+  assertSentinelHosts(effective);
+  cachedBootstrap = effective;
+  return effective;
 }
 
 export function getRedactedBootstrapConfig(): BootstrapConfig & {
@@ -320,6 +328,7 @@ export function saveBootstrapConfig(
       ...(incoming.s3 || {}),
     },
   }) as BootstrapConfig;
+  assertSentinelHosts(merged);
 
   const filePath = getBootstrapConfigPath();
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
