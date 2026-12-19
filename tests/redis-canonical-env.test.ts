@@ -301,3 +301,108 @@ test('legacy REDIS_SENTINEL_NODES alone configures sentinel hosts (mutation: dro
   assert.equal(loaded.result!.redis.backend, 'sentinel');
   assert.equal(loaded.result!.redis.sentinelHosts, 'redis00.example:26379,redis01.example:26379');
 });
+
+// ---- Sentinel refusal is evaluated on the merged config ----------------
+
+const SENTINEL_REFUSAL = 'refusing to start without sentinel hosts';
+
+/**
+ * Loads bootstrap config with a saved bootstrap.json in a fresh DATA_DIR, the
+ * way a real service boots. `locked` sets INFRA_CONFIG_LOCKED=true.
+ */
+function loadWithSavedConfig(
+  vars: Record<string, string>,
+  saved: Record<string, unknown> | null,
+  locked: boolean,
+): { result?: BootstrapConfig; error?: Error } {
+  const dataDir = fs.mkdtempSync(path.join(tmpDir, 'saved-'));
+  if (saved) {
+    fs.mkdirSync(path.join(dataDir, 'data'), { recursive: true });
+    fs.writeFileSync(path.join(dataDir, 'data', 'bootstrap.json'), JSON.stringify(saved));
+  }
+  const savedEnv = { ...process.env };
+  clearRedisEnv();
+  Object.assign(
+    process.env,
+    { DATA_DIR: dataDir },
+    locked ? { INFRA_CONFIG_LOCKED: 'true' } : {},
+    vars,
+  );
+  try {
+    return { result: getBootstrapConfig(true) };
+  } catch (error) {
+    return { error: error as Error };
+  } finally {
+    clearRedisEnv();
+    Object.assign(process.env, savedEnv);
+  }
+}
+
+test('env sentinel with hosts only in saved bootstrap.json starts and uses the saved hosts', () => {
+  const loaded = loadWithSavedConfig(
+    { REDIS_BACKEND: 'sentinel' },
+    { redis: { sentinelHosts: 'saved-redis.example:26379' } },
+    false,
+  );
+  assert.equal(loaded.error, undefined, loaded.error?.message);
+  assert.equal(loaded.result!.redis.backend, 'sentinel');
+  assert.equal(loaded.result!.redis.sentinelHosts, 'saved-redis.example:26379');
+});
+
+test('env sentinel with no hosts in env or saved file is refused', () => {
+  const loaded = loadWithSavedConfig({ REDIS_BACKEND: 'sentinel' }, null, false);
+  assert.ok(loaded.error, 'must refuse');
+  assert.ok(loaded.error!.message.includes(SENTINEL_REFUSAL));
+});
+
+test('INFRA_CONFIG_LOCKED ignores the saved file, so env sentinel without hosts is refused', () => {
+  const loaded = loadWithSavedConfig(
+    { REDIS_BACKEND: 'sentinel' },
+    { redis: { sentinelHosts: 'saved-redis.example:26379' } },
+    true,
+  );
+  assert.ok(loaded.error, 'locked config must ignore saved hosts and refuse');
+  assert.ok(loaded.error!.message.includes(SENTINEL_REFUSAL));
+});
+
+test('saved redis.backend=memory over env sentinel without hosts resolves to memory and does not throw', () => {
+  const loaded = loadWithSavedConfig(
+    { REDIS_BACKEND: 'sentinel' },
+    { redis: { backend: 'memory' } },
+    false,
+  );
+  assert.equal(loaded.error, undefined, loaded.error?.message);
+  assert.equal(loaded.result!.redis.backend, 'memory');
+});
+
+// ---- Explicit REDIS_BACKEND is trimmed, then lowercased ----------------
+
+test('padded explicit REDIS_BACKEND "sentinel " is trimmed and honored', () => {
+  const loaded = loadWithSavedConfig(
+    { REDIS_BACKEND: 'sentinel ', REDIS_SENTINELS: 'redis00.example:26379' },
+    null,
+    false,
+  );
+  assert.equal(loaded.error, undefined, loaded.error?.message);
+  assert.equal(loaded.result!.redis.backend, 'sentinel');
+});
+
+test('padded explicit REDIS_BACKEND " standalone" is trimmed and honored', () => {
+  const loaded = loadWithSavedConfig(
+    { REDIS_BACKEND: ' standalone', REDIS_URL: 'redis://redis00.example:6379/0' },
+    null,
+    false,
+  );
+  assert.equal(loaded.error, undefined, loaded.error?.message);
+  assert.equal(loaded.result!.redis.backend, 'standalone');
+});
+
+test('whitespace-only explicit REDIS_BACKEND stays memory even with env sentinels', () => {
+  const loaded = loadWithSavedConfig(
+    { REDIS_BACKEND: '   ', REDIS_SENTINELS: 'redis00.example:26379' },
+    null,
+    false,
+  );
+  assert.equal(loaded.error, undefined, loaded.error?.message);
+  assert.equal(loaded.result!.redis.backend, 'memory');
+});
