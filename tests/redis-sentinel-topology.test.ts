@@ -149,3 +149,63 @@ test('two-save repair: after a second save with hosts the topology gate passes',
     assert.doesNotThrow(() => assertRschHaTopology());
   }));
 
+
+// ---- Explicit env: padded REDIS_BACKEND is trimmed and lowercased --------
+
+test('explicit env: padded REDIS_BACKEND " sentinel " without hosts throws HaTopologyError', () => {
+  expectTopologyRefusal(() =>
+    assertRschHaTopology({ REDIS_BACKEND: ' sentinel ', DB_BACKEND: 'sqlite' }),
+  );
+});
+
+test('explicit env: uppercase REDIS_BACKEND "SENTINEL " without hosts throws HaTopologyError', () => {
+  expectTopologyRefusal(() =>
+    assertRschHaTopology({ REDIS_BACKEND: 'SENTINEL ', DB_BACKEND: 'sqlite' }),
+  );
+});
+
+test('explicit env: padded REDIS_BACKEND " memory " with hosts does not throw', () => {
+  assert.doesNotThrow(() =>
+    assertRschHaTopology({
+      REDIS_BACKEND: ' memory ',
+      REDIS_SENTINELS: 's1:26379',
+      DB_BACKEND: 'sqlite',
+    }),
+  );
+});
+
+// ---- Explicit env: blank canonical hosts fall through to legacy names ----
+
+test('explicit env: blank REDIS_SENTINELS falls through to REDIS_SENTINEL_HOSTS', () => {
+  assert.doesNotThrow(() =>
+    assertRschHaTopology({
+      REDIS_BACKEND: 'sentinel',
+      REDIS_SENTINELS: '  ',
+      REDIS_SENTINEL_HOSTS: 's1:26379',
+      DB_BACKEND: 'sqlite',
+    }),
+  );
+});
+
+test('explicit env: blank REDIS_SENTINELS falls through to REDIS_SENTINEL_NODES', () => {
+  assert.doesNotThrow(() =>
+    assertRschHaTopology({
+      REDIS_BACKEND: 'sentinel',
+      REDIS_SENTINELS: '  ',
+      REDIS_SENTINEL_NODES: 's2:26379',
+      DB_BACKEND: 'sqlite',
+    }),
+  );
+});
+
+test('explicit env: blank canonical and blank legacy hosts still throw HaTopologyError', () => {
+  expectTopologyRefusal(() =>
+    assertRschHaTopology({
+      REDIS_BACKEND: 'sentinel',
+      REDIS_SENTINELS: '  ',
+      REDIS_SENTINEL_HOSTS: '   ',
+      REDIS_SENTINEL_NODES: ' ',
+      DB_BACKEND: 'sqlite',
+    }),
+  );
+});
