@@ -10,6 +10,7 @@ import {
   saveBootstrapConfig,
   type BootstrapConfig,
 } from '../src/lib/config/bootstrap';
+import { assertRschHaTopology } from '../src/lib/db/client';
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-redis-env-'));
 
@@ -54,7 +55,9 @@ function loadWithRedisEnv(
   console.warn = sink;
   console.error = sink;
   try {
-    return { result: getBootstrapConfig(true), logs };
+    const result = getBootstrapConfig(true);
+    assertRschHaTopology();
+    return { result, logs };
   } catch (error) {
     return { error: error as Error, logs };
   } finally {
@@ -330,7 +333,9 @@ function loadWithSavedConfig(
     vars,
   );
   try {
-    return { result: getBootstrapConfig(true) };
+    const result = getBootstrapConfig(true);
+    assertRschHaTopology();
+    return { result };
   } catch (error) {
     return { error: error as Error };
   } finally {
@@ -454,14 +459,16 @@ test('two-save repair: a second save completes a persisted partial sentinel conf
     const written = persistedBootstrapFile();
     assert.equal(written.redis.backend, 'sentinel');
     assert.equal(written.redis.sentinelHosts, 's1.example:26379');
+    assert.doesNotThrow(() => assertRschHaTopology());
   }));
 
-test('a normal getBootstrapConfig() after a partial save still refuses', () =>
+test('a partial sentinel save loads without throwing; the topology gate refuses it', () =>
   withFreshDataDir(() => {
     saveBootstrapConfig({ redis: { backend: 'sentinel', sentinelHosts: '' } } as Partial<BootstrapConfig>);
+    assert.equal(getBootstrapConfig().redis.backend, 'sentinel');
     assert.throws(
-      () => getBootstrapConfig(),
-      (err: Error) => err.message.includes(SENTINEL_REFUSAL),
+      () => assertRschHaTopology(),
+      (err: Error) => err.name === 'HaTopologyError' && err.message.includes(SENTINEL_REFUSAL),
     );
   }));
 
