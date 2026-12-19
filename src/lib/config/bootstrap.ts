@@ -72,48 +72,100 @@ const LEGACY_REDIS_NAMES: Record<string, string> = {
   REDIS_SENTINEL_MASTER_NAME: 'REDIS_MASTER_NAME',
 };
 
-function hasRedisEnv(env: NodeJS.ProcessEnv, name: string): boolean {
-  return Boolean(env[name]) || Boolean(env[`${name}_FILE`]);
+// Canonical Redis variables read through af-core. REDIS_BACKEND is handled separately.
+const CANONICAL_REDIS_NAMES = [
+  'REDIS_URL',
+  'REDIS_SENTINELS',
+  'REDIS_MASTER_NAME',
+  'REDIS_USERNAME',
+  'REDIS_PASSWORD',
+  'REDIS_SENTINEL_USERNAME',
+  'REDIS_SENTINEL_PASSWORD',
+  'REDIS_DB',
+  'REDIS_TLS',
+  'REDIS_KEY_PREFIX',
+];
+
+// Deprecation warnings fire once per process per legacy variable name.
+const warnedLegacyNames = new Set<string>();
+
+/** Test hook: clears the once-per-process deprecation state. */
+export function resetRedisEnvWarningsForTests(): void {
+  warnedLegacyNames.clear();
 }
 
 /**
- * Resolves Redis config through af-core's canonical reader. Legacy names fill
- * in only when the canonical name is unset. An unreadable *_FILE throws, so
- * the service never falls back to an empty or inline secret.
+ * Reads one Redis variable or its *_FILE secret. An unreadable *_FILE throws
+ * naming the variable only, never a path or a value.
  */
-function resolveRedisSeed(): BootstrapRedisConfig {
-  const env: NodeJS.ProcessEnv = { ...process.env };
-  const legacyBackend = (coreGetEnvOrFile('REDIS_BACKEND') || '').toLowerCase();
-  const legacyUsed: string[] = [];
-  if (hasRedisEnv(process.env, 'REDIS_BACKEND')) legacyUsed.push('REDIS_BACKEND');
+function readRedisVar(name: string): string | undefined {
+  try {
+    return coreGetEnvOrFile(name);
+  } catch {
+    throw new Error(`Redis secret file for ${name}_FILE is unreadable`);
+  }
+}
 
+/** Whitespace-only values count as unset. */
+function presentRedisVar(name: string): string | undefined {
+  const raw = readRedisVar(name);
+  return raw !== undefined && raw.trim() !== '' ? raw : undefined;
+}
+
+/**
+ * Builds the env for core's resolver. Secret files are read here, so core
+ * never reads a *_FILE itself. Canonical names win; legacy names fill gaps.
+ */
+function buildRedisEnv(): NodeJS.ProcessEnv {
+  const env = {} as NodeJS.ProcessEnv;
+  for (const name of CANONICAL_REDIS_NAMES) {
+    const value = presentRedisVar(name);
+    if (value !== undefined) env[name] = value;
+  }
   for (const [legacy, canonical] of Object.entries(LEGACY_REDIS_NAMES)) {
-    if (!hasRedisEnv(process.env, legacy)) continue;
-    legacyUsed.push(legacy);
-    if (!hasRedisEnv(env, canonical)) {
-      env[canonical] = coreGetEnvOrFile(legacy) ?? '';
+    const value = presentRedisVar(legacy);
+    if (value !== undefined && env[canonical] === undefined) {
+      env[canonical] = value;
     }
   }
+  if (env.REDIS_KEY_PREFIX === undefined) env.REDIS_KEY_PREFIX = 'af_rsch:';
+  return env;
+}
 
-  if (legacyUsed.length > 0) {
-    console.warn(
-      `Deprecated Redis env names in use: ${legacyUsed.join(', ')}. ` +
-        'Use REDIS_SENTINELS and REDIS_MASTER_NAME; canonical names win when both are set. ' +
-        'Legacy names are accepted for one release.',
-    );
-  }
+function warnLegacyRedisNames(): void {
+  const fresh = Object.keys(LEGACY_REDIS_NAMES).filter(
+    (name) => presentRedisVar(name) !== undefined && !warnedLegacyNames.has(name),
+  );
+  if (fresh.length === 0) return;
+  for (const name of fresh) warnedLegacyNames.add(name);
+  console.warn(
+    `Deprecated Redis env names in use: ${fresh.join(', ')}. ` +
+      'Use REDIS_SENTINELS and REDIS_MASTER_NAME; canonical names win when both are set. ' +
+      'Legacy names are accepted for one release.',
+  );
+}
 
-  if (!hasRedisEnv(env, 'REDIS_KEY_PREFIX')) env.REDIS_KEY_PREFIX = 'af_rsch:';
+/**
+ * Resolves Redis config through af-core. An explicit REDIS_BACKEND always
+ * wins, as on the previous release. Sentinels or a URL infer a backend only
+ * when REDIS_BACKEND is unset.
+ */
+function resolveRedisSeed(): BootstrapRedisConfig {
+  warnLegacyRedisNames();
+  const core = resolveRedisConfig(buildRedisEnv());
 
-  const core = resolveRedisConfig(env);
+  const explicitRaw = readRedisVar('REDIS_BACKEND') ?? '';
   let backend: RedisBackendType = core.backend;
-  if (legacyBackend === 'sentinel' && backend !== 'sentinel') {
-    throw new Error(
-      'REDIS_BACKEND=sentinel requires REDIS_SENTINELS (or legacy REDIS_SENTINEL_HOSTS); refusing to fall back.',
-    );
+  if (explicitRaw !== '') {
+    const explicit = explicitRaw.toLowerCase();
+    if (explicit === 'sentinel') backend = 'sentinel';
+    else if (explicit === 'standalone') backend = 'standalone';
+    else backend = 'memory';
   }
-  if (legacyBackend === 'standalone' && backend === 'memory') {
-    backend = 'standalone';
+  if (backend === 'sentinel' && !core.sentinelHosts) {
+    throw new Error(
+      'REDIS_BACKEND=sentinel requires REDIS_SENTINELS (or legacy REDIS_SENTINEL_HOSTS); refusing to start without sentinel hosts.',
+    );
   }
 
   return {

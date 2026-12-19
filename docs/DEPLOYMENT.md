@@ -40,9 +40,10 @@ Create a dedicated Redis ACL user `af_rsch` (scoped to key prefix `af_rsch:*` an
 user af_rsch on ><STRONG_REDIS_PASSWORD> ~af_rsch:* &af_rsch:* +@all -@dangerous
 ```
 
-- Standalone mode: set `REDIS_BACKEND=standalone` and point `REDIS_URL` at your Redis endpoint.
-- Sentinel mode: set `REDIS_BACKEND=sentinel`, point `REDIS_SENTINEL_HOSTS` at your Sentinel endpoints, and set `REDIS_SENTINEL_MASTER` to your master name. If your Sentinels require auth, set `REDIS_SENTINEL_USERNAME` + `REDIS_SENTINEL_PASSWORD_FILE`.
-- Leaving Redis unconfigured (`REDIS_BACKEND=memory`, the default) is supported for single-replica deployments: the service uses an in-memory backend and reports `not_configured` for Redis on `/api/ready`. Multi-replica deployments (`HA_MODE=true` / `REPLICAS > 1`) require `REDIS_BACKEND=standalone` or `sentinel`.
+- Standalone mode: point `REDIS_URL` (or `REDIS_URL_FILE`) at your Redis endpoint. `REDIS_BACKEND=standalone` is optional.
+- Sentinel mode: point `REDIS_SENTINELS` at your Sentinel endpoints (comma-separated `host:port`, plain port 26379) and set `REDIS_MASTER_NAME` to your master name. `REDIS_BACKEND=sentinel` is optional and requires sentinel hosts. If your Sentinels require auth, set `REDIS_SENTINEL_USERNAME` + `REDIS_SENTINEL_PASSWORD_FILE`.
+- Deprecated names, accepted for one release (canonical names win when both are set): `REDIS_SENTINEL_HOSTS` and `REDIS_SENTINEL_NODES` are read as `REDIS_SENTINELS`; `REDIS_SENTINEL_MASTER` and `REDIS_SENTINEL_MASTER_NAME` are read as `REDIS_MASTER_NAME`.
+- Leaving Redis unconfigured (`REDIS_BACKEND=memory`, the default) is supported for single-replica deployments: the service uses an in-memory backend and reports `not_configured` for Redis on `/api/ready`. Multi-replica deployments (`HA_MODE=true` / `REPLICAS > 1`) require Redis: `REDIS_URL` or `REDIS_SENTINELS`.
 
 ### 1.4 S3-compatible object store
 
@@ -164,8 +165,8 @@ sudo docker service create \
   --env DATABASE_PASSWORD_FILE=/run/secrets/af_rsch_db_password \
   --env DATABASE_SSL_MODE=require \
   --env REDIS_BACKEND=sentinel \
-  --env REDIS_SENTINEL_HOSTS=<sentinel-host-1>,<sentinel-host-2>,<sentinel-host-3> \
-  --env REDIS_SENTINEL_MASTER=<master-name> \
+  --env REDIS_SENTINELS=<sentinel-host-1>,<sentinel-host-2>,<sentinel-host-3> \
+  --env REDIS_MASTER_NAME=<master-name> \
   --env REDIS_USERNAME=af_rsch \
   --env REDIS_PASSWORD_FILE=/run/secrets/af_rsch_redis_password \
   --env REDIS_SENTINEL_USERNAME=<sentinel-user> \
@@ -227,7 +228,7 @@ node -e "import('@agent-fabric/core/auth').then(async (m) => console.log(await m
 ### Rolling Updates & Scaling
 
 - **Rolling update:** `sudo docker service update --image <registry>/af-rsch:<NEW_TAG> af-rsch`
-- **Scale out later:** Set `--env HA_MODE=true --env REPLICAS=3 --env INFRA_CONFIG_LOCKED=true` (requires `DB_BACKEND=postgres` and `REDIS_BACKEND=standalone|sentinel`), then `sudo docker service scale af-rsch=3`. Setting `INFRA_CONFIG_LOCKED=true` (or mounting a shared storage directory for `bootstrap.json`) prevents DB/Redis config drift across replicas.
+- **Scale out later:** Set `--env HA_MODE=true --env REPLICAS=3 --env INFRA_CONFIG_LOCKED=true` (requires `DB_BACKEND=postgres` and `REDIS_URL` or `REDIS_SENTINELS`), then `sudo docker service scale af-rsch=3`. Setting `INFRA_CONFIG_LOCKED=true` (or mounting a shared storage directory for `bootstrap.json`) prevents DB/Redis config drift across replicas.
 - **API-only / headless mode:** Set `--env UI_ENABLED=false` to return `404 { error: 'ui_disabled' }` on UI routes while keeping `/api/*` and `/.well-known/*` active.
 
 ### Readiness

@@ -65,8 +65,8 @@ docker service create \
   --env DATABASE_USER=af_rsch \
   --env DATABASE_PASSWORD_FILE=/run/secrets/af_rsch_db_password \
   --env REDIS_BACKEND=sentinel \
-  --env REDIS_SENTINEL_HOSTS=redis0.example.com:26379,redis1.example.com:26379,redis2.example.com:26379 \
-  --env REDIS_SENTINEL_MASTER=mymaster \
+  --env REDIS_SENTINELS=redis0.example.com:26379,redis1.example.com:26379,redis2.example.com:26379 \
+  --env REDIS_MASTER_NAME=mymaster \
   --env S3_ENABLED=true \
   --env S3_ENDPOINT=https://s3.example.com \
   --env S3_BUCKET=af-rsch \

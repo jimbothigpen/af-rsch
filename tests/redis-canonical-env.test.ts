@@ -4,21 +4,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import * as bootstrapModule from '../src/lib/config/bootstrap';
 import {
   getBootstrapConfig,
+  resetRedisEnvWarningsForTests,
   type BootstrapConfig,
 } from '../src/lib/config/bootstrap';
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-redis-env-'));
-
-// Test hook that clears the once-per-process deprecation state. Optional so
-// the file loads before the hook exists.
-function resetDeprecationWarnings(): void {
-  (
-    bootstrapModule as { resetRedisEnvWarningsForTests?: () => void }
-  ).resetRedisEnvWarningsForTests?.();
-}
 
 const RESET_PREFIXES = ['REDIS_'];
 const RESET_KEYS = ['DATA_DIR', 'INFRA_CONFIG_LOCKED'];
@@ -47,7 +39,7 @@ function loadWithRedisEnv(
   vars: Record<string, string>,
   options: { keepWarnings?: boolean } = {},
 ): Loaded {
-  if (!options.keepWarnings) resetDeprecationWarnings();
+  if (!options.keepWarnings) resetRedisEnvWarningsForTests();
   const saved = { ...process.env };
   clearRedisEnv();
   Object.assign(process.env, { DATA_DIR: tmpDir, INFRA_CONFIG_LOCKED: 'true' }, vars);
@@ -118,7 +110,7 @@ test('legacy Redis names (live env shape) still configure Sentinel and log a nam
 
   const deprecation = loaded.logs.find((line) => /deprecat/i.test(line));
   assert.ok(deprecation, `expected a deprecation log, got: ${JSON.stringify(loaded.logs)}`);
-  for (const name of ['REDIS_SENTINEL_HOSTS', 'REDIS_SENTINEL_MASTER', 'REDIS_BACKEND']) {
+  for (const name of ['REDIS_SENTINEL_HOSTS', 'REDIS_SENTINEL_MASTER']) {
     assert.ok(deprecation!.includes(name), `deprecation log must name ${name}`);
   }
 });
