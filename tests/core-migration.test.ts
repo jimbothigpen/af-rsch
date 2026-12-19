@@ -664,13 +664,15 @@ SYSTEM_ADMIN_ACTOR,
 const listRes = await POST(mcpRpc(token, 'skills/list', {}));
 assert.equal(listRes.status, 200);
 const listBody: any = await listRes.json();
-const names = (listBody.result.skills as Array<{ name: string }>).map((s) => s.name);
+const names = (listBody.result.skills as Array<{ frontmatter: { name: string } }>).map(
+(s) => s.frontmatter.name,
+);
 assert.deepEqual(names, ['af-rsch-rag'], 'only skills covered by the key scopes are listed');
 
 const allowed = await POST(mcpRpc(token, 'skills/get', { name: 'af-rsch-rag' }));
 assert.equal(allowed.status, 200);
 const allowedBody: any = await allowed.json();
-assert.equal(allowedBody.result.skill.name, 'af-rsch-rag');
+assert.equal(allowedBody.result.skill.frontmatter.name, 'af-rsch-rag');
 
 const denied = await POST(
 mcpRpc(token, 'skills/get', { uri: 'skill://af-rsch-search/SKILL.md' }),
@@ -695,19 +697,20 @@ const listRes = await POST(mcpRpc(token, 'skills/list', {}));
 assert.equal(listRes.status, 200);
 const listBody: any = await listRes.json();
 const ingest = (listBody.result.skills as Array<{
-name: string;
-description: string;
-}>).find((s) => s.name === 'rag-corpus-ingest');
+frontmatter: { name: string; description: string };
+}>).find((s) => s.frontmatter.name === 'rag-corpus-ingest');
 assert.ok(ingest, 'rag-corpus-ingest is listed with rag:write');
-assert.match(ingest.description, /bulk/i);
+assert.match(ingest.frontmatter.description, /bulk/i);
 
 const getRes = await POST(mcpRpc(token, 'skills/get', { name: 'rag-corpus-ingest' }));
 assert.equal(getRes.status, 200);
 const getBody: any = await getRes.json();
 const skillEntry = getBody.result.skill;
-assert.equal(skillEntry.name, 'rag-corpus-ingest');
+assert.equal(skillEntry.frontmatter.name, 'rag-corpus-ingest');
 assert.ok(
-skillEntry.files.some((f: { path: string; uri: string }) => f.path === 'SKILL.md'),
+skillEntry.resources.some(
+(r: { uri: string }) => r.uri === 'skill://rag-corpus-ingest/SKILL.md',
+),
 'skill manifests its SKILL.md body',
 );
 
@@ -733,7 +736,9 @@ const { token: readToken } = await createApiKey(
 SYSTEM_ADMIN_ACTOR,
 );
 const hiddenList = await POST(mcpRpc(readToken, 'skills/list', {}));
-const hiddenNames = (await hiddenList.json()).result.skills.map((s: { name: string }) => s.name);
+const hiddenNames = (await hiddenList.json()).result.skills.map(
+(s: { frontmatter: { name: string } }) => s.frontmatter.name,
+);
 assert.ok(!hiddenNames.includes('rag-corpus-ingest'), 'hidden without rag:write');
 const denied = await POST(
 mcpRpc(readToken, 'skills/get', { name: 'rag-corpus-ingest' }),
@@ -741,6 +746,46 @@ mcpRpc(readToken, 'skills/get', { name: 'rag-corpus-ingest' }),
 const deniedBody: any = await denied.json();
 assert.equal(deniedBody.result, undefined, 'unreadable without rag:write');
 assert.ok(deniedBody.error, 'unscoped skills/get returns a JSON-RPC error');
+});
+
+test('POST /api/mcp: full-scope key lists all four SEP-2640 skills and skills/get returns each', async () => {
+await ensureDb();
+const { createApiKey } = await import('../src/lib/auth/apiKeys');
+const { SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
+const { POST } = await import('../src/app/api/mcp/route');
+
+const { token } = await createApiKey(
+{ name: 'mcp-skills-all', scopes: ['search', 'rag:read', 'rag:write'], rateLimitRpm: 1000 },
+SYSTEM_ADMIN_ACTOR,
+);
+
+const listRes = await POST(mcpRpc(token, 'skills/list', {}));
+assert.equal(listRes.status, 200);
+const listBody: any = await listRes.json();
+const entries = listBody.result.skills as Array<{
+uri: string;
+frontmatter: { name: string; description: string };
+}>;
+assert.deepEqual(
+entries.map((e) => e.frontmatter.name).sort(),
+['af-rsch-deep-research', 'af-rsch-rag', 'af-rsch-search', 'rag-corpus-ingest'],
+'all four embedded skills are listed for a full-scope key',
+);
+
+for (const entry of entries) {
+const name = entry.frontmatter.name;
+const getRes = await POST(mcpRpc(token, 'skills/get', { name }));
+assert.equal(getRes.status, 200, `${name}: skills/get returns 200`);
+const getBody: any = await getRes.json();
+assert.equal(getBody.result.skill.uri, entry.uri, `${name}: skills/get uri matches list`);
+assert.equal(getBody.result.skill.frontmatter.name, name);
+assert.ok(
+getBody.result.skill.resources.some(
+(r: { uri: string }) => r.uri === `skill://${name}/SKILL.md`,
+),
+`${name}: skills/get manifests SKILL.md`,
+);
+}
 });
 
 test('GET /api/health and GET /api/ready return service: af-rsch', async () => {
@@ -907,6 +952,17 @@ test('local per-key rate limit at MCP is unchanged: 401, no Retry-After, not for
   const limited = await POST(mcpRpc(token, 'initialize', MCP_INITIALIZE));
   assert.equal(limited.status, 401);
   assert.equal(limited.headers.get('retry-after'), null);
+});
+
+test('POST /api/mcp: unknown API key gets 401 with no tool or skill access', async () => {
+  await ensureDb();
+  const { POST } = await import('../src/app/api/mcp/route');
+
+  const initRes = await POST(mcpRpc('not-a-real-key-ea38a876', 'initialize', MCP_INITIALIZE));
+  assert.equal(initRes.status, 401);
+  const skillsRes = await POST(mcpRpc('not-a-real-key-ea38a876', 'skills/list', {}));
+  assert.equal(skillsRes.status, 401);
+  assert.equal((await skillsRes.json()).result, undefined);
 });
 
 test('revoked central key stays 401 at MCP and AG-UI', async () => {
