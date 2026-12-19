@@ -424,3 +424,60 @@ test('saving a sentinel config without hosts persists the file (matches previous
     Object.assign(process.env, savedEnv);
   }
 });
+
+// ---- Partial saves can be repaired; the boot refusal stays intact --------
+
+/** Runs fn with DATA_DIR pointed at a fresh directory and an unlocked config. */
+function withFreshDataDir<T>(fn: () => T): T {
+  const dataDir = fs.mkdtempSync(path.join(tmpDir, 'data-'));
+  const savedEnv = { ...process.env };
+  clearRedisEnv();
+  Object.assign(process.env, { DATA_DIR: dataDir });
+  try {
+    return fn();
+  } finally {
+    clearRedisEnv();
+    Object.assign(process.env, savedEnv);
+  }
+}
+
+function persistedBootstrapFile(): Record<string, any> {
+  return JSON.parse(
+    fs.readFileSync(path.join(process.env.DATA_DIR!, 'data', 'bootstrap.json'), 'utf8'),
+  );
+}
+
+test('two-save repair: a second save completes a persisted partial sentinel config', () =>
+  withFreshDataDir(() => {
+    saveBootstrapConfig({ redis: { backend: 'sentinel', sentinelHosts: '' } } as Partial<BootstrapConfig>);
+    saveBootstrapConfig({ redis: { sentinelHosts: 's1.example:26379' } } as Partial<BootstrapConfig>);
+    const written = persistedBootstrapFile();
+    assert.equal(written.redis.backend, 'sentinel');
+    assert.equal(written.redis.sentinelHosts, 's1.example:26379');
+  }));
+
+test('a normal getBootstrapConfig() after a partial save still refuses', () =>
+  withFreshDataDir(() => {
+    saveBootstrapConfig({ redis: { backend: 'sentinel', sentinelHosts: '' } } as Partial<BootstrapConfig>);
+    assert.throws(
+      () => getBootstrapConfig(),
+      (err: Error) => err.message.includes(SENTINEL_REFUSAL),
+    );
+  }));
+
+test('booting with a persisted partial sentinel file still refuses', () => {
+  const loaded = loadWithSavedConfig({}, { redis: { backend: 'sentinel', sentinelHosts: '' } }, false);
+  assert.ok(loaded.error, 'partial persisted sentinel config must refuse at boot');
+  assert.ok(loaded.error!.message.includes(SENTINEL_REFUSAL));
+});
+
+test('whitespace-only saved sentinelHosts counts as empty and refuses at boot', () => {
+  const loaded = loadWithSavedConfig({}, { redis: { backend: 'sentinel', sentinelHosts: '   ' } }, false);
+  assert.ok(loaded.error, 'whitespace-only saved hosts must refuse');
+  assert.ok(loaded.error!.message.includes(SENTINEL_REFUSAL));
+});
+
+test('the sentinel refusal is a HaTopologyError, so /api/ready reports ha_topology_invalid', () => {
+  const loaded = loadWithSavedConfig({ REDIS_BACKEND: 'sentinel' }, null, false);
+  assert.equal(loaded.error?.name, 'HaTopologyError');
+});
