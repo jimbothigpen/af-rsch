@@ -328,7 +328,6 @@ export function saveBootstrapConfig(
       ...(incoming.s3 || {}),
     },
   }) as BootstrapConfig;
-  assertSentinelHosts(merged);
 
   const filePath = getBootstrapConfigPath();
   fs.mkdirSync(path.dirname(filePath), { recursive: true });

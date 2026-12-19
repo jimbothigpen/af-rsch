@@ -7,6 +7,7 @@ import path from 'node:path';
 import {
   getBootstrapConfig,
   resetRedisEnvWarningsForTests,
+  saveBootstrapConfig,
   type BootstrapConfig,
 } from '../src/lib/config/bootstrap';
 
@@ -405,4 +406,21 @@ test('whitespace-only explicit REDIS_BACKEND stays memory even with env sentinel
   );
   assert.equal(loaded.error, undefined, loaded.error?.message);
   assert.equal(loaded.result!.redis.backend, 'memory');
+});
+
+test('saving a sentinel config without hosts persists the file (matches previous release)', () => {
+  const dataDir = fs.mkdtempSync(path.join(tmpDir, 'save-'));
+  const savedEnv = { ...process.env };
+  clearRedisEnv();
+  Object.assign(process.env, { DATA_DIR: dataDir });
+  try {
+    saveBootstrapConfig({ redis: { backend: 'sentinel' } } as Partial<BootstrapConfig>);
+    const written = JSON.parse(
+      fs.readFileSync(path.join(dataDir, 'data', 'bootstrap.json'), 'utf8'),
+    );
+    assert.equal(written.redis.backend, 'sentinel');
+  } finally {
+    clearRedisEnv();
+    Object.assign(process.env, savedEnv);
+  }
 });
