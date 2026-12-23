@@ -1,14 +1,17 @@
 # Request Lifecycle
 
-1. **Proxy & Security Headers (`src/proxy.ts`):** Enforces `UI_ENABLED=false` (404 on UI routes while keeping `/api/*` and `/.well-known/*` active), forwards `x-pathname`, and applies suite security headers.
-2. **Auth & Isolation (`requireApiKeyOrSession`):** Browser routes verify OIDC or `local_users` session cookies. Programmatic routes (`/api/mcp`, `/api/v1/*`, `/api/search`, `/api/web-search`, `/api/ag-ui`, `/api/a2a`, `/api/rag/*`) verify local `af_rsch_live_*` keys, central `af_live_*` tokens (via `AF_KEYS_URL`), or browser sessions, enforcing required scopes and sliding-window RPM rate limits. Unauthenticated access is allowed only when `AUTH_MODE=open-dev` is explicitly enabled on loopback.
-3. **Role Resolution:** `SearchAgent`, `APISearchAgent`, and the Deep Research orchestrator (`src/lib/agents/deep/`) resolve ordered model fallback chains across the 17 `AF_RSCH_ROLE_*` roles (`classifier`, `utility`, `researcher`, `extractor`, `writer*`, `deepPlanner`, `deepSubagent`, `deepVerifier`, `embedding`, `reranker`, `ocr`, `stt`, `audioUnderstanding`, `tts`, `piiGuard`) wrapped in circuit-breaking `FallbackLLM`.
-4. **Classification & Planning:** The `classifier` generates a standalone follow-up query and decides whether search or widgets are required (or in `deep` mode, `deepPlanner` decomposes the query into a structured plan and optional HITL approval gate).
-5. **Parallel Execution:**
-   - **Widgets:** Weather, stock, and calculation widgets run in parallel (fail-open).
-   - **Researcher / Deep Subagents:** Execute enabled tools (`web_search`, `academic_search`, `social_search`, `scrape_url`, `uploads_search`, `research_kb_search`, `external_mcp_search`).
-   - Outbound SearXNG/Brave queries pass through the optional `piiGuard` role (fail-open) and record redaction flags in the active pipeline trace.
-   - Scraped URLs use `@agent-fabric/core/net` `safeFetch` (DNS pinning + redirect hop validation) and execute via the default `FetchScraper` (`Crawl4AIScraper` when `CRAWL4AI_URL` is set, or opt-in `PlaywrightScraper` with hop-by-hop + WebSocket SSRF interception), with Redis caching.
-   - Merged results are deduplicated by canonical URL and re-scored by the optional `reranker` role (fail-open).
-6. **Synthesis, Streaming & Agentic Digest:** The writer model streams the cited answer (including inline `af-ui` blocks / A2UI v0.8 surfaces) over SSE (published to `af_rsch:*` Redis Pub/Sub for multi-replica reconnects). After completion, `triggerAgenticDigestAsync` generates a terse Agentic Digest asynchronously.
-7. **Trace & Persistence:** `SearchAgent` / Deep Research emits a `trace` block (stage durations, models, PII redaction flag, reranker status, token estimate), exports OTLP spans fail-open, and persists messages, `agentic_digest`, and `research_jobs` state into SQLite or PostgreSQL.
+Apply proxy security headers.
+
+Authenticate sessions and API keys.
+
+Resolve model roles.
+
+Classify and plan search work.
+
+Run search tools and deep-research subagents.
+
+Validate outbound URLs before scraping.
+
+Stream responses and generate Agentic Digests asynchronously.
+
+Persist messages, jobs, and trace data.
