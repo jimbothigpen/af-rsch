@@ -244,7 +244,7 @@ test('27237486: af_live_* auth is fail-closed when no groups are present', async
   }
 });
 
-test('1377761a: rag_create_collection MCP tool enforces rag:write and per-collection ACLs', async () => {
+test('1377761a: rsch_rag_create_collection MCP tool enforces rag:write and per-collection ACLs', async () => {
   await ensureDb();
   const { hashApiKey } = await import('../src/lib/auth/apiKeys');
   const { POST } = await import('../src/app/api/mcp/route');
@@ -272,7 +272,7 @@ test('1377761a: rag_create_collection MCP tool enforces rag:write and per-collec
   }
 
   const createCall = (token: string, args: unknown) =>
-    POST(mcpRpc(token, 'tools/call', { name: 'rag_create_collection', arguments: args }));
+    POST(mcpRpc(token, 'tools/call', { name: 'rsch_rag_create_collection', arguments: args }));
 
   const okRes = await createCall(writerToken, {
     name: 'bundle1-mcp-collection',
@@ -424,7 +424,7 @@ test('cef63798: MCP audit rows record the real auth method', async () => {
 
   const res = await POST(
     mcpRpc(localToken, 'tools/call', {
-      name: 'rag_list_collections',
+      name: 'rsch_rag_list_collections',
       arguments: {},
     }),
   );
@@ -432,7 +432,7 @@ test('cef63798: MCP audit rows record the real auth method', async () => {
 
   const localAudit = await listAuditLogs(50);
   const localRow = localAudit.find(
-    (r: any) => r.resourceType === 'mcp:rag_list_collections',
+    (r: any) => r.resourceType === 'mcp:rsch_rag_list_collections',
   );
   assert.ok(localRow, 'MCP audit row is recorded for the local key');
   assert.equal(localRow.authMethod, 'api_key');
@@ -460,7 +460,7 @@ test('cef63798: MCP audit rows record the real auth method', async () => {
 
     const centralRes = await POST(
       mcpRpc(centralToken, 'tools/call', {
-        name: 'rag_list_collections',
+        name: 'rsch_rag_list_collections',
         arguments: {},
       }),
     );
@@ -471,7 +471,7 @@ test('cef63798: MCP audit rows record the real auth method', async () => {
     const centralAudit = await listAuditLogs(50);
     const centralRows = centralAudit.filter(
       (r: any) =>
-        r.resourceType === 'mcp:rag_list_collections' &&
+        r.resourceType === 'mcp:rsch_rag_list_collections' &&
         String(r.actor ?? '').endsWith('bundle1-audit-subject'),
     );
     assert.ok(centralRows.length > 0, 'MCP audit row for the af_live_* key is recorded');

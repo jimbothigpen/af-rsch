@@ -198,7 +198,7 @@ test('8fe98ef1: upload extension and MIME whitelists are enforced', async () => 
   assert.ok(ALLOWED_UPLOAD_MIME_TYPES.has('text/plain'));
 });
 
-test('b7758352: web_fetch description states SSRF guard, bounded extraction, and scrape scope', async () => {
+test('b7758352: rsch_web_fetch description states SSRF guard, bounded extraction, and scrape scope', async () => {
   const { createAfRschMcpTools } = await import('../src/lib/mcp/server');
   const actor: RagActor = {
     userId: 'u-bundle3',
@@ -208,11 +208,11 @@ test('b7758352: web_fetch description states SSRF guard, bounded extraction, and
     tenantId: 'default',
   };
   const tools = createAfRschMcpTools({ actor, authMethod: 'api_key' });
-  const fetchTool = tools.find((t: { name: string }) => t.name === 'web_fetch');
-  assert.ok(fetchTool, 'web_fetch tool not found');
+  const fetchTool = tools.find((t: { name: string }) => t.name === 'rsch_web_fetch');
+  assert.ok(fetchTool, 'rsch_web_fetch tool not found');
 
   const description = String((fetchTool as { description: string }).description);
-  assert.ok(description.length <= 100, 'web_fetch description must stay terse');
+  assert.ok(description.length <= 100, 'rsch_web_fetch description must stay terse');
   assert.match(description, /private|SSRF/i);
   assert.match(description, /local|net/i);
   assert.match(description, /bounded/i);

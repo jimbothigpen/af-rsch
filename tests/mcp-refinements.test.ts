@@ -167,11 +167,11 @@ test('mcp-refinements: runWebLookup applies domain query + post-filter + publish
   assert.strictEqual(out.results[1].publishedDate, '2026-06-15');
 });
 
-test('mcp-refinements: web_fetch returns excerpts when query is provided', async (t) => {
+test('mcp-refinements: rsch_web_fetch returns excerpts when query is provided', async (t) => {
   const { createAfRschMcpTools } = await import('../src/lib/mcp/server');
   const tools = createAfRschMcpTools({ actor: FAKE_ACTOR, authMethod: 'api_key' });
-  const scrape = tools.find((tt: any) => tt.name === 'web_fetch');
-  assert.ok(scrape, 'web_fetch tool not found');
+  const scrape = tools.find((tt: any) => tt.name === 'rsch_web_fetch');
+  assert.ok(scrape, 'rsch_web_fetch tool not found');
 
   const scraped = {
     title: 'Article',
@@ -228,10 +228,10 @@ test('mcp-refinements: web_fetch returns excerpts when query is provided', async
   assert.strictEqual((r.metadata as any).statusCode, 200);
 });
 
-test('mcp-refinements: web_fetch skips excerpts on scrape errors and omits optional fields by default', async (t) => {
+test('mcp-refinements: rsch_web_fetch skips excerpts on scrape errors and omits optional fields by default', async (t) => {
   const { createAfRschMcpTools } = await import('../src/lib/mcp/server');
   const tools = createAfRschMcpTools({ actor: FAKE_ACTOR, authMethod: 'api_key' });
-  const scrape = tools.find((tt: any) => tt.name === 'web_fetch');
+  const scrape = tools.find((tt: any) => tt.name === 'rsch_web_fetch');
   const errorRes = {
     title: 'Failed',
     markdown: '# Error\n\nblocked',
@@ -255,10 +255,10 @@ test('mcp-refinements: web_fetch skips excerpts on scrape errors and omits optio
   assert.equal(results[0].markdown, '# Error\n\nblocked');
 });
 
-test('mcp-refinements: web_fetch schema accepts query/includeLinks/includeMetadata', async () => {
+test('mcp-refinements: rsch_web_fetch schema accepts query/includeLinks/includeMetadata', async () => {
   const { createAfRschMcpTools } = await import('../src/lib/mcp/server');
   const tools = createAfRschMcpTools({ actor: FAKE_ACTOR, authMethod: 'api_key' });
-  const schema = (tools.find((tt: any) => tt.name === 'web_fetch') as any).inputSchema;
+  const schema = (tools.find((tt: any) => tt.name === 'rsch_web_fetch') as any).inputSchema;
   assert.throws(() => schema.parse({ urls: [] }), /urls/);
   assert.throws(() => schema.parse({ urls: ['not-a-url'] }), /urls/);
   assert.throws(() => schema.parse({ urls: ['https://a.com'], query: '' }), /query/);
@@ -276,12 +276,12 @@ test('mcp-refinements: web_fetch schema accepts query/includeLinks/includeMetada
   assert.strictEqual(ok.bypassCache, false);
 });
 
-test('mcp-refinements: research_search and web_search accept domains', async () => {
+test('mcp-refinements: rsch_research_search and rsch_web_search accept domains', async () => {
   const { createAfRschMcpTools } = await import('../src/lib/mcp/server');
   const tools = createAfRschMcpTools({ actor: FAKE_ACTOR, authMethod: 'api_key' });
-  const searchSchema = (tools.find((tt: any) => tt.name === 'research_search') as any)
+  const searchSchema = (tools.find((tt: any) => tt.name === 'rsch_research_search') as any)
     .inputSchema;
-  const webSchema = (tools.find((tt: any) => tt.name === 'web_search') as any)
+  const webSchema = (tools.find((tt: any) => tt.name === 'rsch_web_search') as any)
     .inputSchema;
   assert.throws(() => webSchema.parse({ query: 'q', domains: Array(11).fill('x.com') }), /domains/);
   assert.throws(() => webSchema.parse({ query: 'q', domains: [''] }), /domains/);
@@ -300,25 +300,25 @@ test('mcp-refinements: schema guardrails - format supersedes responseFormat', as
   const getDesc = (name: string, field: string) =>
     (tools.find((tt: any) => tt.name === name) as any).inputSchema.shape[field].description;
 
-  const searchFmtDesc = getDesc('research_search', 'format');
-  const deepFmtDesc = getDesc('research_result', 'format');
+  const searchFmtDesc = getDesc('rsch_research_search', 'format');
+  const deepFmtDesc = getDesc('rsch_research_result', 'format');
   assert.ok(searchFmtDesc.includes('Supersedes legacy'), searchFmtDesc);
   assert.ok(searchFmtDesc.includes('responseFormat'), searchFmtDesc);
   assert.ok(searchFmtDesc.includes('do not pass both'), searchFmtDesc);
   assert.ok(deepFmtDesc.includes('Supersedes legacy'), deepFmtDesc);
   assert.ok(deepFmtDesc.includes('do not pass both'), deepFmtDesc);
 
-  const searchRespDesc = getDesc('research_search', 'responseFormat');
+  const searchRespDesc = getDesc('rsch_research_search', 'responseFormat');
   assert.ok(searchRespDesc.includes('ignored when `format` is set'), searchRespDesc);
   assert.ok(searchRespDesc.includes('Do not pass both'), searchRespDesc);
-  const deepRespDesc = getDesc('research_result', 'responseFormat');
+  const deepRespDesc = getDesc('rsch_research_result', 'responseFormat');
   assert.ok(deepRespDesc.includes('Do not pass both'), deepRespDesc);
 });
 
 test('mcp-refinements: schema guardrails - saveToCollection requires rag:write', async () => {
   const { createAfRschMcpTools } = await import('../src/lib/mcp/server');
   const tools = createAfRschMcpTools({ actor: FAKE_ACTOR, authMethod: 'api_key' });
-  const desc = (tools.find((tt: any) => tt.name === 'research_search') as any).inputSchema
+  const desc = (tools.find((tt: any) => tt.name === 'rsch_research_search') as any).inputSchema
     .shape.saveToCollection.description;
   assert.ok(desc.includes('rag:write'), desc);
 });
@@ -329,13 +329,13 @@ test('mcp-refinements: schema guardrails - maxDurationSeconds 0 equals disableTi
   const getDesc = (name: string, field: string) =>
     (tools.find((tt: any) => tt.name === name) as any).inputSchema.shape[field].description;
 
-  const searchMd = getDesc('research_search', 'maxDurationSeconds');
-  const deepMd = getDesc('research_start', 'maxDurationSeconds');
+  const searchMd = getDesc('rsch_research_search', 'maxDurationSeconds');
+  const deepMd = getDesc('rsch_research_start', 'maxDurationSeconds');
   assert.ok(searchMd.includes('0 disables all timeouts'), searchMd);
   assert.ok(deepMd.includes('Custom time budget'), deepMd);
 
-  const searchDt = getDesc('research_search', 'disableTimeouts');
-  const deepDt = getDesc('research_start', 'disableTimeouts');
+  const searchDt = getDesc('rsch_research_search', 'disableTimeouts');
+  const deepDt = getDesc('rsch_research_start', 'disableTimeouts');
   assert.ok(searchDt.includes('same effect as `maxDurationSeconds: 0`'), searchDt);
   assert.ok(deepDt.includes('same effect as `maxDurationSeconds: 0`'), deepDt);
 });

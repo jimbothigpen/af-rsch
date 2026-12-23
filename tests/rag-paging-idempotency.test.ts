@@ -34,7 +34,7 @@ async function freshDb() {
   return tmpDir;
 }
 
-test('rag_get_document: lossless paged retrieval with totalChars/sha256/hasMore', async () => {
+test('rsch_rag_get_document: lossless paged retrieval with totalChars/sha256/hasMore', async () => {
   const tmpDir = await freshDb();
   try {
     const { upsertNote } = await import('../src/lib/rag/service');
@@ -52,8 +52,8 @@ test('rag_get_document: lossless paged retrieval with totalChars/sha256/hasMore'
       actor: adminActor,
       authMethod: 'local',
     });
-    const tool = tools.find((t) => t.name === 'rag_get_document');
-    assert.ok(tool, 'rag_get_document tool should be registered');
+    const tool = tools.find((t) => t.name === 'rsch_rag_get_document');
+    assert.ok(tool, 'rsch_rag_get_document tool should be registered');
 
     const handler = tool.handler as (
       args: Record<string, unknown>,
@@ -102,7 +102,7 @@ test('rag_get_document: lossless paged retrieval with totalChars/sha256/hasMore'
   }
 });
 
-test('rag_store: idempotencyKey dedup and bounded-latency save', async () => {
+test('rsch_rag_store: idempotencyKey dedup and bounded-latency save', async () => {
   const tmpDir = await freshDb();
   try {
     const { upsertNote, getAccessibleDocument } = await import(

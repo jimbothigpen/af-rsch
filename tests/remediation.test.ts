@@ -36,30 +36,30 @@ test('mcp server: all 13 tools declare expected annotations, scopes, and strict 
     string,
     { readOnly: boolean; destructive?: boolean; scopes: string[] }
   > = {
-    research_search: { readOnly: true, scopes: ['search'] },
-    web_search: { readOnly: true, scopes: ['search'] },
-    research_status: { readOnly: true, scopes: ['search'] },
-    research_result: { readOnly: true, scopes: ['search'] },
-    rag_search: { readOnly: true, scopes: ['rag:read'] },
-    rag_list_collections: { readOnly: true, scopes: ['rag:read'] },
-    rag_get_document: { readOnly: true, scopes: ['rag:read'] },
-        rag_delete_document: {
+    rsch_research_search: { readOnly: true, scopes: ['search'] },
+    rsch_web_search: { readOnly: true, scopes: ['search'] },
+    rsch_research_status: { readOnly: true, scopes: ['search'] },
+    rsch_research_result: { readOnly: true, scopes: ['search'] },
+    rsch_rag_search: { readOnly: true, scopes: ['rag:read'] },
+    rsch_rag_list_collections: { readOnly: true, scopes: ['rag:read'] },
+    rsch_rag_get_document: { readOnly: true, scopes: ['rag:read'] },
+        rsch_rag_delete_document: {
       readOnly: false,
       destructive: true,
       scopes: ['rag:write'],
     },
-    rag_create_collection: {
+    rsch_rag_create_collection: {
       readOnly: false,
       scopes: ['rag:write'],
     },
-    rag_store: { readOnly: false, scopes: ['rag:write'] },
-    rag_ingest_url: {
+    rsch_rag_store: { readOnly: false, scopes: ['rag:write'] },
+    rsch_rag_ingest_url: {
       readOnly: false,
       scopes: ['rag:write', 'scrape'],
     },
-    research_start: { readOnly: false, scopes: ['search'] },
-    research_cancel: { readOnly: false, scopes: ['search'] },
-    web_fetch: { readOnly: false, scopes: ['scrape'] },
+    rsch_research_start: { readOnly: false, scopes: ['search'] },
+    rsch_research_cancel: { readOnly: false, scopes: ['search'] },
+    rsch_web_fetch: { readOnly: false, scopes: ['scrape'] },
   };
 
   const tools = createAfRschMcpTools({ actor: SYSTEM_ADMIN_ACTOR });
