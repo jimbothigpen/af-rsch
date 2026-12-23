@@ -10,7 +10,7 @@ Use `format: "brief"` to request a digest.
 
 Use `format: "full"` to request a complete response.
 
-Default MCP `research_search` and `research_result` to `brief`.
+Default MCP `rsch_research_search` and `rsch_research_result` to `brief`.
 
 Default `/api/search` to `full`.
 
