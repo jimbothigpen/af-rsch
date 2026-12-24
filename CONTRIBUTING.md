@@ -11,7 +11,7 @@ af-rsch's codebase is organized as follows:
 - **UI Components and Pages**:
   - **Components (`src/components`)**: Reusable UI components.
   - **Pages and Routes (`src/app`)**: Next.js app directory structure with page components.
-    - Main app routes include: home (`/`), chat (`/c`), discover (`/discover`), and library (`/library`).
+    - Main app routes include: home (`/`), chat (`/c/[chatId]`), and library (`/library`).
   - **API Routes (`src/app/api`)**: Server endpoints implemented with Next.js route handlers.
 - **Backend Logic (`src/lib`)**: Contains all the backend functionality including search, database, and API logic.
   - The search system lives in `src/lib/agents/search`.
@@ -20,7 +20,7 @@ af-rsch's codebase is organized as follows:
   - Chat model and embedding model providers are in `src/lib/models/providers`, and models are loaded via `src/lib/models/registry.ts`.
   - Prompt templates are in `src/lib/prompts`.
   - SearXNG integration is in `src/lib/searxng.ts`.
-  - Upload search lives in `src/lib/uploads`.
+  - Upload storage lives in `src/lib/uploads`; upload search is `src/lib/agents/search/researcher/actions/uploadsSearch.ts`.
 
 ### Where to make changes
 
@@ -48,6 +48,7 @@ If you are not sure where to start, use this section as a map.
   - Add new providers there and wire them into the model registry so they show up in the app.
 
 - **Architecture docs**
+  - Source layout: `docs/ARCHITECTURE.md`
   - High level overview: `docs/architecture/README.md`
   - High level flow: `docs/architecture/WORKING.md`
 
@@ -67,7 +68,7 @@ Before diving into coding, setting up your local environment is key. Here's what
 
 Database migrations are applied automatically on startup.
 
-For full installation options (Docker and non Docker), see the installation guide in the repository README.
+For deployment with Docker, see `docs/DEPLOYMENT.md`.
 
 **Please note**: Docker configurations are present for setting up production environments, whereas `npm run dev` is used for development purposes.
 
