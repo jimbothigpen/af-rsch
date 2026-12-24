@@ -37,6 +37,9 @@ ENV NODE_ENV=production \
     HOSTNAME=0.0.0.0 \
     DATA_DIR=/home/af-rsch
 
+ARG GIT_COMMIT=
+ENV APP_REVISION=$GIT_COMMIT
+
 COPY --from=builder /home/af-rsch/public ./public
 COPY --from=builder /home/af-rsch/.next/static ./.next/static
 COPY --from=builder /home/af-rsch/.next/standalone ./

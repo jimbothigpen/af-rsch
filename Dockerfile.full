@@ -77,4 +77,7 @@ EXPOSE 3000 8080
 
 ENV SEARXNG_API_URL=http://localhost:8080
 
+ARG GIT_COMMIT=
+ENV APP_REVISION=$GIT_COMMIT
+
 CMD ["/home/af-rsch/entrypoint.sh"]

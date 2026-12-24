@@ -37,6 +37,9 @@ RUN mkdir /home/af-rsch/uploads
 ENV PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium \
     PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 
+ARG GIT_COMMIT=
+ENV APP_REVISION=$GIT_COMMIT
+
 COPY entrypoint.sh ./entrypoint.sh
 RUN chmod +x ./entrypoint.sh && chown -R node:node /home/af-rsch
 
