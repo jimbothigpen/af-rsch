@@ -231,7 +231,7 @@ test('expandScopes: admin and rsch:config:write grant every scope, preserving th
   assert.ok(!expandScopes(['search']).includes('admin'));
 });
 
-test('POST /api/mcp accepts an admin and rsch:config:write key on research_search (createMcpHandler parity)', async (t) => {
+test('POST /api/mcp accepts an admin and rsch:config:write key on rsch_research_search (createMcpHandler parity)', async (t) => {
   await ensureDb();
   const { hashApiKey } = await import('../src/lib/auth/apiKeys');
   const { POST } = await import('../src/app/api/mcp/route');
@@ -311,11 +311,11 @@ test('POST /api/mcp accepts an admin and rsch:config:write key on research_searc
 
     const res = await POST(
       mcpRpc(token, 'tools/call', {
-        name: 'research_search',
+        name: 'rsch_research_search',
         arguments: { query: 'hello', mode: 'fast', sources: ['web'], format: 'full' },
       }),
     );
-    assert.equal(res.status, 200, `${grant} key must pass the research_search scope gate`);
+    assert.equal(res.status, 200, `${grant} key must pass the rsch_research_search scope gate`);
     const body: any = await res.json();
     assert.ok(body.result.content, `${grant} key should return tool result content`);
     const text = body.result.content[0].text;
@@ -511,25 +511,25 @@ test('audit_logs table migrates and writeAuditLog persists rows in SQLite', asyn
   const row = await writeAuditLog({
     actor: 'user-7',
     authMethod: 'api_key',
-    resourceType: 'mcp:research_search',
+    resourceType: 'mcp:rsch_research_search',
     resourceId: null,
     action: 'call',
-    summary: 'MCP tool research_search succeeded',
-    detail: { tool: 'research_search', outputChars: 123 },
+    summary: 'MCP tool rsch_research_search succeeded',
+    detail: { tool: 'rsch_research_search', outputChars: 123 },
   });
   assert.ok(row, 'writeAuditLog should persist and return the row');
   assert.equal(row.tenantId, 'default');
 
   const logs = await listAuditLogs(10);
   const found = logs.find(
-    (l) => l.action === 'call' && l.resourceType === 'mcp:research_search',
+    (l) => l.action === 'call' && l.resourceType === 'mcp:rsch_research_search',
   );
   assert.ok(found, 'audit row should be readable back');
   assert.equal(found.tenantId, 'default');
   assert.equal(found.actor, 'user-7');
   assert.equal(found.authMethod, 'api_key');
-  assert.equal(found.summary, 'MCP tool research_search succeeded');
-  assert.equal(found.detail, '{"tool":"research_search","outputChars":123}');
+  assert.equal(found.summary, 'MCP tool rsch_research_search succeeded');
+  assert.equal(found.detail, '{"tool":"rsch_research_search","outputChars":123}');
 });
 
 test('POST /api/mcp: GET/DELETE return 405 with Allow: POST; resources expose SEP-2640 skills', async () => {
@@ -722,13 +722,13 @@ const bodyBody: any = await bodyRes.json();
 const body: string = bodyBody.result.contents[0].text;
 assert.equal(bodyBody.result.contents[0].mimeType, 'text/markdown');
 assert.match(body, /# rag-corpus-ingest/);
-assert.match(body, /rag_list_collections/);
-assert.match(body, /rag_create_collection/);
-assert.match(body, /rag_ingest_url/);
-assert.match(body, /rag_store/);
+assert.match(body, /rsch_rag_list_collections/);
+assert.match(body, /rsch_rag_create_collection/);
+assert.match(body, /rsch_rag_ingest_url/);
+assert.match(body, /rsch_rag_store/);
 assert.match(body, /idempotencyKey/);
-assert.match(body, /rag_search/);
-assert.match(body, /rag_get_document/);
+assert.match(body, /rsch_rag_search/);
+assert.match(body, /rsch_rag_get_document/);
 assert.match(body, /offsetChars.*maxChars/);
 
 const { token: readToken } = await createApiKey(

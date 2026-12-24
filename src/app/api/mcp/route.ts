@@ -18,7 +18,12 @@ type ApiKeyAuthResult,
 type ApiKeyScope,
 } from '@/lib/auth/apiKeys';
 import type { RagActor } from '@/lib/rag/types';
-import { createAfRschMcpTools, MCP_TOOL_SCOPES } from '@/lib/mcp/server';
+import {
+createAfRschMcpTools,
+currentMcpToolName,
+MCP_TOOL_PREFIX,
+MCP_TOOL_SCOPES,
+} from '@/lib/mcp/server';
 import { writeAuditLog } from '@/lib/audit/logger';
 import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 
@@ -38,13 +43,13 @@ body: [
 '',
 '# af-rsch-search',
 '',
-'Use `research_search` for synthesized answers with citations and',
-'`web_search` for a raw Google-style result list.',
+'Use `rsch_research_search` for synthesized answers with citations and',
+'`rsch_web_search` for a raw Google-style result list.',
 '',
-'- `research_search`: pass `query`; optionally `sources`, `mode`, and',
+'- `rsch_research_search`: pass `query`; optionally `sources`, `mode`, and',
 '  `saveToCollection` (requires the `rag:write` scope).',
-'- `web_search`: pass `query`; tune `limit`, `categories`, `timeRange`.',
-'- `web_fetch`: extract clean Markdown/PDF text from up to 3 URLs.',
+'- `rsch_web_search`: pass `query`; tune `limit`, `categories`, `timeRange`.',
+'- `rsch_web_fetch`: extract clean Markdown/PDF text from up to 3 URLs.',
 ].join('\n'),
 },
 {
@@ -62,13 +67,13 @@ body: [
 '',
 'The Research KB tools operate over hybrid vector + lexical + reranked search.',
 '',
-'- `rag_search`: hybrid search over the KB.',
-'- `rag_store`: upsert a Markdown document.',
-'- `rag_ingest_url`: crawl and index a URL with optional auto-refresh.',
-'- `rag_list_collections`: list accessible collections.',
-'- `rag_get_document`: fetch a full document by id.',
-'- `rag_delete_document`: delete a document by id.',
-'- `rag_create_collection`: create a collection; pass `name`, `slug`, and `visibility` (requires `rag:write`).',
+'- `rsch_rag_search`: hybrid search over the KB.',
+'- `rsch_rag_store`: upsert a Markdown document.',
+'- `rsch_rag_ingest_url`: crawl and index a URL with optional auto-refresh.',
+'- `rsch_rag_list_collections`: list accessible collections.',
+'- `rsch_rag_get_document`: fetch a full document by id.',
+'- `rsch_rag_delete_document`: delete a document by id.',
+'- `rsch_rag_create_collection`: create a collection; pass `name`, `slug`, and `visibility` (requires `rag:write`).',
 ].join('\n'),
 },
 {
@@ -86,9 +91,9 @@ body: [
 '',
 'Bulk-ingest a corpus into one RAG collection, then verify indexing.',
 '',
-'1) Ensure the target collection exists: `rag_list_collections` (requires `rag:read`), then `rag_create_collection` with `name`, `slug`, and `visibility` if missing (requires `rag:write`).',
-'2) Ingest with `rag_ingest_url` (requires `scrape` and `rag:write`) for pages, or `rag_store` for Markdown documents; pass an `idempotencyKey` on `rag_store` so retries are safe.',
-'3) Verify with `rag_search` (`query`, optional `collection`, `tags`, `topK`) and `rag_get_document` (`id`, paged `offsetChars`/`maxChars`) that documents are indexed.',
+'1) Ensure the target collection exists: `rsch_rag_list_collections` (requires `rag:read`), then `rsch_rag_create_collection` with `name`, `slug`, and `visibility` if missing (requires `rag:write`).',
+'2) Ingest with `rsch_rag_ingest_url` (requires `scrape` and `rag:write`) for pages, or `rsch_rag_store` for Markdown documents; pass an `idempotencyKey` on `rsch_rag_store` so retries are safe.',
+'3) Verify with `rsch_rag_search` (`query`, optional `collection`, `tags`, `topK`) and `rsch_rag_get_document` (`id`, paged `offsetChars`/`maxChars`) that documents are indexed.',
 ].join('\n'),
 },
 {
@@ -106,10 +111,10 @@ body: [
 '',
 'Deep research runs asynchronously. Start a job, then poll or fetch its result.',
 '',
-'- `research_start`: start a job; returns a `jobId` immediately.',
-'- `research_status`: poll durable status, plan, and subagent states.',
-'- `research_result`: fetch the final report, digest, and citations.',
-'- `research_cancel`: cancel an active job and abort its subagents.',
+'- `rsch_research_start`: start a job; returns a `jobId` immediately.',
+'- `rsch_research_status`: poll durable status, plan, and subagent states.',
+'- `rsch_research_result`: fetch the final report, digest, and citations.',
+'- `rsch_research_cancel`: cancel an active job and abort its subagents.',
 ].join('\n'),
 },
 ];
@@ -239,8 +244,9 @@ let missing: ApiKeyScope | null = null;
 let fullReport = false;
 for (const rpc of calls as Array<Record<string, any>>) {
 if (rpc?.method !== 'tools/call') continue;
-const toolName = String(rpc?.params?.name || '');
-if (toolName === 'research_result') {
+// Calls may still use a former name; gate them like the current one.
+const toolName = currentMcpToolName(String(rpc?.params?.name || ''));
+if (toolName === 'rsch_research_result') {
 const fmt = rpc?.params?.arguments?.format;
 const legacy = rpc?.params?.arguments?.responseFormat;
 if (fmt === 'full' || (fmt === undefined && legacy === 'full')) {
@@ -250,7 +256,7 @@ fullReport = true;
 const required = MCP_TOOL_SCOPES[toolName];
 if (!required || required.length === 0) continue;
 const extra: ApiKeyScope[] =
-toolName === 'research_search' &&
+toolName === 'rsch_research_search' &&
 rpc?.params?.arguments?.saveToCollection
 ? ['rag:write']
 : [];
@@ -284,6 +290,7 @@ name: 'af-rsch',
 version: packageJson.version,
 authenticate: async (req) => (await resolveAuth(req))?.context ?? null,
 tools: createAfRschMcpTools({ actor, authMethod }),
+toolPrefix: MCP_TOOL_PREFIX,
 skills,
 maxOutputChars,
 protectedResourceMetadata,

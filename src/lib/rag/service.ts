@@ -184,7 +184,7 @@ async function deleteBlobFailOpen(key: string | null | undefined): Promise<void>
   }
 }
 
-/** Upper bound (ms) on the embedding/indexing phase of a `rag_store` upsert. */
+/** Upper bound (ms) on the embedding/indexing phase of a `rsch_rag_store` upsert. */
 export function getRagIndexTimeoutMs(): number {
   return Math.max(1, getEnvInt('RAG_INDEX_TIMEOUT_MS', 15_000) ?? 15_000);
 }

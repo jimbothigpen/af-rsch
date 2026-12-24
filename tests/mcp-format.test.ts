@@ -163,7 +163,7 @@ test('MCP format: precedence, backcompat, digest fallback, and deep digest cachi
       SYSTEM_ADMIN_ACTOR,
     );
     const search = (args: Record<string, unknown>) =>
-      call(POST, token, 'research_search', { query: 'q', ...args });
+      call(POST, token, 'rsch_research_search', { query: 'q', ...args });
 
     const defaulted = await search({});
     assert.equal(defaulted.message, 'Terse digest [1]');
@@ -247,7 +247,7 @@ test('MCP format: precedence, backcompat, digest fallback, and deep digest cachi
       createdAt: now,
     });
     const deep = (args: Record<string, unknown>) =>
-      call(POST, token, 'research_result', { jobId, ...args });
+      call(POST, token, 'rsch_research_result', { jobId, ...args });
 
     llm.digestCalls = 0;
     llm.digestDelayMs = 50;
@@ -333,7 +333,7 @@ test('MCP format: precedence, backcompat, digest fallback, and deep digest cachi
       createdAt: now,
     });
     llm.failDigest = true;
-    const failed = await call(POST, token, 'research_result', {
+    const failed = await call(POST, token, 'rsch_research_result', {
       jobId: failJobId,
     });
     assert.equal(failed.digestFallback, true);

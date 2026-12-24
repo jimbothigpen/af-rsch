@@ -399,7 +399,7 @@ test('F03: null-userId API keys do not share jobs via A2A/MCP, AG-UI rejects cro
   const a2aJson = await a2aRes.json();
   assert.equal(a2aJson.error?.code, -32001);
 
-  // 2. keyB cannot read keyA's job via MCP research_status
+  // 2. keyB cannot read keyA's job via MCP rsch_research_status
   const mcpToolsB = createAfRschMcpTools({
     actor: {
       userId: null,
@@ -413,7 +413,7 @@ test('F03: null-userId API keys do not share jobs via A2A/MCP, AG-UI rejects cro
     authMethod: 'api_key',
   });
   const researchStatusTool = mcpToolsB.find(
-    (tool) => tool.name === 'research_status',
+    (tool) => tool.name === 'rsch_research_status',
   );
   assert.ok(researchStatusTool);
   await assert.rejects(

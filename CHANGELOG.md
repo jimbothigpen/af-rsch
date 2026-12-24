@@ -2,6 +2,12 @@
 
 All notable changes to `af-rsch` are documented in this file.
 
+## [Unreleased]
+
+### Changed
+- **MCP tool names:** all 14 tools are now prefixed `rsch_` (for example `web_search` is `rsch_web_search`). `tools/list` shows only the new names; calls using the former names still work. Audit records use the new names.
+- **Dependencies:** `@agent-fabric/core` and `@agent-fabric/verify` 0.3.1.
+
 ## [1.12.2] — Suite Alignment (`@agent-fabric/core@0.2.0` & `@agent-fabric/models@0.1.0`)
 
 ### Added

@@ -254,25 +254,25 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
       string,
       { readOnlyHint: boolean; destructiveHint?: boolean }
     > = {
-      research_search: { readOnlyHint: true },
-      web_search: { readOnlyHint: true },
-      research_status: { readOnlyHint: true },
-      research_result: { readOnlyHint: true },
-      rag_search: { readOnlyHint: true },
-      rag_list_collections: { readOnlyHint: true },
-      rag_get_document: { readOnlyHint: true },
-          rag_delete_document: {
+      rsch_research_search: { readOnlyHint: true },
+      rsch_web_search: { readOnlyHint: true },
+      rsch_research_status: { readOnlyHint: true },
+      rsch_research_result: { readOnlyHint: true },
+      rsch_rag_search: { readOnlyHint: true },
+      rsch_rag_list_collections: { readOnlyHint: true },
+      rsch_rag_get_document: { readOnlyHint: true },
+          rsch_rag_delete_document: {
         readOnlyHint: false,
         destructiveHint: true,
       },
-      rag_create_collection: {
+      rsch_rag_create_collection: {
         readOnlyHint: false,
       },
-      rag_store: { readOnlyHint: false },
-      rag_ingest_url: { readOnlyHint: false },
-      research_start: { readOnlyHint: false },
-      research_cancel: { readOnlyHint: false },
-      web_fetch: { readOnlyHint: false },
+      rsch_rag_store: { readOnlyHint: false },
+      rsch_rag_ingest_url: { readOnlyHint: false },
+      rsch_research_start: { readOnlyHint: false },
+      rsch_research_cancel: { readOnlyHint: false },
+      rsch_web_fetch: { readOnlyHint: false },
     };
     assert.equal(Object.keys(expectedAnnotations).length, 14);
     for (const t of tools) {
@@ -285,7 +285,7 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
       );
     }
 
-    // Scope gate: read-only key cannot call rag_store -> HTTP 403
+    // Scope gate: read-only key cannot call rsch_rag_store -> HTTP 403
     const forbidden = await POST(
       mcpRequest(
         {
@@ -293,7 +293,7 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
           id: 3,
           method: 'tools/call',
           params: {
-            name: 'rag_store',
+            name: 'rsch_rag_store',
             arguments: { title: 'Blocked', markdown: 'Should fail' },
           },
         },
@@ -302,7 +302,7 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
     );
     assert.equal(forbidden.status, 403);
 
-    // Round-trip: rag_ingest_url -> rag_store -> rag_search -> rag_get_document -> web_fetch -> rag_delete_document
+    // Round-trip: rsch_rag_ingest_url -> rsch_rag_store -> rsch_rag_search -> rsch_rag_get_document -> rsch_web_fetch -> rsch_rag_delete_document
     const ingestRes = await POST(
       mcpRequest(
         {
@@ -310,7 +310,7 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
           id: 4,
           method: 'tools/call',
           params: {
-            name: 'rag_ingest_url',
+            name: 'rsch_rag_ingest_url',
             arguments: { url: testUrl, tags: ['pgvector'] },
           },
         },
@@ -330,7 +330,7 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
           id: 5,
           method: 'tools/call',
           params: {
-            name: 'rag_store',
+            name: 'rsch_rag_store',
             arguments: {
               title: 'MCP Note',
               markdown: '# MCP Note\n\nStateless Streamable HTTP scales cleanly.',
@@ -353,7 +353,7 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
           id: 6,
           method: 'tools/call',
           params: {
-            name: 'rag_search',
+            name: 'rsch_rag_search',
             arguments: { query: 'halfvec 2560 dimensions', topK: 5 },
           },
         },
@@ -373,7 +373,7 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
           id: 7,
           method: 'tools/call',
           params: {
-            name: 'rag_get_document',
+            name: 'rsch_rag_get_document',
             arguments: { id: storePayload.id },
           },
         },
@@ -390,7 +390,7 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
           id: 8,
           method: 'tools/call',
           params: {
-            name: 'web_fetch',
+            name: 'rsch_web_fetch',
             arguments: { urls: [testUrl] },
           },
         },
@@ -415,7 +415,7 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
           id: 10,
           method: 'tools/call',
           params: {
-            name: 'rag_delete_document',
+            name: 'rsch_rag_delete_document',
             arguments: { id: storePayload.id },
           },
         },
