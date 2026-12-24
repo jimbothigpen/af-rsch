@@ -209,15 +209,18 @@ test('mcp-refinements: rsch_web_fetch returns excerpts when query is provided', 
   assert.equal(results.length, 1);
   const r = results[0];
   assert.ok(r.excerpts && r.excerpts.length > 0, 'expected excerpts');
-  assert.ok(r.markdown.length < BIG_DOC.length, 'excerpts should be shorter than the full page');
+  // The excerpt text is returned once: markdown is empty when query selects excerpts.
+  assert.strictEqual(r.markdown, '');
+  assert.ok(
+    r.excerpts.reduce((n: number, e: any) => n + e.content.length, 0) < BIG_DOC.length,
+    'excerpts should be shorter than the full page',
+  );
   for (const e of r.excerpts) {
     assert.strictEqual(typeof e.chunkIndex, 'number');
     assert.strictEqual(typeof e.headingPath, 'string');
     assert.strictEqual(typeof e.score, 'number');
     assert.ok(e.content.length > 0);
   }
-  // markdown joins the excerpts as headed blocks.
-  assert.ok(r.markdown.startsWith('## ') || r.markdown.startsWith('# '));
   // links capped and returned.
   assert.deepEqual(r.links, ['https://example.com/1', 'https://example.com/2']);
   // metadata surfaced without rawHtml/pdfBuffer; links kept because includeLinks was true.
@@ -226,6 +229,62 @@ test('mcp-refinements: rsch_web_fetch returns excerpts when query is provided', 
   assert.strictEqual((r.metadata as any).pdfBuffer, undefined);
   assert.strictEqual((r.metadata as any).contentType, 'text/html');
   assert.strictEqual((r.metadata as any).statusCode, 200);
+});
+
+test('mcp-refinements: rsch_web_fetch keeps markdown when no query is given', async (t) => {
+  const { createAfRschMcpTools } = await import('../src/lib/mcp/server');
+  const tools = createAfRschMcpTools({ actor: FAKE_ACTOR, authMethod: 'api_key' });
+  const scrape = tools.find((tt: any) => tt.name === 'rsch_web_fetch');
+  t.mock.method(require('../src/lib/scraper').default, 'scrapeRich', async () => ({
+    title: 'Article',
+    markdown: BIG_DOC,
+    text: BIG_DOC,
+    content: BIG_DOC,
+    backend: 'fetch' as const,
+    cached: false,
+    metadata: { url: 'https://example.com/article' },
+  }));
+
+  const { results } = await (scrape as any).handler(
+    { urls: ['https://example.com/article'] },
+    undefined,
+  );
+
+  assert.strictEqual(results[0].markdown, BIG_DOC);
+  assert.strictEqual(results[0].excerpts, undefined);
+});
+
+test('mcp-refinements: runWebLookup omits summary unless the summarizer provided one', async () => {
+  const { runWebLookup } = await import('../src/lib/search/webLookup');
+  const searchFn = async () => ({
+    results: [
+      { title: 'A', url: 'https://example.com/a', content: 'first snippet' },
+      { title: 'B', url: 'https://example.com/b', content: 'second snippet' },
+    ],
+  });
+  const run = (extra: Record<string, unknown>) =>
+    runWebLookup({ query: 'q', rerank: false, searchFn, ...extra });
+  const snippets = ['first snippet', 'second snippet'];
+
+  const unsummarized = {
+    'summarize:false': await run({
+      summarize: false,
+      summarizerFn: async () => assert.fail('summarizer must not run'),
+    }),
+    'no summarizer answer': await run({ summarizerFn: async () => null }),
+    'overview only': await run({ summarizerFn: async () => ({ overview: 'o' }) }),
+  };
+  for (const [label, out] of Object.entries(unsummarized)) {
+    assert.deepEqual(out.results.map((r) => r.snippet), snippets, label);
+    for (const r of out.results) assert.ok(!('summary' in r), label);
+  }
+
+  const partial = await run({
+    summarizerFn: async () => ({ overview: 'o', summaries: ['Summary of A', ''] }),
+  });
+  assert.deepEqual(partial.results.map((r) => r.snippet), snippets);
+  assert.strictEqual(partial.results[0].summary, 'Summary of A');
+  assert.ok(!('summary' in partial.results[1]));
 });
 
 test('mcp-refinements: rsch_web_fetch skips excerpts on scrape errors and omits optional fields by default', async (t) => {
