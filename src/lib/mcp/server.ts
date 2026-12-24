@@ -167,7 +167,8 @@ rsch_research_search: (base) =>
 defineTool({
 name: 'rsch_research_search',
 formerNames: ['research_search'],
-description: 'AI web/KB search returning answer and sources.',
+description:
+'Answer a question from the web with citations. For our stored documents use rsch_rag_search.',
 annotations: { readOnlyHint: true },
 scopes: ['search'],
 inputSchema: z
@@ -263,8 +264,7 @@ rsch_web_fetch: (base) =>
 defineTool({
 name: 'rsch_web_fetch',
 formerNames: ['web_fetch'],
-description:
-'Fetch 1-3 http(s) URLs to bounded Markdown/excerpts; SSRF-blocked private/local nets; scrape scope.',
+description: 'Read 1-3 web pages (URLs) as Markdown; saves no document.',
 annotations: { readOnlyHint: false },
 scopes: ['scrape'],
 inputSchema: z
@@ -345,7 +345,7 @@ rsch_rag_search: (base) =>
 defineTool({
 name: 'rsch_rag_search',
 formerNames: ['rag_search'],
-description: 'Hybrid vector+lexical+reranked search over Research KB.',
+description: 'Search our stored documents (Research KB).',
 annotations: { readOnlyHint: true },
 scopes: ['rag:read'],
 inputSchema: z
@@ -385,7 +385,7 @@ rsch_rag_store: (base) =>
 defineTool({
 name: 'rsch_rag_store',
 formerNames: ['rag_store'],
-description: 'Upsert Markdown document into Research KB.',
+description: 'Store Markdown text as a document in the Research KB.',
 annotations: { readOnlyHint: false },
 scopes: ['rag:write'],
 inputSchema: z
@@ -457,8 +457,7 @@ rsch_rag_ingest_url: (base) =>
 defineTool({
 name: 'rsch_rag_ingest_url',
 formerNames: ['rag_ingest_url'],
-description:
-'Crawl and index URL into Research KB with optional auto-refresh.',
+description: 'Crawl a URL and store it as a document in the Research KB.',
 annotations: { readOnlyHint: false },
 scopes: ['rag:write', 'scrape'],
 inputSchema: z
@@ -525,7 +524,7 @@ rsch_rag_list_collections: (base) =>
 defineTool({
 name: 'rsch_rag_list_collections',
 formerNames: ['rag_list_collections'],
-description: 'List accessible Research KB collections.',
+description: 'List the document collections of the Research KB.',
 annotations: { readOnlyHint: true },
 scopes: ['rag:read'],
 inputSchema: z.object({}).strict(),
@@ -548,7 +547,7 @@ rsch_rag_get_document: (base) =>
 defineTool({
 name: 'rsch_rag_get_document',
 formerNames: ['rag_get_document'],
-description: 'Fetch a Research KB document by ID with lossless paged range retrieval.',
+description: 'Read one stored document by ID.',
 annotations: { readOnlyHint: true },
 scopes: ['rag:read'],
 inputSchema: z
@@ -609,7 +608,7 @@ rsch_rag_delete_document: (base) =>
 defineTool({
 name: 'rsch_rag_delete_document',
 formerNames: ['rag_delete_document'],
-description: 'Delete Research KB document by ID.',
+description: 'Delete one stored document by ID.',
 annotations: { readOnlyHint: false, destructiveHint: true },
 scopes: ['rag:write'],
 inputSchema: z
@@ -646,7 +645,7 @@ defineTool({
 name: 'rsch_rag_create_collection',
 formerNames: ['rag_create_collection'],
 description:
-'Create a Research KB collection with visibility private (default), group (allowedGroups), or shared.',
+'Create a document collection in the Research KB: private (default), group (allowedGroups) or shared.',
 annotations: { readOnlyHint: false },
 scopes: ['rag:write'],
 inputSchema: z
@@ -709,8 +708,7 @@ rsch_research_start: (base) =>
 defineTool({
 name: 'rsch_research_start',
 formerNames: ['research_start'],
-description:
-'Start async deep research job; returns jobId immediately without blocking.',
+description: 'Start a long research job; returns its jobId at once.',
 annotations: { readOnlyHint: false },
 scopes: ['search'],
 inputSchema: z
@@ -780,8 +778,7 @@ rsch_research_status: (base) =>
 defineTool({
 name: 'rsch_research_status',
 formerNames: ['research_status'],
-description:
-'Poll durable status, plan progress, and subagent states for an async research job.',
+description: 'Show the progress of a research job (jobId).',
 annotations: { readOnlyHint: true },
 scopes: ['search'],
 inputSchema: z
@@ -834,8 +831,7 @@ rsch_research_result: (base) =>
 defineTool({
 name: 'rsch_research_result',
 formerNames: ['research_result'],
-description:
-'Fetch final report, citations, and UI artifacts for an async research job.',
+description: 'Get the report and citations of a finished research job (jobId).',
 annotations: { readOnlyHint: true },
 scopes: ['search'],
 inputSchema: z
@@ -943,8 +939,7 @@ rsch_research_cancel: (base) =>
 defineTool({
 name: 'rsch_research_cancel',
 formerNames: ['research_cancel'],
-description:
-'Cancel an active async research job and abort its running subagents.',
+description: 'Stop a running research job (jobId).',
 annotations: { readOnlyHint: false },
 scopes: ['search'],
 inputSchema: z
@@ -985,7 +980,7 @@ defineTool({
 name: 'rsch_web_search',
 formerNames: ['web_search'],
 description:
-'Direct Google-style web search without synthesis, with brief result summary.',
+'Search the web; returns ranked links. For a written answer use rsch_research_search.',
 annotations: { readOnlyHint: true },
 scopes: ['search'],
 inputSchema: z
