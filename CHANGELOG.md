@@ -12,6 +12,15 @@ Image tags of app version 1.12.2. Entries below cover their content.
 | `0.3.2-412abbb` (2026-12-24) | `412abbb2843e6e96758b4a85d37039c2196e9bfe` | Merge of `2b07fcc` (rerank under load). CI run `51532973613` succeeded. Digest `sha256:bcd59d63788e87c6a910e147c2059643bd41fcd932790fba5408e167633302f5`, job `job-af5f78c08c6309af7254dd0e835fb4d3`, rollback target `0.3.2-e47bc6f`. |
 | `0.3.2-e47bc6f` | `e47bc6f2260023df1d3739e1e3e9e208bbf626a4` | CI run `51516566183` succeeded. Digest `sha256:25281dacac1a9d8c04bf33a7ae93a81af3c6b9cfa459573978d95bc94078af8d`. |
 
+Rerank latency of the `0.3.2-412abbb` code, measured live 2026-12-24 with `/api/web-search?limit=10&summarize=false`, one round per step:
+
+| Requests at once | Median | Slowest | Result |
+|---|---|---|---|
+| 1 | 8.7 s | 8.7 s (single sample) | |
+| 2 | 12.5 s | 15.9 s | |
+| 4 | 17.9 s | 27.7 s | |
+| 8 | 29.7 s | 47.1 s | 7 of 8 reranked. The eighth returned `busy` at 47.1 s. |
+
 ## [Unreleased]
 
 The version number is still 1.12.2; everything in this section is in image `0.3.2-ee6d744`.
