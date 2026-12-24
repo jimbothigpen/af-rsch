@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { hashPassword, LEGACY_SCRYPT_PARAMS } from '@agent-fabric/core/auth';
@@ -117,39 +119,48 @@ test('verifyLocalAdmin: unknown and known usernames cost the same scrypt work', 
     LEGACY_SCRYPT_PARAMS,
   );
 
-  const timed = async (user: string): Promise<number> => {
-    const started = process.hrtime.bigint();
-    const ok = await verifyLocalAdmin(user, 'wrong-password');
-    assert.equal(ok, false);
-    return Number(process.hrtime.bigint() - started) / 1e6;
+  // Record what each verify asks of scrypt instead of timing it: wall-clock
+  // ratios depend on host load, the calls and their parameters do not.
+  const realScrypt = crypto.scrypt;
+  const calls: Array<Record<'N' | 'r' | 'p' | 'keylen' | 'saltLength', number>> = [];
+  const recordingScrypt = (...args: unknown[]) => {
+    const [, salt, keylen, options] = args as [
+      unknown,
+      Buffer,
+      number,
+      { N: number; r: number; p: number },
+    ];
+    const { N, r, p } = options;
+    calls.push({ N, r, p, keylen, saltLength: salt.length });
+    return (realScrypt as (...a: unknown[]) => void)(...args);
   };
 
-  const median = async (user: string, runs: number): Promise<number> => {
-    const samples: number[] = [];
-    for (let i = 0; i < runs; i += 1) samples.push(await timed(user));
-    samples.sort((a, b) => a - b);
-    return samples[Math.floor(samples.length / 2)];
+  const scryptCalls = async (user: string) => {
+    calls.length = 0;
+    assert.equal(await verifyLocalAdmin(user, 'wrong-password'), false);
+    return [...calls];
   };
 
-  // Warm up so the first call does not absorb module/JIT cost.
-  await timed('admin');
-  await timed('not-the-admin');
+  try {
+    crypto.scrypt = recordingScrypt as typeof crypto.scrypt;
+    // Core is ESM and imports `{ scrypt }` by name; push the wrapper to it.
+    syncBuiltinESMExports();
 
-  const known = await median('admin', 5);
-  const unknown = await median('not-the-admin', 5);
+    // Core builds its dummy hash on the first unknown username per params and
+    // caches it (one extra scrypt, once per process). Warm up before counting.
+    await scryptCalls('not-the-admin');
 
-  // Both directions: a leak in either direction is a finding.
-  const unknownOverKnown = unknown / Math.max(known, 0.001);
-  const knownOverUnknown = known / Math.max(unknown, 0.001);
-  assert.ok(
-    unknownOverKnown <= 2.5,
-    `unknown-username verify must not be slower than a known one (known=${known.toFixed(1)}ms unknown=${unknown.toFixed(1)}ms ratio=${unknownOverKnown.toFixed(2)})`,
-  );
-  assert.ok(
-    knownOverUnknown <= 2.5,
-    `known-username verify must not be slower than an unknown one (known=${known.toFixed(1)}ms unknown=${unknown.toFixed(1)}ms ratio=${knownOverUnknown.toFixed(2)})`,
-  );
-  clearLocalEnv();
+    const known = await scryptCalls('admin');
+    const unknown = await scryptCalls('not-the-admin');
+
+    assert.equal(known.length, 1, 'known username must cost one scrypt call');
+    assert.equal(unknown.length, 1, 'unknown username must cost one scrypt call');
+    assert.deepEqual(unknown, known);
+  } finally {
+    crypto.scrypt = realScrypt;
+    syncBuiltinESMExports();
+    clearLocalEnv();
+  }
 });
 
 test('capabilities route: defaults localEnabled to true, respects LOCAL_LOGIN_ENABLED=false', async () => {
