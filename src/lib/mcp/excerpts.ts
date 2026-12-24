@@ -45,17 +45,27 @@ export function lexicalOverlapScores(
   });
 }
 
+/**
+ * Chunks in rank order. A chunk the reranker did not score (beyond
+ * `RERANK_MAX_DOCS`) comes after every scored one, in page order, with score 0.
+ * Rank is the array order: reranker scores may be negative.
+ */
 export async function rankExcerpts(
   query: string,
   chunks: MarkdownChunk[],
   topN: number,
 ): Promise<{ index: number; score: number }[]> {
   const contents = chunks.map((c) => c.content);
-  if (chunks.length <= 3) {
-    return lexicalOverlapScores(query, contents);
-  }
-  const ranked = await rerankDocuments(query, contents, topN);
-  return ranked ?? lexicalOverlapScores(query, contents);
+  const ranked =
+    chunks.length <= 3 ? null : await rerankDocuments(query, contents, topN);
+  const scored = (ranked ?? lexicalOverlapScores(query, contents)).sort(
+    (a, b) => b.score - a.score || a.index - b.index,
+  );
+  const seen = new Set(scored.map((s) => s.index));
+  const unscored = contents.flatMap((_, index) =>
+    seen.has(index) ? [] : [{ index, score: 0 }],
+  );
+  return [...scored, ...unscored];
 }
 
 /**
@@ -79,8 +89,6 @@ export async function extractExcerpts(
   const maxChars = Math.max(200, opts?.maxChars ?? MAX_EXCERPT_CONTENT_CHARS);
   const scored = await rankExcerpts(query, chunks, cappedTopN);
   const top = scored
-    .slice()
-    .sort((a, b) => b.score - a.score || a.index - b.index)
     .slice(0, cappedTopN)
     .sort((a, b) => a.index - b.index);
 

@@ -320,7 +320,8 @@ error: isError ? r.metadata.fallbackReason || r.markdown : undefined,
 if (args.query && !isError) {
 const excerpted = await extractExcerpts(result.markdown, args.query);
 result.excerpts = excerpted.excerpts;
-result.markdown = excerpted.markdown;
+// The excerpt text is returned in `excerpts` only.
+result.markdown = '';
 }
 if (args.includeLinks) {
 // `links` is a top-level ScrapeResult field; some backends also surface it under metadata.

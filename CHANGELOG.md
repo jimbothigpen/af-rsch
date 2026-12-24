@@ -4,9 +4,14 @@ All notable changes to `af-rsch` are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- **Rerank time:** one wall-clock budget (`RERANK_BUDGET_MS`) covers all reranker targets, targets with an open circuit breaker are skipped, and web and research search answers carry `reranked: false` with a `reason` when no rerank happened. New `RERANK_MAX_DOCS` (default 16) and `RERANK_MAX_DOC_CHARS` (default 450) settings size the request; the document limit decides what is scored, not what is returned. A failure that is not a timeout reports `failed`; `circuit_open` means every breaker was open and nothing was tried.
+- **Duplicate web text:** `rsch_web_search` and REST `/api/web-search` omit `summary` unless the summarizer returned one (`snippet` is always kept). `rsch_web_fetch` with a `query` returns `excerpts` and an empty `markdown`; without a `query`, `markdown` is unchanged.
+- **Search timeout message:** a timed-out search now says `no search engine answered, try again`.
+
 ### Changed
 - **MCP tool names:** all 14 tools are now prefixed `rsch_` (for example `web_search` is `rsch_web_search`). `tools/list` shows only the new names; calls using the former names still work. Audit records use the new names.
-- **Dependencies:** `@agent-fabric/core` and `@agent-fabric/verify` 0.3.1.
+- **Dependencies:** `@agent-fabric/core` and `@agent-fabric/verify` 0.3.2.
 
 ## [1.12.2] — Suite Alignment (`@agent-fabric/core@0.2.0` & `@agent-fabric/models@0.1.0`)
 

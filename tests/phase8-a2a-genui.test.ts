@@ -390,7 +390,7 @@ test('Phase 8: Inline UI placeholder extraction and direct Google-like web looku
   assert.equal(withSummary.results[0].domain, 'qdrant.tech');
   assert.equal(withSummary.results[1].rank, 2);
   assert.equal(withSummary.results[1].domain, 'github.com');
-  assert.ok(withSummary.results[1].summary.includes('Official pgvector'));
+  assert.ok(withSummary.results[1].summary?.includes('Official pgvector'));
   assert.deepEqual(withSummary.suggestions, ['pgvector hnsw vs ivfflat']);
 
   const rawOnly = await runWebLookup({

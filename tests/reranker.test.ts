@@ -7,6 +7,13 @@ import { resetCircuitBreakers } from '../src/lib/models/roles';
 import { mockSafeFetchTransport } from './mockSafeFetch';
 
 function configureReranker(t: TestContext, timeoutMs?: number) {
+  // A budget above every per-target cap, so these tests observe the cap.
+  const budget = process.env.RERANK_BUDGET_MS;
+  process.env.RERANK_BUDGET_MS = '60000';
+  t.after(() => {
+    if (budget === undefined) delete process.env.RERANK_BUDGET_MS;
+    else process.env.RERANK_BUDGET_MS = budget;
+  });
   resetCircuitBreakers();
   t.after(resetCircuitBreakers);
   t.mock.method(configManager, 'getConfig', (key: string, fallback?: unknown) => {

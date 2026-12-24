@@ -1,3 +1,4 @@
+import type { RerankReason } from '@/lib/models/reranker';
 import z from 'zod';
 import BaseLLM from '../../models/base/llm';
 import BaseEmbedding from '@/lib/models/base/embedding';
@@ -30,6 +31,8 @@ export type SearchAgentConfig = {
   thinkingLevel?: 'auto' | 'off' | 'low' | 'medium' | 'high';
   onDigest?: (digest: string) => void | Promise<void>;
   onDigestSettled?: (digest: string | null) => void | Promise<void>;
+  /** Called before 'end' when a wanted rerank did not happen. */
+  onRerankSkipped?: (reason: RerankReason) => void;
   /**
    * Domain allowlist/denylist applied to every SearXNG web search. Entries
    * prefixed with "-" are excluded (e.g. ["github.com", "-reddit.com"]).

@@ -1,7 +1,7 @@
 import { searchWeb, type SearxngSearchResult } from '@/lib/search/providers';
 import { normalizeSourceUrl } from '@/lib/agents/deep/sourceRegistry';
 import { getModelRolesConfig, resolveRoleLLM } from '@/lib/models/roles';
-import { rerankItems } from '@/lib/models/reranker';
+import { rerankItems, type RerankReason } from '@/lib/models/reranker';
 import { resolveDefaultModels } from '@/lib/search/executeSearch';
 import { stripThinkingBlocks } from '@/lib/utils/formatHistory';
 import { repairJson } from '@toolsycc/json-repair';
@@ -110,7 +110,7 @@ export interface WebLookupInput {
     items: T[],
     getText: (item: T) => string,
     topN?: number,
-  ) => Promise<{ items: T[]; reranked: boolean }>;
+  ) => Promise<{ items: T[]; reranked: boolean; reason?: RerankReason }>;
   summarizerFn?: (
     query: string,
     items: { rank: number; title: string; domain: string; snippet: string }[],
@@ -123,7 +123,8 @@ export interface WebLookupResult {
   url: string;
   domain: string;
   snippet: string;
-  summary: string;
+  /** Present only when the summarizer returned a summary for this result. */
+  summary?: string;
   publishedDate?: string;
   engines?: string[];
   category?: string;
@@ -138,6 +139,8 @@ export interface WebLookupOutput {
   totalReturned: number;
   durationMs: number;
   reranked: boolean;
+  /** Why the order is unranked, when reranking was requested and did not happen. */
+  reason?: RerankReason;
   summarized: boolean;
   piiRedacted: boolean;
 }
@@ -293,7 +296,6 @@ export async function runWebLookup(
       url: r.url,
       domain: extractDomain(r.url),
       snippet,
-      summary: snippet,
       ...(r.publishedDate ? { publishedDate: r.publishedDate } : {}),
       ...(Array.isArray(r.engines) && r.engines.length > 0
         ? { engines: r.engines }
@@ -306,6 +308,7 @@ export async function runWebLookup(
 
   let results = candidates.slice(0, limit);
   let reranked = false;
+  let reason: RerankReason | undefined;
 
   if (rerank && candidates.length > 1) {
     const doRerank = input.rerankFn || rerankItems;
@@ -320,6 +323,7 @@ export async function runWebLookup(
       rank: idx + 1,
     }));
     reranked = rr.reranked;
+    reason = rr.reason;
   }
 
   let overview: string | null = null;
@@ -358,6 +362,7 @@ export async function runWebLookup(
     totalReturned: results.length,
     durationMs: Date.now() - start,
     reranked,
+    ...(reason ? { reason } : {}),
     summarized,
     piiRedacted: Boolean(raw.piiRedacted),
   };

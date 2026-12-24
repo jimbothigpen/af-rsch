@@ -326,6 +326,10 @@ class APISearchAgent {
           }
         });
 
+        if (trace.rerankSkipReason) {
+          input.config.onRerankSkipped?.(trace.rerankSkipReason);
+        }
+
         trace.finish({
           sourceCount: resolvedFindings.length,
         });
