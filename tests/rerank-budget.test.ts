@@ -111,6 +111,19 @@ test('failed targets open the breaker: no request and no warning on the next cal
   assert.equal(warn.mock.callCount(), 2);
 });
 
+test('a failure that is not a timeout reports failed, then circuit_open once nothing is tried', async (t) => {
+  configure(t, { targets: 1 });
+  const calls = mockSafeFetchTransport(t, () => new Response('boom', { status: 500 }));
+  t.mock.method(console, 'warn', () => {});
+
+  const first = await rerankItems('q', DOCS, (d) => d);
+  const second = await rerankItems('q', DOCS, (d) => d);
+
+  assert.deepEqual(first, { items: DOCS, reranked: false, reason: 'failed' });
+  assert.deepEqual(second, { items: DOCS, reranked: false, reason: 'circuit_open' });
+  assert.equal(rerankCalls(calls).length, 1);
+});
+
 test('a disabled reranker reports no_targets', async (t) => {
   configure(t, { enabled: false });
 
