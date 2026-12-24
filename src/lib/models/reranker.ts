@@ -1,5 +1,6 @@
 import {
   MAX_RERANK_DOC_CHARS,
+  MAX_RERANK_DOCS,
   RERANK_SKIP_THRESHOLD,
   RERANK_TIMEOUT_MS,
 } from '@agent-fabric/models';
@@ -32,15 +33,15 @@ export interface RerankOutcome {
 }
 
 /**
- * Wall-clock budget for one rerank call across all targets. Measured under load, 5
- * queries, one call at a time, at 450 characters per document: 16 documents took
- * a median 11.0 s and 9.4 s on two targets (maximum 11.2 s); 12 documents took a
- * median 9.6 s and 5.9 s, with the same top 3 as 16 in 5 of 5 queries.
+ * Wall-clock budget for one rerank call across all targets. Median/maximum on a
+ * quiet server, 5 queries, 450 characters per document:
+ * target A 16 documents 7628/8308 ms, 12 documents 5595/6014 ms;
+ * target B 16 documents 10541/17162 ms, 12 documents 8199/8536 ms (4 queries).
+ * One run had the same top 3 at 12 and 16 documents in 5 of 5 queries. A later
+ * check on 5 live web searches, inferred from result positions, found different
+ * top 3 in at least 2, so the default is 16 documents.
  */
-export const DEFAULT_RERANK_BUDGET_MS = 13_000;
-
-/** Documents scored per rerank request; later ones stay in the answer unscored. */
-export const DEFAULT_RERANK_MAX_DOCS = 12;
+export const DEFAULT_RERANK_BUDGET_MS = 17_000;
 
 function positiveSetting(name: string, fallback: number): number {
   const value = getEnvInt(name, fallback);
@@ -83,7 +84,7 @@ export async function rerankWithStatus(
     Date.now() + positiveSetting('RERANK_BUDGET_MS', DEFAULT_RERANK_BUDGET_MS);
   const maxDocChars = positiveSetting('RERANK_MAX_DOC_CHARS', MAX_RERANK_DOC_CHARS);
   const trimmedDocs = documents
-    .slice(0, positiveSetting('RERANK_MAX_DOCS', DEFAULT_RERANK_MAX_DOCS))
+    .slice(0, positiveSetting('RERANK_MAX_DOCS', MAX_RERANK_DOCS))
     .map((d) => (d.length > maxDocChars ? d.slice(0, maxDocChars) : d));
 
   const healthy = slot.targets.filter(
