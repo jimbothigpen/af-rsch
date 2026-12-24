@@ -22,9 +22,11 @@ Set `OPENAI_BASE_URL` and `OPENAI_API_KEY` for model access.
 
 Set `RERANK_BUDGET_MS` (default `13000`) to bound one rerank step across all reranker targets.
 
-Set `RERANK_MAX_DOCS` (default `16`) and `RERANK_MAX_DOC_CHARS` (default `450`) to size rerank requests.
+Set `RERANK_MAX_DOCS` (default `12`) and `RERANK_MAX_DOC_CHARS` (default `450`) to size rerank requests.
 
-Read `reranked: false` with `reason` `timeout`, `circuit_open` or `no_targets` in a search answer as an unranked order.
+Measured live, 5 queries, one call at a time, at 450 characters per document: 16 documents took a median 11.0 s and 9.4 s on two targets (maximum 11.2 s); 12 documents took a median 9.6 s and 5.9 s, with the same top 3 as 16 in 5 of 5 queries.
+
+Read `reranked: false` with `reason` `timeout`, `failed`, `circuit_open` or `no_targets` in a search answer as an unranked order.
 
 Probe `GET /api/health` for liveness.
 

@@ -1,6 +1,5 @@
 import {
   MAX_RERANK_DOC_CHARS,
-  MAX_RERANK_DOCS,
   RERANK_SKIP_THRESHOLD,
   RERANK_TIMEOUT_MS,
 } from '@agent-fabric/models';
@@ -24,7 +23,7 @@ export interface RerankResult {
 }
 
 /** Why a wanted rerank did not happen, so callers can say the order is unranked. */
-export type RerankReason = 'timeout' | 'circuit_open' | 'no_targets';
+export type RerankReason = 'timeout' | 'failed' | 'circuit_open' | 'no_targets';
 
 export interface RerankOutcome {
   results: RerankResult[] | null;
@@ -33,10 +32,15 @@ export interface RerankOutcome {
 }
 
 /**
- * Wall-clock budget for one rerank call across all targets: about twice the
- * median healthy call at 16 documents of 450 characters (6.7 s).
+ * Wall-clock budget for one rerank call across all targets. Measured live, 5
+ * queries, one call at a time, at 450 characters per document: 16 documents took
+ * a median 11.0 s and 9.4 s on two targets (maximum 11.2 s); 12 documents took a
+ * median 9.6 s and 5.9 s, with the same top 3 as 16 in 5 of 5 queries.
  */
 export const DEFAULT_RERANK_BUDGET_MS = 13_000;
+
+/** Documents sent per rerank request; later ones are not scored. */
+export const DEFAULT_RERANK_MAX_DOCS = 12;
 
 function positiveSetting(name: string, fallback: number): number {
   const value = getEnvInt(name, fallback);
@@ -79,7 +83,7 @@ export async function rerankWithStatus(
     Date.now() + positiveSetting('RERANK_BUDGET_MS', DEFAULT_RERANK_BUDGET_MS);
   const maxDocChars = positiveSetting('RERANK_MAX_DOC_CHARS', MAX_RERANK_DOC_CHARS);
   const trimmedDocs = documents
-    .slice(0, positiveSetting('RERANK_MAX_DOCS', MAX_RERANK_DOCS))
+    .slice(0, positiveSetting('RERANK_MAX_DOCS', DEFAULT_RERANK_MAX_DOCS))
     .map((d) => (d.length > maxDocChars ? d.slice(0, maxDocChars) : d));
 
   const healthy = slot.targets.filter(
@@ -172,11 +176,10 @@ export async function rerankWithStatus(
     }
   }
 
-  // A non-timeout failure has just opened that target's breaker.
   const reason: RerankReason = timedOut
     ? 'timeout'
     : attempted
-      ? 'circuit_open'
+      ? 'failed'
       : 'no_targets';
   return { results: null, reason };
 }
