@@ -5,7 +5,7 @@ All notable changes to `af-rsch` are documented in this file.
 ## [Unreleased]
 
 ### Fixed
-- **Rerank time:** one wall-clock budget (`RERANK_BUDGET_MS`) covers all reranker targets, targets with an open circuit breaker are skipped, and web and research search answers carry `reranked: false` with a `reason` when no rerank happened. New `RERANK_MAX_DOCS` (default 12) and `RERANK_MAX_DOC_CHARS` (default 450) settings size the request. A failure that is not a timeout reports `failed`; `circuit_open` means every breaker was open and nothing was tried.
+- **Rerank time:** one wall-clock budget (`RERANK_BUDGET_MS`) covers all reranker targets, targets with an open circuit breaker are skipped, and web and research search answers carry `reranked: false` with a `reason` when no rerank happened. New `RERANK_MAX_DOCS` (default 12) and `RERANK_MAX_DOC_CHARS` (default 450) settings size the request; the document limit decides what is scored, not what is returned. A failure that is not a timeout reports `failed`; `circuit_open` means every breaker was open and nothing was tried.
 - **Duplicate web text:** `rsch_web_search` and REST `/api/web-search` omit `summary` unless the summarizer returned one (`snippet` is always kept). `rsch_web_fetch` with a `query` returns `excerpts` and an empty `markdown`; without a `query`, `markdown` is unchanged.
 - **Search timeout message:** a timed-out search now says `no search engine answered, try again`.
 

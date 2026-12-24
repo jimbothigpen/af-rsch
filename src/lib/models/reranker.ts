@@ -32,14 +32,14 @@ export interface RerankOutcome {
 }
 
 /**
- * Wall-clock budget for one rerank call across all targets. Measured live, 5
+ * Wall-clock budget for one rerank call across all targets. Measured under load, 5
  * queries, one call at a time, at 450 characters per document: 16 documents took
  * a median 11.0 s and 9.4 s on two targets (maximum 11.2 s); 12 documents took a
  * median 9.6 s and 5.9 s, with the same top 3 as 16 in 5 of 5 queries.
  */
 export const DEFAULT_RERANK_BUDGET_MS = 13_000;
 
-/** Documents sent per rerank request; later ones are not scored. */
+/** Documents scored per rerank request; later ones stay in the answer unscored. */
 export const DEFAULT_RERANK_MAX_DOCS = 12;
 
 function positiveSetting(name: string, fallback: number): number {
@@ -196,6 +196,8 @@ export async function rerankDocuments(
 /**
  * Convenience helper to reorder arbitrary items by reranker score; fails open
  * to original item order (sliced to topN) when reranker is unavailable.
+ * The document limit decides what is scored, never what is returned: scored
+ * items come first, then unscored ones in their old order, then `topN` applies.
  */
 export async function rerankItems<T>(
   query: string,
@@ -222,7 +224,13 @@ export async function rerankItems<T>(
     };
   }
 
-  const ordered = scores.map((s) => items[s.index]).filter(Boolean);
+  const scored = new Set(
+    scores.map((s) => s.index).filter((i) => i < items.length),
+  );
+  const ordered = [
+    ...Array.from(scored, (i) => items[i]),
+    ...items.filter((_, i) => !scored.has(i)),
+  ];
   getActivePipelineTrace()?.recordRerank(true);
-  return { items: ordered, reranked: true };
+  return { items: topN ? ordered.slice(0, topN) : ordered, reranked: true };
 }

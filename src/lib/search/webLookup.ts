@@ -318,10 +318,7 @@ export async function runWebLookup(
       (item) => `${item.title} — ${item.snippet}`.slice(0, 600),
       limit,
     );
-    // A document limit below `limit` leaves candidates unscored; keep them.
-    const ranked = new Set(rr.items);
-    const unscored = candidates.filter((c) => !ranked.has(c));
-    results = [...rr.items, ...unscored].slice(0, limit).map((item, idx) => ({
+    results = rr.items.slice(0, limit).map((item, idx) => ({
       ...item,
       rank: idx + 1,
     }));
