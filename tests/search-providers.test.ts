@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { SafeFetchError } from '@agent-fabric/core/net';
 import { mockSafeFetchTransport } from './mockSafeFetch';
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-search-providers-'));
@@ -230,4 +231,21 @@ test('searchWeb: dispatches to the configured provider', async (t) => {
 
 test.after(() => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
+});
+test('search providers: a timed-out search says no engine answered and to try again', async (t) => {
+  const { searchWeb } = await import('../src/lib/search/providers');
+  const saved = saveEnv();
+  clearEnv();
+  const restore = setSearxng('http://searxng.test');
+  t.after(() => {
+    restore();
+    restoreEnv(saved);
+  });
+  mockSafeFetchTransport(t, () => {
+    throw new SafeFetchError('timeout', 'request timed out');
+  });
+
+  await assert.rejects(searchWeb('q', { skipPiiScrub: true }), {
+    message: 'no search engine answered, try again (SearXNG search timed out)',
+  });
 });
