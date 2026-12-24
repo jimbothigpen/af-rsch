@@ -15,7 +15,7 @@ import { resetCircuitBreakers, sharedCircuitBreaker } from '../src/lib/models/ro
 import { mockSafeFetchTransport, type MockHttpRequest } from './mockSafeFetch';
 
 const DOCS = ['alpha', 'beta', 'gamma', 'delta'];
-const answer = () => Response.json({ results: [{ index: 0, score: 1 }] });
+const answer = () => Response.json({ results: [{ index: 0, relevance_score: 1 }] });
 const hang = () => new Promise<Response>(() => {});
 const after = (ms: number, res = answer) =>
   new Promise<Response>((resolve) => setTimeout(() => resolve(res()), ms));
@@ -83,6 +83,16 @@ function tracked(t: TestContext, ms: (target: string) => number | null) {
   });
   return { calls, peak };
 }
+
+// fallback field only; the live reranker answers relevance_score
+test('an answer with `score` alone is still ranked by it', async (t) => {
+  configure(t, { targets: 1 });
+  mockSafeFetchTransport(t, () => Response.json({ results: [{ index: 0, score: 1 }] }));
+
+  const out = await rerankWithStatus('q', DOCS);
+
+  assert.deepEqual(out.results, [{ index: 0, score: 1 }]);
+});
 
 test('4 calls at once: one request per target at a time, all reranked', async (t) => {
   const cooldowns = configure(t);
