@@ -72,8 +72,14 @@ function tracked(t: TestContext, ms: (target: string) => number | null) {
     const delay = ms(name);
     open.set(name, (open.get(name) ?? 0) + 1);
     peak.set(name, Math.max(peak.get(name) ?? 0, open.get(name)!));
+    let closed = false;
+    const close = () => {
+      if (!closed) open.set(name, open.get(name)! - 1);
+      closed = true;
+    };
+    req.onAbort = close;
     if (delay === null) return hang();
-    return after(delay).finally(() => open.set(name, open.get(name)! - 1));
+    return after(delay).finally(close);
   });
   return { calls, peak };
 }

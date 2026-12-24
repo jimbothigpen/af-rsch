@@ -9,6 +9,8 @@ export type MockHttpRequest = {
   method: string;
   headers: Record<string, string>;
   body: string;
+  /** Set by a handler to learn that the client dropped the request. */
+  onAbort?: () => void;
 };
 
 export function mockSafeFetchTransport(
@@ -70,7 +72,9 @@ export function mockSafeFetchTransport(
       return true;
     };
     req.setTimeout = () => req;
+    let sent: MockHttpRequest | undefined;
     req.destroy = (err?: Error) => {
+      sent?.onAbort?.();
       if (err) queueMicrotask(() => req.emit('error', err));
       return req;
     };
@@ -86,6 +90,7 @@ export function mockSafeFetchTransport(
       };
       const callIndex = calls.length;
       calls.push(record);
+      sent = record;
 
       Promise.resolve(handler(record, callIndex)).then(
         async (webRes) => {
