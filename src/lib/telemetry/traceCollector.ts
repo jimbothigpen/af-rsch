@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { PipelineTraceData, PipelineTraceStage } from '../types';
+import type { RerankReason } from '../models/reranker';
 import { exportSpansFailOpen, newSpanId, newTraceId, SpanRecord } from './otel';
 
 export class PipelineTraceCollector {
@@ -17,6 +18,8 @@ export class PipelineTraceCollector {
   private piiRedacted = false;
   private readonly piiEntityTypes = new Set<string>();
   private reranked = false;
+  /** Set when any rerank in this run was wanted but did not happen. */
+  rerankSkipReason?: RerankReason;
   private readonly scraperBackends = new Set<string>();
 
   constructor(
@@ -118,6 +121,10 @@ export class PipelineTraceCollector {
 
   recordRerank(used: boolean) {
     if (used) this.reranked = true;
+  }
+
+  recordRerankSkip(reason: RerankReason) {
+    if (this.rerankSkipReason !== 'timeout') this.rerankSkipReason = reason;
   }
 
   recordScraperBackend(backend: string) {
