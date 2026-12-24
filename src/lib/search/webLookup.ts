@@ -123,7 +123,8 @@ export interface WebLookupResult {
   url: string;
   domain: string;
   snippet: string;
-  summary: string;
+  /** Present only when the summarizer returned a summary for this result. */
+  summary?: string;
   publishedDate?: string;
   engines?: string[];
   category?: string;
@@ -293,7 +294,6 @@ export async function runWebLookup(
       url: r.url,
       domain: extractDomain(r.url),
       snippet,
-      summary: snippet,
       ...(r.publishedDate ? { publishedDate: r.publishedDate } : {}),
       ...(Array.isArray(r.engines) && r.engines.length > 0
         ? { engines: r.engines }
