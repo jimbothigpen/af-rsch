@@ -10,6 +10,7 @@ import {
   resolveDefaultModels,
   SearchResponseFormat,
 } from '@/lib/search/executeSearch';
+import type { RerankReason } from '@/lib/models/reranker';
 import { fallbackAgenticDigest } from '@/lib/agents/search/digest';
 import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 
@@ -124,6 +125,8 @@ export const POST = async (req: Request) => {
       settleDigest?.(digest);
     };
 
+    let unranked: { reranked: false; reason: RerankReason } | undefined;
+
     agent.searchAsync(session, {
       chatHistory: history,
       config: {
@@ -137,6 +140,9 @@ export const POST = async (req: Request) => {
         ragCollection: body.collection,
         disableTimeouts: Boolean(body.disableTimeouts),
         maxDurationSeconds: body.maxDurationSeconds,
+        onRerankSkipped: (reason) => {
+          unranked = { reranked: false, reason };
+        },
         ...(digestSettled ? { onDigestSettled } : {}),
       },
       followUp: body.query,
@@ -188,6 +194,7 @@ export const POST = async (req: Request) => {
                 message: digest || fallbackAgenticDigest(message),
                 citations,
                 ...(digest ? {} : { digestFallback: true }),
+                ...unranked,
               });
               return;
             }
@@ -201,7 +208,7 @@ export const POST = async (req: Request) => {
                   ),
                   url: String(s.metadata.url),
                 }));
-              await respond(200, { message, citations });
+              await respond(200, { message, citations, ...unranked });
               return;
             }
             const formatted =
@@ -209,9 +216,9 @@ export const POST = async (req: Request) => {
                 ? rawSources
                 : formatSearchSources(rawSources, responseFormat);
             if (responseFormat === 'metadata-only') {
-              await respond(200, { sources: formatted });
+              await respond(200, { sources: formatted, ...unranked });
             } else {
-              await respond(200, { message, sources: formatted });
+              await respond(200, { message, sources: formatted, ...unranked });
             }
           }
 
@@ -282,7 +289,9 @@ export const POST = async (req: Request) => {
           if (event === 'end') {
             if (signal.aborted) return;
             controller.enqueue(
-              encoder.encode(JSON.stringify({ type: 'done' }) + '\n'),
+              encoder.encode(
+                JSON.stringify({ type: 'done', ...unranked }) + '\n',
+              ),
             );
             controller.close();
           }

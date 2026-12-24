@@ -5,6 +5,7 @@ import { ChatTurnMessage } from '@/lib/types';
 import { SearchSources } from '@/lib/agents/search/types';
 import APISearchAgent from '@/lib/agents/search/api';
 import { fallbackAgenticDigest } from '@/lib/agents/search/digest';
+import type { RerankReason } from '@/lib/models/reranker';
 import type { RagActor } from '@/lib/rag/types';
 import { ingestReport } from '@/lib/rag/service';
 
@@ -75,6 +76,9 @@ export type ExecuteSearchOutput = {
   citations?: { title: string; url: string }[];
   savedDocumentId?: string;
   digestFallback?: boolean;
+  /** Present (false) only when a rerank was wanted and did not happen. */
+  reranked?: false;
+  reason?: RerankReason;
 };
 
 export function formatSearchSources(
@@ -165,6 +169,7 @@ export async function executeSearch(
       })
     : null;
   let settled = false;
+  let unranked: { reranked: false; reason: RerankReason } | undefined;
   const onDigestSettled = (digest: string | null) => {
     if (settled) return;
     settled = true;
@@ -204,6 +209,9 @@ export async function executeSearch(
           disableTimeouts: input.disableTimeouts,
           maxDurationSeconds: input.maxDurationSeconds,
           domains: input.domains,
+          onRerankSkipped: (reason) => {
+            unranked = { reranked: false, reason };
+          },
           ...(wantDigest ? { onDigestSettled } : {}),
         },
         followUp: input.query,
@@ -245,6 +253,7 @@ export async function executeSearch(
         message: result.message,
         citations,
         ...(savedDocumentId ? { savedDocumentId } : {}),
+        ...unranked,
       };
     }
     let digest: string | null = null;
@@ -260,6 +269,7 @@ export async function executeSearch(
         message: digest,
         citations,
         ...(savedDocumentId ? { savedDocumentId } : {}),
+        ...unranked,
       };
     }
     return {
@@ -267,6 +277,7 @@ export async function executeSearch(
       citations,
       digestFallback: true,
       ...(savedDocumentId ? { savedDocumentId } : {}),
+      ...unranked,
     };
   }
 
@@ -275,6 +286,7 @@ export async function executeSearch(
     return {
       sources: formattedSources,
       ...(savedDocumentId ? { savedDocumentId } : {}),
+      ...unranked,
     };
   }
 
@@ -282,5 +294,6 @@ export async function executeSearch(
     message: result.message,
     sources: formattedSources,
     ...(savedDocumentId ? { savedDocumentId } : {}),
+    ...unranked,
   };
 }

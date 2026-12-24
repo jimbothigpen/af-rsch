@@ -61,7 +61,9 @@ export function createSearxngProvider(): SearchProvider {
           err?.name === 'AbortError' ||
           (err instanceof SafeFetchError && err.code === 'timeout')
         ) {
-          throw new Error('SearXNG search timed out');
+          throw new Error(
+            'no search engine answered, try again (SearXNG search timed out)',
+          );
         }
         throw err;
       }

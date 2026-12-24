@@ -14,6 +14,7 @@ recordTargetFailure,
 recordTargetSuccess,
 resolveGatewayEndpoint,
 } from './roles';
+import { getEnvInt } from '../config/env';
 import { getActivePipelineTrace } from '../telemetry/traceCollector';
 import { safeFetchService } from '../utils/urlSecurity';
 
@@ -22,62 +23,120 @@ export interface RerankResult {
   score: number;
 }
 
+/** Why a wanted rerank did not happen, so callers can say the order is unranked. */
+export type RerankReason = 'timeout' | 'circuit_open' | 'no_targets';
+
+export interface RerankOutcome {
+  results: RerankResult[] | null;
+  /** Absent when reranking succeeded or was not needed (too few documents). */
+  reason?: RerankReason;
+}
+
+/**
+ * Wall-clock budget for one rerank call across all targets: about twice the
+ * median healthy call at 16 documents of 450 characters (6.7 s).
+ */
+export const DEFAULT_RERANK_BUDGET_MS = 13_000;
+
+function positiveSetting(name: string, fallback: number): number {
+  const value = getEnvInt(name, fallback);
+  return value > 0 ? value : fallback;
+}
+
+/** Settles with `work`, or rejects when `signal` aborts, whichever is first. */
+function withinSignal<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener('abort', abort, { once: true });
+    work
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener('abort', abort));
+  });
+}
+
 /**
  * Calls an OpenAI/vLLM/Cohere/Jina-compatible `/rerank` endpoint across the
- * configured `reranker` role fallback chain.
- * Strictly fail-open: returns `null` when disabled or all targets fail so callers
- * degrade cleanly to cosine/RRF ordering.
+ * configured `reranker` role fallback chain, within one `RERANK_BUDGET_MS`
+ * budget. Targets with an open circuit breaker are skipped.
+ * Strictly fail-open: never throws for target failures; `results` is `null`
+ * and `reason` says why, so callers degrade to cosine/RRF ordering.
  */
-export async function rerankDocuments(
+export async function rerankWithStatus(
   query: string,
   documents: string[],
   topN?: number,
-): Promise<RerankResult[] | null> {
-  if (!query || documents.length <= RERANK_SKIP_THRESHOLD) return null;
+): Promise<RerankOutcome> {
+  if (!query || documents.length <= RERANK_SKIP_THRESHOLD) {
+    return { results: null };
+  }
 
   const slot = getModelRolesConfig().reranker;
   if (!slot.enabled || slot.targets.length === 0) {
-    return null;
+    return { results: null, reason: 'no_targets' };
   }
 
+  const deadline =
+    Date.now() + positiveSetting('RERANK_BUDGET_MS', DEFAULT_RERANK_BUDGET_MS);
+  const maxDocChars = positiveSetting('RERANK_MAX_DOC_CHARS', MAX_RERANK_DOC_CHARS);
   const trimmedDocs = documents
-    .slice(0, MAX_RERANK_DOCS)
-    .map((d) => (d.length > MAX_RERANK_DOC_CHARS ? d.slice(0, MAX_RERANK_DOC_CHARS) : d));
+    .slice(0, positiveSetting('RERANK_MAX_DOCS', MAX_RERANK_DOCS))
+    .map((d) => (d.length > maxDocChars ? d.slice(0, maxDocChars) : d));
 
   const healthy = slot.targets.filter(
     (t) => !isCircuitOpen(circuitKey('reranker', t)),
   );
+  if (healthy.length === 0) {
+    return { results: null, reason: 'circuit_open' };
+  }
   const candidates = await prioritizeByLlamaSlotAvailability(
-    healthy.length > 0 ? healthy : slot.targets,
+    healthy,
     (t) => resolveGatewayEndpoint(t, RERANK_TIMEOUT_MS),
   );
+
+  let attempted = false;
+  let timedOut = false;
 
   for (const target of candidates) {
     const cKey = circuitKey('reranker', target);
     const endpoint = resolveGatewayEndpoint(target, RERANK_TIMEOUT_MS);
     if (!endpoint) continue;
 
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) {
+      timedOut = true;
+      break;
+    }
+    attempted = true;
+    const signal = AbortSignal.timeout(Math.min(remainingMs, endpoint.timeoutMs));
+
     try {
-      const res = await safeFetchService(`${endpoint.baseURL}/rerank`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...endpoint.headers,
-        },
-        body: JSON.stringify({
-          model: endpoint.modelKey,
-          query,
-          documents: trimmedDocs,
-          ...(topN ? { top_n: Math.min(topN, trimmedDocs.length) } : {}),
-        }),
-        signal: AbortSignal.timeout(endpoint.timeoutMs),
-      });
+      // The race also bounds the parts of the request that ignore the signal.
+      const payload = await withinSignal(
+        (async () => {
+          const res = await safeFetchService(`${endpoint.baseURL}/rerank`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...endpoint.headers,
+            },
+            body: JSON.stringify({
+              model: endpoint.modelKey,
+              query,
+              documents: trimmedDocs,
+              ...(topN ? { top_n: Math.min(topN, trimmedDocs.length) } : {}),
+            }),
+            signal,
+          });
 
-      if (!res.ok) {
-        throw createHttpStatusError(res);
-      }
+          if (!res.ok) {
+            throw createHttpStatusError(res);
+          }
 
-      const payload = await res.json();
+          return res.json();
+        })(),
+        signal,
+      );
+
       const rawResults: any[] = Array.isArray(payload?.results)
         ? payload.results
         : Array.isArray(payload?.data)
@@ -102,8 +161,9 @@ export async function rerankDocuments(
       }
 
       recordTargetSuccess(cKey);
-      return topN ? parsed.slice(0, topN) : parsed;
+      return { results: topN ? parsed.slice(0, topN) : parsed };
     } catch (err) {
+      if (signal.aborted) timedOut = true;
       recordTargetFailure(cKey, err);
       console.warn(
         `Reranker target "${target.modelKey}" failed (fail-open):`,
@@ -112,7 +172,22 @@ export async function rerankDocuments(
     }
   }
 
-  return null;
+  // A non-timeout failure has just opened that target's breaker.
+  const reason: RerankReason = timedOut
+    ? 'timeout'
+    : attempted
+      ? 'circuit_open'
+      : 'no_targets';
+  return { results: null, reason };
+}
+
+/** `rerankWithStatus` for callers that only need the scores. */
+export async function rerankDocuments(
+  query: string,
+  documents: string[],
+  topN?: number,
+): Promise<RerankResult[] | null> {
+  return (await rerankWithStatus(query, documents, topN)).results;
 }
 
 /**
@@ -124,21 +199,23 @@ export async function rerankItems<T>(
   items: T[],
   getText: (item: T) => string,
   topN?: number,
-): Promise<{ items: T[]; reranked: boolean }> {
+): Promise<{ items: T[]; reranked: boolean; reason?: RerankReason }> {
   if (items.length <= 1) {
     return { items, reranked: false };
   }
 
-  const scores = await rerankDocuments(
+  const { results: scores, reason } = await rerankWithStatus(
     query,
     items.map(getText),
     topN,
   );
 
   if (!scores) {
+    if (reason) getActivePipelineTrace()?.recordRerankSkip(reason);
     return {
       items: topN ? items.slice(0, topN) : items,
       reranked: false,
+      ...(reason ? { reason } : {}),
     };
   }
 
