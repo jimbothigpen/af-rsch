@@ -12,6 +12,7 @@ process.env.S3_ENABLED = 'false';
 import configManager from '../src/lib/config';
 import {
   DEFAULT_RERANK_BUDGET_MS,
+  DEFAULT_RERANK_TOTAL_MS,
   rerankDocuments,
   rerankItems,
 } from '../src/lib/models/reranker';
@@ -85,19 +86,18 @@ test('two targets that never answer return within the budget with the original o
   assert.deepEqual(out, { items: DOCS, reranked: false, reason: 'timeout' });
 });
 
-test('each attempt gets the smaller of the per-target cap and the remaining budget', async (t) => {
+test('each attempt gets the smaller of the per-target cap and the budget, from its own start', async (t) => {
   configure(t, { timeoutMs: 200 });
   setEnv(t, { RERANK_BUDGET_MS: '300' });
   const calls = mockSafeFetchTransport(t, hang);
   const timeout = t.mock.method(AbortSignal, 'timeout');
+  t.mock.method(console, 'warn', () => {});
 
   const out = await rerankItems('q', DOCS, (d) => d);
 
   assert.equal(out.reason, 'timeout');
   assert.equal(rerankCalls(calls).length, 2);
-  const [first, second] = timeout.mock.calls.map((c) => c.arguments[0] as number).filter((ms) => ms !== 250);
-  assert.equal(first, 200);
-  assert.ok(second > 0 && second <= 100, `second attempt got ${second} ms`);
+  assert.deepEqual(timeout.mock.calls.map((c) => c.arguments[0]), [200, 200]);
 });
 
 test('failed targets open the breaker: no request and no warning on the next call', async (t) => {
@@ -128,8 +128,9 @@ test('a failure that is not a timeout reports failed, then circuit_open once not
   assert.equal(rerankCalls(calls).length, 1);
 });
 
-test('the default rerank budget is 17000 ms', () => {
-  assert.equal(DEFAULT_RERANK_BUDGET_MS, 17_000);
+test('the defaults are 20000 ms per target and 45000 ms per call', () => {
+  assert.equal(DEFAULT_RERANK_BUDGET_MS, 20_000);
+  assert.equal(DEFAULT_RERANK_TOTAL_MS, 45_000);
 });
 
 test('a disabled reranker reports no_targets', async (t) => {

@@ -334,11 +334,28 @@ export function recordTargetFailure(key: string, errOrCooldownMs?: unknown): num
   return sharedCircuitBreaker.recordFailure(key, errOrCooldownMs);
 }
 
+/** Timeouts in a row per target; only a success ends the row. */
+const timeoutsInRow = new Map<string, number>();
+const FIRST_TIMEOUT_COOLDOWN_MS = 5_000;
+const MAX_TIMEOUT_COOLDOWN_MS = 180_000;
+
+/** Cools a target 5 s for a timeout, doubling per further timeout up to 180 s. */
+export function recordTargetTimeout(key: string): number {
+  const count = (timeoutsInRow.get(key) ?? 0) + 1;
+  timeoutsInRow.set(key, count);
+  return sharedCircuitBreaker.recordFailure(
+    key,
+    Math.min(FIRST_TIMEOUT_COOLDOWN_MS * 2 ** (count - 1), MAX_TIMEOUT_COOLDOWN_MS),
+  );
+}
+
 export function recordTargetSuccess(key: string): void {
+  timeoutsInRow.delete(key);
   sharedCircuitBreaker.recordSuccess(key);
 }
 
 export function resetCircuitBreakers(): void {
+  timeoutsInRow.clear();
   sharedCircuitBreaker.reset();
 }
 
