@@ -47,7 +47,7 @@ for (const count of [0, 1, 2, 3]) {
   });
 }
 
-test('rerankDocuments caps requests at 12 documents and 450 characters with a 35000 ms default timeout', async (t) => {
+test('rerankDocuments caps requests at 16 documents and 450 characters with a 35000 ms default timeout', async (t) => {
   configureReranker(t);
   const documents = Array.from({ length: 24 }, (_, i) => `${i}:`.padEnd(700, 'x'));
   documents[0] = 'short';
@@ -60,14 +60,14 @@ test('rerankDocuments caps requests at 12 documents and 450 characters with a 35
     assert.deepEqual(JSON.parse(req.body), {
       model: 'reranker-test',
       query: 'query',
-      documents: documents.slice(0, 12).map((document) => document.slice(0, 450)),
-      top_n: 12,
+      documents: documents.slice(0, 16).map((document) => document.slice(0, 450)),
+      top_n: 16,
     });
-    return Response.json({ results: [{ index: 11, relevance_score: 0.9 }, { index: 0, relevance_score: 0.5 }] });
+    return Response.json({ results: [{ index: 15, relevance_score: 0.9 }, { index: 0, relevance_score: 0.5 }] });
   });
 
   assert.deepEqual(await rerankDocuments('query', documents, 20), [
-    { index: 11, score: 0.9 },
+    { index: 15, score: 0.9 },
     { index: 0, score: 0.5 },
   ]);
   assert.equal(calls.length, 1);

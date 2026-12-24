@@ -19,8 +19,8 @@ import BaseEmbedding from '../src/lib/models/base/embedding';
 import SessionManager from '../src/lib/session';
 import { mockSafeFetchTransport } from './mockSafeFetch';
 
-/** More documents than the default limit of 12. */
-const NAMES = Array.from({ length: 14 }, (_, i) => `doc${String(i + 1).padStart(2, '0')}`);
+/** More documents than the default limit of 16. */
+const NAMES = Array.from({ length: 20 }, (_, i) => `doc${String(i + 1).padStart(2, '0')}`);
 
 /**
  * A reranker that reverses whatever it is sent, with negative scores (raw
@@ -59,21 +59,21 @@ function configure(t: TestContext) {
   return sent;
 }
 
-/** The 12 scored documents reversed, then the unscored ones in their old order. */
+/** The 16 scored documents reversed, then the unscored ones in their old order. */
 const scoredThenUnscored = <T>(items: T[]) => [
-  ...items.slice(0, 12).reverse(),
-  ...items.slice(12),
+  ...items.slice(0, 16).reverse(),
+  ...items.slice(16),
 ];
 
 test('rerankItems returns unscored items after the scored ones, then applies topN', async (t) => {
   const sent = configure(t);
 
   const all = await rerankItems('q', NAMES, (d) => d);
-  const top = await rerankItems('q', NAMES, (d) => d, 13);
+  const top = await rerankItems('q', NAMES, (d) => d, 17);
 
   assert.deepEqual(all, { items: scoredThenUnscored(NAMES), reranked: true });
-  assert.deepEqual(top.items, scoredThenUnscored(NAMES).slice(0, 13));
-  assert.deepEqual(sent, [12, 12]);
+  assert.deepEqual(top.items, scoredThenUnscored(NAMES).slice(0, 17));
+  assert.deepEqual(sent, [16, 16]);
 });
 
 test('web search keeps results beyond the document limit', async (t) => {
@@ -81,7 +81,7 @@ test('web search keeps results beyond the document limit', async (t) => {
 
   const out = await runWebLookup({
     query: 'q',
-    limit: 14,
+    limit: 20,
     summarize: false,
     searchFn: async () => ({
       results: NAMES.map((d) => ({ title: d, url: `https://example.com/${d}`, content: d })),
@@ -158,7 +158,7 @@ test('research web search returns up to 20 results, scored or not', async (t) =>
     embedding,
   });
 
-  assert.deepEqual(sent, [12]);
+  assert.deepEqual(sent, [16]);
   assert.deepEqual(out.map((r) => r.metadata.title), scoredThenUnscored(NAMES));
 });
 
@@ -176,9 +176,9 @@ test('RAG search returns up to topK hits beyond the document limit', async (t) =
     SYSTEM_ADMIN_ACTOR,
   );
 
-  assert.deepEqual(sent, [12]);
+  assert.deepEqual(sent, [16]);
   assert.equal(out.reranked, true);
-  assert.equal(new Set(out.hits.map((h) => h.title)).size, 14);
+  assert.equal(new Set(out.hits.map((h) => h.title)).size, 20);
 });
 
 const PAGE = NAMES.map((n) => `# ${n}\n\nSection text for ${n}.`).join('\n\n');
@@ -189,9 +189,9 @@ test('page excerpts prefer scored chunks over unscored ones', async (t) => {
 
   const { excerpts } = await extractExcerpts(PAGE, 'section');
 
-  assert.deepEqual(sent, [12]);
-  // The best 8 of the 12 scored chunks, listed in page order.
-  assert.deepEqual(headings(excerpts), NAMES.slice(4, 12));
+  assert.deepEqual(sent, [16]);
+  // The best 8 of the 16 scored chunks, listed in page order.
+  assert.deepEqual(headings(excerpts), NAMES.slice(8, 16));
   assert.ok(excerpts.every((e) => e.score < 0));
 });
 

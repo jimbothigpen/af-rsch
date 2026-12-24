@@ -10,7 +10,11 @@ process.env.REDIS_ENABLED = 'false';
 process.env.S3_ENABLED = 'false';
 
 import configManager from '../src/lib/config';
-import { rerankDocuments, rerankItems } from '../src/lib/models/reranker';
+import {
+  DEFAULT_RERANK_BUDGET_MS,
+  rerankDocuments,
+  rerankItems,
+} from '../src/lib/models/reranker';
 import { resetCircuitBreakers } from '../src/lib/models/roles';
 import { runWebLookup } from '../src/lib/search/webLookup';
 import BaseLLM from '../src/lib/models/base/llm';
@@ -122,6 +126,10 @@ test('a failure that is not a timeout reports failed, then circuit_open once not
   assert.deepEqual(first, { items: DOCS, reranked: false, reason: 'failed' });
   assert.deepEqual(second, { items: DOCS, reranked: false, reason: 'circuit_open' });
   assert.equal(rerankCalls(calls).length, 1);
+});
+
+test('the default rerank budget is 17000 ms', () => {
+  assert.equal(DEFAULT_RERANK_BUDGET_MS, 17_000);
 });
 
 test('a disabled reranker reports no_targets', async (t) => {
