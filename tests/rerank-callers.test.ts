@@ -1,0 +1,207 @@
+import test, { type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-rerank-callers-'));
+process.env.DB_BACKEND = 'sqlite';
+process.env.REDIS_ENABLED = 'false';
+process.env.S3_ENABLED = 'false';
+delete process.env.RERANK_MAX_DOCS;
+
+import configManager from '../src/lib/config';
+import { rerankItems } from '../src/lib/models/reranker';
+import { resetCircuitBreakers } from '../src/lib/models/roles';
+import { extractExcerpts } from '../src/lib/mcp/excerpts';
+import { runWebLookup } from '../src/lib/search/webLookup';
+import BaseEmbedding from '../src/lib/models/base/embedding';
+import SessionManager from '../src/lib/session';
+import { mockSafeFetchTransport } from './mockSafeFetch';
+
+/** More documents than the default limit of 12. */
+const NAMES = Array.from({ length: 14 }, (_, i) => `doc${String(i + 1).padStart(2, '0')}`);
+
+/**
+ * A reranker that reverses whatever it is sent, with negative scores (raw
+ * logits), so an unscored document given 0 must not outrank a scored one.
+ */
+function configure(t: TestContext) {
+  resetCircuitBreakers();
+  t.after(resetCircuitBreakers);
+  t.mock.method(configManager, 'getConfig', (key: string, fallback?: unknown) => {
+    if (key === 'modelRoles') {
+      return { reranker: { enabled: true, targets: [{ providerId: 'rr', modelKey: 'rr' }] } };
+    }
+    if (key === 'modelProviders') {
+      return [{ id: 'rr', type: 'openai', config: { baseURL: 'http://rr.test/v1' } }];
+    }
+    if (key === 'search.searxngURL') return 'http://searxng.test';
+    return fallback;
+  });
+  // Skip llama-server slot probing.
+  t.mock.method(globalThis, 'fetch', async () => new Response('', { status: 404 }));
+  const sent: number[] = [];
+  mockSafeFetchTransport(t, (req) => {
+    if (req.url.startsWith('http://searxng.test/')) {
+      return Response.json({
+        results: NAMES.map((d) => ({ title: d, url: `https://example.com/${d}`, content: d })),
+      });
+    }
+    const { documents, top_n } = JSON.parse(req.body);
+    sent.push(documents.length);
+    const results = documents
+      .map((_: string, index: number) => ({ index, score: index - 100 }))
+      .reverse()
+      .slice(0, top_n ?? documents.length);
+    return Response.json({ results });
+  });
+  return sent;
+}
+
+/** The 12 scored documents reversed, then the unscored ones in their old order. */
+const scoredThenUnscored = <T>(items: T[]) => [
+  ...items.slice(0, 12).reverse(),
+  ...items.slice(12),
+];
+
+test('rerankItems returns unscored items after the scored ones, then applies topN', async (t) => {
+  const sent = configure(t);
+
+  const all = await rerankItems('q', NAMES, (d) => d);
+  const top = await rerankItems('q', NAMES, (d) => d, 13);
+
+  assert.deepEqual(all, { items: scoredThenUnscored(NAMES), reranked: true });
+  assert.deepEqual(top.items, scoredThenUnscored(NAMES).slice(0, 13));
+  assert.deepEqual(sent, [12, 12]);
+});
+
+test('web search keeps results beyond the document limit', async (t) => {
+  configure(t);
+
+  const out = await runWebLookup({
+    query: 'q',
+    limit: 14,
+    summarize: false,
+    searchFn: async () => ({
+      results: NAMES.map((d) => ({ title: d, url: `https://example.com/${d}`, content: d })),
+    }),
+  });
+
+  assert.deepEqual(out.results.map((r) => r.title), scoredThenUnscored(NAMES));
+  assert.deepEqual(out.results.map((r) => r.rank), NAMES.map((_, i) => i + 1));
+});
+
+test('research keeps findings beyond the document limit', async (t) => {
+  const { default: Researcher } = await import('../src/lib/agents/search/researcher');
+  const { ActionRegistry } = await import('../src/lib/agents/search/researcher/actions');
+  const { runMigrations } = await import('../src/lib/db/migrate');
+  await runMigrations();
+  configure(t);
+  t.mock.method(ActionRegistry, 'executeAll', async () => [
+    {
+      type: 'search_results' as const,
+      results: NAMES.map((d) => ({ content: d, metadata: { title: d, url: `https://example.com/${d}` } })),
+    },
+  ]);
+  let turn = 0;
+  const llm = {
+    async *streamText() {
+      const name = turn++ === 0 ? 'web_search' : 'done';
+      yield { contentChunk: '', toolCallChunk: [{ id: `${turn}`, name, arguments: {} }] };
+    },
+  };
+
+  const out = await new Researcher().research(SessionManager.createSession(), {
+    chatHistory: [],
+    followUp: 'q',
+    classification: {
+      classification: { skipSearch: false },
+      standaloneFollowUp: 'q',
+    },
+    config: { llm, sources: ['web'], mode: 'speed', fileIds: [] },
+  } as any);
+
+  assert.deepEqual(
+    out.searchFindings.map((r) => r.metadata.title),
+    scoredThenUnscored(NAMES),
+  );
+});
+
+class MockEmbedding extends BaseEmbedding<any> {
+  async embedText(texts: string[]): Promise<number[][]> {
+    return texts.map(() => [1]);
+  }
+  async embedChunks(chunks: unknown[]): Promise<number[][]> {
+    return chunks.map(() => [1]);
+  }
+}
+
+test('research web search returns up to 20 results, scored or not', async (t) => {
+  const { executeSearch } = await import(
+    '../src/lib/agents/search/researcher/actions/search/baseSearch'
+  );
+  const sent = configure(t);
+  const block = { id: 'b', type: 'research' as const, data: { subSteps: [] } };
+  const embedding = new MockEmbedding({});
+  // No embeddings: keep every result, in search order.
+  t.mock.method(embedding, 'embedText', async () => {
+    throw new Error('no embeddings');
+  });
+
+  const out = await executeSearch({
+    queries: ['q'],
+    mode: 'speed',
+    researchBlock: block,
+    session: { updateBlock: () => {} } as any,
+    llm: {} as any,
+    embedding,
+  });
+
+  assert.deepEqual(sent, [12]);
+  assert.deepEqual(out.map((r) => r.metadata.title), scoredThenUnscored(NAMES));
+});
+
+test('RAG search returns up to topK hits beyond the document limit', async (t) => {
+  const { runMigrations } = await import('../src/lib/db/migrate');
+  await runMigrations();
+  const { searchRag, upsertNote, SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
+  for (const name of NAMES) {
+    await upsertNote({ title: name, markdown: `quantum ${name}` }, SYSTEM_ADMIN_ACTOR);
+  }
+  const sent = configure(t);
+
+  const out = await searchRag(
+    { query: 'quantum', topK: 20, overrideEmbedding: new MockEmbedding({}) },
+    SYSTEM_ADMIN_ACTOR,
+  );
+
+  assert.deepEqual(sent, [12]);
+  assert.equal(out.reranked, true);
+  assert.equal(new Set(out.hits.map((h) => h.title)).size, 14);
+});
+
+const PAGE = NAMES.map((n) => `# ${n}\n\nSection text for ${n}.`).join('\n\n');
+const headings = (e: { headingPath: string }[]) => e.map((x) => x.headingPath);
+
+test('page excerpts prefer scored chunks over unscored ones', async (t) => {
+  const sent = configure(t);
+
+  const { excerpts } = await extractExcerpts(PAGE, 'section');
+
+  assert.deepEqual(sent, [12]);
+  // The best 8 of the 12 scored chunks, listed in page order.
+  assert.deepEqual(headings(excerpts), NAMES.slice(4, 12));
+  assert.ok(excerpts.every((e) => e.score < 0));
+});
+
+test('page excerpts fill free places with unscored chunks in page order, score 0', async (t) => {
+  process.env.RERANK_MAX_DOCS = '4';
+  t.after(() => delete process.env.RERANK_MAX_DOCS);
+  configure(t);
+
+  const { excerpts } = await extractExcerpts(PAGE, 'section');
+
+  assert.deepEqual(headings(excerpts), NAMES.slice(0, 8));
+  assert.deepEqual(excerpts.map((e) => e.score), [-100, -99, -98, -97, 0, 0, 0, 0]);
+});
