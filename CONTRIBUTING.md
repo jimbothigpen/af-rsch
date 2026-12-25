@@ -19,7 +19,7 @@ af-rsch's codebase is organized as follows:
   - Database functionality is in `src/lib/db`.
   - Chat model and embedding model providers are in `src/lib/models/providers`, and models are loaded via `src/lib/models/registry.ts`.
   - Prompt templates are in `src/lib/prompts`.
-  - SearXNG integration is in `src/lib/searxng.ts`.
+  - SearXNG integration is in `src/lib/search/providers/searxng.ts`; `src/lib/searxng.ts` is only a back-compat alias.
   - Upload storage lives in `src/lib/uploads`; upload search is `src/lib/agents/search/researcher/actions/uploadsSearch.ts`.
 
 ### Where to make changes

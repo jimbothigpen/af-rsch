@@ -24,4 +24,4 @@ You can expect an acknowledgment within a few business days. We will keep you in
 - **SSRF-hardened outbound fetching**: outbound requests are validated and restricted to prevent server-side request forgery.
 - **Tenant/owner isolation**: data access is scoped to the owning tenant or owner to prevent cross-tenant exposure.
 
-Automated `af-verify --only scrub` checks enforce public repository hygiene, guaranteeing zero credentials, internal hostnames, private IPs, or personal paths in the public repository.
+The `af-verify` scrub check, part of `npm run verify` and run before a merge, checks public repository hygiene: credentials, internal hostnames, private IPs, and personal paths. CI does not run it.
