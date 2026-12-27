@@ -336,6 +336,65 @@ test('F28: safeFetchService allows localhost/127.0.0.1 while blocking link-local
   assert.equal(calls.length, 2, 'link-local/metadata targets must never be requested');
 });
 
+test('egress modes: metadata and link-local refused in both public and private; loopback and LAN allowed only in private', async (t) => {
+  const calls = mockSafeFetchTransport(
+    t,
+    (req) => new Response(`ok:${req.url}`, { status: 200 }),
+    { dnsAddress: '10.0.0.5', dnsFamily: 4 }, // af-verify-scrub-ignore: synthetic RFC 1918 SSRF fixture
+  );
+  const { fetchWithUrlValidation, safeFetchService } = await import(
+    '../src/lib/utils/urlSecurity'
+  );
+
+  const alwaysBlocked = [
+    'http://169.254.169.254/latest/meta-data/',
+    'http://169.254.0.1/',
+    'http://[fe80::1]/',
+    'http://[::ffff:169.254.169.254]/',
+    'http://[fd00:ec2::254]/',
+    'http://metadata.google.internal/computeMetadata/v1/',
+  ];
+
+  for (const url of alwaysBlocked) {
+    await assert.rejects(
+      () => fetchWithUrlValidation(url),
+      (err: unknown) => err instanceof SafeFetchError && err.code === 'blocked_address',
+      `public mode must refuse ${url}`,
+    );
+    await assert.rejects(
+      () => safeFetchService(url),
+      (err: unknown) => err instanceof SafeFetchError && err.code === 'blocked_address',
+      `private mode must refuse ${url}`,
+    );
+  }
+  assert.equal(calls.length, 0, 'metadata and link-local must never be requested');
+
+  const privateOnly = [
+    'http://127.0.0.1:8080/health',
+    'http://[::1]:8080/health',
+    'http://localhost:8080/health',
+    'http://10.0.0.5/internal', // af-verify-scrub-ignore: synthetic RFC 1918 SSRF fixture
+    'http://172.16.0.1/internal', // af-verify-scrub-ignore: synthetic RFC 1918 SSRF fixture
+    'http://192.168.1.10/internal', // af-verify-scrub-ignore: synthetic RFC 1918 SSRF fixture
+    'http://[fd00::1]/internal',
+  ];
+
+  for (const url of privateOnly) {
+    await assert.rejects(
+      () => fetchWithUrlValidation(url),
+      (err: unknown) => err instanceof SafeFetchError && (err.code === 'blocked_address' || err.code === 'invalid_port'),
+      `public mode must refuse ${url}`,
+    );
+  }
+  assert.equal(calls.length, 0, 'public mode must never request loopback or LAN');
+
+  for (const url of privateOnly) {
+    const res = await safeFetchService(url);
+    assert.equal(res.status, 200, `private mode must allow ${url}`);
+  }
+  assert.equal(calls.length, privateOnly.length);
+});
+
 test.after(() => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
