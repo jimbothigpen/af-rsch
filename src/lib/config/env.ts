@@ -4,29 +4,15 @@ getEnvOrFile as coreGetEnvOrFile,
 } from '@agent-fabric/core/config';
 
 /**
-* Reads an environment variable or its `<NAME>_FILE` Docker secret counterpart.
-* `<NAME>_FILE` takes precedence when set and readable, falling back to `process.env[name]`.
-*
-* Delegates to `@agent-fabric/core/config` while preserving the legacy
-* `(name, fallback?)` signature (the core helper has no fallback parameter).
+* `getEnvOrFile` from `@agent-fabric/core/config` with the `(name, fallback?)`
+* signature. `<NAME>_FILE` takes precedence over `<NAME>` when set; an
+* unreadable file throws, naming the variable. An empty value gives `fallback`.
 */
 export function getEnvOrFile(
 name: string,
 fallback?: string,
 ): string | undefined {
-let value: string | undefined;
-try {
-value = coreGetEnvOrFile(name);
-} catch (err) {
-console.error(
-`Failed to read secret file for ${name}_FILE:`,
-err instanceof Error ? err.message : err,
-);
-const direct = process.env[name];
-value = direct !== undefined && direct !== '' ? direct : undefined;
-}
-if (value === undefined || value === '') return fallback;
-return value;
+return coreGetEnvOrFile(name) || fallback;
 }
 
 export function getEnvBool(name: string, fallback = false): boolean {

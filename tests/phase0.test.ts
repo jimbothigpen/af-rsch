@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -37,6 +38,127 @@ test('getEnvOrFile reads *_FILE secret with precedence over direct env', () => {
     delete process.env.TEST_AF_RSCH_SECRET_FILE;
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+const SECRET_NAME = 'TEST_AF_RSCH_MOUNT';
+const INLINE_VALUE = 'inline-value-never-printed';
+
+/** Paths that cannot be read as a file; a mode 000 file stays readable for root. */
+function unreadablePaths(tmpDir: string): string[] {
+  const missing = path.join(tmpDir, 'missing');
+  const directory = path.join(tmpDir, 'directory');
+  fs.mkdirSync(directory);
+  const paths = [missing, directory];
+  if (process.getuid?.() !== 0) {
+    const locked = path.join(tmpDir, 'locked');
+    fs.writeFileSync(locked, 'locked-value\n', { mode: 0o000 });
+    paths.push(locked);
+  }
+  return paths;
+}
+
+function withSecretMount(run: (tmpDir: string) => void): void {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-mount-test-'));
+  try {
+    run(tmpDir);
+  } finally {
+    delete process.env[SECRET_NAME];
+    delete process.env[`${SECRET_NAME}_FILE`];
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+/** Runs a copy of entrypoint.sh whose server.js prints the hydrated variable. */
+function runEntrypoint(tmpDir: string, secretPath: string) {
+  const script = path.join(tmpDir, 'entrypoint.sh');
+  fs.copyFileSync(path.join(__dirname, '..', 'entrypoint.sh'), script);
+  fs.writeFileSync(
+    path.join(tmpDir, 'server.js'),
+    `console.log('server:' + JSON.stringify(process.env.${SECRET_NAME}));\n`,
+  );
+  return spawnSync('sh', [script], {
+    encoding: 'utf8',
+    env: {
+      NODE_ENV: 'test',
+      PATH: `${path.dirname(process.execPath)}:/usr/bin:/bin`,
+      [SECRET_NAME]: INLINE_VALUE,
+      [`${SECRET_NAME}_FILE`]: secretPath,
+    },
+  });
+}
+
+test('getEnvOrFile throws on an unreadable *_FILE instead of falling back', () => {
+  withSecretMount((tmpDir) => {
+    process.env[SECRET_NAME] = INLINE_VALUE;
+    for (const secretPath of unreadablePaths(tmpDir)) {
+      process.env[`${SECRET_NAME}_FILE`] = secretPath;
+      assert.throws(
+        () => getEnvOrFile(SECRET_NAME, 'fallback'),
+        { message: `Failed to read ${SECRET_NAME}_FILE` },
+        secretPath,
+      );
+    }
+  });
+});
+
+test('getEnvOrFile gives the fallback, not the inline value, for an empty *_FILE', () => {
+  withSecretMount((tmpDir) => {
+    const secretPath = path.join(tmpDir, 'empty');
+    fs.writeFileSync(secretPath, '');
+    process.env[SECRET_NAME] = INLINE_VALUE;
+    process.env[`${SECRET_NAME}_FILE`] = secretPath;
+    assert.equal(getEnvOrFile(SECRET_NAME), undefined);
+    assert.equal(getEnvOrFile(SECRET_NAME, 'fallback'), 'fallback');
+  });
+});
+
+test('getEnvOrFile reads a good *_FILE over the inline value', () => {
+  withSecretMount((tmpDir) => {
+    const secretPath = path.join(tmpDir, 'good');
+    fs.writeFileSync(secretPath, 'file-value\n');
+    process.env[SECRET_NAME] = INLINE_VALUE;
+    process.env[`${SECRET_NAME}_FILE`] = secretPath;
+    assert.equal(getEnvOrFile(SECRET_NAME), 'file-value');
+  });
+});
+
+test('entrypoint exits 1 on an unreadable *_FILE and names only the variable', () => {
+  withSecretMount((tmpDir) => {
+    for (const secretPath of unreadablePaths(tmpDir)) {
+      const result = runEntrypoint(tmpDir, secretPath);
+      assert.equal(result.status, 1, secretPath);
+      assert.equal(
+        result.stderr,
+        `entrypoint: secret file for ${SECRET_NAME}_FILE is not readable\n`,
+      );
+      assert.equal(result.stdout, '');
+    }
+  });
+});
+
+test('entrypoint exports an empty *_FILE as empty, over the inline value', () => {
+  withSecretMount((tmpDir) => {
+    const secretPath = path.join(tmpDir, 'empty');
+    fs.writeFileSync(secretPath, '');
+    const result = runEntrypoint(tmpDir, secretPath);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /^server:""$/m);
+  });
+});
+
+test('entrypoint exports a good *_FILE over the inline value', () => {
+  withSecretMount((tmpDir) => {
+    const secretPath = path.join(tmpDir, 'good');
+    fs.writeFileSync(secretPath, 'file "value" $HOME `id`\n');
+    const result = runEntrypoint(tmpDir, secretPath);
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(
+      result.stdout.includes(
+        `server:${JSON.stringify('file "value" $HOME `id`')}\n`,
+      ),
+      result.stdout,
+    );
+  });
 });
 
 test('getEnvBool and getEnvInt parse values cleanly', () => {
