@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
+import { isPublicError } from '@agent-fabric/core/ops';
 import officeParser from 'officeparser';
 import UploadManager from '../src/lib/uploads/manager';
 import { TransformerEmbedding } from '../src/lib/models/providers';
@@ -55,4 +57,130 @@ test('transformers 4 feature extraction invocation remains compatible offline', 
     texts: ['offline input'],
     options: { pooling: 'mean', normalize: true },
   });
+});
+
+test('af-core, models and verify are pinned to 0.4.1 and the release is 0.4.0', () => {
+  const pkg = JSON.parse(
+    fs.readFileSync(path.join(process.cwd(), 'package.json'), 'utf8'),
+  );
+  assert.equal(pkg.version, '0.4.0');
+  assert.equal(pkg.dependencies['@agent-fabric/core'], '0.4.1');
+  assert.equal(pkg.dependencies['@agent-fabric/models'], '0.4.1');
+  assert.equal(pkg.devDependencies['@agent-fabric/verify'], '0.4.1');
+  assert.equal(pkg.dependencies['@modelcontextprotocol/sdk'], undefined);
+  assert.doesNotMatch(pkg.scripts.test, /core-esm/);
+});
+
+test('no OpenBao configured means no bao resolver, not a startup error', async () => {
+  const saved = process.env.OPENBAO_ADDR;
+  delete process.env.OPENBAO_ADDR;
+  try {
+    const { resolveDefaultBaoResolver } = await import('../src/lib/config/crypto');
+    assert.equal(resolveDefaultBaoResolver(), undefined);
+  } finally {
+    if (saved !== undefined) process.env.OPENBAO_ADDR = saved;
+  }
+});
+
+test('MCP refusals keep their text as PublicError; login without a trusted IP is throttled per username only', async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-compat-'));
+  process.env.DATA_DIR = dataDir;
+  process.env.DB_BACKEND = 'sqlite';
+  const { runMigrations } = await import('../src/lib/db/migrate');
+  const { closeDbConnections, getSqliteDb } = await import('../src/lib/db/client');
+  await runMigrations();
+  t.after(async () => {
+    await closeDbConnections();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  const { createAfRschMcpTools } = await import('../src/lib/mcp/server');
+  const tools = createAfRschMcpTools({
+    actor: {
+      userId: 'compat-user',
+      subject: 'compat-user',
+      scopes: ['search', 'rag:read'],
+      groups: [],
+      role: 'user',
+      oidcEnabled: true,
+      tenantId: 'default',
+    },
+  });
+  const refusals: [string, Record<string, unknown>, number, string][] = [
+    ['rsch_rag_create_collection', { name: '  ' }, 400, 'Collection name is required'],
+    ['rsch_rag_delete_document', { id: 'nope' }, 404, 'Document not found'],
+    ['rsch_rag_get_document', { id: 'nope' }, 404, 'not found'],
+    ['rsch_research_status', { jobId: 'nope' }, 404, 'job not found: nope'],
+    ['rsch_research_result', { jobId: 'nope' }, 404, 'job not found: nope'],
+    ['rsch_research_cancel', { jobId: 'nope' }, 404, 'job not found: nope'],
+    [
+      'rsch_research_start',
+      { query: 'q', saveToCollection: 'general' },
+      403,
+      'Forbidden: requires "rag:write" scope for saveToCollection',
+    ],
+  ];
+  for (const [name, args, status, message] of refusals) {
+    const tool = tools.find((candidate) => candidate.name === name)!;
+    await assert.rejects(
+      async () => tool.handler(args as never, {} as never),
+      (err: unknown) => {
+        assert.ok(isPublicError(err), `${name} must throw a PublicError`);
+        assert.equal(err.status, status, name);
+        assert.equal(err.message, message, name);
+        return true;
+      },
+    );
+  }
+
+  const { hashApiKey } = await import('../src/lib/auth/apiKeys');
+  const { apiKeys } = await import('../src/lib/db/schema.sqlite');
+  const token = 'af_rsch_live_compat';
+  await getSqliteDb().insert(apiKeys).values({
+    id: 'compat-key',
+    userId: null,
+    name: 'compat',
+    keyPrefix: token.slice(0, 18),
+    keyHash: hashApiKey(token),
+    scopes: ['rag:write'],
+    rateLimitRpm: 60,
+    expiresAt: null,
+    lastUsedAt: null,
+    revokedAt: null,
+    createdAt: new Date().toISOString(),
+    tenantId: 'default',
+  });
+  const { POST: mcpPost } = await import('../src/app/api/mcp/route');
+  const reply = await mcpPost(
+    new Request('http://localhost:3000/api/mcp', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'rsch_rag_delete_document', arguments: { id: 'nope' } },
+      }),
+    }),
+  );
+  assert.match(await reply.text(), /"text":"Document not found"/);
+
+  const { POST: login } = await import('../src/app/api/auth/session/route');
+  for (let attempt = 0; attempt < 25; attempt++) {
+    const res = await login(
+      new Request('http://localhost:3000/api/auth/session', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          origin: 'http://localhost:3000',
+        },
+        body: JSON.stringify({ username: `nobody-${attempt}`, password: 'x' }),
+      }),
+    );
+    assert.equal(res.status, 401, `attempt ${attempt} must not be rate limited`);
+  }
 });
