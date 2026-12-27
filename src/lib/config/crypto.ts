@@ -14,7 +14,7 @@ import {
 import {
   createSecretStore,
   isBaoRef,
-  type SecretStore,
+  resolveOpenBaoConfig,
 } from '@agent-fabric/core/secrets';
 
 export { ENCRYPTED_PREFIX, isBaoRef, isEncryptedSecret as isEncryptedValue };
@@ -52,8 +52,11 @@ export function hasBaoResolver(): boolean {
  * configured, in which case `bao:` references must not be used.
  */
 export function resolveDefaultBaoResolver(): BaoRefResolver | undefined {
-  const store = createSecretStore();
-  return store.backend === 'openbao' ? (store as SecretStore) : undefined;
+  // createSecretStore() refuses to start without a persistent store, so ask
+  // for one only when OpenBao is configured.
+  return resolveOpenBaoConfig()
+    ? createSecretStore({ backend: 'openbao' })
+    : undefined;
 }
 
 export class UnresolvedBaoRefError extends Error {

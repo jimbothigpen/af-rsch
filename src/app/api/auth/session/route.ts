@@ -27,12 +27,10 @@ export const dynamic = 'force-dynamic';
 const NO_STORE_HEADERS = { 'Cache-Control': 'no-store, max-age=0' } as const;
 
 /**
- * Shared brute-force guard. The af-rsch-specific default for the no-trusted-IP
- * ceiling stays at 20 attempts/window (core defaults to 100).
+ * Shared brute-force guard. Without a trusted client IP, attempts are counted
+ * per username.
  */
-const localLoginThrottler = createLocalLoginThrottler({
-  defaultUnknownIpRpm: 20,
-});
+const localLoginThrottler = createLocalLoginThrottler();
 
 function noStore(json: Record<string, unknown>, status = 200, extra?: HeadersInit) {
   const headers = new Headers(NO_STORE_HEADERS);

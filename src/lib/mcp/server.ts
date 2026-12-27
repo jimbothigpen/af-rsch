@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { z } from 'zod';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
 import type { McpToolDefinition } from '@agent-fabric/core/mcp';
+import { PublicError } from '@agent-fabric/core/ops';
 import type { ApiKeyScope } from '@/lib/auth/apiKeys';
 import type { RagActor } from '@/lib/rag/types';
 import {
@@ -154,6 +155,34 @@ tenantId: actor.tenantId,
 });
 }
 
+// Refusals the service layer throws as plain errors. core shows a caller only
+// the text of a PublicError; every other error is answered "Internal error".
+const REFUSALS: ReadonlyArray<[RegExp, number, string]> = [
+  [/^Forbidden\b/, 403, 'forbidden'],
+  [/^(Collection|Document) not found\b/, 404, 'not_found'],
+  [
+    /^(Collection name|Note title|Note markdown|Report markdown content) is required$/,
+    400,
+    'invalid_request',
+  ],
+  [
+    /^(Invalid URL format\.|Disallowed URL protocol |Missing URL hostname\.|Private or internal destination |Private or reserved IP |Hostname "[^"]*" resolves to private|Could not resolve hostname |DNS lookup failed for )/,
+    400,
+    'url_not_allowed',
+  ],
+  [/^Scraped page contained no text$/, 400, 'no_text'],
+];
+
+function asRefusal(err: unknown): unknown {
+  if (!(err instanceof Error)) return err;
+  const match = REFUSALS.find(([pattern]) => pattern.test(err.message));
+  return match ? new PublicError(match[1], match[2], err.message) : err;
+}
+
+function jobNotFound(jobId: string): PublicError {
+  return new PublicError(404, 'not_found', `job not found: ${jobId}`);
+}
+
 type ToolFactory = (base: McpBaseContext) => McpToolDefinition;
 
 function defineTool<Schema extends z.ZodObject<z.ZodRawShape>>(
@@ -227,7 +256,6 @@ domains: z
 .strict(),
 handler: async (args, context) => {
 const actor = withTenant(base, context);
-try {
 if (args.format === undefined && args.responseFormat !== undefined) {
 return await executeSearch({
 query: args.query,
@@ -254,9 +282,6 @@ maxDurationSeconds: args.maxDurationSeconds,
 disableTimeouts: args.disableTimeouts,
 domains: args.domains,
 });
-} catch (err: any) {
-throw new Error(err?.message || 'search failed');
-}
 },
 }),
 
@@ -366,7 +391,6 @@ topK: z
 .strict(),
 handler: async (args, context) => {
 const actor = withTenant(base, context);
-try {
 return await searchRag(
 {
 query: args.query,
@@ -376,9 +400,6 @@ topK: args.topK,
 },
 actor,
 );
-} catch (err: any) {
-throw new Error(err?.message || 'rag search failed');
-}
 },
 }),
 
@@ -449,7 +470,7 @@ audit(
 `Failed to store "${args.title}"`,
 'failure',
 );
-throw new Error(err?.message || 'store failed');
+throw err;
 }
 },
 }),
@@ -516,7 +537,7 @@ audit(
 `Failed to ingest "${args.url}"`,
 'failure',
 );
-throw new Error(err?.message || 'ingest failed');
+throw err;
 }
 },
 }),
@@ -574,7 +595,7 @@ maxChars: z
 handler: async (args, context) => {
 const actor = withTenant(base, context);
 const res = await getAccessibleDocument(args.id, actor);
-if (!res) throw new Error('not found');
+if (!res) throw new PublicError(404, 'not_found', 'not found');
 const full = res.document.markdown;
 const totalChars = full.length;
 const offsetChars = Math.min(args.offsetChars, totalChars);
@@ -636,7 +657,7 @@ audit(
 `Failed to delete "${args.id}"`,
 'failure',
 );
-throw new Error(err?.message || 'delete failed');
+throw err;
 }
 },
 }),
@@ -700,7 +721,7 @@ audit(
 `Failed to create collection "${args.name}"`,
 'failure',
 );
-throw new Error(err?.message || 'create collection failed');
+throw err;
 }
 },
 }),
@@ -799,7 +820,7 @@ if (
 normalizeTenantId(snap.tenantId) !== normalizeTenantId(actor.tenantId) ||
 (actor.role !== 'admin' && (!callerSubject || snap.userId !== callerSubject))
 ) {
-throw new Error(`job not found: ${args.jobId}`);
+throw jobNotFound(args.jobId);
 }
 
 const elapsedMs = Math.max(
@@ -864,7 +885,7 @@ if (
 normalizeTenantId(snap.tenantId) !== normalizeTenantId(actor.tenantId) ||
 (actor.role !== 'admin' && (!callerSubject || snap.userId !== callerSubject))
 ) {
-throw new Error(`job not found: ${args.jobId}`);
+throw jobNotFound(args.jobId);
 }
 
 if (snap.status !== 'completed') {
@@ -959,7 +980,7 @@ if (
 normalizeTenantId(snap.tenantId) !== normalizeTenantId(actor.tenantId) ||
 (actor.role !== 'admin' && (!callerSubject || snap.userId !== callerSubject))
 ) {
-throw new Error(`job not found: ${args.jobId}`);
+throw jobNotFound(args.jobId);
 }
 
 const res = await dispatchJobControl(args.jobId, {
@@ -1037,7 +1058,6 @@ domains: z
 })
 .strict(),
 handler: async (args) => {
-try {
 return await runWebLookup({
 query: args.query,
 limit: args.limit,
@@ -1048,9 +1068,6 @@ rerank: args.rerank,
 summarize: args.summarize,
 domains: args.domains,
 });
-} catch (err: any) {
-throw new Error(err?.message || 'web search failed');
-}
 },
 }),
 };
@@ -1059,5 +1076,17 @@ throw new Error(err?.message || 'web search failed');
 export function createAfRschMcpTools(
 base: McpBaseContext,
 ): McpToolDefinition[] {
-return Object.values(toolFactories).map((factory) => factory(base));
+return Object.values(toolFactories).map((factory) => {
+const tool = factory(base);
+return {
+...tool,
+handler: async (args, context) => {
+try {
+return await tool.handler(args, context);
+} catch (err) {
+throw asRefusal(err);
+}
+},
+};
+});
 }

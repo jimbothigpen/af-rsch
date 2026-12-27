@@ -456,7 +456,8 @@ test('cef63798: MCP audit rows record the real auth method', async () => {
 
   try {
     process.env.AF_KEYS_URL = 'https://af-keys.example';
-    process.env.AF_KEYS_INTROSPECT_TOKEN = 'introspect-secret';
+    // af-core keeps one af-keys client per configuration; a new token gets this mock.
+    process.env.AF_KEYS_INTROSPECT_TOKEN = 'introspect-secret-audit';
 
     const centralRes = await POST(
       mcpRpc(centralToken, 'tools/call', {

@@ -333,6 +333,7 @@ const SettingsDialogue = ({
                           <LocalUsersPanel
                             localEnabled={localEnabled}
                             isAdmin={isAdmin}
+                            canChangeOwnPassword
                             currentUserId={currentUserId}
                             baseUrl="/api/auth/local-users"
                           />
