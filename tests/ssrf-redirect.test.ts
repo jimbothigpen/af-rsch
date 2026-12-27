@@ -352,7 +352,7 @@ test('egress modes: metadata and link-local refused in both public and private; 
     'http://[fe80::1]/',
     'http://[::ffff:169.254.169.254]/',
     'http://[fd00:ec2::254]/',
-    'http://metadata.google.internal/computeMetadata/v1/',
+    'http://metadata.google.internal/computeMetadata/v1/', // af-verify-scrub-ignore: synthetic cloud metadata SSRF fixture
   ];
 
   for (const url of alwaysBlocked) {

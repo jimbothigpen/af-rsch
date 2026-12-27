@@ -3,6 +3,7 @@ import { Readability } from '@mozilla/readability';
 import { PDFParse } from 'pdf-parse';
 import { CanvasFactory } from 'pdf-parse/worker';
 import { extractTextWithOcr } from '../models/specialists';
+import { getScrapingConfig } from './config';
 import { fetchWithUrlValidation } from '../utils/urlSecurity';
 import {
   getPdfMaxBytes,
@@ -98,20 +99,24 @@ export class FetchScraper implements ScraperProvider {
 
   async scrape(url: string, opts?: ScrapeOptions): Promise<ScrapeResult> {
     const started = Date.now();
-    const timeoutMs = opts?.timeoutMs ?? 20000;
+    const timeoutMs = opts?.timeoutMs ?? getScrapingConfig().timeoutMs;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
 
     try {
-      const res = await fetchWithUrlValidation(url, {
-        method: 'GET',
-        signal: controller.signal,
-        headers: {
-          'User-Agent': DEFAULT_USER_AGENT,
-          Accept:
-            'text/html,application/xhtml+xml,text/markdown,text/plain,application/pdf;q=0.9,*/*;q=0.8',
+      const res = await fetchWithUrlValidation(
+        url,
+        {
+          method: 'GET',
+          signal: controller.signal,
+          headers: {
+            'User-Agent': DEFAULT_USER_AGENT,
+            Accept:
+              'text/html,application/xhtml+xml,text/markdown,text/plain,application/pdf;q=0.9,*/*;q=0.8',
+          },
         },
-      });
+        { timeoutMs },
+      );
 
       if (!res.ok) {
         throw new Error(`HTTP ${res.status} ${res.statusText}`);
