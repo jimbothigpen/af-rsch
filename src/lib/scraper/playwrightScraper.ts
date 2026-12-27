@@ -6,6 +6,7 @@ import {
   extractLinksFromHtml,
   formatScrapedContent,
 } from './fetchScraper';
+import { getScrapingConfig } from './config';
 import { ScrapeOptions, ScraperProvider, ScrapeResult } from './types';
 import { MAX_REDIRECT_HOPS, validateScrapeUrl } from '../utils/urlSecurity';
 
@@ -184,7 +185,6 @@ export class PlaywrightScraper implements ScraperProvider {
 
   private static browser: any | undefined;
   private static IDLE_KILL_TIMEOUT = 30000;
-  private static NAVIGATION_TIMEOUT = 20000;
   private static idleTimeout: NodeJS.Timeout | undefined;
   private static browserMutex = new Mutex();
   private static userCount = 0;
@@ -257,7 +257,7 @@ export class PlaywrightScraper implements ScraperProvider {
 
       await page.goto(url, {
         waitUntil: 'domcontentloaded',
-        timeout: opts?.timeoutMs ?? PlaywrightScraper.NAVIGATION_TIMEOUT,
+        timeout: opts?.timeoutMs ?? getScrapingConfig().timeoutMs,
       });
 
       if (opts?.waitForSelector) {

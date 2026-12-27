@@ -123,3 +123,100 @@ for (const bypassCache of [undefined, false, true]) {
     }]);
   });
 }
+
+test('FetchScraper cuts a slow server at the configured timeoutMs', async (t) => {
+  t.mock.method(configManager, 'getConfig', () => ({
+    backend: 'fetch',
+    timeoutMs: 100,
+  }));
+  const { getScrapingConfig } = await import('../src/lib/scraper/config');
+  // getScrapingConfig clamps timeoutMs to [3000, 120000]; mock getScrapingConfig via configManager
+  // Wait: getScrapingConfig clamps, so test with opts.timeoutMs and also verify configManager value is used when >= 3000.
+  assert.equal(getScrapingConfig().timeoutMs, 3000);
+
+  let aborted = false;
+  mockSafeFetchTransport(t, (req) => {
+    return new Promise<Response>((resolve) => {
+      const timer = setTimeout(() => {
+        resolve(new Response('<html><body>too late</body></html>', {
+          status: 200,
+          headers: { 'content-type': 'text/html' },
+        }));
+      }, 400);
+      req.onAbort = () => {
+        aborted = true;
+        clearTimeout(timer);
+      };
+    });
+  });
+
+  const started = Date.now();
+  await assert.rejects(
+    () => new FetchScraper().scrape('https://93.184.216.34/slow', { timeoutMs: 100 }),
+    (err: unknown) =>
+      (err instanceof Error && err.name === 'AbortError') ||
+      (err instanceof Error && /timeout|abort/i.test(err.message)),
+  );
+  const elapsed = Date.now() - started;
+  assert.equal(aborted, true, 'slow server request must be aborted');
+  assert.ok(elapsed < 300, `expected timeout near 100ms, got ${elapsed}ms`);
+});
+
+test('FetchScraper and Crawl4AIScraper forward configured timeoutMs > 15s to safeFetch without clipping at 15s', async (t) => {
+  const { EventEmitter } = await import('node:events');
+  const https = (await import('node:https')).default;
+  const observedTimeouts: number[] = [];
+
+  t.mock.method(dns, 'lookup', async () => [{ address: '93.184.216.34', family: 4 }]);
+  t.mock.method(https, 'request', (options: any, cb?: (res: any) => void) => {
+    const req = new EventEmitter() as any;
+    req.write = () => true;
+    req.setTimeout = (ms: number) => {
+      observedTimeouts.push(ms);
+      return req;
+    };
+    req.destroy = () => req;
+    req.end = () => {
+      const res = new EventEmitter() as any;
+      res.statusCode = 200;
+      const isMd = String(options.path || '').includes('/md');
+      const body = isMd
+        ? JSON.stringify({ markdown: '# Title\n\nBody' })
+        : '<html><title>Ok</title><body><p>Hello world content</p></body></html>';
+      const ct = isMd ? 'application/json' : 'text/html';
+      res.rawHeaders = ['content-type', ct];
+      res.headers = { 'content-type': ct };
+      res.resume = () => res;
+      res.destroy = () => res;
+      cb?.(res);
+      queueMicrotask(() => {
+        res.emit('data', Buffer.from(body));
+        res.emit('end');
+      });
+      return req;
+    };
+    return req;
+  });
+
+  t.mock.method(configManager, 'getConfig', () => ({
+    backend: 'fetch',
+    timeoutMs: 25000,
+    crawl4aiUrl: 'https://crawler.example.com',
+    crawl4aiApiToken: '',
+  }));
+
+  await new FetchScraper().scrape('https://93.184.216.34/article');
+  await new Crawl4AIScraper({
+    crawl4aiUrl: 'https://crawler.example.com',
+    crawl4aiApiToken: '',
+    timeoutMs: 25000,
+  }).scrape('https://93.184.216.34/article');
+
+  assert.equal(observedTimeouts.length, 2);
+  for (const ms of observedTimeouts) {
+    assert.ok(
+      ms > 20000 && ms <= 25000,
+      `expected safeFetch transport timeout ~25000ms (not clipped to 15000ms default), got ${ms}ms`,
+    );
+  }
+});

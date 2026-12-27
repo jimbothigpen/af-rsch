@@ -83,10 +83,14 @@ export class Crawl4AIScraper implements ScraperProvider {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const res = await fetchWithUrlValidation(url, {
-        method: 'GET',
-        signal: controller.signal,
-      });
+      const res = await fetchWithUrlValidation(
+        url,
+        {
+          method: 'GET',
+          signal: controller.signal,
+        },
+        { timeoutMs },
+      );
       if (!res.ok) return null;
       const ct = (res.headers.get('content-type') || '').toLowerCase();
       if (!ct.includes('pdf') && !url.toLowerCase().endsWith('.pdf')) {
@@ -123,11 +127,13 @@ export class Crawl4AIScraper implements ScraperProvider {
     mode: Crawl4AIMarkdownMode,
     bypassCache: boolean,
     signal: AbortSignal,
+    timeoutMs: number,
   ): Promise<{ markdown: string; title?: string; rawHtml?: string; links?: string[] } | null> {
     const res = await safeFetchService(`${baseUrl}/md`, {
       method: 'POST',
       headers: buildAuthHeaders(token),
       signal,
+      timeoutMs,
       maxBytes: getScraperJsonMaxBytes(),
       body: JSON.stringify({
         url,
@@ -179,6 +185,7 @@ export class Crawl4AIScraper implements ScraperProvider {
     mode: Crawl4AIMarkdownMode,
     opts: ScrapeOptions | undefined,
     signal: AbortSignal,
+    timeoutMs: number,
   ): Promise<{
     markdown: string;
     title?: string;
@@ -197,6 +204,7 @@ export class Crawl4AIScraper implements ScraperProvider {
       method: 'POST',
       headers: buildAuthHeaders(token),
       signal,
+      timeoutMs,
       maxBytes: getScraperJsonMaxBytes(),
       body: JSON.stringify({
         urls: [url],
@@ -297,6 +305,7 @@ export class Crawl4AIScraper implements ScraperProvider {
           mode,
           Boolean(opts?.bypassCache),
           controller.signal,
+          timeoutMs,
         );
       }
 
@@ -308,6 +317,7 @@ export class Crawl4AIScraper implements ScraperProvider {
           mode,
           opts,
           controller.signal,
+          timeoutMs,
         );
       }
 
