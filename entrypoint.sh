@@ -1,18 +1,23 @@
 #!/bin/sh
 set -e
 
-# *_FILE precedence helper: for every env var formatted as <NAME>_FILE whose
-# target path exists and is readable, export <NAME> to that file's contents
-# with trailing newlines stripped. When present, <NAME>_FILE takes precedence
-# over a directly set <NAME> (matching getEnvOrFile in src/lib/config/env.ts).
+# *_FILE precedence helper: for every env var formatted as <NAME>_FILE, export
+# <NAME> to that file's contents with trailing newlines stripped. When present,
+# <NAME>_FILE takes precedence over a directly set <NAME> (matching getEnvOrFile
+# in src/lib/config/env.ts). A file that cannot be read stops the start; the
+# message names the variable only.
 load_env_files() {
     for _name in $(env | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)_FILE=.*/\1/p'); do
         eval "_path=\$${_name}_FILE"
         [ -n "$_path" ] || continue
-        [ -r "$_path" ] || continue
-        eval "export ${_name}=\"\$(cat \"\$_path\")\""
+        # cat decides: it also fails on a directory, which passes [ -r ].
+        if ! _value=$(cat "$_path" 2>/dev/null); then
+            echo "entrypoint: secret file for ${_name}_FILE is not readable" >&2
+            exit 1
+        fi
+        eval "export ${_name}=\"\$_value\""
     done
-    unset _name _path
+    unset _name _path _value
 }
 load_env_files
 
