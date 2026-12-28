@@ -1,6 +1,7 @@
 'use client';
 
 import React, { MutableRefObject } from 'react';
+import { Button } from '@agent-fabric/core/ui';
 import { cn } from '@/lib/utils';
 import {
   BookCopy,
@@ -335,11 +336,13 @@ const MessageBox = ({
                           (suggestion: string, i: number) => (
                             <div key={i}>
                               <div className="h-px bg-light-200/40 dark:bg-dark-200/40" />
-                              <button
+                              <Button
+                                type="button"
+                                variant="secondary"
                                 onClick={() => sendMessage(suggestion)}
-                                className="group w-full py-4 text-left transition-colors duration-200"
+                                className="group w-full justify-start py-4 text-left"
                               >
-                                <div className="flex items-center justify-between gap-3">
+                                <div className="flex items-center justify-between gap-3 w-full">
                                   <div className="flex flex-row space-x-3 items-center">
                                     <CornerDownRight
                                       size={15}
@@ -354,7 +357,7 @@ const MessageBox = ({
                                     className="text-af-dark-primary/40 dark:text-af-light-primary/40 group-hover:text-af-accent-500 transition-colors duration-200 flex-shrink-0"
                                   />
                                 </div>
-                              </button>
+                              </Button>
                             </div>
                           ),
                         )}

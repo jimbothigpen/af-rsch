@@ -1,3 +1,4 @@
+import { Button } from '@agent-fabric/core/ui';
 import { Check, ClipboardList } from 'lucide-react';
 import { useState } from 'react';
 import { Section } from '@/lib/hooks/useChat';
@@ -13,7 +14,12 @@ const Copy = ({
   const [copied, setCopied] = useState(false);
 
   return (
-    <button
+    <Button
+      type="button"
+      variant="secondary"
+      size="sm"
+      aria-label={copied ? 'Copied' : 'Copy answer'}
+      title={copied ? 'Copied' : 'Copy answer'}
       onClick={() => {
         const sources = section.message.responseBlocks.filter(
           (b) => b.type === 'source' && b.data.length > 0,
@@ -37,10 +43,14 @@ const Copy = ({
         setCopied(true);
         setTimeout(() => setCopied(false), 1000);
       }}
-      className="p-2 text-af-dark-primary/70 dark:text-af-light-primary/70 rounded-full hover:bg-light-secondary dark:hover:bg-dark-secondary transition duration-200 hover:text-af-dark-primary dark:hover:text-af-light-primary"
+      className="rounded-full p-2"
     >
-      {copied ? <Check size={16} /> : <ClipboardList size={16} />}
-    </button>
+      {copied ? (
+        <Check size={16} aria-hidden="true" />
+      ) : (
+        <ClipboardList size={16} aria-hidden="true" />
+      )}
+    </Button>
   );
 };
 

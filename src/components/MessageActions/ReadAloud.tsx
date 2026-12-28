@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { Button } from '@agent-fabric/core/ui';
 import { Loader2, StopCircle, Volume2 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -139,8 +140,10 @@ const ReadAloud = ({ text }: { text: string }) => {
   };
 
   return (
-    <button
+    <Button
       type="button"
+      variant="secondary"
+      size="sm"
       onClick={() => {
         if (status === 'idle') {
           start();
@@ -156,16 +159,16 @@ const ReadAloud = ({ text }: { text: string }) => {
             : 'Read aloud'
       }
       aria-label={status === 'idle' ? 'Read aloud' : 'Stop reading aloud'}
-      className="p-2 text-af-dark-primary/70 dark:text-af-light-primary/70 rounded-full hover:bg-light-secondary dark:hover:bg-dark-secondary transition duration-200 hover:text-af-dark-primary dark:hover:text-af-light-primary"
+      className="rounded-full p-2"
     >
       {status === 'loading' ? (
-        <Loader2 size={16} className="animate-spin" />
+        <Loader2 size={16} className="animate-spin" aria-hidden="true" />
       ) : status === 'playing' ? (
-        <StopCircle size={16} className="text-af-accent-500" />
+        <StopCircle size={16} className="text-af-accent-500" aria-hidden="true" />
       ) : (
-        <Volume2 size={16} />
+        <Volume2 size={16} aria-hidden="true" />
       )}
-    </button>
+    </Button>
   );
 };
 
