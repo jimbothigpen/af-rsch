@@ -11,9 +11,14 @@ import {
   Server,
   XCircle,
 } from 'lucide-react';
-import { Switch } from '@headlessui/react';
+import {
+  Button,
+  FormField,
+  Input,
+  Select,
+  Switch,
+} from '@agent-fabric/core/ui';
 import { toast } from 'sonner';
-import Select from '@/components/ui/Select';
 
 type InfraResponse = {
   config: {
@@ -81,16 +86,32 @@ type InfraResponse = {
   };
 };
 
-const inputCls =
-  'w-full rounded-lg border border-light-200 dark:border-dark-200 bg-light-primary dark:bg-dark-primary px-3 py-2 !text-xs text-af-dark-primary/80 dark:text-af-light-primary/80 placeholder:text-af-dark-primary/40 dark:placeholder:text-af-light-primary/40 focus-visible:outline-none focus-visible:border-light-300 dark:focus-visible:border-dark-300 disabled:cursor-not-allowed disabled:opacity-60';
+/** The inputs that hide what they hold. */
+const HIDDEN_KEYS = {
+  postgres: ['password'],
+  redis: ['password', 'sentinelPassword'],
+  s3: ['accessKey', 'secretKey'],
+} as const;
 
-const StatusBadge = ({
-  ok,
-  label,
-}: {
-  ok: boolean;
-  label: string;
-}) => (
+type Target = keyof typeof HIDDEN_KEYS;
+
+/**
+ * One part of the config without its untouched hidden values. The server keeps
+ * what it has stored for a value it is not sent.
+ */
+function changedOnly(
+  target: Target,
+  part: Record<string, any>,
+  loaded: Record<string, any>,
+) {
+  const out = { ...part };
+  for (const key of HIDDEN_KEYS[target]) {
+    if (out[key] === loaded[key]) delete out[key];
+  }
+  return out;
+}
+
+const StatusBadge = ({ ok, label }: { ok: boolean; label: string }) => (
   <span
     className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${
       ok
@@ -109,6 +130,8 @@ const StatusBadge = ({
 
 const Infrastructure = (_props: { fields?: any; values?: any }) => {
   const [data, setData] = useState<InfraResponse | null>(null);
+  // The config as the server last answered it, to tell what was changed.
+  const [loaded, setLoaded] = useState<InfraResponse['config'] | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState<string | null>(null);
@@ -121,6 +144,7 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
       if (!res.ok) throw new Error('Failed to fetch infrastructure status');
       const json: InfraResponse = await res.json();
       setData(json);
+      setLoaded(json.config);
     } catch (err) {
       console.error(err);
       toast.error('Failed to load infrastructure settings.');
@@ -134,38 +158,47 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
   }, []);
 
   const handleSave = async () => {
-    if (!data) return;
+    if (!data || !loaded) return;
     setSaving(true);
     try {
       const res = await fetch('/api/admin/infra', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data.config),
+        body: JSON.stringify({
+          ...data.config,
+          postgres: changedOnly(
+            'postgres',
+            data.config.postgres,
+            loaded.postgres,
+          ),
+          redis: changedOnly('redis', data.config.redis, loaded.redis),
+          s3: changedOnly('s3', data.config.s3, loaded.s3),
+        }),
       });
       const json = await res.json();
       if (!res.ok) {
-        throw new Error(json.message || 'Failed to save infrastructure settings');
+        throw new Error(
+          json.message || 'Failed to save infrastructure settings',
+        );
       }
       setData((prev) => (prev ? { ...prev, config: json.config } : prev));
+      setLoaded(json.config);
       setRestartNeeded(Boolean(json.restartRequired));
       toast.success(json.message || 'Infrastructure configuration saved.');
     } catch (err: any) {
-      toast.error(err?.message || 'Failed to save infrastructure configuration.');
+      toast.error(
+        err?.message || 'Failed to save infrastructure configuration.',
+      );
     } finally {
       setSaving(false);
     }
   };
 
   const handleTest = async (target: 'postgres' | 'redis' | 's3') => {
-    if (!data) return;
+    if (!data || !loaded) return;
     setTesting(target);
     try {
-      const payload =
-        target === 'postgres'
-          ? data.config.postgres
-          : target === 'redis'
-            ? data.config.redis
-            : data.config.s3;
+      const payload = changedOnly(target, data.config[target], loaded[target]);
       const res = await fetch('/api/admin/infra/test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -233,8 +266,8 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
                 Database Backend
               </h4>
               <p className="text-xs text-af-dark-primary/50 dark:text-af-light-primary/50">
-                Default SQLite for single-node installs, or PostgreSQL (Patroni +
-                pgvector) for clustered multi-replica deployments.
+                Default SQLite for single-node installs, or PostgreSQL (Patroni
+                + pgvector) for clustered multi-replica deployments.
               </p>
             </div>
           </div>
@@ -244,175 +277,143 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
           />
         </div>
 
-        <Select
-          value={data.config.dbBackend}
-          disabled={locked}
-          onChange={(e) =>
-            setData({
-              ...data,
-              config: {
-                ...data.config,
-                dbBackend: e.target.value as 'sqlite' | 'postgres',
-              },
-            })
-          }
-          options={[
-            { label: 'SQLite (Default Local)', value: 'sqlite' },
-            { label: 'PostgreSQL (Patroni / pgvector)', value: 'postgres' },
-          ]}
-          className="!text-xs"
-        />
+        <FormField label="Database Backend">
+          <Select
+            value={data.config.dbBackend}
+            disabled={locked}
+            onChange={(e) =>
+              setData({
+                ...data,
+                config: {
+                  ...data.config,
+                  dbBackend: e.target.value as 'sqlite' | 'postgres',
+                },
+              })
+            }
+            options={[
+              { label: 'SQLite (Default Local)', value: 'sqlite' },
+              { label: 'PostgreSQL (Patroni / pgvector)', value: 'postgres' },
+            ]}
+          />
+        </FormField>
 
         {data.config.dbBackend === 'postgres' && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-            <div>
-              <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-                Host (HAProxy / Primary VIP)
-              </label>
-              <input
-                className={inputCls}
-                disabled={locked}
-                value={data.config.postgres.host}
-                placeholder="postgres.example.com"
-                onChange={(e) =>
-                  setData({
-                    ...data,
-                    config: {
-                      ...data.config,
-                      postgres: { ...data.config.postgres, host: e.target.value },
+            <Input
+              label="Host (HAProxy / Primary VIP)"
+              disabled={locked}
+              value={data.config.postgres.host}
+              placeholder="postgres.example.com"
+              onChange={(e) =>
+                setData({
+                  ...data,
+                  config: {
+                    ...data.config,
+                    postgres: { ...data.config.postgres, host: e.target.value },
+                  },
+                })
+              }
+            />
+            <Input
+              label="Port"
+              disabled={locked}
+              type="number"
+              value={data.config.postgres.port}
+              onChange={(e) =>
+                setData({
+                  ...data,
+                  config: {
+                    ...data.config,
+                    postgres: {
+                      ...data.config.postgres,
+                      port: Number(e.target.value) || 5432,
                     },
-                  })
-                }
-              />
-            </div>
-            <div>
-              <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-                Port
-              </label>
-              <input
-                className={inputCls}
-                disabled={locked}
-                type="number"
-                value={data.config.postgres.port}
-                onChange={(e) =>
-                  setData({
-                    ...data,
-                    config: {
-                      ...data.config,
-                      postgres: {
-                        ...data.config.postgres,
-                        port: Number(e.target.value) || 5432,
-                      },
+                  },
+                })
+              }
+            />
+            <Input
+              label="Database Name"
+              disabled={locked}
+              value={data.config.postgres.database}
+              onChange={(e) =>
+                setData({
+                  ...data,
+                  config: {
+                    ...data.config,
+                    postgres: {
+                      ...data.config.postgres,
+                      database: e.target.value,
                     },
-                  })
-                }
-              />
-            </div>
-            <div>
-              <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-                Database Name
-              </label>
-              <input
-                className={inputCls}
-                disabled={locked}
-                value={data.config.postgres.database}
-                onChange={(e) =>
-                  setData({
-                    ...data,
-                    config: {
-                      ...data.config,
-                      postgres: {
-                        ...data.config.postgres,
-                        database: e.target.value,
-                      },
+                  },
+                })
+              }
+            />
+            <Input
+              label="Username"
+              disabled={locked}
+              value={data.config.postgres.user}
+              onChange={(e) =>
+                setData({
+                  ...data,
+                  config: {
+                    ...data.config,
+                    postgres: { ...data.config.postgres, user: e.target.value },
+                  },
+                })
+              }
+            />
+            <Input
+              label="Password"
+              disabled={locked}
+              type="password"
+              autoComplete="off"
+              value={data.config.postgres.password}
+              onChange={(e) =>
+                setData({
+                  ...data,
+                  config: {
+                    ...data.config,
+                    postgres: {
+                      ...data.config.postgres,
+                      password: e.target.value,
                     },
-                  })
-                }
-              />
-            </div>
-            <div>
-              <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-                Username
-              </label>
-              <input
-                className={inputCls}
-                disabled={locked}
-                value={data.config.postgres.user}
-                onChange={(e) =>
-                  setData({
-                    ...data,
-                    config: {
-                      ...data.config,
-                      postgres: { ...data.config.postgres, user: e.target.value },
+                  },
+                })
+              }
+            />
+            <Select
+              label="SSL Mode"
+              value={data.config.postgres.sslMode}
+              disabled={locked}
+              onChange={(e) =>
+                setData({
+                  ...data,
+                  config: {
+                    ...data.config,
+                    postgres: {
+                      ...data.config.postgres,
+                      sslMode: e.target.value as any,
                     },
-                  })
-                }
-              />
-            </div>
-            <div>
-              <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-                Password
-              </label>
-              <input
-                className={inputCls}
-                disabled={locked}
-                type="password"
-                autoComplete="off"
-                value={data.config.postgres.password}
-                onChange={(e) =>
-                  setData({
-                    ...data,
-                    config: {
-                      ...data.config,
-                      postgres: {
-                        ...data.config.postgres,
-                        password: e.target.value,
-                      },
-                    },
-                  })
-                }
-              />
-            </div>
-            <div>
-              <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-                SSL Mode
-              </label>
-              <Select
-                value={data.config.postgres.sslMode}
-                disabled={locked}
-                onChange={(e) =>
-                  setData({
-                    ...data,
-                    config: {
-                      ...data.config,
-                      postgres: {
-                        ...data.config.postgres,
-                        sslMode: e.target.value as any,
-                      },
-                    },
-                  })
-                }
-                options={[
-                  { label: 'require', value: 'require' },
-                  { label: 'disable', value: 'disable' },
-                  { label: 'verify-ca', value: 'verify-ca' },
-                  { label: 'verify-full', value: 'verify-full' },
-                ]}
-                className="!text-xs"
-              />
-            </div>
+                  },
+                })
+              }
+              options={[
+                { label: 'require', value: 'require' },
+                { label: 'disable', value: 'disable' },
+                { label: 'verify-ca', value: 'verify-ca' },
+                { label: 'verify-full', value: 'verify-full' },
+              ]}
+            />
             <div className="md:col-span-2 flex justify-end">
-              <button
-                type="button"
-                disabled={testing === 'postgres'}
+              <Button
+                variant="secondary"
+                size="sm"
+                busy={testing === 'postgres'}
                 onClick={() => handleTest('postgres')}
-                className="px-3 py-1.5 rounded-lg text-xs border border-light-200 dark:border-dark-200 hover:bg-light-200 dark:hover:bg-dark-200 transition flex items-center gap-1.5"
               >
-                {testing === 'postgres' && (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                )}
                 Test PostgreSQL Connection
-              </button>
+              </Button>
             </div>
           </div>
         )}
@@ -428,8 +429,9 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
                 Redis / Session &amp; Cache Backend
               </h4>
               <p className="text-xs text-af-dark-primary/50 dark:text-af-light-primary/50">
-                Optional Redis Sentinel or standalone Redis for multi-replica SSE
-                reconnects, OIDC sessions, caching, and rate limits (fails open).
+                Optional Redis Sentinel or standalone Redis for multi-replica
+                SSE reconnects, OIDC sessions, caching, and rate limits (fails
+                open).
               </p>
             </div>
           </div>
@@ -439,223 +441,186 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
           />
         </div>
 
-        <Select
-          value={data.config.redis.backend}
-          disabled={locked}
-          onChange={(e) =>
-            setData({
-              ...data,
-              config: {
-                ...data.config,
-                redis: {
-                  ...data.config.redis,
-                  backend: e.target.value as 'memory' | 'standalone' | 'sentinel',
+        <FormField label="Redis Backend">
+          <Select
+            value={data.config.redis.backend}
+            disabled={locked}
+            onChange={(e) =>
+              setData({
+                ...data,
+                config: {
+                  ...data.config,
+                  redis: {
+                    ...data.config.redis,
+                    backend: e.target.value as
+                      | 'memory'
+                      | 'standalone'
+                      | 'sentinel',
+                  },
                 },
-              },
-            })
-          }
-          options={[
-            { label: 'In-Memory (Default Single-Node)', value: 'memory' },
-            { label: 'Redis Sentinel Cluster', value: 'sentinel' },
-            { label: 'Redis Standalone', value: 'standalone' },
-          ]}
-          className="!text-xs"
-        />
+              })
+            }
+            options={[
+              { label: 'In-Memory (Default Single-Node)', value: 'memory' },
+              { label: 'Redis Sentinel Cluster', value: 'sentinel' },
+              { label: 'Redis Standalone', value: 'standalone' },
+            ]}
+          />
+        </FormField>
 
         {data.config.redis.backend !== 'memory' && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
             {data.config.redis.backend === 'sentinel' ? (
               <>
-                <div className="md:col-span-2">
-                  <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-                    Sentinel Hosts (comma-separated host:port)
-                  </label>
-                  <input
-                    className={inputCls}
-                    disabled={locked}
-                    value={data.config.redis.sentinelHosts}
-                    placeholder="redis0.example.com:26379,redis1.example.com:26379,redis2.example.com:26379"
-                    onChange={(e) =>
-                      setData({
-                        ...data,
-                        config: {
-                          ...data.config,
-                          redis: {
-                            ...data.config.redis,
-                            sentinelHosts: e.target.value,
-                          },
-                        },
-                      })
-                    }
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-                    Sentinel Master Name
-                  </label>
-                  <input
-                    className={inputCls}
-                    disabled={locked}
-                    value={data.config.redis.sentinelMaster}
-                    placeholder="mymaster"
-                    onChange={(e) =>
-                      setData({
-                        ...data,
-                        config: {
-                          ...data.config,
-                          redis: {
-                            ...data.config.redis,
-                            sentinelMaster: e.target.value,
-                          },
-                        },
-                      })
-                    }
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-                    Sentinel Username
-                  </label>
-                  <input
-                    className={inputCls}
-                    disabled={locked}
-                    value={data.config.redis.sentinelUsername}
-                    placeholder="sentinel-user"
-                    onChange={(e) =>
-                      setData({
-                        ...data,
-                        config: {
-                          ...data.config,
-                          redis: {
-                            ...data.config.redis,
-                            sentinelUsername: e.target.value,
-                          },
-                        },
-                      })
-                    }
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-                    Sentinel Password
-                  </label>
-                  <input
-                    className={inputCls}
-                    disabled={locked}
-                    type="password"
-                    autoComplete="off"
-                    value={data.config.redis.sentinelPassword}
-                    onChange={(e) =>
-                      setData({
-                        ...data,
-                        config: {
-                          ...data.config,
-                          redis: {
-                            ...data.config.redis,
-                            sentinelPassword: e.target.value,
-                          },
-                        },
-                      })
-                    }
-                  />
-                </div>
-              </>
-            ) : (
-              <div className="md:col-span-2">
-                <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-                  Redis URL
-                </label>
-                <input
-                  className={inputCls}
+                <Input
+                  label="Sentinel Hosts (comma-separated host:port)"
+                  wrapperClassName="md:col-span-2"
                   disabled={locked}
-                  value={data.config.redis.url}
-                  placeholder="redis://localhost:6379/0"
+                  value={data.config.redis.sentinelHosts}
+                  placeholder="redis0.example.com:26379,redis1.example.com:26379,redis2.example.com:26379"
                   onChange={(e) =>
                     setData({
                       ...data,
                       config: {
                         ...data.config,
-                        redis: { ...data.config.redis, url: e.target.value },
+                        redis: {
+                          ...data.config.redis,
+                          sentinelHosts: e.target.value,
+                        },
                       },
                     })
                   }
                 />
-              </div>
+                <Input
+                  label="Sentinel Master Name"
+                  disabled={locked}
+                  value={data.config.redis.sentinelMaster}
+                  placeholder="mymaster"
+                  onChange={(e) =>
+                    setData({
+                      ...data,
+                      config: {
+                        ...data.config,
+                        redis: {
+                          ...data.config.redis,
+                          sentinelMaster: e.target.value,
+                        },
+                      },
+                    })
+                  }
+                />
+                <Input
+                  label="Sentinel Username"
+                  disabled={locked}
+                  value={data.config.redis.sentinelUsername}
+                  placeholder="sentinel-user"
+                  onChange={(e) =>
+                    setData({
+                      ...data,
+                      config: {
+                        ...data.config,
+                        redis: {
+                          ...data.config.redis,
+                          sentinelUsername: e.target.value,
+                        },
+                      },
+                    })
+                  }
+                />
+                <Input
+                  label="Sentinel Password"
+                  disabled={locked}
+                  type="password"
+                  autoComplete="off"
+                  value={data.config.redis.sentinelPassword}
+                  onChange={(e) =>
+                    setData({
+                      ...data,
+                      config: {
+                        ...data.config,
+                        redis: {
+                          ...data.config.redis,
+                          sentinelPassword: e.target.value,
+                        },
+                      },
+                    })
+                  }
+                />
+              </>
+            ) : (
+              <Input
+                label="Redis URL"
+                wrapperClassName="md:col-span-2"
+                disabled={locked}
+                value={data.config.redis.url}
+                placeholder="redis://localhost:6379/0"
+                onChange={(e) =>
+                  setData({
+                    ...data,
+                    config: {
+                      ...data.config,
+                      redis: { ...data.config.redis, url: e.target.value },
+                    },
+                  })
+                }
+              />
             )}
 
-            <div>
-              <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-                Redis ACL Username
-              </label>
-              <input
-                className={inputCls}
-                disabled={locked}
-                value={data.config.redis.username}
-                placeholder="af-rsch"
-                onChange={(e) =>
-                  setData({
-                    ...data,
-                    config: {
-                      ...data.config,
-                      redis: { ...data.config.redis, username: e.target.value },
-                    },
-                  })
-                }
-              />
-            </div>
-            <div>
-              <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-                Redis Password
-              </label>
-              <input
-                className={inputCls}
-                disabled={locked}
-                type="password"
-                autoComplete="off"
-                value={data.config.redis.password}
-                onChange={(e) =>
-                  setData({
-                    ...data,
-                    config: {
-                      ...data.config,
-                      redis: { ...data.config.redis, password: e.target.value },
-                    },
-                  })
-                }
-              />
-            </div>
-            <div>
-              <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-                Key Prefix
-              </label>
-              <input
-                className={inputCls}
-                disabled={locked}
-                value={data.config.redis.keyPrefix}
-                placeholder="af_rsch:"
-                onChange={(e) =>
-                  setData({
-                    ...data,
-                    config: {
-                      ...data.config,
-                      redis: { ...data.config.redis, keyPrefix: e.target.value },
-                    },
-                  })
-                }
-              />
-            </div>
+            <Input
+              label="Redis ACL Username"
+              disabled={locked}
+              value={data.config.redis.username}
+              placeholder="af-rsch"
+              onChange={(e) =>
+                setData({
+                  ...data,
+                  config: {
+                    ...data.config,
+                    redis: { ...data.config.redis, username: e.target.value },
+                  },
+                })
+              }
+            />
+            <Input
+              label="Redis Password"
+              disabled={locked}
+              type="password"
+              autoComplete="off"
+              value={data.config.redis.password}
+              onChange={(e) =>
+                setData({
+                  ...data,
+                  config: {
+                    ...data.config,
+                    redis: { ...data.config.redis, password: e.target.value },
+                  },
+                })
+              }
+            />
+            <Input
+              label="Key Prefix"
+              disabled={locked}
+              value={data.config.redis.keyPrefix}
+              placeholder="af_rsch:"
+              onChange={(e) =>
+                setData({
+                  ...data,
+                  config: {
+                    ...data.config,
+                    redis: { ...data.config.redis, keyPrefix: e.target.value },
+                  },
+                })
+              }
+            />
             <div className="md:col-span-2 flex justify-end">
-              <button
-                type="button"
-                disabled={testing === 'redis'}
+              <Button
+                variant="secondary"
+                size="sm"
+                busy={testing === 'redis'}
                 onClick={() => handleTest('redis')}
-                className="px-3 py-1.5 rounded-lg text-xs border border-light-200 dark:border-dark-200 hover:bg-light-200 dark:hover:bg-dark-200 transition flex items-center gap-1.5"
               >
-                {testing === 'redis' && (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                )}
                 Test Redis Connection
-              </button>
+              </Button>
             </div>
           </div>
         )}
@@ -671,8 +636,8 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
                 S3 / Ceph RGW Object Storage
               </h4>
               <p className="text-xs text-af-dark-primary/50 dark:text-af-light-primary/50">
-                Optional S3-compatible bucket for raw uploaded files and archived
-                research snapshots (fails open on archival errors).
+                Optional S3-compatible bucket for raw uploaded files and
+                archived research snapshots (fails open on archival errors).
               </p>
             </div>
           </div>
@@ -682,9 +647,10 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
               label={`${data.status.storage.backend}`}
             />
             <Switch
+              label="S3 Storage Enabled"
               checked={data.config.s3.enabled}
               disabled={locked}
-              onChange={(enabled) =>
+              onCheckedChange={(enabled) =>
                 setData({
                   ...data,
                   config: {
@@ -693,134 +659,98 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
                   },
                 })
               }
-              className="group relative flex h-6 w-12 shrink-0 cursor-pointer rounded-full bg-light-200 dark:bg-af-light-primary/10 p-1 transition-colors disabled:opacity-60 data-[checked]:bg-af-accent-500"
-            >
-              <span className="pointer-events-none inline-block size-4 translate-x-0 rounded-full bg-af-light-primary shadow-lg transition group-data-[checked]:translate-x-6" />
-            </Switch>
+            />
           </div>
         </div>
 
         {data.config.s3.enabled && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-            <div>
-              <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-                Endpoint URL
-              </label>
-              <input
-                className={inputCls}
-                disabled={locked}
-                value={data.config.s3.endpoint}
-                placeholder="https://s3.example.com"
-                onChange={(e) =>
-                  setData({
-                    ...data,
-                    config: {
-                      ...data.config,
-                      s3: { ...data.config.s3, endpoint: e.target.value },
-                    },
-                  })
-                }
-              />
-            </div>
-            <div>
-              <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-                Bucket
-              </label>
-              <input
-                className={inputCls}
-                disabled={locked}
-                value={data.config.s3.bucket}
-                placeholder="af-rsch"
-                onChange={(e) =>
-                  setData({
-                    ...data,
-                    config: {
-                      ...data.config,
-                      s3: { ...data.config.s3, bucket: e.target.value },
-                    },
-                  })
-                }
-              />
-            </div>
-            <div>
-              <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-                Access Key
-              </label>
-              <input
-                className={inputCls}
-                disabled={locked}
-                type="password"
-                autoComplete="off"
-                value={data.config.s3.accessKey}
-                onChange={(e) =>
-                  setData({
-                    ...data,
-                    config: {
-                      ...data.config,
-                      s3: { ...data.config.s3, accessKey: e.target.value },
-                    },
-                  })
-                }
-              />
-            </div>
-            <div>
-              <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-                Secret Key
-              </label>
-              <input
-                className={inputCls}
-                disabled={locked}
-                type="password"
-                autoComplete="off"
-                value={data.config.s3.secretKey}
-                onChange={(e) =>
-                  setData({
-                    ...data,
-                    config: {
-                      ...data.config,
-                      s3: { ...data.config.s3, secretKey: e.target.value },
-                    },
-                  })
-                }
-              />
-            </div>
+            <Input
+              label="Endpoint URL"
+              disabled={locked}
+              value={data.config.s3.endpoint}
+              placeholder="https://s3.example.com"
+              onChange={(e) =>
+                setData({
+                  ...data,
+                  config: {
+                    ...data.config,
+                    s3: { ...data.config.s3, endpoint: e.target.value },
+                  },
+                })
+              }
+            />
+            <Input
+              label="Bucket"
+              disabled={locked}
+              value={data.config.s3.bucket}
+              placeholder="af-rsch"
+              onChange={(e) =>
+                setData({
+                  ...data,
+                  config: {
+                    ...data.config,
+                    s3: { ...data.config.s3, bucket: e.target.value },
+                  },
+                })
+              }
+            />
+            <Input
+              label="Access Key"
+              disabled={locked}
+              type="password"
+              autoComplete="off"
+              value={data.config.s3.accessKey}
+              onChange={(e) =>
+                setData({
+                  ...data,
+                  config: {
+                    ...data.config,
+                    s3: { ...data.config.s3, accessKey: e.target.value },
+                  },
+                })
+              }
+            />
+            <Input
+              label="Secret Key"
+              disabled={locked}
+              type="password"
+              autoComplete="off"
+              value={data.config.s3.secretKey}
+              onChange={(e) =>
+                setData({
+                  ...data,
+                  config: {
+                    ...data.config,
+                    s3: { ...data.config.s3, secretKey: e.target.value },
+                  },
+                })
+              }
+            />
             <div className="md:col-span-2 flex justify-end">
-              <button
-                type="button"
-                disabled={testing === 's3'}
+              <Button
+                variant="secondary"
+                size="sm"
+                busy={testing === 's3'}
                 onClick={() => handleTest('s3')}
-                className="px-3 py-1.5 rounded-lg text-xs border border-light-200 dark:border-dark-200 hover:bg-light-200 dark:hover:bg-dark-200 transition flex items-center gap-1.5"
               >
-                {testing === 's3' && (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                )}
                 Test S3 Bucket
-              </button>
+              </Button>
             </div>
           </div>
         )}
       </section>
 
       <div className="flex items-center justify-between pt-2">
-        <button
-          type="button"
-          onClick={loadInfra}
-          className="px-3 py-2 rounded-lg text-xs border border-light-200 dark:border-dark-200 hover:bg-light-200 dark:hover:bg-dark-200 transition flex items-center gap-1.5"
-        >
+        <Button variant="secondary" size="sm" onClick={loadInfra}>
           <RefreshCw className="h-3.5 w-3.5" />
           Refresh Status
-        </button>
+        </Button>
 
         {!locked && (
-          <button
-            type="button"
-            disabled={saving}
-            onClick={handleSave}
-            className="px-4 py-2 rounded-lg text-xs bg-af-accent-500 text-af-light-primary font-medium disabled:opacity-70 hover:opacity-90 active:scale-95 transition flex items-center gap-1.5"
-          >
-            {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+          <Button size="sm" busy={saving} onClick={handleSave}>
             Save Infrastructure Settings
-          </button>
+          </Button>
         )}
       </div>
     </div>

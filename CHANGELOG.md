@@ -22,6 +22,8 @@ Rerank latency of the `0.3.2-412abbb` code, measured live 2026-12-24 with `/api/
 | 8 | 29.7 s | 47.1 s | 7 of 8 reranked. The eighth returned `busy` at 47.1 s. |
 
 ## [Unreleased]
+
+- `rsch-915`: Settings Infrastructure uses core's form parts with tied labels, and a password or key left untouched is no longer sent on save or connection test; setting names and addresses are unchanged.
 - `4e351162`: Settings Search, Scraping, Preferences and Personalization use core's form parts with tied labels; setting names and addresses are unchanged.
 - `9bf285a4`: Server startup (src/instrumentation.ts) and src/lib/ modules (mcp/*, models/*, rag/*, scraper*, search/webLookup) now log structured JSON lines via src/lib/logger.ts with error kind and code only (console.* -> logger.*).
 - `rsch-914`: Settings Search, Scraping, Preferences and Personalization use core's form parts; every field has a tied label, descriptions now sit below their fields, and the secret reveal button reads Show/Hide. Setting names and addresses are unchanged.

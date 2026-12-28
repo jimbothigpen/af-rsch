@@ -88,9 +88,8 @@ async function onSection(
     },
   );
   const { createRoot } = await import('react-dom/client');
-  const { default: Section } = await import(
-    '../src/components/Settings/Sections/Infrastructure'
-  );
+  const { default: Section } =
+    await import('../src/components/Settings/Sections/Infrastructure');
   const root = createRoot(document.getElementById('root')!);
   const control = (text: string): any => {
     const label = [...document.querySelectorAll('label')].find(
