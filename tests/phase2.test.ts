@@ -32,7 +32,7 @@ delete process.env.NEXTAUTH_URL;
 
 import configManager from '../src/lib/config';
 import { getOidcConfig, resolvePublicBaseUrl } from '../src/lib/auth/config';
-import { getAuthContext, SESSION_COOKIE_NAME } from '../src/lib/auth/session';
+import { createAuthSession, getAuthContext, SESSION_COOKIE_NAME } from '../src/lib/auth/session';
 import { closeDbConnections, getSqliteDb } from '../src/lib/db/client';
 import { runMigrations } from '../src/lib/db/migrate';
 import { dbRepo } from '../src/lib/db/repository';
@@ -67,7 +67,11 @@ function signIdToken(claims: Record<string, unknown>): string {
 
 type TestContext = Parameters<typeof mockSafeFetchTransport>[0];
 
-function mockProvider(t: TestContext, claims: () => Record<string, unknown>) {
+function mockProvider(
+  t: TestContext,
+  claims: () => Record<string, unknown>,
+  userInfo?: Record<string, unknown>,
+) {
   return mockSafeFetchTransport(t, async (req) => {
     if (req.url.endsWith('/.well-known/openid-configuration')) {
       return Response.json({
@@ -75,8 +79,10 @@ function mockProvider(t: TestContext, claims: () => Record<string, unknown>) {
         authorization_endpoint: `${ISSUER}/authorize`,
         token_endpoint: `${ISSUER}/token`,
         jwks_uri: `${ISSUER}/jwks.json`,
+        ...(userInfo ? { userinfo_endpoint: `${ISSUER}/userinfo` } : {}),
       });
     }
+    if (userInfo && req.url.endsWith('/userinfo')) return Response.json(userInfo);
     if (req.url.endsWith('/jwks.json')) {
       const jwk = keys.publicKey.export({ format: 'jwk' });
       return Response.json({ keys: [{ ...jwk, kid: 'k1', use: 'sig', alg: 'RS256' }] });
@@ -224,6 +230,65 @@ test('the public address comes from PUBLIC_URL only', async (t) => {
     resolvePublicBaseUrl(new Request('http://internal:3000/x')),
     'http://internal:3000',
   );
+});
+
+test('a username claim that only UserInfo sends is used', async (t) => {
+  await ensureDb();
+  // A client of its own: discovery is cached per client.
+  await configManager.updateConfig('auth.oidc', { clientId: 'ui-claim', usernameClaim: 'login' });
+  t.after(() => configManager.updateConfig('auth.oidc', {}));
+  let nonce = '';
+  mockProvider(t, () => ({ nonce, sub: 'u-info', aud: 'ui-claim', groups: ['Staff'] }), {
+    sub: 'u-info',
+    login: 'from-userinfo',
+  });
+  const { authorize, txCookie } = await startLogin();
+  nonce = authorize.searchParams.get('nonce')!;
+  const { GET } = await import('../src/app/api/auth/callback/route');
+  const res = await GET(
+    new NextRequest(
+      `${ORIGIN}/api/auth/callback?code=c&state=${authorize.searchParams.get('state')}`,
+      { headers: { cookie: txCookie } },
+    ),
+  );
+  assert.equal((await signedInUser(res)).username, 'from-userinfo');
+});
+
+test('the issuer test reads discovery and refuses a private address', async (t) => {
+  await ensureDb();
+  const admin = await dbRepo.upsertOidcUser({
+    oidcSub: 's-tester',
+    issuer: ISSUER,
+    username: 'tester',
+    groups: ['admins'],
+    role: 'admin',
+  });
+  const { rawToken } = await createAuthSession(admin);
+  const { POST } = await import('../src/app/api/admin/auth/test/route');
+  const run = async () => {
+    const res = await POST(
+      new NextRequest(`${ORIGIN}/api/admin/auth/test`, {
+        method: 'POST',
+        headers: {
+          cookie: `${SESSION_COOKIE_NAME}=${encodeURIComponent(rawToken)}`,
+          origin: ORIGIN,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ issuer: ISSUER }),
+      }),
+    );
+    return (await res.json()) as { ok: boolean; issuer?: string; tokenEndpoint?: string };
+  };
+
+  mockProvider(t, () => ({}));
+  const reached = await run();
+  assert.equal(reached.ok, true);
+  assert.equal(reached.issuer, ISSUER);
+  assert.equal(reached.tokenEndpoint, `${ISSUER}/token`);
+
+  t.mock.restoreAll();
+  mockSafeFetchTransport(t, () => new Response('{}'), { dnsAddress: '10.0.0.7' });
+  assert.equal((await run()).ok, false);
 });
 
 test('dbRepo isolates chats and sessions per OIDC user', async () => {
