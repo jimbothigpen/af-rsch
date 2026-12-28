@@ -1,7 +1,7 @@
 'use client';
 
 import DeleteChat from '@/components/DeleteChat';
-import PageHeader from '@/components/PageHeader';
+import { PageHeader } from '@agent-fabric/core/ui';
 import { formatTimeDifference } from '@/lib/utils';
 import { BookOpenText, ClockIcon, FileText, Globe2Icon } from 'lucide-react';
 import Link from 'next/link';
@@ -42,7 +42,6 @@ const Page = () => {
   return (
     <div className="py-8 lg:py-10 pb-28 lg:pb-12 space-y-6">
       <PageHeader
-        icon={BookOpenText}
         title="Library"
         description="Past chats, sources, and uploads."
         actions={

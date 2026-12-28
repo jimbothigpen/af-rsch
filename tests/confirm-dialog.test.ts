@@ -17,9 +17,7 @@ function loadComponent(file: string): React.ComponentType<any> {
   }).outputText;
   const compiled = { exports: {} as { default: React.ComponentType<any> } };
   new Function('require', 'module', 'exports', code)(
-    (name: string) => name === '@/components/PageHeader'
-      ? { __esModule: true, default: () => null }
-      : require(name),
+    require,
     compiled,
     compiled.exports,
   );
@@ -105,7 +103,7 @@ for (const kind of ['chat', 'collection', 'document'] as const) {
 
 test('deletion components use core ConfirmDialog and src has no native confirm calls', () => {
   for (const file of ['src/components/DeleteChat.tsx', 'src/app/research/page.tsx']) {
-    assert.match(readFileSync(file, 'utf8'), /import\s*\{\s*ConfirmDialog\s*\}\s*from\s*['"]@agent-fabric\/core\/ui['"]/);
+    assert.match(readFileSync(file, 'utf8'), /import\s*\{[^}]*\bConfirmDialog\b[^}]*\}\s*from\s*['"]@agent-fabric\/core\/ui['"]/);
   }
   for (const file of readdirSync('src', { recursive: true, encoding: 'utf8' })) {
     if (/\.tsx?$/.test(file)) assert.doesNotMatch(readFileSync(join('src', file), 'utf8'), /\bconfirm\s*\(/, file);

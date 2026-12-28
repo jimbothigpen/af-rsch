@@ -22,6 +22,7 @@ Rerank latency of the `0.3.2-412abbb` code, measured live 2026-12-24 with `/api/
 | 8 | 29.7 s | 47.1 s | 7 of 8 reranked. The eighth returned `busy` at 47.1 s. |
 
 ## [Unreleased]
+- `rsch-933`: Page headers on `/research`, `/search`, and `/library` moved from `src/components/PageHeader.tsx` -> `@agent-fabric/core/ui` `PageHeader` (title, description, and actions preserved; per-page header icon and mobile theme/settings links removed).
 - `6e65600a`: Settings open as the page /settings; the settings dialog over other pages and its buttons are gone.
 - `rsch-502`: Custom chat dialog, native collection confirmation, and immediate document deletion -> core ConfirmDialog naming each chat, collection, or document before deletion.
 - `rsch-916`: Settings open as the page `/settings`; the settings dialog over other pages and its buttons are gone.

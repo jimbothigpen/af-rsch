@@ -3,12 +3,12 @@
 import React, { Suspense, useCallback, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import { PageHeader } from '@agent-fabric/core/ui';
 import {
   ArrowLeft,
   ArrowRight,
   Clock,
   ExternalLink,
-  Globe,
   Loader2,
   Search as SearchIcon,
   Sparkles,
@@ -16,7 +16,6 @@ import {
 import { Switch } from '@headlessui/react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
-import PageHeader from '@/components/PageHeader';
 
 type WebResult = {
   rank: number;
@@ -203,7 +202,6 @@ function WebSearchInner() {
   return (
     <div className="py-8 lg:py-10 pb-28 lg:pb-12 space-y-6">
       <PageHeader
-        icon={Globe}
         title="Web Search"
         description="Direct ranked search results without full AI synthesis, plus an optional brief overview of returned links."
       />
