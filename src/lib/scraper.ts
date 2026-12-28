@@ -106,8 +106,7 @@ class Scraper {
     const providers = getProviderOrder(desiredBackend, cfg.failOpenFallback);
     const errors: string[] = [];
 
-    for (let i = 0; i < providers.length; i++) {
-      const provider = providers[i];
+    for (const [i, provider] of providers.entries()) {
       if (provider.name === 'crawl4ai' && !cfg.crawl4aiUrl) {
         errors.push('crawl4ai: AF_RSCH_CRAWL4AI_URL not configured');
         continue;

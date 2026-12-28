@@ -34,7 +34,7 @@ export function stripAgenticDigestMarkup(text: string): string {
     if (!depths.think && !depths.uiblock) {
       result += withoutFences.slice(cursor, match.index);
     }
-    const tag = match[2].toLowerCase() as keyof typeof depths;
+    const tag = match[2]?.toLowerCase() === 'think' ? 'think' : 'uiblock';
     if (match[1]) {
       if (depths[tag]) depths[tag]--;
       else result = '';

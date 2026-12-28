@@ -101,8 +101,9 @@ export default function ResearchLibraryPage() {
       const cols: Collection[] = data.collections || [];
       setCollections(cols);
       setCollectionsError(null);
-      if (!selectedCollection && cols.length > 0) {
-        setSelectedCollection(cols[0].id);
+      const [first] = cols;
+      if (!selectedCollection && first) {
+        setSelectedCollection(first.id);
       }
       return cols;
     } catch {

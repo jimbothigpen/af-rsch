@@ -77,10 +77,10 @@ function hasRelation(tx: TransactionClient, name: string): boolean | Promise<boo
 function createStep(id: string, sql: string): Migration {
   const names = [
     ...sql.matchAll(/CREATE (?:UNIQUE )?TABLE IF NOT EXISTS\s+(\w+)/g),
-  ].map((match) => match[1]);
+  ].flatMap((match) => match.slice(1));
   const indexNames = [
     ...sql.matchAll(/CREATE (?:UNIQUE )?INDEX IF NOT EXISTS\s+(\w+)/g),
-  ].map((match) => match[1]);
+  ].flatMap((match) => match.slice(1));
   const checkNames = names.length > 0 ? names : indexNames;
   return step(
     id,
@@ -440,7 +440,7 @@ function hasGlobalSlugAutoIndex(db: BetterSqlite3.Database): boolean {
     const cols = db
       .prepare(`PRAGMA index_info('${idx.name.replace(/'/g, "''")}')`)
       .all() as { name: string }[];
-    return cols.length === 1 && cols[0].name === 'slug';
+    return cols.length === 1 && cols[0]?.name === 'slug';
   });
 }
 
@@ -1324,10 +1324,11 @@ function migrateSavedModelRoles(tx: TransactionClient): void | Promise<void> {
     if (!roles || typeof roles !== 'object' || Array.isArray(roles)) return;
     const slots = roles as Record<string, unknown>;
     let changed = false;
-    for (const [oldKey, newKey] of [
+    const renames: [string, string][] = [
       ['classifier', 'decision'],
       ['piiGuard', 'pii_guard'],
-    ]) {
+    ];
+    for (const [oldKey, newKey] of renames) {
       if (!Object.hasOwn(slots, oldKey)) continue;
       if (!Object.hasOwn(slots, newKey)) slots[newKey] = slots[oldKey];
       delete slots[oldKey];

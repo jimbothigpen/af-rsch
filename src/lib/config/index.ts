@@ -520,8 +520,7 @@ class ConfigManager {
     const nested = key.split('.');
     let obj: any = this.currentConfig;
 
-    for (let i = 0; i < nested.length; i++) {
-      const part = nested[i];
+    for (const part of nested) {
       if (obj == null) return defaultValue;
 
       obj = obj[part];
@@ -536,12 +535,12 @@ class ConfigManager {
       throw new Error('Manage providers through /api/providers');
     }
 
-    const parts = key.split('.');
+    const parents = key.split('.');
+    const finalKey = parents.pop() ?? '';
 
-    await this.commit(parts[0], (draft) => {
+    await this.commit(parents[0] ?? finalKey, (draft) => {
       let target: any = draft;
-      for (let i = 0; i < parts.length - 1; i++) {
-        const part = parts[i];
+      for (const part of parents) {
         if (target[part] === null || typeof target[part] !== 'object') {
           target[part] = {};
         }
@@ -549,7 +548,6 @@ class ConfigManager {
         target = target[part];
       }
 
-      const finalKey = parts[parts.length - 1];
       // A masked value inside a saved object keeps the stored secret.
       target[finalKey] =
         val && typeof val === 'object' && !Array.isArray(val)

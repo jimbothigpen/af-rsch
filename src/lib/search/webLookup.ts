@@ -167,7 +167,8 @@ function cleanSnippet(raw?: string): string {
 function salvageSummaries(raw: string) {
   const text = '("(?:[^"\\\\]|\\\\.)*")';
   const head = new RegExp(`"overview"\\s*:\\s*${text}\\s*(?=[,}])`).exec(raw);
-  if (!head) return null;
+  const overview = head?.[1];
+  if (overview === undefined) return null;
 
   const summaries: string[] = [];
   const list = /"summaries"\s*:\s*\[/.exec(raw);
@@ -176,7 +177,9 @@ function salvageSummaries(raw: string) {
     item.lastIndex = list.index + list[0].length;
     try {
       for (let m = item.exec(raw); m; m = item.exec(raw)) {
-        summaries.push(JSON.parse(m[1]));
+        const [, summary] = m;
+        if (summary === undefined) break;
+        summaries.push(JSON.parse(summary));
         if (m[0].endsWith(']')) break;
       }
     } catch {
@@ -185,7 +188,7 @@ function salvageSummaries(raw: string) {
   }
 
   try {
-    return { overview: JSON.parse(head[1]) as string, summaries };
+    return { overview: JSON.parse(overview) as string, summaries };
   } catch {
     return null;
   }
@@ -385,9 +388,10 @@ export async function runWebLookup(
       overview = summaryRes.overview;
       summarized = true;
       if (summaryRes.summaries) {
-        for (let i = 0; i < Math.min(results.length, summaryRes.summaries.length); i++) {
-          if (summaryRes.summaries[i]) {
-            results[i].summary = summaryRes.summaries[i];
+        for (const [i, result] of results.entries()) {
+          const summary = summaryRes.summaries[i];
+          if (summary) {
+            result.summary = summary;
           }
         }
       }
