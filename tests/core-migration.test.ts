@@ -417,8 +417,8 @@ test('Actor tenantId defaults to "default" and propagates through createActor/no
 test('assertCsrf rejects mismatched Origin for cookie mutations; Bearer API keys without a cookie bypass', async () => {
   const { SESSION_COOKIE_NAME, enforceCsrf } = await import('../src/lib/auth/session');
 
-  const cookieMutation = new Request('http://localhost:3000/api/admin/roles', {
-    method: 'POST',
+  const cookieMutation = new Request('http://localhost:3000/api/model-roles', {
+    method: 'PUT',
     headers: {
       cookie: `${SESSION_COOKIE_NAME}=session-token`,
       origin: 'https://evil.example.com',
@@ -433,8 +433,8 @@ test('assertCsrf rejects mismatched Origin for cookie mutations; Bearer API keys
   assert.ok(rejected, 'cookie mutation with cross-site Origin should be rejected');
   assert.equal(rejected?.status, 403);
 
-  const bearer = new Request('http://localhost:3000/api/admin/roles', {
-    method: 'POST',
+  const bearer = new Request('http://localhost:3000/api/model-roles', {
+    method: 'PUT',
     headers: {
       cookie: `${SESSION_COOKIE_NAME}=session-token`,
       origin: 'https://evil.example.com',
@@ -447,8 +447,8 @@ test('assertCsrf rejects mismatched Origin for cookie mutations; Bearer API keys
   );
   assert.equal(enforceCsrf(bearer)?.status, 403, 'a session cookie is origin-checked despite Bearer');
 
-  const bearerOnly = new Request('http://localhost:3000/api/admin/roles', {
-    method: 'POST',
+  const bearerOnly = new Request('http://localhost:3000/api/model-roles', {
+    method: 'PUT',
     headers: {
       origin: 'https://evil.example.com',
       authorization: 'Bearer af_rsch_live_xyz123',
@@ -456,8 +456,8 @@ test('assertCsrf rejects mismatched Origin for cookie mutations; Bearer API keys
   });
   assert.equal(enforceCsrf(bearerOnly), null, 'Bearer without a session cookie bypasses CSRF');
 
-  const sameOrigin = new Request('http://localhost:3000/api/admin/roles', {
-    method: 'POST',
+  const sameOrigin = new Request('http://localhost:3000/api/model-roles', {
+    method: 'PUT',
     headers: {
       cookie: `${SESSION_COOKIE_NAME}=session-token`,
       origin: 'http://localhost:3000',
@@ -465,8 +465,8 @@ test('assertCsrf rejects mismatched Origin for cookie mutations; Bearer API keys
   });
   assert.equal(enforceCsrf(sameOrigin), null, 'same-origin mutations are allowed');
 
-  const noCookie = new Request('http://localhost:3000/api/admin/roles', {
-    method: 'POST',
+  const noCookie = new Request('http://localhost:3000/api/model-roles', {
+    method: 'PUT',
   });
   assert.equal(enforceCsrf(noCookie), null, 'cookie-less mutations are allowed');
 });

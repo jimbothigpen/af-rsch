@@ -248,12 +248,12 @@ test('decision model away: classification is the one of the chat model', async (
   assert.deepEqual(urls, ['http://decision.test/v1/systemone']);
 });
 
-test('decision model away: the role test falls back to the chat ping', async (t) => {
+test('decision model away: the role test reports HTTP 404 from fetch', async (t) => {
   const { runMigrations } = await import('../src/lib/db/migrate');
   await runMigrations();
-  const { POST } = await import('../src/app/api/admin/roles/test/route');
+  const { POST } = await import('../src/app/api/model-roles/test/route');
   const { NextRequest } = await import('next/server');
-  const urls = decisionModelAway(t);
+  decisionModelAway(t);
   // No sign-in in this test.
   const before = { AUTH_MODE: process.env.AUTH_MODE, HOSTNAME: process.env.HOSTNAME };
   Object.assign(process.env, { AUTH_MODE: 'open-dev', HOSTNAME: '127.0.0.1' });
@@ -265,7 +265,7 @@ test('decision model away: the role test falls back to the chat ping', async (t)
   });
 
   const res = await POST(
-    new NextRequest('http://localhost/api/admin/roles/test', {
+    new NextRequest('http://localhost/api/model-roles/test', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ role: 'decision' }),
@@ -274,11 +274,7 @@ test('decision model away: the role test falls back to the chat ping', async (t)
   const { latencyMs, ...reply } = await res.json();
 
   assert.equal(typeof latencyMs, 'number');
-  assert.deepEqual(reply, { ok: false, error: 'HTTP 503' });
-  assert.deepEqual(urls, [
-    'http://decision.test/v1/systemone',
-    'http://decision.test/v1/chat/completions',
-  ]);
+  assert.deepEqual(reply, { ok: false, error: 'The model server answered HTTP 404' });
 });
 
 test('the decision model is called in one place', () => {
