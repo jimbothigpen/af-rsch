@@ -112,7 +112,7 @@ test(
           `CREATE INDEX IF NOT EXISTS idx_research_chunks_tsv ON research_chunks USING GIN (tsv)`,
         );
         await client.query(
-          `DELETE FROM ran_migrations WHERE id LIKE 'fulltext_%' OR id LIKE '%tsv%' OR id LIKE 'af_fulltext_%'`,
+          `DELETE FROM ran_migrations WHERE id LIKE 'fulltext_%' OR id LIKE '%tsv%' OR id LIKE '%fulltext%'`,
         );
 
         ctx.resetMigrationsState();
@@ -139,7 +139,7 @@ test(
         );
 
         const metaRes = await client.query(
-          `SELECT table_name, id_column FROM af_fulltext_meta WHERE table_name = 'research_chunks'`,
+          `SELECT table_name, id_column FROM _af_fulltext_meta WHERE table_name = 'research_chunks'`,
         );
         assert.equal(metaRes.rows.length, 1);
         assert.equal(metaRes.rows[0].id_column, 'id');
