@@ -15,15 +15,15 @@ function loadComponent(file: string): React.ComponentType<any> {
   const code = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
   }).outputText;
-  const module = { exports: {} as { default: React.ComponentType<any> } };
+  const compiled = { exports: {} as { default: React.ComponentType<any> } };
   new Function('require', 'module', 'exports', code)(
     (name: string) => name === '@/components/PageHeader'
       ? { __esModule: true, default: () => null }
       : require(name),
-    module,
-    module.exports,
+    compiled,
+    compiled.exports,
   );
-  return module.exports.default;
+  return compiled.exports.default;
 }
 
 const chat = { id: 'chat-1', title: 'Ocean research', createdAt: '', sources: [], files: [] };
