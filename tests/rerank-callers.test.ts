@@ -205,3 +205,90 @@ test('page excerpts fill free places with unscored chunks in page order, score 0
   assert.deepEqual(headings(excerpts), NAMES.slice(0, 8));
   assert.deepEqual(excerpts.map((e) => e.score), [-100, -99, -98, -97, 0, 0, 0, 0]);
 });
+
+/** A configured decision role whose model cannot be reached. */
+function decisionModelAway(t: TestContext) {
+  resetCircuitBreakers();
+  t.after(resetCircuitBreakers);
+  t.mock.method(configManager, 'getConfig', (key: string, fallback?: unknown) => {
+    if (key === 'modelRoles') {
+      return { decision: { enabled: true, targets: [{ providerId: 'd', modelKey: 'd' }] } };
+    }
+    if (key === 'modelProviders') {
+      return [{ id: 'd', type: 'openai', config: { baseURL: 'http://decision.test/v1' } }];
+    }
+    return fallback;
+  });
+  t.mock.method(globalThis, 'fetch', async () => new Response('', { status: 404 }));
+  t.mock.method(console, 'warn', () => {});
+  const urls: string[] = [];
+  mockSafeFetchTransport(t, (req) => {
+    urls.push(req.url);
+    if (req.url.endsWith('/systemone')) throw new Error('connection refused');
+    return new Response('', { status: 503 });
+  });
+  return urls;
+}
+
+test('decision model away: classification is the one of the chat model', async (t) => {
+  const { classify } = await import('../src/lib/agents/search/classifier');
+  const urls = decisionModelAway(t);
+  const byChatModel = {
+    classification: { skipSearch: false },
+    standaloneFollowUp: 'q',
+  };
+
+  const out = await classify({
+    query: 'q',
+    chatHistory: [],
+    llm: { generateObject: async () => byChatModel },
+  } as any);
+
+  assert.deepEqual(out, byChatModel);
+  assert.deepEqual(urls, ['http://decision.test/v1/systemone']);
+});
+
+test('decision model away: the role test falls back to the chat ping', async (t) => {
+  const { runMigrations } = await import('../src/lib/db/migrate');
+  await runMigrations();
+  const { POST } = await import('../src/app/api/admin/roles/test/route');
+  const { NextRequest } = await import('next/server');
+  const urls = decisionModelAway(t);
+  // No sign-in in this test.
+  const before = { AUTH_MODE: process.env.AUTH_MODE, HOSTNAME: process.env.HOSTNAME };
+  Object.assign(process.env, { AUTH_MODE: 'open-dev', HOSTNAME: '127.0.0.1' });
+  t.after(() => {
+    for (const [key, value] of Object.entries(before)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+
+  const res = await POST(
+    new NextRequest('http://localhost/api/admin/roles/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role: 'decision' }),
+    }),
+  );
+  const { latencyMs, ...reply } = await res.json();
+
+  assert.equal(typeof latencyMs, 'number');
+  assert.deepEqual(reply, { ok: false, error: 'HTTP 503' });
+  assert.deepEqual(urls, [
+    'http://decision.test/v1/systemone',
+    'http://decision.test/v1/chat/completions',
+  ]);
+});
+
+test('the decision model is called in one place', () => {
+  const callers = (fs.readdirSync('src', { recursive: true }) as string[])
+    .filter((file) => /\.tsx?$/.test(file))
+    .filter((file) =>
+      /\b(askSystemOne|decideSystemOne|new SystemOneClient)\b/.test(
+        fs.readFileSync(path.join('src', file), 'utf8'),
+      ),
+    );
+
+  assert.deepEqual(callers, [path.join('lib', 'models', 'systemOne.ts')]);
+});
