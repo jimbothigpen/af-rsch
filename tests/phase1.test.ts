@@ -30,7 +30,6 @@ import net from 'node:net';
 import { createDbClient } from '@agent-fabric/core/db';
 import * as dbClient from '../src/lib/db/client';
 import { closeDbConnections } from '../src/lib/db/client';
-import { dbRepo } from '../src/lib/db';
 import { resetMigrationsState, runMigrations } from '../src/lib/db/migrate';
 import { dbRepo } from '../src/lib/db/repository';
 
@@ -753,7 +752,7 @@ test('DB_SSL and DB_SSL_CA_FILE set the TLS options, a stored verify-ca still ve
       }
       // Core's own reading of the same settings gives the same options.
       if (vars.DB_SSL) {
-        const core = await createDbClient({ databaseUrl: url, env: { DB_SSL: vars.DB_SSL, DB_SSL_CA_FILE: vars.DB_SSL_CA_FILE } });
+        const core = await createDbClient({ databaseUrl: url, env: { DB_SSL: vars.DB_SSL, DB_SSL_CA_FILE: vars.DB_SSL_CA_FILE } as unknown as NodeJS.ProcessEnv });
         assert.equal(core.backend, 'postgres');
         if (core.backend === 'postgres') {
           assert.equal(JSON.stringify((core.pool as any).options.ssl), JSON.stringify(options.ssl));

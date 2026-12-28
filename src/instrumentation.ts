@@ -9,6 +9,8 @@ export const register = async () => {
     }
 
     try {
+      const { connectDb } = await import('./lib/db/client');
+      await connectDb();
       console.log('Running database migrations...');
       const { runMigrations } = await import('./lib/db/migrate');
       await runMigrations();

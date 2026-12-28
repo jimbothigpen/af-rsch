@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { desc, eq } from 'drizzle-orm';
 import {
+  connectDb,
   getDbBackend,
   getPgDb,
   getPgReadDb,
@@ -162,6 +163,7 @@ export function redactMcpServer(
 export async function listMcpClientServers(
   tenantId?: string,
 ): Promise<McpClientServerRecord[]> {
+  await connectDb();
   if (getDbBackend() === 'postgres') {
     const db = getPgReadDb();
     const base = db.select().from(mcpClientServersPg);
@@ -185,6 +187,7 @@ export async function listMcpClientServers(
 export async function getMcpClientServerById(
   id: string,
 ): Promise<McpClientServerRecord | null> {
+  await connectDb();
   if (getDbBackend() === 'postgres') {
     const db = getPgReadDb();
     const rows = await db
@@ -234,6 +237,7 @@ export async function createMcpClientServer(input: {
   defaultEnabled?: boolean;
   tenantId?: string;
 }): Promise<McpClientServerRecord> {
+  await connectDb();
   const name = (input.name || '').trim();
   const url = (input.url || '').trim();
   if (!name) throw new Error('name required');
@@ -293,6 +297,7 @@ export async function updateMcpClientServer(
   },
   tenantId?: string,
 ): Promise<McpClientServerRecord> {
+  await connectDb();
   const existing = await getMcpClientServerById(id);
   if (
     !existing ||
@@ -374,6 +379,7 @@ export async function deleteMcpClientServer(
   id: string,
   tenantId?: string,
 ): Promise<void> {
+  await connectDb();
   if (tenantId !== undefined) {
     const existing = await getMcpClientServerById(id);
     if (

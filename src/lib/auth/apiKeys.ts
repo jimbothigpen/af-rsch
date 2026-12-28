@@ -9,6 +9,7 @@ keyPrefix as coreKeyPrefix,
 normalizeTenantId,
 } from '@agent-fabric/core/auth';
 import {
+  connectDb,
   getDbBackend,
   getPgDb,
   getPgReadDb,
@@ -147,6 +148,7 @@ export function extractApiKeyFromRequest(req: Request): string | null {
 }
 
 async function findByHash(keyHash: string): Promise<ApiKeyRecord | null> {
+  await connectDb();
   const cached = await cacheGet<ApiKeyRecord>(keyCacheKey(keyHash));
   if (cached && cached.id) return cached;
 
@@ -176,6 +178,7 @@ async function findByHash(keyHash: string): Promise<ApiKeyRecord | null> {
 }
 
 async function findById(id: string): Promise<ApiKeyRecord | null> {
+  await connectDb();
   if (getDbBackend() === 'postgres') {
     const db = getPgReadDb();
     const rows = await db
@@ -202,6 +205,7 @@ async function touchLastUsed(id: string): Promise<void> {
 
   const nowIso = new Date(nowMs).toISOString();
   try {
+    await connectDb();
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       await db
@@ -230,6 +234,7 @@ export async function createApiKey(
   },
   actor: RagActor,
 ): Promise<{ apiKey: PublicApiKey; token: string }> {
+  await connectDb();
   const name = (input.name || '').trim();
   if (!name) throw new Error('name required');
 
@@ -304,6 +309,7 @@ export async function listApiKeys(
   actor: RagActor,
   includeAllForAdmin = false,
 ): Promise<PublicApiKey[]> {
+  await connectDb();
   let rows: any[];
   if (getDbBackend() === 'postgres') {
     const db = getPgReadDb();
@@ -339,6 +345,7 @@ export async function revokeOrDeleteApiKey(
   actor: RagActor,
   hardDelete = false,
 ): Promise<void> {
+  await connectDb();
   const existing = await findById(id);
   if (!existing) throw new Error('API key not found');
 
