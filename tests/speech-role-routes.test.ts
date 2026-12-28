@@ -110,3 +110,11 @@ test('api/stt without a model for stt answers core no_model_for_role', async (t)
   chooseRoles(t, {});
   await assertNoModel(await transcribe(), 'stt');
 });
+
+test('the API description lists 409 for both speech routes', async () => {
+  const { openapiDocument } = await import('../src/lib/openapi');
+  const paths = (openapiDocument() as any).paths;
+  for (const path of ['/api/tts', '/api/stt']) {
+    assert.ok(paths[path].post.responses['409'], path);
+  }
+});
