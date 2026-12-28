@@ -279,7 +279,8 @@ test('POST /api/v1/chat/completions supports brief and rejects brief streaming',
   const briefStream = await POST(v1Request({ format: 'brief', stream: true }));
   assert.equal(briefStream.status, 400);
   const briefStreamBody = await briefStream.json();
-  assert.match(briefStreamBody.error.message, /not supported with stream/);
+  assert.equal(briefStreamBody.error, 'invalid_request');
+  assert.match(briefStreamBody.message, /not supported with stream/);
 
   const invalid = await POST(v1Request({ format: 'terse' }));
   assert.equal(invalid.status, 400);

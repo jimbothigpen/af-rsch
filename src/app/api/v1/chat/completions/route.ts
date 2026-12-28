@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { createSseResponse } from '@agent-fabric/core/agent';
+import { apiError } from '@agent-fabric/core/ops';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
 import {
   resolveDefaultModels,
@@ -55,12 +56,7 @@ export async function POST(req: Request) {
     ? body.messages
     : [];
   if (messages.length === 0) {
-    return Response.json(
-      {
-        error: { message: 'messages required', type: 'invalid_request_error' },
-      },
-      { status: 400 },
-    );
+    return apiError(400, 'invalid_request', 'messages required');
   }
 
   if (
@@ -68,26 +64,18 @@ export async function POST(req: Request) {
     body.format !== 'brief' &&
     body.format !== 'full'
   ) {
-    return Response.json(
-      {
-        error: {
-          message: "format must be 'brief' or 'full'",
-          type: 'invalid_request_error',
-        },
-      },
-      { status: 400 },
+    return apiError(
+      400,
+      'invalid_request',
+      "format must be 'brief' or 'full'",
     );
   }
 
   if (body?.stream && body.format === 'brief') {
-    return Response.json(
-      {
-        error: {
-          message: "format 'brief' is not supported with stream: true",
-          type: 'invalid_request_error',
-        },
-      },
-      { status: 400 },
+    return apiError(
+      400,
+      'invalid_request',
+      "format 'brief' is not supported with stream: true",
     );
   }
 
@@ -105,15 +93,7 @@ export async function POST(req: Request) {
 
   const lastUserIdx = [...turns].reverse().findIndex((t) => t.role === 'user');
   if (lastUserIdx === -1) {
-    return Response.json(
-      {
-        error: {
-          message: 'user message required',
-          type: 'invalid_request_error',
-        },
-      },
-      { status: 400 },
-    );
+    return apiError(400, 'invalid_request', 'user message required');
   }
   const actualIdx = turns.length - 1 - lastUserIdx;
   const followUp = turns[actualIdx].content;
@@ -138,16 +118,8 @@ export async function POST(req: Request) {
     const loaded = await resolveDefaultModels();
     llm = loaded.llm;
     embedding = loaded.embedding;
-  } catch (err: any) {
-    return Response.json(
-      {
-        error: {
-          message: err?.message || 'no active models configured',
-          type: 'server_error',
-        },
-      },
-      { status: 503 },
-    );
+  } catch {
+    return apiError(503, 'service_unavailable', 'No active models configured');
   }
 
   const session = SessionManager.createSession();
@@ -254,16 +226,8 @@ export async function POST(req: Request) {
           })),
         });
       },
-    ).catch((err: any) =>
-      Response.json(
-        {
-          error: {
-            message: err?.message || 'search failed',
-            type: 'server_error',
-          },
-        },
-        { status: 500 },
-      ),
+    ).catch(() =>
+      apiError(500, 'internal_error', 'Search failed'),
     );
   }
 

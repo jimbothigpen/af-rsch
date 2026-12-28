@@ -26,4 +26,36 @@ export const errorCodes = defineErrorCodes({
     status: 403,
     meaning: 'Admin privileges required',
   },
+  auth_unavailable: {
+    status: 503,
+    meaning: 'Authentication service is unavailable',
+  },
+  web_search_failed: {
+    status: 502,
+    meaning: 'Web search failed',
+  },
+  missing_audio_file: {
+    status: 400,
+    meaning: 'Audio file is required',
+  },
+  stt_unavailable: {
+    status: 503,
+    meaning: 'Speech-to-text is unavailable',
+  },
+  stt_failed: {
+    status: 500,
+    meaning: 'Speech-to-text failed',
+  },
+  missing_text: {
+    status: 400,
+    meaning: 'Text is required',
+  },
+  tts_unavailable: {
+    status: 503,
+    meaning: 'Text-to-speech is unavailable',
+  },
+  tts_failed: {
+    status: 500,
+    meaning: 'Text-to-speech failed',
+  },
 });

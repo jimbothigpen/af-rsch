@@ -217,7 +217,7 @@ test(
   withOpenDev(async () => {
     const { default: SessionManager } = await import('../src/lib/session');
     const orig = SessionManager.getSessionAsync;
-    SessionManager.getSessionAsync = async () => null;
+    SessionManager.getSessionAsync = async () => undefined;
     try {
       const { POST } = await import('../src/app/api/reconnect/[id]/route');
       const res = await POST(
