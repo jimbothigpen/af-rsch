@@ -1,4 +1,4 @@
-import { acquireDistributedLock } from '../cache';
+import { acquireLockHandle } from '../cache';
 import { getEnvBool, getEnvInt } from '../config/env';
 import { ragRepo } from './repository';
 import { recrawlDocument, SYSTEM_ADMIN_ACTOR } from './service';
@@ -21,8 +21,8 @@ export async function runDueRecrawlsOnce(batchSize?: number): Promise<{
     1,
     Math.min(50, batchSize ?? getEnvInt('RAG_REFRESH_BATCH_SIZE', 5) ?? 5),
   );
-  const release = await acquireDistributedLock('rag:refresh:leader', 240_000);
-  if (!release) {
+  const lock = await acquireLockHandle('rag:refresh:leader', 240_000);
+  if (!lock) {
     return { skipped: 'lock-held', processed: 0, updated: 0, unchanged: 0, errors: 0 };
   }
 
@@ -58,7 +58,7 @@ export async function runDueRecrawlsOnce(batchSize?: number): Promise<{
     }
   } finally {
     isRunningCycle = false;
-    await release().catch(() => undefined);
+    await lock.release().catch(() => undefined);
   }
 
   return { processed, updated, unchanged, errors };

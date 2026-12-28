@@ -1,8 +1,13 @@
-import crypto from 'node:crypto';
+import type { Redis } from 'ioredis';
 import {
   createCache,
+  createLock,
+  createRateLimiter,
   publishChannel as corePublishChannel,
   subscribeChannel as coreSubscribeChannel,
+  type AsyncRateLimiter,
+  type Lock,
+  type LockHandle,
 } from '@agent-fabric/core/cache';
 import {
   getRedisClient,
@@ -79,8 +84,8 @@ export async function cacheGetOrSet<T>(
 export async function publishChannel(
   channel: string,
   payload: unknown,
-): Promise<void> {
-  await corePublishChannel(getRedisClient(), prefixed(channel), payload);
+): Promise<boolean> {
+  return corePublishChannel(getRedisClient(), prefixed(channel), payload);
 }
 
 export function subscribeChannel(
@@ -106,107 +111,138 @@ export interface RateLimitResult {
   degraded?: boolean;
 }
 
-const memoryRateWindows = new Map<string, number[]>();
+let memoryRateLimiter: AsyncRateLimiter | null = null;
+let redisRateLimiter: {
+  client: Redis;
+  keyPrefix: string;
+  limiter: AsyncRateLimiter;
+} | null = null;
+
+function getRateLimiter(client: Redis | null): AsyncRateLimiter {
+  if (!client) {
+    if (!memoryRateLimiter) {
+      memoryRateLimiter = createRateLimiter({
+        onStoreError: 'open',
+        log: (msg) => console.warn(msg),
+      });
+    }
+    return memoryRateLimiter;
+  }
+
+  const keyPrefix = prefixed('ratelimit:');
+  if (
+    !redisRateLimiter ||
+    redisRateLimiter.client !== client ||
+    redisRateLimiter.keyPrefix !== keyPrefix
+  ) {
+    redisRateLimiter = {
+      client,
+      keyPrefix,
+      limiter: createRateLimiter({
+        client,
+        keyPrefix,
+        onStoreError: 'open',
+        log: (msg) => console.warn(msg),
+      }),
+    };
+  }
+  return redisRateLimiter.limiter;
+}
 
 /**
- * Sliding-window rate limiter backed by Redis ZSET (or in-memory sliding window
- * when Redis is not configured). Fails open if Redis is transiently unreachable.
+ * Rate limiter backed by `@agent-fabric/core/cache` `createRateLimiter`
+ * (Redis or in-memory when Redis is not configured). Fails open if Redis is unreachable.
  */
 export async function checkRateLimit(
   bucketKey: string,
   limit: number,
   windowSeconds: number,
 ): Promise<RateLimitResult> {
-  const now = Date.now();
   const windowMs = windowSeconds * 1000;
-  const resetAtMs = now + windowMs;
   const client = getRedisClient();
+  const decision = await getRateLimiter(client).check(bucketKey, {
+    limit,
+    windowMs,
+    onStoreError: 'open',
+  });
 
-  if (!client) {
-    const windowStart = now - windowMs;
-    const prev = (memoryRateWindows.get(bucketKey) || []).filter(
-      (ts) => ts > windowStart,
-    );
-    if (prev.length >= limit) {
-      memoryRateWindows.set(bucketKey, prev);
-      const oldest = prev[0] ?? now;
-      return {
-        allowed: false,
-        remaining: 0,
-        resetAtMs: oldest + windowMs,
-        degraded: false,
-      };
-    }
-    prev.push(now);
-    memoryRateWindows.set(bucketKey, prev);
+  if (decision.info) {
     return {
-      allowed: true,
-      remaining: Math.max(0, limit - prev.length),
-      resetAtMs,
+      allowed: decision.allowed,
+      remaining: decision.info.remaining,
+      resetAtMs: decision.info.resetAt,
       degraded: false,
     };
   }
 
-  const key = prefixed(`ratelimit:${bucketKey}`);
-  const member = `${now}:${crypto.randomUUID()}`;
-  const windowStart = now - windowMs;
+  return {
+    allowed: decision.allowed,
+    remaining: Math.max(0, limit),
+    resetAtMs: Date.now() + windowMs,
+    degraded: Boolean(client && limit > 0 && windowMs > 0),
+  };
+}
 
-  try {
-    const pipeline = client.pipeline();
-    pipeline.zremrangebyscore(key, 0, windowStart);
-    pipeline.zadd(key, now, member);
-    pipeline.zcard(key);
-    pipeline.pexpire(key, windowMs);
-    const results = await pipeline.exec();
-    const count = Number(results?.[2]?.[1] ?? 0);
-    const allowed = count <= limit;
-    return {
-      allowed,
-      remaining: Math.max(0, limit - count),
-      resetAtMs,
-    };
-  } catch (err) {
-    console.warn(
-      `Redis checkRateLimit fail-open for "${bucketKey}":`,
-      err instanceof Error ? err.message : err,
-    );
-    return { allowed: true, remaining: limit, resetAtMs, degraded: true };
+let memoryLock: Lock | null = null;
+let redisLock: {
+  client: Redis;
+  keyPrefix: string;
+  lock: Lock;
+} | null = null;
+
+function getLock(client: Redis | null): Lock {
+  if (!client) {
+    if (!memoryLock) {
+      memoryLock = createLock({
+        onStoreError: 'closed',
+        log: (msg) => console.warn(msg),
+      });
+    }
+    return memoryLock;
   }
+
+  const keyPrefix = prefixed('lock:');
+  if (
+    !redisLock ||
+    redisLock.client !== client ||
+    redisLock.keyPrefix !== keyPrefix
+  ) {
+    redisLock = {
+      client,
+      keyPrefix,
+      lock: createLock({
+        client,
+        keyPrefix,
+        onStoreError: 'closed',
+        log: (msg) => console.warn(msg),
+      }),
+    };
+  }
+  return redisLock.lock;
 }
 
 /**
- * Distributed leader lock using SET NX PX (returns release function or null if already held).
- * When Redis is disabled (single-node mode), grants the lock locally.
+ * Acquires a fenced distributed lock via `@agent-fabric/core/cache` `createLock`.
+ * Returns a `LockHandle` whose `release()` only releases its own lock, or `null` if held/unavailable.
+ */
+export async function acquireLockHandle(
+  lockName: string,
+  ttlMs: number,
+): Promise<LockHandle | null> {
+  return getLock(getRedisClient()).acquire(lockName, ttlMs);
+}
+
+/**
+ * Distributed leader lock (returns release function or null if already held).
+ * When Redis is disabled (single-node mode), uses an in-memory lock.
  */
 export async function acquireDistributedLock(
   lockName: string,
   ttlMs: number,
 ): Promise<(() => Promise<void>) | null> {
-  const client = getRedisClient();
-  if (!client) {
-    return async () => undefined;
-  }
-
-  const key = prefixed(`lock:${lockName}`);
-  const token = crypto.randomUUID();
-  try {
-    const ok = await client.set(key, token, 'PX', ttlMs, 'NX');
-    if (ok !== 'OK') return null;
-
-    return async () => {
-      try {
-        const script =
-          "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end";
-        await client.eval(script, 1, key, token);
-      } catch {
-        // ignore unlock failure; TTL will expire lock
-      }
-    };
-  } catch (err) {
-    console.warn(
-      `Redis acquireDistributedLock fail-open for "${lockName}":`,
-      err instanceof Error ? err.message : err,
-    );
-    return null;
-  }
+  const handle = await acquireLockHandle(lockName, ttlMs);
+  if (!handle) return null;
+  return async () => {
+    await handle.release();
+  };
 }

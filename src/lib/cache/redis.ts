@@ -1,14 +1,13 @@
-import type { Redis, RedisOptions } from 'ioredis';
+import type { Redis } from 'ioredis';
 import {
   REDIS_SUBSCRIBER_OVERRIDES,
   buildRedisOptions,
-  createRedisClient as coreCreateRedisClient,
+  createRedisClient,
   createRedisClients,
   isRedisConfigured,
   parseSentinelHosts,
   probeRedis,
   resolveRedisConfig,
-  type RedisConnectionConfig,
 } from '@agent-fabric/core/cache';
 import {
   BootstrapRedisConfig,
@@ -18,6 +17,7 @@ import {
 export {
   REDIS_SUBSCRIBER_OVERRIDES,
   buildRedisOptions,
+  createRedisClient,
   createRedisClients,
   isRedisConfigured,
   parseSentinelHosts,
@@ -39,16 +39,6 @@ const globalForRedis = globalThis as unknown as {
   _afRschRedisSub?: Redis;
 };
 
-export function createRedisClient(
-  cfg: RedisConnectionConfig,
-  overrides?: Partial<RedisOptions>,
-): Redis | null {
-  return coreCreateRedisClient(cfg, {
-    overrides,
-    log: (message) => console.warn(`Redis (${cfg.backend}):`, message),
-  });
-}
-
 export function isRedisEnabled(): boolean {
   return getBootstrapConfig().redis.backend !== 'memory';
 }
@@ -61,7 +51,10 @@ export function getRedisClient(): Redis | null {
   const cfg = getBootstrapConfig().redis;
   if (cfg.backend === 'memory') return null;
   if (!globalForRedis._afRschRedis) {
-    globalForRedis._afRschRedis = createRedisClient(cfg) ?? undefined;
+    globalForRedis._afRschRedis =
+      createRedisClient(cfg, {
+        log: (message) => console.warn(`Redis (${cfg.backend}):`, message),
+      }) ?? undefined;
   }
   return globalForRedis._afRschRedis ?? null;
 }
@@ -69,7 +62,7 @@ export function getRedisClient(): Redis | null {
 export function createRedisSubscriber(): Redis | null {
   const cfg = getBootstrapConfig().redis;
   if (cfg.backend === 'memory') return null;
-  return coreCreateRedisClient(cfg, {
+  return createRedisClient(cfg, {
     role: 'subscriber',
     log: (message) => console.warn(`Redis (${cfg.backend}) subscriber:`, message),
   });
@@ -87,7 +80,9 @@ export async function testRedisConfig(
     };
   }
 
-  const client = createRedisClient(cfg);
+  const client = createRedisClient(cfg, {
+    log: (message) => console.warn(`Redis (${cfg.backend}):`, message),
+  });
   if (!client) {
     return {
       backend: cfg.backend,

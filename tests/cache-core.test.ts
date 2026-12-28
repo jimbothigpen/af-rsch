@@ -68,10 +68,10 @@ test('expired lock is not released by its old owner', async () => {
 test('failed publish is visible in dispatchJobControl reply', async () => {
   resetRedisEnv('memory');
   try {
-    const res = (await dispatchJobControl('remote-job-no-redis', {
+    const res = await dispatchJobControl('remote-job-no-redis', {
       action: 'cancel',
       reason: 'test',
-    })) as Record<string, unknown>;
+    });
 
     assert.equal(res.deliveredLocally, false);
     assert.equal(res.ok, true);
@@ -94,10 +94,10 @@ test('dispatchJobControl reports delivered when Redis publish succeeds and accep
     const okPub = await publishChannel('job:probe:control', { action: 'cancel' });
     assert.equal(okPub, true);
 
-    const deliveredRes = (await dispatchJobControl('remote-job-redis-ok', {
+    const deliveredRes = await dispatchJobControl('remote-job-redis-ok', {
       action: 'cancel',
       reason: 'test',
-    })) as Record<string, unknown>;
+    });
     assert.equal(deliveredRes.deliveredLocally, false);
     assert.equal(deliveredRes.ok, true);
     assert.equal(deliveredRes.published, true);
@@ -115,10 +115,10 @@ test('dispatchJobControl reports delivered when Redis publish succeeds and accep
     });
     assert.equal(failedPub, false);
 
-    const failedRes = (await dispatchJobControl('remote-job-redis-fail', {
+    const failedRes = await dispatchJobControl('remote-job-redis-fail', {
       action: 'cancel',
       reason: 'test',
-    })) as Record<string, unknown>;
+    });
     assert.equal(failedRes.deliveredLocally, false);
     assert.equal(failedRes.ok, true);
     assert.equal(failedRes.published, false);
@@ -147,10 +147,10 @@ test('dispatchJobControl reports delivered when job is active locally', async ()
   });
 
   try {
-    const res = (await dispatchJobControl(jobId, {
+    const res = await dispatchJobControl(jobId, {
       action: 'cancel',
       reason: 'local test',
-    })) as Record<string, unknown>;
+    });
     assert.equal(cancelled, true);
     assert.equal(res.deliveredLocally, true);
     assert.equal(res.ok, true);
