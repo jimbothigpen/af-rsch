@@ -1,13 +1,13 @@
 import {
   createOpenApiDocument,
   createOpenApiHandler,
+  resolveVersion,
   zodToOpenApi,
   type OpenApiDocument,
   type OpenApiDocumentOptions,
   type OpenApiRoute,
 } from '@agent-fabric/core/ops';
 import { z } from 'zod';
-import packageJson from '../../package.json';
 import { resolvePublicBaseUrl } from './auth/config';
 
 const idParamSchema = z.object({
@@ -661,7 +661,7 @@ export function getOpenApiOptions(): OpenApiDocumentOptions {
   return {
     title: 'af-rsch',
     service: 'af-rsch',
-    version: packageJson.version,
+    version: resolveVersion().version,
     description:
       'af-rsch API: AI research search, deep-research jobs, hybrid RAG knowledge base, MCP, A2A, AG-UI, and OpenAI-compatible endpoints.',
     servers: [{ url: resolvePublicBaseUrl() }],

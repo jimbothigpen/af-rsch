@@ -49,16 +49,18 @@ test('GET /api/ready reports no topology error for a single replica with empty s
     assert.equal(body.checks.ha.status, 'ok');
   }));
 
-test('GET /api/ready answers 503 with ha_topology_invalid for two replicas with empty sentinel hosts', () =>
+test('GET /api/ready answers 503 with not_ready and ha error for two replicas with empty sentinel hosts', () =>
   withEnvAsync({ REDIS_BACKEND: 'sentinel', DB_BACKEND: 'sqlite', REPLICAS: '2' }, async () => {
     const { GET } = await import('../src/app/api/ready/route');
     const res = await GET();
     const body = (await res.json()) as {
-      checks: Record<string, { status: string; code?: string }>;
+      status: string;
+      checks: Record<string, { status: string; critical?: boolean }>;
     };
     assert.equal(res.status, 503);
+    assert.equal(body.status, 'not_ready');
     assert.equal(body.checks.ha.status, 'error');
-    assert.equal(body.checks.ha.code, 'ha_topology_invalid');
+    assert.equal(body.checks.ha.critical, true);
   }));
 
 // ---- 5. Instrumentation register() refuses at startup -------------------
@@ -86,9 +88,17 @@ test('GET /api/ready answers 200 with status degraded when an optional dependenc
     { DB_BACKEND: 'sqlite', SEARXNG_API_URL: 'http://127.0.0.1:1' },
     async () => {
       const { closeDbConnections } = await import('../src/lib/db/client');
-      const { resetMigrationsState } = await import('../src/lib/db/migrate');
+      const { resetMigrationsState, runMigrations } = await import(
+        '../src/lib/db/migrate'
+      );
+      const { default: configManager } = await import('../src/lib/config');
       const { GET } = await import('../src/app/api/ready/route');
       try {
+        await runMigrations();
+        await configManager.updateConfig(
+          'search.searxngURL',
+          'http://127.0.0.1:1',
+        );
         const res = await GET();
         const body = (await res.json()) as {
           status: string;
@@ -101,6 +111,9 @@ test('GET /api/ready answers 200 with status degraded when an optional dependenc
         assert.equal(body.checks.database?.status, 'ok');
         assert.equal(body.checks.migrations?.status, 'ok');
       } finally {
+        await configManager
+          .updateConfig('search.searxngURL', '')
+          .catch(() => {});
         await closeDbConnections();
         resetMigrationsState();
       }

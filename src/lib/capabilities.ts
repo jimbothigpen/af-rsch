@@ -3,13 +3,13 @@ import {
   buildCapabilitiesPayload,
   createCapabilitiesHandler,
   isUiEnabled,
+  resolveVersion,
   type CapabilitiesHandlerOptions,
   type CapabilitiesPayload,
   type CapabilityMcpToolInput,
   type ConfigUiHint,
 } from '@agent-fabric/core/ops';
 import { z } from 'zod';
-import packageJson from '../../package.json';
 import { API_KEY_SCOPES } from './auth/apiKeys';
 import { getOidcConfig } from './auth/config';
 import { getEnvBool } from './config/env';
@@ -229,7 +229,7 @@ export function getCapabilitiesOptions(): CapabilitiesHandlerOptions {
   const oidc = getOidcConfig();
   return {
     service: 'af-rsch',
-    version: packageJson.version,
+    version: resolveVersion().version,
     runtimeFlags: {
       uiEnabled: isUiEnabled(),
       oidcEnabled: oidc.enabled,
