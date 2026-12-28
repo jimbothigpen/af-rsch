@@ -1,8 +1,8 @@
-import { Button, DataTable } from '@agent-fabric/core/ui';
+import { Button, DataTable, Input } from '@agent-fabric/core/ui';
 import { Popover, PopoverButton, PopoverPanel } from '@headlessui/react';
 import { File, LoaderCircle, Paperclip, Plus, Trash } from 'lucide-react';
-import { useRef, useState } from 'react';
-import { useChat } from '@/lib/hooks/useChat';
+import { useId, useState } from 'react';
+import { useChat, type File as ChatFile } from '@/lib/hooks/useChat';
 import { AnimatePresence } from 'motion/react';
 import { motion } from 'framer-motion';
 import { toast } from 'sonner';
@@ -11,7 +11,7 @@ const AttachSmall = () => {
   const { files, setFiles, setFileIds, fileIds } = useChat();
 
   const [loading, setLoading] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const fileId = useId();
 
   const handleChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const selectedFiles = e.target.files;
@@ -73,7 +73,7 @@ const AttachSmall = () => {
     {
       key: 'fileName',
       header: 'File',
-      render: (file: any) => (
+      render: (file: ChatFile) => (
         <p className="text-af-dark-primary/70 dark:text-af-light-primary/70 text-xs">
           {file.fileName.length > 25
             ? file.fileName.replace(/\.\w+$/, '').substring(0, 25) +
@@ -120,20 +120,21 @@ const AttachSmall = () => {
                       Attached files
                     </h4>
                     <div className="flex flex-row items-center space-x-4">
+                      <Input
+                        id={fileId}
+                        type="file"
+                        wrapperClassName="hidden"
+                        aria-label="Attach files"
+                        onChange={handleChange}
+                        accept=".pdf,.docx,.txt,.mp3,.wav,.m4a,.ogg,.webm"
+                        multiple
+                      />
                       <Button
                         type="button"
                         variant="secondary"
                         size="sm"
-                        onClick={() => fileInputRef.current?.click()}
+                        onClick={() => (document.getElementById(fileId) as HTMLInputElement | null)?.click()}
                       >
-                        <input
-                          type="file"
-                          onChange={handleChange}
-                          ref={fileInputRef}
-                          accept=".pdf,.docx,.txt,.mp3,.wav,.m4a,.ogg,.webm"
-                          multiple
-                          hidden
-                        />
                         <Plus size={16} />
                         <p className="text-xs">Add</p>
                       </Button>
@@ -161,23 +162,26 @@ const AttachSmall = () => {
       )}
     </Popover>
   ) : (
-    <Button
-      type="button"
-      variant="secondary"
-      aria-label="Attach files"
-      onClick={() => fileInputRef.current?.click()}
-      className="p-2"
-    >
-      <input
+    <>
+      <Input
+        id={fileId}
         type="file"
+        wrapperClassName="hidden"
+        aria-label="Attach files"
         onChange={handleChange}
-        ref={fileInputRef}
         accept=".pdf,.docx,.txt,.mp3,.wav,.m4a,.ogg,.webm"
         multiple
-        hidden
       />
-      <Paperclip size={16} />
-    </Button>
+      <Button
+        type="button"
+        variant="secondary"
+        aria-label="Attach files"
+        onClick={() => (document.getElementById(fileId) as HTMLInputElement | null)?.click()}
+        className="p-2"
+      >
+        <Paperclip size={16} />
+      </Button>
+    </>
   );
 };
 
