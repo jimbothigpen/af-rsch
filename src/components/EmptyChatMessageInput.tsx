@@ -8,6 +8,7 @@ import PiiToggle from './MessageInputActions/PiiToggle';
 import ThinkingLevel from './MessageInputActions/ThinkingLevel';
 import VoiceInput from './MessageInputActions/VoiceInput';
 import { useChat } from '@/lib/hooks/useChat';
+import { useAutoResizeTextarea } from '@/lib/hooks/useAutoResizeTextarea';
 import ModelSelector from './MessageInputActions/ChatModelSelector';
 
 const EmptyChatMessageInput = () => {
@@ -19,6 +20,8 @@ const EmptyChatMessageInput = () => {
   const formRef = useRef<HTMLFormElement | null>(null);
   const focusInput = () =>
     formRef.current?.querySelector<HTMLTextAreaElement>('textarea')?.focus();
+
+  useAutoResizeTextarea(formRef, message);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -70,11 +73,7 @@ const EmptyChatMessageInput = () => {
         <Textarea
           aria-label="Message"
           value={message}
-          onChange={(e) => {
-            setMessage(e.target.value);
-            e.target.style.height = 'auto';
-            e.target.style.height = `${e.target.scrollHeight}px`;
-          }}
+          onChange={(e) => setMessage(e.target.value)}
           rows={2}
           wrapperClassName="w-full"
           className="resize-none max-h-24 lg:max-h-36 xl:max-h-48"
