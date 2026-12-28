@@ -22,6 +22,7 @@ Rerank latency of the `0.3.2-412abbb` code, measured live 2026-12-24 with `/api/
 | 8 | 29.7 s | 47.1 s | 7 of 8 reranked. The eighth returned `busy` at 47.1 s. |
 
 ## [Unreleased]
+- `15b55c9e`: Deep research subagents now execute on @agent-fabric/core's createAgentRunner with signal-aware tool cancellation and wall-clock timeout handling while preserving live board progress.
 - `270ed523`: Model roles API moved from /api/admin/roles (GET, POST) and /api/admin/roles/test to /api/model-roles (GET, PUT) and /api/model-roles/test on core handlers.
 - `419a4fb7`: Deep research orchestrator now runs on @agent-fabric/core's createAgentRunner with enforced wall-clock timeouts and beforeStep steering/cancellation.
 - `a2bdf6fe` (`rsch-904`): No change for users or operators: the tools of a research subagent moved from the coordinator into `src/lib/agents/deep/subagentTools.ts`.

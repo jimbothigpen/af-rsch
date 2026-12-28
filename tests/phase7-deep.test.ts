@@ -1078,3 +1078,224 @@ test('Phase 7: DeepResearchOrchestrator ends run with partial findings when time
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+function createCoordinatorForRunnerTests(overrides: {
+  subagentLlm: BaseLLM<Record<string, never>>;
+  maxConcurrency?: number;
+  defaultMaxSteps?: number;
+  defaultTimeoutMs?: number;
+}) {
+  const session = SessionManager.createSession();
+  const registry = new SourceRegistry();
+  const scratchpad = new JobScratchpad('job_runner_test', { persistToDb: false });
+  return {
+    session,
+    registry,
+    scratchpad,
+    coord: new SubagentCoordinator({
+      jobId: 'job_runner_test',
+      effort: 'balanced',
+      maxConcurrency: overrides.maxConcurrency ?? 1,
+      maxSubagents: 4,
+      defaultMaxSteps: overrides.defaultMaxSteps ?? 3,
+      defaultTimeoutMs: overrides.defaultTimeoutMs ?? 5000,
+      session,
+      sourceRegistry: registry,
+      scratchpad,
+      subagentLlm: overrides.subagentLlm,
+      verifierLlm: overrides.subagentLlm,
+      embedding: new MockEmbedding(),
+      sources: ['web'],
+      fileIds: [],
+      classification: {
+        classification: {
+          skipSearch: false,
+          personalSearch: false,
+          academicSearch: false,
+          discussionSearch: false,
+          showCalculationWidget: false,
+        },
+        standaloneFollowUp: 'test',
+      },
+      persistToDb: false,
+    }),
+  };
+}
+
+test('Phase 7: SubagentCoordinator stops at step limit and saves collected findings', async (t) => {
+  t.mock.method(ActionRegistry, 'execute', async () => ({
+    type: 'search_results',
+    results: [
+      {
+        content: 'Step limit finding',
+        metadata: { title: 'Step Source', url: 'https://example.com/step' },
+      },
+    ],
+  }));
+
+  let turnCount = 0;
+  const subagentLlm = new MockPlannerLLM(() => {
+    turnCount += 1;
+    return {
+      content: '',
+      toolCalls: [
+        {
+          id: `tc_step_${turnCount}`,
+          name: 'web_search',
+          arguments: { type: 'web_search', queries: [`query ${turnCount}`] },
+        },
+      ],
+    };
+  });
+
+  const { coord } = createCoordinatorForRunnerTests({
+    subagentLlm,
+    defaultMaxSteps: 2,
+  });
+
+  const spawned = coord.spawn({
+    specialist: 'web_researcher',
+    goal: 'Hit step limit',
+  });
+  const res = await coord.wait({ ids: [spawned.subagentId], mode: 'all', timeoutMs: 3000 });
+  const sub = res.subagents[0];
+  assert.equal(sub.status, 'completed');
+  assert.equal(sub.stepsUsed, 2);
+  assert.equal(turnCount, 2);
+  assert.match(sub.summary || '', /Step Source/);
+});
+
+test('Phase 7: SubagentCoordinator cancels during a running tool and releases concurrency slot', async (t) => {
+  let firstToolStarted = false;
+  let callIndex = 0;
+  t.mock.method(ActionRegistry, 'execute', async () => {
+    callIndex += 1;
+    if (callIndex === 1) {
+      firstToolStarted = true;
+      // Never resolves on its own; must be interrupted by runner signal
+      return new Promise(() => {});
+    }
+    return {
+      type: 'search_results',
+      results: [
+        {
+          content: 'Second subagent result',
+          metadata: { title: 'Second', url: 'https://example.com/second' },
+        },
+      ],
+    };
+  });
+
+  let llmTurn = 0;
+  const subagentLlm = new MockPlannerLLM(() => {
+    llmTurn += 1;
+    if (llmTurn <= 2) {
+      return {
+        content: '',
+        toolCalls: [
+          {
+            id: `tc_tool_${llmTurn}`,
+            name: 'web_search',
+            arguments: { type: 'web_search', queries: ['q'] },
+          },
+        ],
+      };
+    }
+    return {
+      content: '',
+      toolCalls: [
+        {
+          id: 'tc_done',
+          name: 'done',
+          arguments: { summary: 'Second completed [1]' },
+        },
+      ],
+    };
+  });
+
+  const { coord } = createCoordinatorForRunnerTests({
+    subagentLlm,
+    maxConcurrency: 1,
+    defaultMaxSteps: 4,
+  });
+
+  const first = coord.spawn({
+    specialist: 'web_researcher',
+    goal: 'First subagent hangs in tool',
+  });
+
+  for (let i = 0; i < 100 && !firstToolStarted; i++) {
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  assert.equal(firstToolStarted, true);
+
+  assert.equal(coord.cancel(first.subagentId), true);
+
+  // If the semaphore was not released on cancel, this second subagent (maxConcurrency: 1) would deadlock
+  const second = coord.spawn({
+    specialist: 'web_researcher',
+    goal: 'Second subagent runs after cancel',
+  });
+
+  const res = await coord.wait({ ids: [second.subagentId], mode: 'all', timeoutMs: 2000 });
+  assert.equal(res.timedOut, false);
+  const firstSub = res.subagents.find((s) => s.id === first.subagentId);
+  const secondSub = res.subagents.find((s) => s.id === second.subagentId);
+  assert.equal(firstSub?.status, 'cancelled');
+  assert.equal(secondSub?.status, 'completed');
+});
+
+test('Phase 7: SubagentCoordinator keeps partial findings when time limit is reached', async (t) => {
+  t.mock.method(ActionRegistry, 'execute', async () => ({
+    type: 'search_results',
+    results: [
+      {
+        content: 'Partial timeout finding',
+        metadata: { title: 'Partial Source', url: 'https://example.com/partial-sub' },
+      },
+    ],
+  }));
+
+  const subagentLlm = new MockPlannerLLM(async (turn) => {
+    if (turn === 0) {
+      return {
+        content: '',
+        toolCalls: [
+          {
+            id: 'tc_p1',
+            name: 'web_search',
+            arguments: { type: 'web_search', queries: ['partial'] },
+          },
+        ],
+      };
+    }
+    // Second turn stalls past defaultTimeoutMs
+    await new Promise((r) => setTimeout(r, 400));
+    return {
+      content: '',
+      toolCalls: [
+        {
+          id: 'tc_p2',
+          name: 'done',
+          arguments: { summary: 'Too late' },
+        },
+      ],
+    };
+  });
+
+  const { coord } = createCoordinatorForRunnerTests({
+    subagentLlm,
+    defaultMaxSteps: 4,
+    defaultTimeoutMs: 80,
+  });
+
+  const spawned = coord.spawn({
+    specialist: 'web_researcher',
+    goal: 'Time limit with partial findings',
+  });
+  const res = await coord.wait({ ids: [spawned.subagentId], mode: 'all', timeoutMs: 2000 });
+  const sub = res.subagents[0];
+  assert.equal(sub.status, 'completed');
+  assert.equal(sub.currentActivity, 'Completed (time limit)');
+  assert.match(sub.summary || '', /Partial Source/);
+});
