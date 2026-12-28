@@ -28,6 +28,8 @@ import { resetMigrationsState, runMigrations } from '../src/lib/db/migrate';
 import * as adminAuth from '../src/app/api/admin/auth/route';
 import * as mcpList from '../src/app/api/mcp-servers/route';
 import * as mcpOne from '../src/app/api/mcp-servers/[id]/route';
+import * as modelRoles from '../src/app/api/model-roles/route';
+import * as providers from '../src/app/api/providers/route';
 import { createApiKey } from '../src/lib/auth/apiKeys';
 import { SYSTEM_ADMIN_ACTOR } from '../src/lib/rag/service';
 
@@ -110,14 +112,16 @@ const LOG = {
 
 type Call = { url: string; method: string; body?: string };
 
-/** Renders the /settings page for a user of the given role and runs `check` on it. */
-async function onSettingsPage(
+/** Renders `load()` in a browser of the given role and runs `check` on it. */
+async function onRendered(
   role: 'admin' | 'user',
-  section: string,
+  url: string,
+  load: () => Promise<React.ReactElement>,
   check: (document: Document, calls: Call[]) => Promise<void>,
+  overrides: Record<string, unknown> = {},
 ) {
   const dom = new JSDOM('<!doctype html><div id="root"></div>', {
-    url: `http://localhost/settings?section=${section}`,
+    url,
   });
   Object.assign(globalThis, {
     window: dom.window,
@@ -134,6 +138,16 @@ async function onSettingsPage(
       const method = init.method ?? 'GET';
       calls.push({ url: input, method, body: init.body as string | undefined });
       const { pathname } = new URL(input, 'http://localhost');
+      if (pathname in overrides) return Response.json(overrides[pathname]);
+      if (pathname === '/api/providers' || pathname === '/api/model-roles') {
+        const req = new NextRequest(`http://localhost${pathname}`, {
+          method,
+          headers: { authorization: `Bearer ${mcpTokens[role]}` },
+        });
+        return pathname === '/api/providers'
+          ? providers.GET(req)
+          : modelRoles.GET(req);
+      }
       if (pathname.startsWith('/api/mcp-servers')) {
         return mcpRequest(mcpTokens[role], input, init);
       }
@@ -173,10 +187,10 @@ async function onSettingsPage(
     },
   );
   const { createRoot } = await import('react-dom/client');
-  const { default: Page } = await import('../src/app/settings/page');
+  const element = await load();
   const root = createRoot(dom.window.document.getElementById('root')!);
   try {
-    await act(async () => root.render(React.createElement(Page)));
+    await act(async () => root.render(element));
     await settle();
     await check(dom.window.document, calls);
   } finally {
@@ -185,6 +199,56 @@ async function onSettingsPage(
     dom.window.close();
   }
 }
+
+/** Renders the /settings page for a user of the given role and runs `check` on it. */
+const onSettingsPage = (
+  role: 'admin' | 'user',
+  section: string,
+  check: (document: Document, calls: Call[]) => Promise<void>,
+) =>
+  onRendered(
+    role,
+    `http://localhost/settings?section=${section}`,
+    async () => {
+      const { default: Page } = await import('../src/app/settings/page');
+      return React.createElement(Page);
+    },
+    check,
+  );
+
+/** Renders the setup steps after the welcome screen, as the first admin. */
+const onSetup = (
+  check: (document: Document) => Promise<void>,
+  overrides?: Record<string, unknown>,
+) =>
+  onRendered(
+    'admin',
+    'http://localhost/',
+    async () => {
+      const { default: SetupConfig } =
+        await import('../src/components/Setup/SetupConfig');
+      const Steps = () => {
+        const [setupState, setSetupState] = React.useState(2);
+        return React.createElement(SetupConfig, {
+          configSections: { modelProviders: [] } as any,
+          setupState,
+          setSetupState,
+        });
+      };
+      return React.createElement(Steps);
+    },
+    check,
+    overrides,
+  );
+
+const providersPanel = (document: Document) =>
+  document.querySelector('[data-panel="providers"]');
+const modelRolesPanel = (document: Document) =>
+  document.querySelector('[data-component="model-roles-panel"]');
+const button = (document: Document, text: string) =>
+  [...document.querySelectorAll('button')].find(
+    (item) => item.textContent === text,
+  );
 
 async function settle() {
   for (let i = 0; i < 5; i++) {
@@ -212,11 +276,11 @@ test('an admin sees every part', async () => {
     assert.deepEqual(parts(document), [
       'Sign-in',
       'API keys',
+      'Providers',
+      'Models',
       'MCP servers',
       'Preferences',
       'Personalization',
-      'Models',
-      'Model Roles',
       'Search',
       'Scraping / Crawl4AI',
       'Infrastructure',
@@ -235,6 +299,77 @@ test('a viewer sees only their own parts and no sign-in settings', async () => {
     );
     assert.ok(!calls.some((call) => call.url.startsWith('/api/admin/')));
   });
+});
+
+test("an admin sees core's providers and model roles panels", async () => {
+  await onSettingsPage('admin', 'providers', async (document) => {
+    assert.ok(providersPanel(document), 'missing providers panel');
+    assert.ok(button(document, 'Add provider'));
+  });
+  await onSettingsPage('admin', 'models', async (document) => {
+    assert.ok(modelRolesPanel(document), 'missing model roles panel');
+  });
+});
+
+test('a viewer sees neither providers nor model roles', async () => {
+  for (const section of ['providers', 'models']) {
+    await onSettingsPage('user', section, async (document, calls) => {
+      assert.equal(providersPanel(document), null);
+      assert.equal(modelRolesPanel(document), null);
+      assert.ok(
+        !calls.some((call) => /providers|model-roles/.test(call.url)),
+      );
+    });
+  }
+});
+
+test('setup stays on the providers panel while there is no chat model', async () => {
+  await onSetup(async (document) => {
+    assert.ok(providersPanel(document), 'missing providers panel');
+    assert.equal(button(document, 'Next')!.disabled, true);
+  });
+});
+
+test('setup goes from the providers panel to the model roles panel', async () => {
+  const provider = {
+    id: 'p1',
+    name: 'Local',
+    type: 'openai',
+    config: {},
+    chatModels: [{ key: 'm', name: 'M' }],
+    embeddingModels: [],
+  };
+  await onSetup(
+    async (document) => {
+      assert.ok(providersPanel(document), 'missing providers panel');
+      const next = button(document, 'Next')!;
+      assert.equal(next.disabled, false);
+      await act(async () => next.click());
+      await settle();
+      assert.ok(modelRolesPanel(document), 'missing model roles panel');
+      assert.equal(button(document, 'Finish')!.disabled, false);
+    },
+    { '/api/providers': { providers: [provider], types: [] } },
+  );
+});
+
+test('the replaced provider and model role sections are gone', () => {
+  const src = path.join(__dirname, '../src');
+  for (const gone of ['Models', 'ModelRoles.tsx']) {
+    assert.ok(
+      !fs.existsSync(path.join(src, 'components/Settings/Sections', gone)),
+      `${gone} still exists`,
+    );
+  }
+  const importers = fs
+    .readdirSync(src, { recursive: true, encoding: 'utf8' })
+    .filter((file) => /\.tsx?$/.test(file))
+    .filter((file) =>
+      /(from|import\()\s*['"][^'"]*(Sections\/Models?|Sections\/ModelRoles|\.\/ModelRoles|Models\/(Section|ModelSelect|AddProviderDialog|ModelProvider))(['"/])/.test(
+        fs.readFileSync(path.join(src, file), 'utf8'),
+      ),
+    );
+  assert.deepEqual(importers, []);
 });
 
 test('API keys reads the present reply', async () => {
