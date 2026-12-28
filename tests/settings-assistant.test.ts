@@ -1,0 +1,244 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test, { mock } from 'node:test';
+
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-assistant-'));
+process.env.DATA_DIR = tmpDir;
+const postgresUrl = process.env.PROVIDER_TEST_POSTGRES_URL;
+process.env.DB_BACKEND = postgresUrl ? 'postgres' : 'sqlite';
+process.env.AF_RSCH_DB_BACKEND = process.env.DB_BACKEND;
+if (postgresUrl) {
+  process.env.DATABASE_URL = postgresUrl;
+  process.env.DB_SSL = 'disable';
+} else delete process.env.DATABASE_URL;
+process.env.AUTH_MODE = 'local';
+process.env.AUTH_SESSION_SECRET = 'assistant-suite-session-secret-0123456789abcdef';
+process.env.OIDC_ENABLED = 'false';
+process.env.HOSTNAME = '127.0.0.1';
+process.env.REDIS_ENABLED = process.env.REDIS_URL ? 'true' : 'false';
+process.env.S3_ENABLED = 'false';
+process.env.APP_ENCRYPTION_KEY =
+  '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+// The scripted model never calls out; the address only has to resolve a target.
+process.env.OPENAI_BASE_URL = 'http://127.0.0.1:1/v1';
+process.env.OPENAI_API_KEY = 'scripted';
+
+const BASE = 'http://localhost:3000';
+const PROPOSED = 'http://proposed.test:4000';
+
+let adminKey = '';
+let viewerKey = '';
+let modelCalls = 0;
+
+function request(url: string, key: string, body?: unknown, method = 'POST') {
+  return new Request(`${BASE}${url}`, {
+    method,
+    headers: {
+      'content-type': 'application/json',
+      ...(key ? { authorization: `Bearer ${key}` } : {}),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+}
+
+async function settings(): Promise<string> {
+  const { GET } = await import('../src/app/api/settings/route');
+  const res = await GET(request('/api/settings', adminKey, undefined, 'GET'));
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as { values?: unknown; settings?: unknown };
+  return JSON.stringify(body);
+}
+
+async function chat(key: string) {
+  const { POST } = await import('../src/app/api/assistant/chat/route');
+  return POST(request('/api/assistant/chat', key, { input: 'Use my SearXNG' }));
+}
+
+/** Runs one chat and returns the id of the proposal it streamed. */
+async function propose(): Promise<string> {
+  const res = await chat(adminKey);
+  assert.equal(res.status, 200);
+  const stream = await res.text();
+  const data = /event: proposal\ndata: (.*)/.exec(stream)?.[1];
+  assert.ok(data, stream);
+  return JSON.parse(data).id;
+}
+
+async function decide(action: 'apply' | 'reject', id: string, key: string) {
+  const route =
+    action === 'apply'
+      ? await import('../src/app/api/assistant/proposals/[id]/apply/route')
+      : await import('../src/app/api/assistant/proposals/[id]/reject/route');
+  return route.POST(
+    request(`/api/assistant/proposals/${id}/${action}`, key),
+  );
+}
+
+test.before(async () => {
+  const { runMigrations } = await import('../src/lib/db/migrate');
+  await runMigrations();
+  const { createApiKey } = await import('../src/lib/auth/apiKeys');
+  const { SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
+  adminKey = (
+    await createApiKey({ name: 'admin', scopes: ['admin'] }, SYSTEM_ADMIN_ACTOR)
+  ).key;
+  viewerKey = (
+    await createApiKey({ name: 'viewer', scopes: ['search'] }, SYSTEM_ADMIN_ACTOR)
+  ).key;
+
+  const { default: configManager } = await import('../src/lib/config');
+  await configManager.hydrateFromDatabase(true);
+  await configManager.updateConfig('modelRoles', {
+    agent: {
+      enabled: true,
+      failOpen: false,
+      targets: [{ modelKey: 'scripted' }],
+    },
+  });
+
+  // Each run: one proposal by tool call, then a closing answer.
+  const { OpenAILLM } = await import('@agent-fabric/models/providers');
+  mock.method(OpenAILLM.prototype, 'generateText', async (input: any) => {
+    modelCalls++;
+    const answered = input.messages.some((m: any) => m.role === 'tool');
+    return answered
+      ? { content: 'Proposed.', toolCalls: [] }
+      : {
+          content: '',
+          toolCalls: [
+            {
+              id: 'call-1',
+              name: 'propose_config_diff',
+              arguments: {
+                diffs: [
+                  {
+                    key: 'search',
+                    after: JSON.stringify({ searxngURL: PROPOSED }),
+                  },
+                ],
+              },
+            },
+          ],
+        };
+  });
+});
+
+test.after(async () => {
+  const { getRedisClient } = await import('../src/lib/cache');
+  const { closeDbConnections } = await import('../src/lib/db/client');
+  getRedisClient()?.disconnect();
+  await closeDbConnections();
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+});
+
+test('a proposal changes nothing until it is applied', async () => {
+  const before = await settings();
+  const id = await propose();
+  assert.ok(modelCalls >= 2);
+  assert.equal(await settings(), before);
+  assert.ok(!before.includes(PROPOSED));
+
+  const applied = await decide('apply', id, adminKey);
+  assert.equal(applied.status, 200, await applied.clone().text());
+  assert.ok((await settings()).includes(PROPOSED));
+  const { default: configManager } = await import('../src/lib/config');
+  assert.equal(configManager.getConfig('search.searxngURL'), PROPOSED);
+  assert.equal((await decide('apply', id, adminKey)).status, 409);
+
+  const { default: cm } = await import('../src/lib/config');
+  await cm.updateConfig('search', { searxngURL: 'http://original.test' });
+});
+
+test('reject leaves every setting as it was', async () => {
+  const before = await settings();
+  const id = await propose();
+  const rejected = await decide('reject', id, adminKey);
+  assert.equal(rejected.status, 200, await rejected.clone().text());
+  assert.equal((await decide('apply', id, adminKey)).status, 409);
+  assert.equal(await settings(), before);
+});
+
+test('a viewer gets 403 and a caller without a key 401', async () => {
+  const before = await settings();
+  const id = await propose();
+  const calls = modelCalls;
+  assert.equal((await chat(viewerKey)).status, 403);
+  assert.equal((await decide('apply', id, viewerKey)).status, 403);
+  assert.equal((await decide('reject', id, viewerKey)).status, 403);
+  assert.equal((await chat('')).status, 401);
+  assert.equal(modelCalls, calls);
+  assert.equal(await settings(), before);
+
+  const agents = await import('../src/app/api/agents/route');
+  const agent = await import('../src/app/api/agents/[key]/route');
+  assert.equal(
+    (await agents.GET(request('/api/agents', viewerKey, undefined, 'GET'))).status,
+    403,
+  );
+  assert.equal(
+    (
+      await agent.PATCH(
+        request('/api/agents/settings', viewerKey, { enabled: false }, 'PATCH'),
+      )
+    ).status,
+    403,
+  );
+});
+
+test('an assistant turned off in /api/agents stays off until turned on', async () => {
+  const agents = await import('../src/app/api/agents/route');
+  const agent = await import('../src/app/api/agents/[key]/route');
+  const { default: configManager } = await import('../src/lib/config');
+  const patch = (enabled: boolean) =>
+    agent.PATCH(
+      request('/api/agents/settings', adminKey, { enabled }, 'PATCH'),
+    );
+  const enabled = async () => {
+    const res = await agents.GET(
+      request('/api/agents', adminKey, undefined, 'GET'),
+    );
+    assert.equal(res.status, 200);
+    return (await res.json()).agents.find((a: any) => a.key === 'settings')
+      .enabled;
+  };
+
+  assert.equal((await patch(false)).status, 200);
+  assert.equal(await enabled(), false);
+  assert.equal((await chat(adminKey)).status, 409);
+
+  // Another settings write must not bring the old agent state back.
+  assert.equal((await patch(true)).status, 200);
+  await configManager.updateConfig('search', { searxngURL: 'http://x.test' });
+  await configManager.hydrateFromDatabase(true);
+  assert.equal(await enabled(), true);
+  assert.equal(configManager.getConfig('agent'), undefined);
+  assert.equal(configManager.getConfig('extra'), undefined);
+});
+
+test('the chat reports a missing model for the agent role', async () => {
+  const { default: configManager } = await import('../src/lib/config');
+  await configManager.updateConfig('modelRoles', {});
+  const res = await chat(adminKey);
+  assert.equal(res.status, 409);
+  assert.equal((await res.json()).error, 'no_model_for_role');
+});
+
+test('the menu has the assistant and /assistant is core\'s page', async () => {
+  const React = await import('react');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { AssistantPage } = await import('@agent-fabric/core/ui');
+  const { default: Page } = await import('../src/app/assistant/page');
+  const { default: RschShell } = await import('../src/components/RschShell');
+  const element = Page() as unknown as { type: unknown };
+  assert.equal(element.type, AssistantPage);
+  const html = renderToStaticMarkup(
+    React.createElement(RschShell, {
+      serviceName: 'af-rsch',
+      nav: [{ id: 'home', label: 'Home', href: '/' }],
+      user: null,
+    } as any),
+  );
+  assert.ok(html.includes('href="/assistant"'), html);
+});
