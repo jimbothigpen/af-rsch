@@ -106,6 +106,47 @@ test('api/providers/[id]/models: POST missing key/name returns apiError 400 inva
   await assertApiError(res, 400, 'invalid_request');
 });
 
+test('api/providers: API key manages providers and models with UI disabled', async () => {
+const previous = { auth: process.env.AUTH_MODE, ui: process.env.UI_ENABLED };
+delete process.env.AUTH_MODE;
+process.env.UI_ENABLED = 'false';
+try {
+await configManager.hydrateFromDatabase();
+const { token } = await createApiKey({ name: 'provider-admin', scopes: ['admin'] }, SYSTEM_ADMIN_ACTOR);
+const headers = { authorization: `Bearer ${token}` };
+const collection = await import('../src/app/api/providers/route');
+const item = await import('../src/app/api/providers/[id]/route');
+const models = await import('../src/app/api/providers/[id]/models/route');
+const secret = 'provider-test-secret';
+const created = await collection.POST(jsonReq('http://localhost:3000/api/providers', {
+type: 'openai', name: 'test provider', config: { apiKey: secret, baseURL: 'http://127.0.0.1:1/v1' },
+}, 'POST', headers));
+assert.equal(created.status, 201);
+const provider = await created.json();
+assert.equal(provider.config.apiKey, '********');
+assert.equal(JSON.stringify(provider).includes(secret), false);
+const url = `http://localhost:3000/api/providers/${provider.id}`;
+const context = { params: Promise.resolve({ id: provider.id }) };
+const updated = await item.PATCH(jsonReq(url, { name: 'renamed', config: { apiKey: '********' } }, 'PATCH', headers), context);
+assert.equal(updated.status, 200);
+assert.equal((await updated.json()).name, 'renamed');
+for (const name of ['first', 'changed']) {
+const added = await models.POST(jsonReq(`${url}/models`, { type: 'chat', key: 'test-model', name }, 'POST', headers), context);
+assert.equal(added.status, 201);
+}
+const removedModel = await models.DELETE(jsonReq(`${url}/models`, { type: 'chat', key: 'test-model' }, 'DELETE', headers), context);
+assert.equal(removedModel.status, 200);
+const removed = await item.DELETE(new NextRequest(url, { method: 'DELETE', headers }), context);
+assert.equal(removed.status, 200);
+await assertApiError(await item.DELETE(new NextRequest(url, { method: 'DELETE', headers }), context), 404, 'not_found');
+} finally {
+if (previous.auth === undefined) delete process.env.AUTH_MODE;
+else process.env.AUTH_MODE = previous.auth;
+if (previous.ui === undefined) delete process.env.UI_ENABLED;
+else process.env.UI_ENABLED = previous.ui;
+}
+});
+
 test('api/mcp-servers: POST blocked private URL returns apiError 400 blocked_address', async () => {
   const { POST } = await import('../src/app/api/mcp-servers/route');
   const res = await POST(
