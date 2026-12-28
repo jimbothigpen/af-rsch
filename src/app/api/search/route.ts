@@ -14,6 +14,7 @@ import type { RerankReason } from '@/lib/models/reranker';
 import { fallbackAgenticDigest } from '@/lib/agents/search/digest';
 import { apiError, json, publicError } from '@agent-fabric/core/ops';
 import { parseJsonBody } from '@/lib/utils/parseJsonBody';
+import { createNdjsonResponse } from '@/lib/utils/stream';
 
 interface ChatRequestBody {
   optimizationMode?:
@@ -236,99 +237,62 @@ export const POST = async (req: Request) => {
       });
     }
 
-    const encoder = new TextEncoder();
-    const abortController = new AbortController();
-    const { signal } = abortController;
+    return createNdjsonResponse(
+      (stream) => {
+        stream.send({
+          type: 'init',
+          data: 'Stream connected',
+        });
 
-    const stream = new ReadableStream({
-      start(controller) {
-        controller.enqueue(
-          encoder.encode(
-            JSON.stringify({
-              type: 'init',
-              data: 'Stream connected',
-            }) + '\n',
-          ),
+        const unsubscribe = session.subscribe(
+          (event: string, data: Record<string, any>) => {
+            if (stream.closed) return;
+            if (event === 'data') {
+              try {
+                if (
+                  data.type === 'response' &&
+                  responseFormat !== 'metadata-only'
+                ) {
+                  stream.send({
+                    type: 'response',
+                    data: data.data,
+                  });
+                } else if (data.type === 'searchResults') {
+                  const payload =
+                    responseFormat === 'full'
+                      ? data.data
+                      : formatSearchSources(data.data, responseFormat);
+                  stream.send({
+                    type: 'sources',
+                    data: payload,
+                  });
+                }
+              } catch (error) {
+                stream.error(error);
+              }
+            } else if (event === 'end') {
+              stream.send({ type: 'done', ...unranked });
+              stream.close();
+            } else if (event === 'error') {
+              stream.send({
+                type: 'error',
+                data: data?.data || 'search failed',
+              });
+              stream.close();
+            }
+          },
         );
 
-        signal.addEventListener('abort', () => {
+        return () => {
+          unsubscribe();
           session.removeAllListeners();
-          try {
-            controller.close();
-          } catch {}
-        });
-
-        session.subscribe((event: string, data: Record<string, any>) => {
-          if (event === 'data') {
-            if (signal.aborted) return;
-            try {
-              if (
-                data.type === 'response' &&
-                responseFormat !== 'metadata-only'
-              ) {
-                controller.enqueue(
-                  encoder.encode(
-                    JSON.stringify({
-                      type: 'response',
-                      data: data.data,
-                    }) + '\n',
-                  ),
-                );
-              } else if (data.type === 'searchResults') {
-                const payload =
-                  responseFormat === 'full'
-                    ? data.data
-                    : formatSearchSources(data.data, responseFormat);
-                controller.enqueue(
-                  encoder.encode(
-                    JSON.stringify({
-                      type: 'sources',
-                      data: payload,
-                    }) + '\n',
-                  ),
-                );
-              }
-            } catch (error) {
-              controller.error(error);
-            }
-          }
-
-          if (event === 'end') {
-            if (signal.aborted) return;
-            controller.enqueue(
-              encoder.encode(
-                JSON.stringify({ type: 'done', ...unranked }) + '\n',
-              ),
-            );
-            controller.close();
-          }
-
-          if (event === 'error') {
-            if (signal.aborted) return;
-            controller.enqueue(
-              encoder.encode(
-                JSON.stringify({
-                  type: 'error',
-                  data: data?.data || 'search failed',
-                }) + '\n',
-              ),
-            );
-            controller.close();
-          }
-        });
+        };
       },
-      cancel() {
-        abortController.abort();
+      {
+        signal: req.signal,
+        headers: { 'Content-Type': 'text/event-stream' },
       },
-    });
-
-    return new Response(stream, {
-      headers: {
-        'Content-Type': 'text/event-stream',
-        'Cache-Control': 'no-cache, no-transform',
-        Connection: 'keep-alive',
-      },
-    });
+    );
   } catch (err: unknown) {
     return publicError(err, { logMessage: 'Error in getting search results' });
   }
