@@ -1,7 +1,4 @@
-import type {
-  ModelKind,
-  ConfigModelProvider as CoreModelProvider,
-} from '@agent-fabric/models';
+import { createConfigManagerProviderStore } from '@agent-fabric/models';
 import path from 'node:path';
 import fs from 'fs';
 import {
@@ -21,7 +18,6 @@ import {
   isSecretField,
   mergeRedactedConfig,
   redactFullConfig,
-  redactProvider,
 } from './secrets';
 import { getBootstrapConfig } from './bootstrap';
 import { getCoreDbClient } from '../db/client';
@@ -39,6 +35,10 @@ const SETTINGS_SCHEMA = defineSettings({
   preferences: { type: 'document' },
   personalization: { type: 'document' },
   modelProviders: { type: 'document', secretPaths: ['value.config.apiKey'] },
+  'models.providers': {
+    type: 'document',
+    secretPaths: ['providers.config.apiKey'],
+  },
   search: { type: 'document' },
   auth: { type: 'document', secretPaths: ['oidc.clientSecret'] },
   modelRoles: { type: 'document' },
@@ -54,7 +54,7 @@ type Documents = Record<string, Record<string, unknown>>;
 function toDocuments(config: Record<string, any>): Documents {
   const docs: Documents = {};
   for (const [key, value] of Object.entries(config)) {
-    if (value === undefined) continue;
+    if (value === undefined || key === 'modelProviders') continue;
     if (!SETTINGS_SCHEMA.has(key) || key === 'extra') {
       docs.extra = { ...docs.extra, [key]: value };
     } else {
@@ -69,6 +69,7 @@ function fromDocument(
   doc: Record<string, unknown>,
 ): Record<string, unknown> {
   if (key === 'extra') return doc;
+  if (key === 'models.providers') return { modelProviders: doc.providers };
   return { [key]: WRAPPED_KEYS.has(key) ? doc.value : doc };
 }
 
@@ -190,6 +191,13 @@ class ConfigManager {
     ],
   };
 
+  public providerSettings?: CoreConfigManager;
+
+  public getProviderStore() {
+    if (!this.providerSettings) throw new Error('Provider settings not loaded');
+    return createConfigManagerProviderStore(this.providerSettings);
+  }
+
   private instanceId = crypto.randomUUID();
   private loaded = false;
   /** JSON of each document as the database holds it. */
@@ -249,6 +257,7 @@ class ConfigManager {
     const values: Record<string, unknown> = {};
     this.stored.clear();
     for (const key of SETTINGS_SCHEMA.keys) {
+      if (key === 'modelProviders') continue;
       const doc = settings.getDocument(key);
       if (!doc) continue;
       assertNoBaoRefs(doc);
@@ -269,12 +278,49 @@ class ConfigManager {
       }
     }
 
+    const providerDocument = settings.getDocument('models.providers');
+    const oldProviders = settings.getDocument('modelProviders');
+    if (!providerDocument && oldProviders) {
+      values.modelProviders = oldProviders.value;
+    }
     const firstStart = this.stored.size === 0;
     this.currentConfig = this.migrateConfig({
       ...this.currentConfig,
       ...values,
     });
     this.initializeFromEnv();
+    if (!providerDocument) {
+      await settings.setDocument(
+        'models.providers',
+        {
+          providers: this.currentConfig.modelProviders,
+        },
+        {
+          secretPaths: [
+            'providers.config.apiKey',
+            ...secretPathsOf({ providers: this.currentConfig.modelProviders }),
+          ],
+        },
+      );
+    }
+    if (oldProviders) await settings.delete('modelProviders');
+    this.providerSettings = settings;
+    settings.onChange(() => {
+      this.currentConfig.modelProviders =
+        settings.getDocument<{ providers: ConfigModelProvider[] }>(
+          'models.providers',
+        )?.providers ?? [];
+      void publishChannel(CONFIG_INVALIDATE_CHANNEL, {
+        origin: this.instanceId,
+        ts: Date.now(),
+      }).catch((err) => {
+        console.warn('Failed to announce a provider change:', err instanceof Error ? err.message : err);
+      });
+    });
+    this.currentConfig.modelProviders =
+      settings.getDocument<{ providers: ConfigModelProvider[] }>(
+        'models.providers',
+      )?.providers ?? [];
 
     // SQLite keeps providers found in the environment; PostgreSQL stores them
     // on the first start only, then with the next save.
@@ -451,6 +497,9 @@ class ConfigManager {
 
   public async updateConfig(key: string, val: any): Promise<void> {
     if (isRedactedSecret(val)) return;
+    if (key === 'modelProviders' || key.startsWith('modelProviders.')) {
+      throw new Error('Manage providers through /api/providers');
+    }
 
     const parts = key.split('.');
 
@@ -471,124 +520,6 @@ class ConfigManager {
         val && typeof val === 'object' && !Array.isArray(val)
           ? mergeRedactedConfig(target[finalKey], val)
           : val;
-    });
-  }
-
-  public addModelProvider(type: string, name: string, config: any) {
-    const newModelProvider: ConfigModelProvider = {
-      id: crypto.randomUUID(),
-      name,
-      type,
-      config,
-      chatModels: [],
-      embeddingModels: [],
-      hash: hashObj(config),
-    };
-
-    return this.commit('modelProviders', (draft) => {
-      draft.modelProviders.push(newModelProvider);
-      return newModelProvider;
-    });
-  }
-
-  public removeModelProvider(id: string) {
-    return this.commit('modelProviders', (draft) => {
-      draft.modelProviders = draft.modelProviders.filter((p) => p.id !== id);
-    });
-  }
-
-  private findProvider(
-    draft: Config,
-    id: string,
-    missing: string,
-  ): ConfigModelProvider {
-    const provider = draft.modelProviders.find((p) => p.id === id);
-    if (!provider) throw new Error(missing);
-    return provider;
-  }
-
-  public updateModelProvider(id: string, name: string, config: any) {
-    return this.commit('modelProviders', (draft) => {
-      const provider = this.findProvider(draft, id, 'Provider not found');
-
-      const providerFields = this.uiConfigSections.modelProviders.find(
-        (s) => s.key === provider.type,
-      )?.fields;
-
-      const sanitizedIncoming = { ...config };
-      if (
-        'name' in sanitizedIncoming &&
-        !providerFields?.some((f) => f.key === 'name')
-      ) {
-        delete sanitizedIncoming.name;
-      }
-
-      const mergedConfig = mergeRedactedConfig(
-        provider.config,
-        sanitizedIncoming,
-        providerFields,
-      );
-
-      provider.name = name;
-      provider.config = mergedConfig;
-      provider.hash = hashObj(mergedConfig);
-
-      return provider;
-    });
-  }
-
-  public addProviderModel(providerId: string, type: ModelKind, model: any) {
-    return this.commit('modelProviders', (draft) => {
-      const provider = this.findProvider(
-        draft,
-        providerId,
-        'Invalid provider id',
-      );
-
-      delete model.type;
-
-      if (type === 'chat') {
-        provider.chatModels.push(model);
-      } else if (type === 'embedding') {
-        provider.embeddingModels.push(model);
-      } else {
-        const typed = provider as CoreModelProvider;
-        typed.models ??= {};
-        (typed.models[type] ??= []).push(model);
-      }
-
-      return model;
-    });
-  }
-
-  public removeProviderModel(
-    providerId: string,
-    type: ModelKind,
-    modelKey: string,
-  ) {
-    return this.commit('modelProviders', (draft) => {
-      const provider = this.findProvider(
-        draft,
-        providerId,
-        'Invalid provider id',
-      );
-
-      if (type === 'chat') {
-        provider.chatModels = provider.chatModels.filter(
-          (m) => m.key !== modelKey,
-        );
-      } else if (type === 'embedding') {
-        provider.embeddingModels = provider.embeddingModels.filter(
-          (m) => m.key != modelKey,
-        );
-      } else {
-        const typed = provider as CoreModelProvider;
-        if (typed.models?.[type]) {
-          typed.models[type] = typed.models[type].filter(
-            (m) => m.key !== modelKey,
-          );
-        }
-      }
     });
   }
 
@@ -615,12 +546,6 @@ class ConfigManager {
 
   public getRedactedConfig(): Config {
     return redactFullConfig(this.getCurrentConfig(), this.uiConfigSections);
-  }
-
-  public redactProviderConfig(
-    provider: ConfigModelProvider,
-  ): ConfigModelProvider {
-    return redactProvider(provider, this.uiConfigSections);
   }
 }
 
