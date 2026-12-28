@@ -6,6 +6,7 @@ import {
   createNdjsonResponse,
   subscribeSessionNdjson,
 } from '@/lib/utils/stream';
+import { errorFields, logger } from '@/lib/logger';
 
 export const POST = async (
   req: Request,
@@ -44,7 +45,7 @@ export const POST = async (
       },
     );
   } catch (err) {
-    console.error('Error in reconnecting to session stream: ', err);
+    logger.error('Error in reconnecting to session stream', errorFields(err));
     return apiError(500, 'internal_error', 'An error has occurred.');
   }
 };

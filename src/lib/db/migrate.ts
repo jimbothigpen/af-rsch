@@ -17,6 +17,7 @@ import {
 } from '@agent-fabric/core/db';
 import { getEnvInt, getEnvOrFile } from '../config/env';
 import { connectDb, getCoreDbClient, getDbBackend, getPgPool, getSqliteInstance } from './client';
+import { errorFields, logger } from '../logger';
 
 export const PGVECTOR_HALFVEC_DIMS = 2560;
 
@@ -397,9 +398,12 @@ function sqlFileSteps(): Migration[] {
           if (tx.backend !== 'sqlite') return;
           try {
             applySqlFile(tx.sqlite, path.join(migrationsFolder, file), migrationName);
-            console.log(`Applied migration: ${file}`);
+            logger.info('Applied migration', { file });
           } catch (err) {
-            console.error(`Failed to apply migration ${file}:`, err);
+            logger.error('Failed to apply migration', {
+              file,
+              ...errorFields(err),
+            });
             throw err;
           }
         },
@@ -1843,7 +1847,7 @@ async function migrateChatsTablePg(tx: TransactionClient): Promise<void> {
   );
   const orphanUsers = orphanRows[0]?.n ?? 0;
   if (orphanUsers > 0) {
-    console.warn(
+    logger.warn(
       `[migrate] chats.user_id has ${orphanUsers} row(s) pointing to no user; skipping foreign key`,
     );
   }
@@ -1934,7 +1938,7 @@ function migrateChatsTableSqlite(tx: TransactionClient): void {
       .get() as { n: number }
   ).n;
   if (orphanUsers > 0) {
-    console.warn(
+    logger.warn(
       `[migrate] chats.user_id has ${orphanUsers} row(s) pointing to no user; skipping foreign key`,
     );
   }
@@ -2010,7 +2014,7 @@ async function migrateMcpClientServersTablePg(
   );
   const orphanOwners = orphanRows[0]?.n ?? 0;
   if (orphanOwners > 0) {
-    console.warn(
+    logger.warn(
       `[migrate] mcp_client_servers.owner_user_id has ${orphanOwners} row(s) pointing to no user; skipping foreign key`,
     );
   }
@@ -2117,7 +2121,7 @@ function migrateMcpClientServersTableSqlite(tx: TransactionClient): void {
       .get() as { n: number }
   ).n;
   if (orphanOwners > 0) {
-    console.warn(
+    logger.warn(
       `[migrate] mcp_client_servers.owner_user_id has ${orphanOwners} row(s) pointing to no user; skipping foreign key`,
     );
   }
@@ -2217,7 +2221,7 @@ async function migrateMessagesTablePg(tx: TransactionClient): Promise<void> {
   );
   const orphanChatCount = orphanChats[0]?.n ?? 0;
   if (orphanChatCount > 0) {
-    console.warn(
+    logger.warn(
       `[migrate] messages.chat_id has ${orphanChatCount} row(s) pointing to no chat; skipping foreign key`,
     );
   }
@@ -2321,7 +2325,7 @@ function migrateMessagesTableSqlite(tx: TransactionClient): void {
       .get() as { n: number }
   ).n;
   if (orphanChats > 0) {
-    console.warn(
+    logger.warn(
       `[migrate] messages.chat_id has ${orphanChats} row(s) pointing to no chat; skipping foreign key`,
     );
   }
@@ -3529,7 +3533,7 @@ function migrateResearchDocumentsTableSqlite(tx: TransactionClient): void {
       .get() as { n: number }
   ).n;
   if (orphanCols > 0) {
-    console.warn(
+    logger.warn(
       `[migrate] research_documents.collection_id has ${orphanCols} orphan row(s); skipping foreign key`,
     );
   }
@@ -3629,7 +3633,7 @@ async function migrateRagIdempotencyKeysTablePg(
   );
   const orphanDocs = orphanRows[0]?.n ?? 0;
   if (orphanDocs > 0) {
-    console.warn(
+    logger.warn(
       `[migrate] rag_idempotency_keys.document_id has ${orphanDocs} row(s) pointing to no document; skipping foreign key`,
     );
   }
@@ -3697,7 +3701,7 @@ function migrateRagIdempotencyKeysTableSqlite(tx: TransactionClient): void {
       .get() as { n: number }
   ).n;
   if (orphanDocs > 0) {
-    console.warn(
+    logger.warn(
       `[migrate] rag_idempotency_keys.document_id has ${orphanDocs} row(s) pointing to no document; skipping foreign key`,
     );
   }
@@ -4159,10 +4163,7 @@ async function runSteps(client: DbClient, steps: Migration[]): Promise<void> {
     } catch (err) {
       if (!(err instanceof StepUnavailable)) throw err;
       if (err.warning) {
-        console.warn(
-          err.warning,
-          err.reason instanceof Error ? err.reason.message : err.reason,
-        );
+        logger.warn(err.warning, errorFields(err.reason));
       }
       migrations = migrations.filter((m) => m.id !== err.stepId);
     }

@@ -1903,7 +1903,7 @@ export async function handleAgUiRunPost(
           thinkingLevel: input.thinkingLevel,
         },
       });
-    } catch (err: any) {
+    } catch (err) {
       emitEvent({
         type: EventType.RUN_ERROR,
         timestamp: Date.now(),

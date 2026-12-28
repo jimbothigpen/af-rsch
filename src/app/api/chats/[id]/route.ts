@@ -4,6 +4,7 @@ import { dbRepo } from '@/lib/db';
 import { ALL_CHATS } from '@/lib/db/repository';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
 import { logAuditEvent } from '@/lib/audit/logger';
+import { errorFields, logger } from '@/lib/logger';
 
 const chatScope = (actor: {
   userId: string | null;
@@ -43,7 +44,7 @@ export const GET = async (
       { status: 200 },
     );
   } catch (err) {
-    console.error('Error in getting chat by id: ', err);
+    logger.error('Error in getting chat by id', errorFields(err));
     return apiError(500, 'internal_error', 'An error has occurred.');
   }
 };
@@ -90,7 +91,7 @@ export const DELETE = async (
       { status: 200 },
     );
   } catch (err) {
-    console.error('Error in deleting chat by id: ', err);
+    logger.error('Error in deleting chat by id', errorFields(err));
     return apiError(500, 'internal_error', 'An error has occurred.');
   }
 };

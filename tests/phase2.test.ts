@@ -37,6 +37,7 @@ import { closeDbConnections, getSqliteDb } from '../src/lib/db/client';
 import { runMigrations } from '../src/lib/db/migrate';
 import { dbRepo } from '../src/lib/db/repository';
 import { users } from '../src/lib/db/schema.sqlite';
+import { logger } from '../src/lib/logger';
 import { mockSafeFetchTransport } from './mockSafeFetch';
 
 let migrated: Promise<void> | null = null;
@@ -205,7 +206,7 @@ test('offline_access is not requested, also when it is configured', async (t) =>
 });
 
 test('admins:admin applies only when no mapping is configured, with one log line', (t) => {
-  const info = t.mock.method(console, 'warn', () => {});
+  const info = t.mock.method(logger, 'warn', () => {});
   assert.equal(getOidcConfig().roleMapping, 'admins:admin,Staff:user');
   assert.equal(info.mock.callCount(), 0);
   delete process.env.OIDC_ROLE_MAPPING;

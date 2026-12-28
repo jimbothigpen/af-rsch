@@ -17,7 +17,7 @@ try {
 const tenantFilter = resolveTenantId(auth.user);
 const logs = await listAuditLogs(limit, tenantFilter);
 return NextResponse.json({ logs }, { status: 200 });
-} catch (err) {
+} catch {
 return apiError(500, 'audit_logs_unavailable', 'Failed to read audit logs');
 }
 };

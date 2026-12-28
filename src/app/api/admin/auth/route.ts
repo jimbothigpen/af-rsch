@@ -6,6 +6,7 @@ import { getOidcConfig, OidcRuntimeConfig } from '@/lib/auth/config';
 import { mergeRedactedConfig, redactConfigObject } from '@/lib/config/secrets';
 import configManager from '@/lib/config';
 import { logAuditEvent } from '@/lib/audit/logger';
+import { errorFields, logger } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
 
@@ -67,7 +68,7 @@ export const POST = async (req: NextRequest) => {
       summary: 'Failed to update OIDC authentication configuration',
       outcome: 'failure',
     });
-    console.error('Error saving OIDC config:', err);
+    logger.error('Error saving OIDC config', errorFields(err));
     return apiError(
       500,
       'failed_to_save_oidc_config',

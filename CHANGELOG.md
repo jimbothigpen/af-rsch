@@ -2,26 +2,17 @@
 
 All notable changes to `af-rsch` are documented in this file.
 
-## Releases
-
-Image tags of app version 1.12.2. Entries below cover their content.
-
-| Image tag | Source | Notes |
-|---|---|---|
-| `0.3.2-ee6d744` (2026-12-24) | `ee6d744a703ee6579c5e473c9da3a60bef3afcef` | Health `revision` fix. CI run `51589788793` succeeded. Digest `sha256:53758fadbb4819f6541875090eec12a074b49b4cb2124b7750759202bade04d0`, job `job-82473ee2c36baffee26e12bbaa9164f8`, rollback target `0.3.2-412abbb`. |
-| `0.3.2-412abbb` (2026-12-24) | `412abbb2843e6e96758b4a85d37039c2196e9bfe` | Merge of `2b07fcc` (rerank under load). CI run `51532973613` succeeded. Digest `sha256:bcd59d63788e87c6a910e147c2059643bd41fcd932790fba5408e167633302f5`, job `job-af5f78c08c6309af7254dd0e835fb4d3`, rollback target `0.3.2-e47bc6f`. |
-| `0.3.2-e47bc6f` | `e47bc6f2260023df1d3739e1e3e9e208bbf626a4` | CI run `51516566183` succeeded. Digest `sha256:25281dacac1a9d8c04bf33a7ae93a81af3c6b9cfa459573978d95bc94078af8d`. |
-
-Rerank latency of the `0.3.2-412abbb` code, measured live 2026-12-24 with `/api/web-search?limit=10&summarize=false`, one round per step:
-
-| Requests at once | Median | Slowest | Result |
-|---|---|---|---|
-| 1 | 8.7 s | 8.7 s (single sample) | |
-| 2 | 12.5 s | 15.9 s | |
-| 4 | 17.9 s | 27.7 s | |
-| 8 | 29.7 s | 47.1 s | 7 of 8 reranked. The eighth returned `busy` at 47.1 s. |
-
-## [Unreleased]
+## Unreleased
+- `179eb5f6` (`rsch-937`): Lint: 64 reports of the template's TypeScript rules in `src/` -> fixed and guarded by `tests/lint-template-rules.test.ts` (`eslint.config.mjs` does not enable the preset yet).
+- `14d1157a` (`rsch-602`): Verify: old verify script -> `af-verify.json` and `npm run verify` (`af-verify --strict-adapters --strict-ui`). `.github/workflows/docker-build.yaml` (images to Docker Hub) -> removed.
+- `3c6a69cd` (`rsch-936`): Server logs in `src/app/api/` routes: `console.*` -> `src/lib/logger.ts` structured JSON logger (`errorKind`/`errorCode` only, no driver text or request content), guarded by `tests/no-console.test.ts`.
+- `05f4a667` (`rsch-934`): Server logs in `src/lib/` (audit, auth, cache, config, db, session, uploads): `console.*` -> `src/lib/logger.ts` structured JSON logger (`errorKind`/`errorCode` only, no driver text or request content).
+- `760f00a2` (`rsch-924`): Settings assistant: none -> core's admin-only assistant at `/assistant` (`/api/assistant/*`, `/api/agents`, `agent` model role, `agent.builtin.settings`, `agent.decisions.retentionDays`, saved only on Apply) and masked secret fields preserved on `PATCH /api/settings`.
+- `49c9e808` (`rsch-920`): Settings API: `/api/config` GET/POST -> core `/api/settings` GET/PATCH with API key and session auth (`UI_ENABLED=false` supported); `/api/config` removed (404), `/api/config/setup-complete` kept.
+- `ac2c166c` (`rsch-918`): Settings and setup UI: app-owned `Models` and `Model Roles` sections -> core `Providers` (`?section=providers`) and `Models` (`?section=models`) panels; per-browser chat/embedding model selects removed.
+- `623c1bea` (`rsch-981`): Providers: app-owned handlers and `modelProviders` storage -> core provider routes and encrypted `models.providers` store (API keys work with `UI_ENABLED=false`; existing providers migrate once).
+- `cda3f8e3` (`rsch-922`): Settings MCP UI: `?section=external-mcp` (`External MCP`) -> `?section=mcp-servers` (`MCP servers`, core's `McpServersPanel`) listed after API keys.
+- `35b6fe36` (`rsch-921`): Breaking: MCP servers API: `/api/admin/mcp-servers*` removed and own `/api/mcp-servers*` -> core's `/api/mcp-servers`, `/{id}`, `/{id}/test` (`{items,nextCursor}`, `authHeader` -> `authHeaderValue`, non-admin shared scope 403, `defaultEnabled` defaults to `true`, tool list may be stale up to 5 minutes after a change).
 - `rsch-982`: MCP servers: own `mcp_client_servers` table -> core's `mcp_client_servers` and `mcp_client_server_choices` (old table kept as `mcp_client_servers_before_core`). Non-UUID server ids -> UUIDs, rewritten in saved chats and choices; the old ids stop resolving. Per-user defaults `preferences.mcpDefaultServerIds` -> the choices table. Timeouts that an old SQLite database had stored as dates are restored.
 - `rsch-903`: Library and research pages use core's `SearchField` with URL `q` parameter (custom search bar on `/research` and unsearchable chat list on `/library` -> `@agent-fabric/core/ui` `SearchField`).
 - `rsch-933`: Page headers on `/research`, `/search`, and `/library` moved from `src/components/PageHeader.tsx` -> `@agent-fabric/core/ui` `PageHeader` (title, description, and actions preserved; per-page header icon and mobile theme/settings links removed).
@@ -113,6 +104,25 @@ The version number is still 1.12.2; everything in this section is in image `0.3.
 - **Refusals:** JSON refusals of the auth, keys and MCP routes use core's `apiError` (rsch-312).
 - **OpenAPI:** core's routes come from core and every route file is listed once in `/api/openapi.json` (rsch-307).
 - **MCP client:** external MCP servers are reached through core's guarded MCP client (`createMcpClient`, private egress, URLs checked first) and core's shared schema converter (rsch-304).
+
+## Releases
+
+Image tags of app version 1.12.2. Entries below cover their content.
+
+| Image tag | Source | Notes |
+|---|---|---|
+| `0.3.2-ee6d744` (2026-12-24) | `ee6d744a703ee6579c5e473c9da3a60bef3afcef` | Health `revision` fix. CI run `51589788793` succeeded. Digest `sha256:53758fadbb4819f6541875090eec12a074b49b4cb2124b7750759202bade04d0`, job `job-82473ee2c36baffee26e12bbaa9164f8`, rollback target `0.3.2-412abbb`. |
+| `0.3.2-412abbb` (2026-12-24) | `412abbb2843e6e96758b4a85d37039c2196e9bfe` | Merge of `2b07fcc` (rerank under load). CI run `51532973613` succeeded. Digest `sha256:bcd59d63788e87c6a910e147c2059643bd41fcd932790fba5408e167633302f5`, job `job-af5f78c08c6309af7254dd0e835fb4d3`, rollback target `0.3.2-e47bc6f`. |
+| `0.3.2-e47bc6f` | `e47bc6f2260023df1d3739e1e3e9e208bbf626a4` | CI run `51516566183` succeeded. Digest `sha256:25281dacac1a9d8c04bf33a7ae93a81af3c6b9cfa459573978d95bc94078af8d`. |
+
+Rerank latency of the `0.3.2-412abbb` code, measured live 2026-12-24 with `/api/web-search?limit=10&summarize=false`, one round per step:
+
+| Requests at once | Median | Slowest | Result |
+|---|---|---|---|
+| 1 | 8.7 s | 8.7 s (single sample) | |
+| 2 | 12.5 s | 15.9 s | |
+| 4 | 17.9 s | 27.7 s | |
+| 8 | 29.7 s | 47.1 s | 7 of 8 reranked. The eighth returned `busy` at 47.1 s. |
 
 ## [1.12.2] — Suite Alignment (`@agent-fabric/core@0.2.0` & `@agent-fabric/models@0.1.0`)
 

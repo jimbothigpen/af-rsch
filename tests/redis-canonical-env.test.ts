@@ -47,13 +47,14 @@ function loadWithRedisEnv(
   Object.assign(process.env, { DATA_DIR: tmpDir, INFRA_CONFIG_LOCKED: 'true' }, vars);
 
   const logs: string[] = [];
-  const sink = (...args: unknown[]) => {
-    logs.push(args.map((a) => (a instanceof Error ? a.message : String(a))).join(' '));
-  };
-  const original = { log: console.log, warn: console.warn, error: console.error };
-  console.log = sink;
-  console.warn = sink;
-  console.error = sink;
+  const originalWrite = process.stdout.write.bind(process.stdout);
+  process.stdout.write = ((chunk: unknown) => {
+    const text = typeof chunk === 'string' ? chunk : String(chunk);
+    for (const part of text.split('\n')) {
+      if (part.trim().length > 0) logs.push(part);
+    }
+    return true;
+  }) as typeof process.stdout.write;
   try {
     const result = getBootstrapConfig(true);
     assertRschHaTopology();
@@ -61,9 +62,7 @@ function loadWithRedisEnv(
   } catch (error) {
     return { error: error as Error, logs };
   } finally {
-    console.log = original.log;
-    console.warn = original.warn;
-    console.error = original.error;
+    process.stdout.write = originalWrite;
     clearRedisEnv();
     Object.assign(process.env, saved);
   }

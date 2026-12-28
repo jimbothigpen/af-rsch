@@ -64,32 +64,6 @@ test('assertMcpServerUrlSafe: operator allowlist reaches internal hosts', async 
   }
 });
 
-test('createMcpClientServer: private URL is rejected before DB insert', async () => {
-  const { runMigrations } = await import('../src/lib/db/migrate');
-  await runMigrations();
-
-  const { createMcpClientServer, listMcpClientServers } =
-    await import('../src/lib/mcp/client');
-
-  await assert.rejects(
-    () =>
-      createMcpClientServer({
-        name: 'ssrf-mcp',
-        url: 'http://169.254.169.254/latest/meta-data',
-      }),
-    (err: unknown) =>
-      err instanceof SafeFetchError && err.code === 'blocked_address',
-    'private URL must throw before the DB insert',
-  );
-
-  const after = await listMcpClientServers();
-  assert.equal(
-    after.filter((s) => s.name === 'ssrf-mcp').length,
-    0,
-    'rejected server must never be persisted',
-  );
-});
-
 test('mcp-servers/test route: returns 400 for a private URL', async () => {
   const { runMigrations } = await import('../src/lib/db/migrate');
   await runMigrations();

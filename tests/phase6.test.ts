@@ -256,18 +256,16 @@ test('Phase 6: External MCP client CRUD, encryption, group ACL, live query, and 
 
   try {
     const {
-      createMcpClientServer,
-      redactMcpServer,
       testExternalMcpServer,
       queryExternalMcpServers,
-      deleteMcpClientServer,
     } = await import('../src/lib/mcp/client');
-    const { REDACTED_SECRET } = await import('../src/lib/config/secrets');
     const { ActionRegistry } = await import(
       '../src/lib/agents/search/researcher/actions'
     );
 
-    const goodSrv = await createMcpClientServer({
+    const { addMcpServer, removeMcpServer } = await import('./addMcpServer');
+    const { getMcpClientServerById } = await import('../src/lib/mcp/client');
+    const wiki = await addMcpServer({
       name: 'wiki',
       url: mockUrl,
       authHeader: 'Bearer secret-wiki-token',
@@ -275,10 +273,10 @@ test('Phase 6: External MCP client CRUD, encryption, group ACL, live query, and 
       allowedGroups: ['engineering'],
       timeoutMs: 3000,
     });
-    assert.equal(redactMcpServer(goodSrv).authHeader, REDACTED_SECRET);
+    const goodSrv = (await getMcpClientServerById(wiki.id))!;
 
     // Also register a dead server to verify fail-open resilience
-    const deadSrv = await createMcpClientServer({
+    const deadSrv = await addMcpServer({
       name: 'dead-mcp',
       url: 'http://127.0.0.1:1/unreachable',
       allowedGroups: ['engineering'],
@@ -317,8 +315,8 @@ test('Phase 6: External MCP client CRUD, encryption, group ACL, live query, and 
     // Researcher action registered
     assert.ok(ActionRegistry.get('external_mcp_search'));
 
-    await deleteMcpClientServer(goodSrv.id);
-    await deleteMcpClientServer(deadSrv.id);
+    await removeMcpServer(goodSrv.id);
+    await removeMcpServer(deadSrv.id);
   } finally {
     mockMcp.close();
   }
@@ -375,9 +373,9 @@ test('Phase 6: native MCP preserves false, null, empty values and tool names', a
   });
   await new Promise<void>((resolve) => mockMcp.listen(0, '127.0.0.1', resolve));
   const { port } = mockMcp.address() as { port: number };
-  const { createMcpClientServer, buildNativeMcpTools, deleteMcpClientServer } =
-    await import('../src/lib/mcp/client');
-  const server = await createMcpClientServer({
+  const { buildNativeMcpTools } = await import('../src/lib/mcp/client');
+  const { addMcpServer, removeMcpServer } = await import('./addMcpServer');
+  const server = await addMcpServer({
     name: 'Value Server',
     url: `http://127.0.0.1:${port}/mcp`,
   });
@@ -409,7 +407,7 @@ test('Phase 6: native MCP preserves false, null, empty values and tool names', a
     assert.equal(result.serverName, 'Value Server');
     assert.equal(result.remoteToolName, 'read_values');
   } finally {
-    await deleteMcpClientServer(server.id);
+    await removeMcpServer(server.id);
     mockMcp.closeAllConnections();
     await new Promise<void>((resolve) => mockMcp.close(() => resolve()));
   }

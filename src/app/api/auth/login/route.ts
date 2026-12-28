@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { apiError } from '@agent-fabric/core/ops';
 import { getOidcConfig } from '@/lib/auth/config';
 import { getOidcHandlers } from '@/lib/auth/session';
+import { errorFields, logger } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,7 +32,7 @@ export const GET = async (req: NextRequest): Promise<NextResponse> => {
     if (res.status >= 400) return loginFailed();
     return new NextResponse(res.body, res);
   } catch (err) {
-    console.error('OIDC login initiation failed:', err);
+    logger.error('OIDC login initiation failed', errorFields(err));
     return loginFailed();
   }
 };

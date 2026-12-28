@@ -78,15 +78,16 @@ test('decision provider models survive save, reload and removal', () => {
       },
     );
   try {
-    run(`await config.updateConfig('modelProviders', [{ id: 'test', name: 'Test', type: 'openai', config: {}, chatModels: [], embeddingModels: [] }]);
-      await config.addProviderModel('test', 'decision', { key: 'decision-test', name: 'Decision' });`);
-    run(`const provider = config.getConfig('modelProviders', [])[0];
+    run(`const store = config.getProviderStore();
+      const saved = await store.saveProvider('openai', 'Test', {});
+      await store.addProviderModel(saved.id, 'decision', { key: 'decision-test', name: 'Decision' });`);
+    run(`const store = config.getProviderStore();
+      const provider = store.loadProviders().find((p) => p.name === 'Test');
       assert.deepEqual(provider.models.decision, [{ key: 'decision-test', name: 'Decision' }]);
       assert.deepEqual(provider.embeddingModels, []);
-      await config.removeProviderModel('test', 'decision', 'decision-test');`);
-    run(
-      `assert.deepEqual(config.getConfig('modelProviders', [])[0].models.decision, []);`,
-    );
+      await store.removeProviderModel(provider.id, 'decision', 'decision-test');`);
+    run(`const provider = config.getProviderStore().loadProviders().find((p) => p.name === 'Test');
+      assert.deepEqual(provider.models.decision, []);`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

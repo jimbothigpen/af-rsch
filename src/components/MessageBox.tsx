@@ -45,7 +45,6 @@ const ThinkTagProcessor = ({
 
 const MessageBox = ({
   section,
-  sectionIndex,
   dividerRef,
   isLast,
 }: {
@@ -58,7 +57,6 @@ const MessageBox = ({
     loading,
     sendMessage,
     rewrite,
-    messages,
     researchEnded,
     chatHistory,
   } = useChat();

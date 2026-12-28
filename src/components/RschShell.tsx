@@ -13,10 +13,13 @@ interface RschShellProps extends Omit<SuiteShellProps, 'currentPath' | 'user'> {
   } | null;
 }
 
-export default function RschShell({ user, ...shell }: RschShellProps) {
+const ASSISTANT = { id: 'assistant', label: 'Assistant', href: '/assistant' };
+
+export default function RschShell({ user, nav, ...shell }: RschShellProps) {
   return (
     <SuiteShell
       {...shell}
+      nav={[...(nav ?? []), ASSISTANT]}
       currentPath={usePathname()}
       user={user ? { label: userLabel(user) ?? user.id, role: user.role } : null}
     />

@@ -6,11 +6,11 @@ import {
   type TransactionClient,
 } from '@agent-fabric/core/db';
 import {
-createLogger,
-redactSensitiveFields,
-redactSensitiveText,
+  redactSensitiveFields,
+  redactSensitiveText,
 } from '@agent-fabric/core/ops';
 import { connectDb, getCoreDbClient, getDbBackend, getPgReadDb } from '../db/client';
+import { errorFields, logger } from '../logger';
 
 export type AuditOutcome = 'success' | 'failure' | 'denied';
 
@@ -48,7 +48,6 @@ tenantId: string;
 createdAt: string;
 }
 
-const logger = createLogger('af-rsch');
 export { logger as auditLogger };
 
 function normalizeActor(actor: AuditActor): string {
@@ -77,7 +76,7 @@ async function persistAuditRow(
 }
 
 /**
-* Emits a single structured JSON audit line via console.info and persists a
+* Emits a single structured JSON audit line via the structured logger and persists a
 * redacted row into `audit_logs` (failing open to the logger).
 * Callers must pass only non-sensitive summaries; never include tokens,
 * API keys, passwords, cookies, or raw request bodies.
@@ -95,7 +94,7 @@ summary: redactSensitiveText(event.summary),
 outcome: event.outcome,
 tenantId,
 });
-console.info(JSON.stringify(record));
+logger.info('audit', record);
 
 persistAuditRow({
 actor: record.actor,
@@ -106,9 +105,7 @@ summary: record.summary,
 detail: { outcome: event.outcome, resource: event.resource },
 tenantId,
 }).catch((err) => {
-logger.debug('audit row not persisted (database unavailable)', {
-error: err instanceof Error ? err.message : String(err),
-});
+logger.debug('audit row not persisted (database unavailable)', errorFields(err));
 });
 }
 

@@ -1,15 +1,20 @@
-import type {
-  ModelKind,
-  ConfigModelProvider as CoreModelProvider,
-} from '@agent-fabric/models';
+import { createConfigManagerProviderStore } from '@agent-fabric/models';
 import path from 'node:path';
 import fs from 'fs';
 import {
   ConfigManager as CoreConfigManager,
   createDbConfigStore,
+  createSettingsRoutes,
   decryptSecretsInObject,
   defineSettings,
 } from '@agent-fabric/core/config';
+import {
+  createAgentDefinitionRoutes,
+  createAssistantRoutes,
+  SETTINGS_AGENT_DEFINITION,
+} from '@agent-fabric/core/agent';
+import { createActor, type AuditEntryInput } from '@agent-fabric/core/auth';
+import { apiError } from '@agent-fabric/core/ops';
 import { Config, ConfigModelProvider, UIConfigSections } from './types';
 import { hashObj } from '../utils/hash';
 import { getModelProvidersUIConfigSection } from '../models/providers';
@@ -21,12 +26,12 @@ import {
   isSecretField,
   mergeRedactedConfig,
   redactFullConfig,
-  redactProvider,
 } from './secrets';
 import { getBootstrapConfig } from './bootstrap';
 import { getCoreDbClient } from '../db/client';
 import { runMigrations } from '../db/migrate';
 import { publishChannel, subscribeChannel } from '../cache';
+import { errorFields, logger } from '../logger';
 
 const CONFIG_INVALIDATE_CHANNEL = 'config:invalidate';
 /** The one row holding every setting, as written before core's documents. */
@@ -39,13 +44,25 @@ const SETTINGS_SCHEMA = defineSettings({
   preferences: { type: 'document' },
   personalization: { type: 'document' },
   modelProviders: { type: 'document', secretPaths: ['value.config.apiKey'] },
+  'models.providers': {
+    type: 'document',
+    secretPaths: ['providers.config.apiKey'],
+  },
   search: { type: 'document' },
   auth: { type: 'document', secretPaths: ['oidc.clientSecret'] },
   modelRoles: { type: 'document' },
   scraping: { type: 'document', secretPaths: ['crawl4aiApiToken'] },
   /** Any other top-level key an admin has saved. */
   extra: { type: 'document' },
+  /** State of core's settings assistant, read and written by core only. */
+  'agent.builtin.settings': { type: 'string' },
+  'agent.decisions.retentionDays': { type: 'int' },
 });
+/** Core's keys: not part of the app's config. */
+const AGENT_KEYS = new Set([
+  'agent.builtin.settings',
+  'agent.decisions.retentionDays',
+]);
 /** Keys whose value is not an object, stored as `{ value }`. */
 const WRAPPED_KEYS = new Set(['version', 'setupComplete', 'modelProviders']);
 
@@ -54,7 +71,7 @@ type Documents = Record<string, Record<string, unknown>>;
 function toDocuments(config: Record<string, any>): Documents {
   const docs: Documents = {};
   for (const [key, value] of Object.entries(config)) {
-    if (value === undefined) continue;
+    if (value === undefined || key === 'modelProviders') continue;
     if (!SETTINGS_SCHEMA.has(key) || key === 'extra') {
       docs.extra = { ...docs.extra, [key]: value };
     } else {
@@ -69,6 +86,7 @@ function fromDocument(
   doc: Record<string, unknown>,
 ): Record<string, unknown> {
   if (key === 'extra') return doc;
+  if (key === 'models.providers') return { modelProviders: doc.providers };
   return { [key]: WRAPPED_KEYS.has(key) ? doc.value : doc };
 }
 
@@ -88,9 +106,28 @@ function secretPathsOf(value: unknown, prefix = ''): string[] {
   });
 }
 
+/**
+ * Encrypts every secret-named field of a document, whoever writes it. Core's
+ * settings routes and assistant declare no paths of their own, and core keeps a
+ * masked value only at a declared path: any other would be saved as the mask.
+ */
+class SettingsStore extends CoreConfigManager {
+  override setDocument(
+    ...[key, doc, options]: Parameters<CoreConfigManager['setDocument']>
+  ) {
+    return super.setDocument(key, doc, {
+      ...options,
+      secretPaths: [
+        ...SETTINGS_SCHEMA.getSecretPaths(key),
+        ...secretPathsOf(doc),
+      ],
+    });
+  }
+}
+
 function openStore() {
   const store = createDbConfigStore(getCoreDbClient());
-  const settings = new CoreConfigManager({
+  const settings = new SettingsStore({
     schema: SETTINGS_SCHEMA,
     store,
     // INFRA_CONFIG_LOCKED locks the infrastructure file, not these settings.
@@ -190,6 +227,13 @@ class ConfigManager {
     ],
   };
 
+  public providerSettings?: CoreConfigManager;
+
+  public getProviderStore() {
+    if (!this.providerSettings) throw new Error('Provider settings not loaded');
+    return createConfigManagerProviderStore(this.providerSettings);
+  }
+
   private instanceId = crypto.randomUUID();
   private loaded = false;
   /** JSON of each document as the database holds it. */
@@ -224,12 +268,7 @@ class ConfigManager {
     const { settings } = openStore();
     for (const [key, doc] of changed) {
       assertNoBaoRefs(doc);
-      await settings.setDocument(key, doc, {
-        secretPaths: [
-          ...SETTINGS_SCHEMA.getSecretPaths(key),
-          ...secretPathsOf(doc),
-        ],
-      });
+      await settings.setDocument(key, doc);
       this.stored.set(key, JSON.stringify(doc));
     }
   }
@@ -249,6 +288,7 @@ class ConfigManager {
     const values: Record<string, unknown> = {};
     this.stored.clear();
     for (const key of SETTINGS_SCHEMA.keys) {
+      if (key === 'modelProviders' || AGENT_KEYS.has(key)) continue;
       const doc = settings.getDocument(key);
       if (!doc) continue;
       assertNoBaoRefs(doc);
@@ -265,16 +305,57 @@ class ConfigManager {
         Object.assign(values, this.readLegacy(legacyFile));
       } catch (err) {
         if (!(err instanceof SyntaxError)) throw err;
-        console.error(`Error parsing config file at ${this.configPath}:`, err);
+        logger.error('Error parsing config file', {
+          configPath: this.configPath,
+          ...errorFields(err),
+        });
       }
     }
 
+    const providerDocument = settings.getDocument('models.providers');
+    const oldProviders = settings.getDocument('modelProviders');
+    if (!providerDocument && oldProviders) {
+      values.modelProviders = oldProviders.value;
+    }
     const firstStart = this.stored.size === 0;
     this.currentConfig = this.migrateConfig({
       ...this.currentConfig,
       ...values,
     });
     this.initializeFromEnv();
+    if (!providerDocument) {
+      await settings.setDocument('models.providers', {
+        providers: this.currentConfig.modelProviders,
+      });
+    }
+    if (oldProviders) await settings.delete('modelProviders');
+    this.providerSettings = settings;
+    settings.onChange(() => {
+      for (const key of SETTINGS_SCHEMA.keys) {
+        if (key === 'modelProviders' || AGENT_KEYS.has(key)) continue;
+        const doc = settings.getDocument(key);
+        if (!doc) {
+          this.stored.delete(key);
+          continue;
+        }
+        this.stored.set(key, JSON.stringify(doc));
+        Object.assign(this.currentConfig, fromDocument(key, doc));
+      }
+      this.currentConfig.modelProviders =
+        settings.getDocument<{ providers: ConfigModelProvider[] }>(
+          'models.providers',
+        )?.providers ?? [];
+      void publishChannel(CONFIG_INVALIDATE_CHANNEL, {
+        origin: this.instanceId,
+        ts: Date.now(),
+      }).catch((err) => {
+        logger.warn('Failed to announce a provider change', errorFields(err));
+      });
+    });
+    this.currentConfig.modelProviders =
+      settings.getDocument<{ providers: ConfigModelProvider[] }>(
+        'models.providers',
+      )?.providers ?? [];
 
     // SQLite keeps providers found in the environment; PostgreSQL stores them
     // on the first start only, then with the next save.
@@ -335,9 +416,9 @@ class ConfigManager {
         );
       }
     } catch (err) {
-      console.warn(
-        'ConfigManager.hydrateFromDatabase fail-open (using local/env config):',
-        err instanceof Error ? err.message : err,
+      logger.warn(
+        'ConfigManager.hydrateFromDatabase fail-open (using local/env config)',
+        errorFields(err),
       );
     }
   }
@@ -358,9 +439,9 @@ class ConfigManager {
         origin: this.instanceId,
         ts: Date.now(),
       }).catch((err) => {
-        console.warn(
-          'Failed to announce a runtime config change:',
-          err instanceof Error ? err.message : err,
+        logger.warn(
+          'Failed to announce a runtime config change',
+          errorFields(err),
         );
       });
       return result;
@@ -451,6 +532,9 @@ class ConfigManager {
 
   public async updateConfig(key: string, val: any): Promise<void> {
     if (isRedactedSecret(val)) return;
+    if (key === 'modelProviders' || key.startsWith('modelProviders.')) {
+      throw new Error('Manage providers through /api/providers');
+    }
 
     const parts = key.split('.');
 
@@ -471,124 +555,6 @@ class ConfigManager {
         val && typeof val === 'object' && !Array.isArray(val)
           ? mergeRedactedConfig(target[finalKey], val)
           : val;
-    });
-  }
-
-  public addModelProvider(type: string, name: string, config: any) {
-    const newModelProvider: ConfigModelProvider = {
-      id: crypto.randomUUID(),
-      name,
-      type,
-      config,
-      chatModels: [],
-      embeddingModels: [],
-      hash: hashObj(config),
-    };
-
-    return this.commit('modelProviders', (draft) => {
-      draft.modelProviders.push(newModelProvider);
-      return newModelProvider;
-    });
-  }
-
-  public removeModelProvider(id: string) {
-    return this.commit('modelProviders', (draft) => {
-      draft.modelProviders = draft.modelProviders.filter((p) => p.id !== id);
-    });
-  }
-
-  private findProvider(
-    draft: Config,
-    id: string,
-    missing: string,
-  ): ConfigModelProvider {
-    const provider = draft.modelProviders.find((p) => p.id === id);
-    if (!provider) throw new Error(missing);
-    return provider;
-  }
-
-  public updateModelProvider(id: string, name: string, config: any) {
-    return this.commit('modelProviders', (draft) => {
-      const provider = this.findProvider(draft, id, 'Provider not found');
-
-      const providerFields = this.uiConfigSections.modelProviders.find(
-        (s) => s.key === provider.type,
-      )?.fields;
-
-      const sanitizedIncoming = { ...config };
-      if (
-        'name' in sanitizedIncoming &&
-        !providerFields?.some((f) => f.key === 'name')
-      ) {
-        delete sanitizedIncoming.name;
-      }
-
-      const mergedConfig = mergeRedactedConfig(
-        provider.config,
-        sanitizedIncoming,
-        providerFields,
-      );
-
-      provider.name = name;
-      provider.config = mergedConfig;
-      provider.hash = hashObj(mergedConfig);
-
-      return provider;
-    });
-  }
-
-  public addProviderModel(providerId: string, type: ModelKind, model: any) {
-    return this.commit('modelProviders', (draft) => {
-      const provider = this.findProvider(
-        draft,
-        providerId,
-        'Invalid provider id',
-      );
-
-      delete model.type;
-
-      if (type === 'chat') {
-        provider.chatModels.push(model);
-      } else if (type === 'embedding') {
-        provider.embeddingModels.push(model);
-      } else {
-        const typed = provider as CoreModelProvider;
-        typed.models ??= {};
-        (typed.models[type] ??= []).push(model);
-      }
-
-      return model;
-    });
-  }
-
-  public removeProviderModel(
-    providerId: string,
-    type: ModelKind,
-    modelKey: string,
-  ) {
-    return this.commit('modelProviders', (draft) => {
-      const provider = this.findProvider(
-        draft,
-        providerId,
-        'Invalid provider id',
-      );
-
-      if (type === 'chat') {
-        provider.chatModels = provider.chatModels.filter(
-          (m) => m.key !== modelKey,
-        );
-      } else if (type === 'embedding') {
-        provider.embeddingModels = provider.embeddingModels.filter(
-          (m) => m.key != modelKey,
-        );
-      } else {
-        const typed = provider as CoreModelProvider;
-        if (typed.models?.[type]) {
-          typed.models[type] = typed.models[type].filter(
-            (m) => m.key !== modelKey,
-          );
-        }
-      }
     });
   }
 
@@ -616,12 +582,6 @@ class ConfigManager {
   public getRedactedConfig(): Config {
     return redactFullConfig(this.getCurrentConfig(), this.uiConfigSections);
   }
-
-  public redactProviderConfig(
-    provider: ConfigModelProvider,
-  ): ConfigModelProvider {
-    return redactProvider(provider, this.uiConfigSections);
-  }
 }
 
 const globalForConfig = globalThis as unknown as {
@@ -631,5 +591,99 @@ const globalForConfig = globalThis as unknown as {
 const configManager =
   globalForConfig.__afRschConfigManager ??
   (globalForConfig.__afRschConfigManager = new ConfigManager());
+
+/**
+ * What core's settings, agent and assistant routes share: the store, admin
+ * sign-in by API key or session, the audit log and CSRF. `null` when the
+ * settings could not be read.
+ */
+async function openSettingsRoutes(resource: string) {
+  await configManager.hydrateFromDatabase(true);
+  const manager = configManager.providerSettings;
+  if (!manager) return null;
+  const [
+    { requireApiKeyOrSession },
+    { getOidcConfig },
+    { SESSION_COOKIE_NAME },
+    { logAuditEvent },
+  ] = await Promise.all([
+    import('../auth/apiKeys'),
+    import('../auth/config'),
+    import('../auth/session'),
+    import('../audit/logger'),
+  ]);
+  return {
+    schema: SETTINGS_SCHEMA,
+    manager,
+    authorize: async (req: Request) => {
+      const auth = await requireApiKeyOrSession(req);
+      if (!auth.ok) return auth.response;
+      return createActor({
+        subject: auth.actor.subject ?? undefined,
+        tenantId: auth.actor.tenantId,
+        roles: [auth.actor.role],
+        scopes: auth.actor.scopes ? [...auth.actor.scopes] : undefined,
+        authMethod: auth.apiKey ? 'api_key' : 'session',
+      });
+    },
+    audit: (entry: AuditEntryInput) =>
+      logAuditEvent({
+        actor: entry.actor ?? null,
+        authMethod:
+          (entry.authMethod as Parameters<
+            typeof logAuditEvent
+          >[0]['authMethod']) ?? 'local',
+        resource,
+        action: entry.action,
+        summary: entry.summary ?? entry.action,
+        outcome: 'success',
+        tenantId: entry.tenantId ?? undefined,
+      }),
+    csrf: {
+      sessionCookieName: SESSION_COOKIE_NAME,
+      publicUrl: getOidcConfig().publicUrl || undefined,
+      prefersBearer: false,
+    },
+  };
+}
+
+function settingsUnavailable(): Response {
+  return apiError(503, 'service_unavailable', 'Settings service unavailable', {
+    headers: { 'cache-control': 'no-store' },
+  });
+}
+
+export async function handleSettingsRequest(
+  request: Request,
+): Promise<Response> {
+  const options = await openSettingsRoutes('/api/settings');
+  if (!options) return settingsUnavailable();
+  return createSettingsRoutes(options)(request);
+}
+
+export async function handleAgentsRequest(request: Request): Promise<Response> {
+  const options = await openSettingsRoutes('/api/agents');
+  if (!options) return settingsUnavailable();
+  return createAgentDefinitionRoutes({
+    agents: [SETTINGS_AGENT_DEFINITION],
+    settings: options.manager,
+    authorize: options.authorize,
+    audit: options.audit,
+    csrf: options.csrf,
+  })(request);
+}
+
+export async function handleAssistantRequest(
+  request: Request,
+): Promise<Response> {
+  const options = await openSettingsRoutes('/api/assistant');
+  if (!options) return settingsUnavailable();
+  const { agentModelRoles } = await import('../models/agentModelRoles');
+  return createAssistantRoutes({
+    ...options,
+    db: getCoreDbClient(),
+    modelRoles: agentModelRoles,
+  })(request);
+}
 
 export default configManager;

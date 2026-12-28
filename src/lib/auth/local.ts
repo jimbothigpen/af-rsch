@@ -25,6 +25,7 @@ import {
 import { getEnvOrFile as coreGetEnvOrFile } from '@agent-fabric/core/config';
 import { getCoreDbClient } from '../db/client';
 import { runMigrations } from '../db/migrate';
+import { errorFields, logger } from '../logger';
 
 /**
  * Prints a core `scrypt$N$r$p$salt$hash` hash with Node alone: the server image
@@ -125,7 +126,7 @@ export async function hasLocalUsers(env: NodeJS.ProcessEnv = process.env): Promi
   try {
     return await hasLocalUserSourceAsync({ store: await getLocalUserStore(env), env });
   } catch (error) {
-    console.error('Failed to read the local users:', error);
+    logger.error('Failed to read the local users', errorFields(error));
     return hasLocalUserSource(env);
   }
 }

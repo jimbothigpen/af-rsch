@@ -361,7 +361,7 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
       const res = await fetch('/api/mcp-servers');
       if (!res.ok) return;
       const data = await res.json();
-      const list: McpServerSummary[] = (data.servers || [])
+      const list: McpServerSummary[] = (data.items || [])
         .filter((s: any) => s.enabled)
         .map((s: any) => ({
           id: String(s.id),
@@ -654,7 +654,7 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
                 messageHandler(json);
               }
               partialChunk = '';
-            } catch (error) {
+            } catch {
               console.warn('Incomplete JSON, waiting for next chunk...');
             }
           }

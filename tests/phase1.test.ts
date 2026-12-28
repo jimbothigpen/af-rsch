@@ -509,13 +509,32 @@ function start(env: Record<string, string>, body: string): any {
     script,
     `(async () => {
       const settings = require(${src('lib/config/index')}).default;
-      const route = () => require(${src('app/api/config/route')});
+      const route = () => require(${src('app/api/settings/route')});
       const { NextRequest } = require(${JSON.stringify(require.resolve('next/server'))});
-      const post = async (key, value) => (await route().POST(new NextRequest('http://localhost/api/config', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', host: 'localhost', origin: 'http://localhost' },
-        body: JSON.stringify({ key, value }),
-      }))).status;
+      const providerRoutes = () => require(${src('app/api/providers/route')});
+const createProvider = async (name, apiKey) => {
+const response = await providerRoutes().POST(new NextRequest('http://localhost/api/providers', {
+method: 'POST', headers: { 'content-type': 'application/json' },
+body: JSON.stringify({ type: 'openai', name, config: { apiKey, baseURL: 'http://127.0.0.1:1/v1' } }),
+}));
+if (response.status !== 201) throw new Error(await response.text());
+return response.json();
+};
+const post = async (key, value) => {
+  const [topKey, ...rest] = key.split('.');
+  let doc = value;
+  for (let i = rest.length - 1; i >= 0; i--) {
+    doc = { [rest[i]]: doc };
+  }
+  if (rest.length === 0 && (typeof doc !== 'object' || doc === null || Array.isArray(doc))) {
+    doc = { value: doc };
+  }
+  return (await route().PATCH(new NextRequest('http://localhost/api/settings', {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json', host: 'localhost', origin: 'http://localhost' },
+    body: JSON.stringify({ [topKey]: doc }),
+  }))).status;
+};
       await require(${src('lib/db/migrate')}).runMigrations();
       await settings.hydrateFromDatabase();
       const out = await (async () => { ${body} })();
@@ -532,7 +551,7 @@ function start(env: Record<string, string>, body: string): any {
 }
 
 const READ = `return {
-  apiKey: settings.getConfig('modelProviders')[0]?.config.apiKey,
+  apiKey: settings.providerSettings ? settings.getProviderStore().loadProviders()[0]?.config.apiKey : undefined,
   oidc: settings.getConfig('auth.oidc.clientSecret'),
   theme: settings.getConfig('preferences.theme'),
 };`;
@@ -612,7 +631,8 @@ async function postgresSettings(): Promise<SettingsDb> {
 
 async function assertNoClearKey(db: SettingsDb, ...secrets: string[]): Promise<void> {
   const rows = await db.rows();
-  assert.ok(rows.some((r) => r.key === 'modelProviders'), 'no modelProviders document');
+  assert.ok(rows.some((r) => r.key === 'models.providers'), 'no core provider document');
+  assert.ok(!rows.some((r) => r.key === 'modelProviders'), 'legacy provider document remains');
   for (const secret of secrets) {
     assert.ok(!JSON.stringify(rows).includes(secret), `app_config holds ${secret} in clear text`);
   }
@@ -625,7 +645,7 @@ for (const [backend, open, skip] of [
   test(`${backend}: a saved provider key is stored encrypted and a masked value keeps it`, { skip }, async () => {
     const db = await open();
     try {
-      start(db.env, `await settings.addModelProvider('openai', 'New', { apiKey: 'new-clear-provider-value' });
+      start(db.env, `await createProvider('New', 'new-clear-provider-value');
         await post('auth', { oidc: { clientSecret: '${OLD.oidc}' } });`);
       await assertNoClearKey(db, 'new-clear-provider-value', OLD.oidc);
       assert.deepEqual(start(db.env, SAVE_MASKED), { status: 200, oidc: OLD.oidc });
@@ -635,12 +655,40 @@ for (const [backend, open, skip] of [
     }
   });
 
+  test(
+    `${backend}: old modelProviders document moves once to core provider store`,
+    { skip },
+    async () => {
+      const db = await open();
+      try {
+        start(db.env, '');
+        await db.exec(`DELETE FROM app_config WHERE key = 'models.providers'`);
+        const old = {
+          value: OLD_SETTINGS.modelProviders.map((p) => ({
+            ...p,
+            config: { apiKey: encryptString(OLD.apiKey, SETTINGS_KEY) },
+          })),
+        };
+        await db.exec(
+          `INSERT INTO app_config (tenant_id, key, value, is_secret, updated_at) VALUES ('default', 'modelProviders', '${JSON.stringify(old)}', ${backend === 'SQLite' ? 0 : false}, '2026-12-01T00:00:00.000Z')`,
+        );
+        assert.equal(start(db.env, READ).apiKey, OLD.apiKey);
+        await assertNoClearKey(db, OLD.apiKey);
+        const rows = await db.rows();
+        assert.equal(start(db.env, READ).apiKey, OLD.apiKey);
+        assert.deepEqual(await db.rows(), rows);
+      } finally {
+        await db.close();
+      }
+    },
+  );
+
   test(`${backend}: a failing write answers with an error and changes nothing`, { skip }, async () => {
     const db = await open();
     try {
       start(db.env, `await post('preferences.theme', 'light');`);
       await db.failWrites();
-      assert.deepEqual(start(db.env, SAVE_THEME), { status: 500, theme: 'light' });
+      assert.deepEqual(start(db.env, SAVE_THEME), { status: 503, theme: 'light' });
     } finally {
       await db.close();
     }
@@ -652,7 +700,7 @@ for (const [backend, open, skip] of [
       start(db.env, `await post('auth', { oidc: { clientSecret: 'x-secret' } });`);
       await db.exec(`UPDATE app_config SET value = '{"oidc":{"clientSecret":"bao:secret/app"}}' WHERE key = 'auth'`);
       assert.notEqual(start(db.env, READ).oidc, 'bao:secret/app');
-      assert.equal(start(db.env, SAVE_THEME).status, 500);
+      assert.equal(start(db.env, SAVE_THEME).status, 503);
     } finally {
       await db.close();
     }

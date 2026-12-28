@@ -6,6 +6,7 @@ import { enforceCsrf } from '@/lib/auth/session';
 import { getModelRolesConfig } from '@/lib/models/roles';
 import { synthesizeSpeech } from '@/lib/models/specialists';
 import { parseJsonBody } from '@/lib/utils/parseJsonBody';
+import { errorFields, logger } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
 
@@ -49,7 +50,7 @@ export const POST = async (req: NextRequest) => {
       },
     });
   } catch (err) {
-    console.error('TTS endpoint error:', err);
+    logger.error('TTS endpoint error', errorFields(err));
     return apiError(500, 'tts_failed', 'Text-to-speech failed');
   }
 };

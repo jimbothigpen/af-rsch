@@ -10,6 +10,7 @@ import { safeFetchService } from '../utils/urlSecurity';
 import { getEnvBool, getEnvInt, getEnvOrFile } from '../config/env';
 import { assertNoClearLocalAdminPassword, hasLocalUsers } from './local';
 import configManager from '../config';
+import { logger } from '../logger';
 
 export interface OidcRuntimeConfig {
   enabled: boolean;
@@ -55,7 +56,7 @@ export function getOidcConfig(): OidcRuntimeConfig {
     roleMapping = 'admins:admin';
     if (enabled && !defaultMappingLogged) {
       defaultMappingLogged = true;
-      console.warn(
+      logger.warn(
         'No OIDC role mapping is configured; using admins:admin (group names compare exactly).',
       );
     }

@@ -2,6 +2,7 @@ import { apiError } from '@agent-fabric/core/ops';
 import { dbRepo } from '@/lib/db';
 import { ALL_CHATS } from '@/lib/db/repository';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
+import { errorFields, logger } from '@/lib/logger';
 
 export const GET = async (req: Request) => {
   const auth = await requireApiKeyOrSession(req, ['search']);
@@ -16,7 +17,7 @@ export const GET = async (req: Request) => {
     const chats = await dbRepo.listChats(scope, auth.actor.tenantId);
     return Response.json({ chats }, { status: 200 });
   } catch (err) {
-    console.error('Error in getting chats: ', err);
+    logger.error('Error in getting chats', errorFields(err));
     return apiError(500, 'internal_error', 'An error has occurred.');
   }
 };

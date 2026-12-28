@@ -24,7 +24,6 @@ import { apiKeysPg, usersPg } from '../db/schema.pg';
 import { dbRepo } from '../db/repository';
 import { checkRateLimit } from '../cache';
 import { getAuthContext } from './session';
-import { getOidcConfig } from './config';
 import { getLocalUserStore } from './local';
 import { actorFromAuth, SYSTEM_ADMIN_ACTOR } from '../rag/service';
 import type { RagActor } from '../rag/types';
@@ -114,7 +113,8 @@ export function hashApiKey(token: string): string {
 }
 
 function toPublicKey(rec: ApiKeyRecord): PublicApiKey {
-  const { keyHash: _omit, ...pub } = rec;
+  const pub: PublicApiKey & { keyHash?: string } = { ...rec };
+  delete pub.keyHash;
   return pub;
 }
 

@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "npx tsx --test tests/*.test.ts",
-    "verify": "node node_modules/@agent-fabric/verify/dist/cli.js .",
+    "verify": "af-verify --strict-adapters --strict-ui",
     "format:write": "prettier . --write"
   },
   "dependencies": {

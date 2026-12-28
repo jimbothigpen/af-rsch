@@ -8,7 +8,13 @@ import {
   type OpenApiDocumentOptions,
   type OpenApiRoute,
 } from '@agent-fabric/core/ops';
+import {
+  buildAgentDefinitionOpenApiRoutes,
+  buildAssistantOpenApiRoutes,
+} from '@agent-fabric/core/agent';
 import { buildPreferencesOpenApiRoutes } from '@agent-fabric/core/auth';
+import { buildSettingsOpenApiRoutes } from '@agent-fabric/core/config';
+import { buildMcpServerOpenApiRoutes } from '@agent-fabric/core/mcp';
 import { buildModelRoleOpenApiRoutes } from '@agent-fabric/models';
 import { z } from 'zod';
 import { resolvePublicBaseUrl } from './auth/config';
@@ -175,16 +181,6 @@ const createApiKeySchema = z.object({
   rateLimitRpm: z.number().int().positive().optional(),
 });
 
-const mcpServerCreateSchema = z.object({
-  name: z.string().min(1),
-  url: z.string().url(),
-  enabled: z.boolean().optional(),
-  authHeaderName: z.string().optional(),
-  authHeader: z.string().optional(),
-  allowedTools: z.array(z.string()).optional(),
-  timeoutMs: z.number().int().positive().optional(),
-});
-
 const chatCompletionsRequestSchema = z.object({
   model: z.string().min(1),
   messages: z.array(
@@ -270,7 +266,38 @@ function preferencesOpenApiRoutes(): OpenApiRoute[] {
   }));
 }
 
+/** Core's settings, agent and assistant entries, on core's error schema. */
+function settingsOpenApiRoutes(): OpenApiRoute[] {
+  return [
+    ...buildSettingsOpenApiRoutes(),
+    ...buildAgentDefinitionOpenApiRoutes(),
+    ...buildAssistantOpenApiRoutes(),
+  ].map((entry) => ({
+    ...entry,
+    responses: Object.fromEntries(
+      Object.entries(entry.responses ?? {}).map(([status, response]) => [
+        status,
+        Number(status) < 400 ? response : { ...response, schema: coreErrorSchema },
+      ]),
+    ),
+  }));
+}
+
 /** One hand-written entry. Path parameters come from the `{name}` parts. */
+/** Core's entries, with this service's key scope and error schema. */
+function mcpServerOpenApiRoutes(): OpenApiRoute[] {
+  return buildMcpServerOpenApiRoutes().map((entry) => ({
+    ...entry,
+    security: keyOrSession('search'),
+    responses: Object.fromEntries(
+      Object.entries(entry.responses ?? {}).map(([status, response]) => [
+        status,
+        Number(status) < 400 ? response : { ...response, schema: coreErrorSchema },
+      ]),
+    ),
+  }));
+}
+
 function route(
   method: OpenApiRoute['method'],
   path: string,
@@ -664,18 +691,7 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
   }),
 
   // Admin & Config
-  route('get', '/api/config', 'admin', {
-    summary: 'Get runtime configuration',
-    security: SESSION,
-    returns: 'Configuration snapshot.',
-    errors: [500],
-  }),
-  route('post', '/api/config', 'admin', {
-    summary: 'Save runtime configuration',
-    security: SESSION,
-    returns: 'Saved.',
-    errors: [400, 500],
-  }),
+  ...settingsOpenApiRoutes(),
   route('post', '/api/config/setup-complete', 'admin', {
     summary: 'Mark first-run setup as done',
     security: SESSION,
@@ -718,37 +734,7 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
     returns: 'Model removed.',
     errors: [400, 500],
   }),
-  route('get', '/api/mcp-servers', 'admin', {
-    summary: 'List configured outbound MCP servers',
-    security: keyOrSession('search'),
-    returns: 'MCP servers list.',
-  }),
-  route('post', '/api/mcp-servers', 'admin', {
-    summary: 'Register an outbound MCP server',
-    security: keyOrSession('search'),
-    body: mcpServerCreateSchema,
-    status: 201,
-    returns: 'MCP server created.',
-    errors: [400],
-  }),
-  route('patch', '/api/mcp-servers/{id}', 'admin', {
-    summary: 'Update an outbound MCP server',
-    security: keyOrSession('search'),
-    returns: 'MCP server updated.',
-    errors: [400, 404],
-  }),
-  route('delete', '/api/mcp-servers/{id}', 'admin', {
-    summary: 'Delete an outbound MCP server',
-    security: keyOrSession('search'),
-    returns: 'MCP server deleted.',
-    errors: [404],
-  }),
-  route('post', '/api/mcp-servers/test', 'admin', {
-    summary: 'Test an outbound MCP server',
-    security: keyOrSession('search'),
-    returns: 'Test result.',
-    errors: [400, 404],
-  }),
+  ...mcpServerOpenApiRoutes(),
   route('get', '/api/admin/audit-logs', 'admin', {
     summary: 'Query tenant-scoped audit logs',
     security: SESSION,
@@ -786,37 +772,6 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
     summary: 'Test infrastructure connections',
     security: SESSION,
     returns: 'Test result.',
-  }),
-  route('get', '/api/admin/mcp-servers', 'admin', {
-    summary: 'List outbound MCP servers (admin)',
-    security: SESSION,
-    returns: 'MCP servers list.',
-  }),
-  route('post', '/api/admin/mcp-servers', 'admin', {
-    summary: 'Register an outbound MCP server (admin)',
-    security: SESSION,
-    body: mcpServerCreateSchema,
-    status: 201,
-    returns: 'MCP server created.',
-    errors: [400],
-  }),
-  route('patch', '/api/admin/mcp-servers/{id}', 'admin', {
-    summary: 'Update an outbound MCP server (admin)',
-    security: SESSION,
-    returns: 'MCP server updated.',
-    errors: [400],
-  }),
-  route('delete', '/api/admin/mcp-servers/{id}', 'admin', {
-    summary: 'Delete an outbound MCP server (admin)',
-    security: SESSION,
-    returns: 'MCP server deleted.',
-    errors: [400],
-  }),
-  route('post', '/api/admin/mcp-servers/test', 'admin', {
-    summary: 'Test an outbound MCP server (admin)',
-    security: SESSION,
-    returns: 'Test result.',
-    errors: [404, 500],
   }),
   ...buildModelRoleOpenApiRoutes(),
   route('get', '/api/admin/scraping', 'admin', {
@@ -879,7 +834,8 @@ function getOpenApiOptions(): OpenApiDocumentOptions {
       { name: 'a2a', description: 'Agent-to-Agent (A2A) discovery and JSON-RPC endpoints.' },
       { name: 'ag-ui', description: 'AG-UI streaming agent endpoints.' },
       { name: 'auth', description: 'Session, local/OIDC auth, and API key management.' },
-      { name: 'admin', description: 'Administration, configuration, outbound MCP servers, and audit logs.' },
+      { name: 'admin', description: 'Administration, configuration, and audit logs.' },
+      { name: 'MCP servers', description: 'Outbound MCP servers that research sessions call.' },
       { name: 'model-roles', description: 'Model role definitions, assignments, and connection tests.' },
       { name: 'Operations', description: 'Liveness and readiness probes.' },
       { name: 'Discovery', description: 'Runtime flags, scopes, MCP tools and config schema.' },
