@@ -36,6 +36,20 @@ The version number is still 1.12.2; everything in this section is in image `0.3.
 - **MCP tool names:** all 14 tools are now prefixed `rsch_` (for example `web_search` is `rsch_web_search`). `tools/list` shows only the new names; calls using the former names still work. Audit records use the new names.
 - **Dependencies:** `@agent-fabric/core` and `@agent-fabric/verify` 0.3.2.
 
+### Changed (batch 0.4.6)
+- **Core 0.4.1 (BREAKING):** `@agent-fabric/core`, `models` and `verify` 0.4.1, app version 0.4.0; the login throttle has no ceiling for requests without a trusted IP, MCP refusals are public errors and other tool errors answer `Internal error`, and `@modelcontextprotocol/sdk` is dropped.
+- **Secret files (BREAKING):** an unreadable `*_FILE` secret stops the start (the entrypoint exits 1 naming the variable) and `getEnvOrFile` no longer falls back to the inline value.
+- **Private egress:** operator-configured services and the scraper use core's `egress: 'private'` mode, and the scraper forwards its configured timeouts.
+- **Core 0.4.5:** `@agent-fabric/core`, `models` and `verify` 0.4.5; the former (unprefixed) MCP tool names are no longer accepted.
+- **Text helpers:** `splitText`, `getTokenCount` and `computeSimilarity` come from `@agent-fabric/core/ai`.
+- **Infrastructure file (BREAKING):** passwords in `data/bootstrap.json` are encrypted (old clear-text files are rewritten on read); Redis is resolved by core's `resolveRedisConfig`, old Redis variable names are dropped, and `REDIS_SENTINELS` with no hosts counts as not configured.
+- **Limiter, lock, cache:** rate limiter, fenced lock, Redis client and publish result come from core.
+- **Settings store (BREAKING):** runtime settings are encrypted documents, one per top-level key, in the `app_config` table on both databases; writes are awaited and a failed write is an error. The old table stays as `app_config_before_core` and SQLite `data/config.json` as `data/config.json.before-core`.
+- **Database client (BREAKING):** one client from core's `createDbClient` through `connectDb()` (a failed connect is not cached); new `DB_SSL` (`disable`, `require`, `verify-full`) and `DB_SSL_CA_FILE`; `DATABASE_READ_URL` (`readUrl`) serves reads only.
+- **Migrations:** schema steps run through core's `runAdvisoryMigrations`.
+- **Health and ready:** `/api/health` and `/api/ready` use core's `createHealthHandler` and `createReadyHandler`; `/api/ready` adds a critical `migrations` check, and version comes from `resolveVersion` (also in capabilities).
+- **Audit rows (BREAKING):** audit rows are stored and listed by core (`createDbAuditStore`, `listAudit`); `audit_logs` is converted to core's table on both backends, the old one stays as `audit_logs_before_core`, and `writeAuditLog` throws inside a transaction.
+
 ## [1.12.2] — Suite Alignment (`@agent-fabric/core@0.2.0` & `@agent-fabric/models@0.1.0`)
 
 ### Added
