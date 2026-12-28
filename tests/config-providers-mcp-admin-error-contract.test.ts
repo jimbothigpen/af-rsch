@@ -127,10 +127,10 @@ test('api/mcp-servers/[id]: PATCH unknown id returns apiError 404 not_found', as
   await assertApiError(res, 404, 'not_found');
 });
 
-test('api/mcp-servers/test: POST invalid URL returns apiError 400 invalid_request', async () => {
+test('api/mcp-servers/test: POST invalid URL returns apiError 400 validation_error', async () => {
   const { POST } = await import('../src/app/api/mcp-servers/test/route');
   const res = await POST(jsonReq('http://localhost:3000/api/mcp-servers/test', { url: 'ftp://example.com' }));
-  await assertApiError(res, 400, 'invalid_request');
+  await assertApiError(res, 400, 'validation_error');
 });
 
 test('api/admin/audit-logs: GET db failure returns apiError 500 audit_logs_unavailable', async () => {
@@ -181,27 +181,6 @@ test('api/admin/infra/test: POST invalid target returns apiError 400 invalid_tar
   const { POST } = await import('../src/app/api/admin/infra/test/route');
   const res = await POST(jsonReq('http://localhost:3000/api/admin/infra/test', { target: 'unknown' }));
   await assertApiError(res, 400, 'invalid_target');
-});
-
-test('api/admin/mcp-servers: POST invalid payload returns apiError 400 invalid_request', async () => {
-  const { POST } = await import('../src/app/api/admin/mcp-servers/route');
-  const res = await POST(jsonReq('http://localhost:3000/api/admin/mcp-servers', { name: '', url: '' }));
-  await assertApiError(res, 400, 'invalid_request');
-});
-
-test('api/admin/mcp-servers/[id]: PATCH unknown id returns apiError 400 invalid_request', async () => {
-  const { PATCH } = await import('../src/app/api/admin/mcp-servers/[id]/route');
-  const res = await PATCH(
-    jsonReq('http://localhost:3000/api/admin/mcp-servers/nonexistent', { name: 'x' }, 'PATCH'),
-    { params: Promise.resolve({ id: 'nonexistent' }) },
-  );
-  await assertApiError(res, 400, 'invalid_request');
-});
-
-test('api/admin/mcp-servers/test: POST unknown id returns apiError 404 not_found', async () => {
-  const { POST } = await import('../src/app/api/admin/mcp-servers/test/route');
-  const res = await POST(jsonReq('http://localhost:3000/api/admin/mcp-servers/test', { id: 'nonexistent' }));
-  await assertApiError(res, 404, 'not_found');
 });
 
 test('api/model-roles: PUT save failure returns apiError 503 service_unavailable', async (t) => {

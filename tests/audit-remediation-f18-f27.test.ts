@@ -32,12 +32,7 @@ import {
   verifyLocalAdmin,
 } from '../src/lib/auth/local';
 import { getSessionManager } from '../src/lib/auth/session';
-import {
-  createMcpClientServer,
-  deleteMcpClientServer,
-  listMcpClientServers,
-  updateMcpClientServer,
-} from '../src/lib/mcp/client';
+import { addMcpServer, removeMcpServer } from './addMcpServer';
 
 let migrated: Promise<void> | null = null;
 function ensureDb(): Promise<void> {
@@ -303,41 +298,7 @@ test('F27: /api/auth/login returns generic 500 message without leaking error.mes
   }
 });
 
-test('F04 note: admin/mcp-servers operations are tenant-scoped', async () => {
-  getBootstrapConfig(true);
-  resetMigrationsState();
-  await closeDbConnections();
-  await ensureDb();
-
-  const srvA = await createMcpClientServer({
-    name: 'srv-tenant-a',
-    url: 'https://93.184.216.34/mcp',
-    tenantId: 'tenant-a',
-  });
-  const srvB = await createMcpClientServer({
-    name: 'srv-tenant-b',
-    url: 'https://93.184.216.35/mcp',
-    tenantId: 'tenant-b',
-  });
-
-  const listA = await listMcpClientServers('tenant-a');
-  assert.equal(listA.some((s) => s.id === srvA.id), true);
-  assert.equal(listA.some((s) => s.id === srvB.id), false);
-
-  await assert.rejects(
-    () => updateMcpClientServer(srvB.id, { name: 'hijacked' }, 'tenant-a'),
-    /MCP server not found/,
-  );
-  await assert.rejects(
-    () => deleteMcpClientServer(srvB.id, 'tenant-a'),
-    /MCP server not found/,
-  );
-
-  await deleteMcpClientServer(srvA.id, 'tenant-a');
-  await deleteMcpClientServer(srvB.id, 'tenant-b');
-});
-
-test('POST /api/admin/mcp-servers/test rejects cross-tenant id and strips stored authHeader when url changes', async (t) => {
+test('POST /api/mcp-servers/test rejects cross-tenant id and sends the stored authHeader only to the stored url', async (t) => {
   getBootstrapConfig(true);
   resetMigrationsState();
   await closeDbConnections();
@@ -355,14 +316,14 @@ test('POST /api/admin/mcp-servers/test rejects cross-tenant id and strips stored
     roles: ['admin'],
   });
 
-  const srvA = await createMcpClientServer({
+  const srvA = await addMcpServer({
     name: 'admin-test-srv-a',
     url: 'https://93.184.216.34/mcp',
     authHeaderName: 'Authorization',
     authHeader: 'Bearer secret-token-a',
     tenantId: 'tenant-a',
   });
-  const srvB = await createMcpClientServer({
+  const srvB = await addMcpServer({
     name: 'admin-test-srv-b',
     url: 'https://93.184.216.35/mcp',
     authHeaderName: 'Authorization',
@@ -370,27 +331,40 @@ test('POST /api/admin/mcp-servers/test rejects cross-tenant id and strips stored
     tenantId: 'tenant-b',
   });
 
-  const adminTestRoute = await import(
-    '../src/app/api/admin/mcp-servers/test/route'
+  const testRoute = await import(
+    '../src/app/api/mcp-servers/test/route'
   );
 
   // 1. Cross-tenant id must be rejected (404)
-  const resCrossTenant = await adminTestRoute.POST(
-    new Request('http://localhost:3000/api/admin/mcp-servers/test', {
+  const resCrossTenant = await testRoute.POST(
+    new Request('http://localhost:3000/api/mcp-servers/test', {
       method: 'POST',
       headers: {
         cookie: adminACookie,
         origin: 'http://localhost:3000',
         'content-type': 'application/json',
       },
-      body: JSON.stringify({
-        id: srvB.id,
-        url: srvB.url,
-        authHeader: '********',
-      }),
+      body: JSON.stringify({ id: srvB.id }),
     }),
   );
   assert.equal(resCrossTenant.status, 404);
+
+  const byId = await import('../src/app/api/mcp-servers/[id]/route');
+  for (const method of ['PATCH', 'DELETE'] as const) {
+    const res = await byId[method](
+      new Request(`http://localhost:3000/api/mcp-servers/${srvB.id}`, {
+        method,
+        headers: {
+          cookie: adminACookie,
+          origin: 'http://localhost:3000',
+          'content-type': 'application/json',
+        },
+        body: method === 'PATCH' ? JSON.stringify({ name: 'hijacked' }) : undefined,
+      }),
+      { params: Promise.resolve({ id: srvB.id }) },
+    );
+    assert.equal(res.status, 404);
+  }
 
   // 2. Stored authHeader must NOT be sent when url changes, but IS sent when url matches
   const capturedRequests: Array<{
@@ -410,42 +384,30 @@ test('POST /api/admin/mcp-servers/test rejects cross-tenant id and strips stored
   });
 
   try {
-    const resUrlChanged = await adminTestRoute.POST(
-      new Request('http://localhost:3000/api/admin/mcp-servers/test', {
+    // A stored server is tested as stored: another url with its id is refused.
+    const resUrlChanged = await testRoute.POST(
+      new Request('http://localhost:3000/api/mcp-servers/test', {
         method: 'POST',
         headers: {
           cookie: adminACookie,
           origin: 'http://localhost:3000',
           'content-type': 'application/json',
         },
-        body: JSON.stringify({
-          id: srvA.id,
-          url: 'https://93.184.216.36/mcp',
-          authHeader: '********',
-        }),
+        body: JSON.stringify({ id: srvA.id, url: 'https://93.184.216.36/mcp' }),
       }),
     );
-    assert.equal(resUrlChanged.status, 200);
-    assert.equal(capturedRequests.length > 0, true);
-    for (const r of capturedRequests) {
-      assert.equal(r.auth, undefined);
-    }
+    assert.equal(resUrlChanged.status, 400);
+    assert.equal(capturedRequests.length, 0);
 
-    capturedRequests.length = 0;
-
-    const resSameUrl = await adminTestRoute.POST(
-      new Request('http://localhost:3000/api/admin/mcp-servers/test', {
+    const resSameUrl = await testRoute.POST(
+      new Request('http://localhost:3000/api/mcp-servers/test', {
         method: 'POST',
         headers: {
           cookie: adminACookie,
           origin: 'http://localhost:3000',
           'content-type': 'application/json',
         },
-        body: JSON.stringify({
-          id: srvA.id,
-          url: srvA.url,
-          authHeader: '********',
-        }),
+        body: JSON.stringify({ id: srvA.id }),
       }),
     );
     assert.equal(resSameUrl.status, 200);
@@ -454,7 +416,7 @@ test('POST /api/admin/mcp-servers/test rejects cross-tenant id and strips stored
       assert.equal(r.auth, 'Bearer secret-token-a');
     }
   } finally {
-    await deleteMcpClientServer(srvA.id, 'tenant-a');
-    await deleteMcpClientServer(srvB.id, 'tenant-b');
+    await removeMcpServer(srvA.id, 'tenant-a');
+    await removeMcpServer(srvB.id, 'tenant-b');
   }
 });

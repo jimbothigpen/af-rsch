@@ -36,11 +36,11 @@ import {
   SESSION_COOKIE_NAME,
 } from '../src/lib/auth/session';
 import {
-  createMcpClientServer,
   getMcpClientServerById,
   isMcpServerAccessibleToActor,
   listAccessibleMcpServers,
 } from '../src/lib/mcp/client';
+import { addMcpServer } from './addMcpServer';
 import { createAfRschMcpTools } from '../src/lib/mcp/server';
 import {
   createCollection,
@@ -138,7 +138,7 @@ async function seedKey(opts: {
   return { id, token };
 }
 
-test('F01: role user with OIDC off is not admin, global_required forced to user, cross-user PATCH/DELETE/test 403, URL change drops stored authHeader', async (t) => {
+test('F01: role user with OIDC off is not admin, global_required refused, cross-user PATCH/DELETE/test 403, URL change drops stored authHeader', async (t) => {
   process.env.DATA_DIR = tmpDir;
   process.env.DB_BACKEND = 'sqlite';
   getBootstrapConfig(true);
@@ -159,7 +159,7 @@ test('F01: role user with OIDC off is not admin, global_required forced to user,
     '../src/app/api/mcp-servers/test/route'
   );
 
-  // 1. list has isAdmin: false even with OIDC off
+  // 1. a user lists no servers of others, with OIDC off
   const listRes = await mcpServersRoute.GET(
     new Request('http://localhost:3000/api/mcp-servers', {
       headers: { cookie: userCookie },
@@ -167,10 +167,10 @@ test('F01: role user with OIDC off is not admin, global_required forced to user,
   );
   assert.equal(listRes.status, 200);
   const listBody = await listRes.json();
-  assert.equal(listBody.isAdmin, false);
+  assert.deepEqual(listBody.items, []);
 
-  // 2. global_required create is forced to 'user' (personal)
-  const createRes = await mcpServersRoute.POST(
+  // 2. a user cannot create a global_required server; a personal one works
+  const add = (scope: string) => mcpServersRoute.POST(
     new Request('http://localhost:3000/api/mcp-servers', {
       method: 'POST',
       headers: {
@@ -181,18 +181,20 @@ test('F01: role user with OIDC off is not admin, global_required forced to user,
       body: JSON.stringify({
         name: 'User Server',
         url: 'https://93.184.216.34/mcp',
-        scope: 'global_required',
+        scope,
         authHeaderName: 'Authorization',
-        authHeader: 'Bearer super-secret-token',
+        authHeaderValue: 'Bearer super-secret-token',
       }),
     }),
   );
+  assert.equal((await add('global_required')).status, 403);
+  const createRes = await add('user');
   const createdBody = await createRes.json();
   assert.equal(createRes.status, 201, JSON.stringify(createdBody));
-  assert.equal(createdBody.server.scope, 'user');
-  const serverId = createdBody.server.id as string;
+  assert.equal(createdBody.scope, 'user');
+  const serverId = createdBody.id as string;
 
-  // 3. Another user gets 403 on PATCH / DELETE / test
+  // 3. Another user cannot see the server, so PATCH / DELETE / test get 404
   const patchOther = await mcpServerByIdRoute.PATCH(
     new Request(`http://localhost:3000/api/mcp-servers/${serverId}`, {
       method: 'PATCH',
@@ -205,7 +207,7 @@ test('F01: role user with OIDC off is not admin, global_required forced to user,
     }),
     { params: Promise.resolve({ id: serverId }) },
   );
-  assert.equal(patchOther.status, 403);
+  assert.equal(patchOther.status, 404);
 
   const deleteOther = await mcpServerByIdRoute.DELETE(
     new Request(`http://localhost:3000/api/mcp-servers/${serverId}`, {
@@ -217,7 +219,7 @@ test('F01: role user with OIDC off is not admin, global_required forced to user,
     }),
     { params: Promise.resolve({ id: serverId }) },
   );
-  assert.equal(deleteOther.status, 403);
+  assert.equal(deleteOther.status, 404);
 
   const testOther = await mcpServerTestRoute.POST(
     new Request('http://localhost:3000/api/mcp-servers/test', {
@@ -230,53 +232,45 @@ test('F01: role user with OIDC off is not admin, global_required forced to user,
       body: JSON.stringify({ id: serverId }),
     }),
   );
-  assert.equal(testOther.status, 403);
+  assert.equal(testOther.status, 404);
 
-  // 4. test/route.ts never sends stored authHeader when caller supplies a different URL
+  // 4. test never sends the stored authHeader to a url the caller supplies
   const calls = mockSafeFetchTransport(t, () =>
     new Response(
       JSON.stringify({ jsonrpc: '2.0', id: 1, result: { tools: [] } }),
       { status: 200, headers: { 'content-type': 'application/json' } },
     ),
   );
-
-  await mcpServerTestRoute.POST(
+  const own = {
+    cookie: userCookie,
+    origin: 'http://localhost:3000',
+    'content-type': 'application/json',
+  };
+  const testOwn = await mcpServerTestRoute.POST(
     new Request('http://localhost:3000/api/mcp-servers/test', {
       method: 'POST',
-      headers: {
-        cookie: userCookie,
-        origin: 'http://localhost:3000',
-        'content-type': 'application/json',
-      },
+      headers: own,
       body: JSON.stringify({
         id: serverId,
         url: 'https://93.184.216.34/attacker-exfil',
       }),
     }),
   );
-  assert.ok(calls.length >= 1, 'expected outbound test request');
-  assert.equal(calls[0].headers['authorization'], undefined);
+  assert.equal(testOwn.status, 400);
+  assert.equal(calls.length, 0);
 
-  // 5. PATCH changing URL without new authHeader clears stored authHeader
-  const patchUrlRes = await mcpServerByIdRoute.PATCH(
+  // 5. PATCH to another origin without a new header value is refused
+  const move = (url: string) => mcpServerByIdRoute.PATCH(
     new Request(`http://localhost:3000/api/mcp-servers/${serverId}`, {
       method: 'PATCH',
-      headers: {
-        cookie: userCookie,
-        origin: 'http://localhost:3000',
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({
-        url: 'https://93.184.216.34/new-endpoint',
-      }),
+      headers: own,
+      body: JSON.stringify({ url }),
     }),
     { params: Promise.resolve({ id: serverId }) },
   );
-  assert.equal(patchUrlRes.status, 200);
-  const patchedBody = await patchUrlRes.json();
-  assert.equal(patchedBody.server.hasAuthHeader, false);
-  const storedAfterPatch = await getMcpClientServerById(serverId);
-  assert.equal(storedAfterPatch?.authHeader, '');
+  assert.equal((await move('https://93.184.216.35/mcp')).status, 400);
+  const stored = await getMcpClientServerById(serverId);
+  assert.equal(stored?.url, 'https://93.184.216.34/mcp');
 });
 
 test('F02: AG-UI resume enforces job ownership and tenant isolation (403 on mismatch)', async (t) => {
@@ -585,12 +579,13 @@ test('F04: RAG collections/documents and MCP servers are strictly tenant-isolate
   );
 
   // MCP server tenant isolation
-  const mcpA = await createMcpClientServer({
+  const storedA = await addMcpServer({
     name: 'Tenant A MCP',
     url: 'https://93.184.216.34/tenant-a-mcp',
     scope: 'global_required',
     tenantId: 'tenant-a',
   });
+  const mcpA = (await getMcpClientServerById(storedA.id))!;
   assert.equal(isMcpServerAccessibleToActor(mcpA, actorA, true), true);
   assert.equal(isMcpServerAccessibleToActor(mcpA, actorBAdmin, true), false);
 

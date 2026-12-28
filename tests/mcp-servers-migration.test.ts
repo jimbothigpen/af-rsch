@@ -245,8 +245,8 @@ const routes = (allId: string) => `
     return SESSION_COOKIE_NAME + '=' + encodeURIComponent(token);
   };
   const alice = await cookie('${ALICE}', 'user', ['eng']);
-  const get = async (who) => (await (await list.GET(new Request(origin + '/api/mcp-servers', { headers: { cookie: who } }))).json()).servers
-    .map((s) => [s.name, s.userDefaultEnabled]).sort();
+  const get = async (who) => (await (await list.GET(new Request(origin + '/api/mcp-servers', { headers: { cookie: who } }))).json()).items
+    .map((s) => [s.name, s.effectiveDefault]).sort();
   const patch = async (who, id, body) => (await one.PATCH(
     new Request(origin + '/api/mcp-servers/' + id, { method: 'PATCH', headers: { cookie: who, origin, 'content-type': 'application/json' }, body: JSON.stringify(body) }),
     { params: Promise.resolve({ id }) },

@@ -1,22 +1,14 @@
-import crypto from 'node:crypto';
 import { desc, eq } from 'drizzle-orm';
 import {
   connectDb,
-  getCoreDbClient,
   getDbBackend,
-  getPgDb,
   getPgReadDb,
   getSqliteDb,
 } from '../db/client';
 import { mcpClientServers } from '../db/schema.sqlite';
 import { mcpClientServersPg } from '../db/schema.pg';
-import {
-  decryptString,
-  encryptString,
-  isRedactedSecret,
-  REDACTED_SECRET,
-} from '../config/secrets';
-import { cacheDel, cacheGet, cacheSet } from '../cache';
+import { decryptString } from '../config/secrets';
+import { cacheGet, cacheSet } from '../cache';
 import { errorFields, logger } from '../logger';
 import type { RagActor } from '../rag/types';
 import type { Chunk } from '../types';
@@ -26,10 +18,7 @@ import { jsonSchemaToZodObject } from './schemaToZod';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
 import { validateScrapeUrl } from '../utils/urlSecurity';
 import { SafeFetchError } from '@agent-fabric/core/net';
-import {
-  createMcpClient,
-  createMcpServerRegistry,
-} from '@agent-fabric/core/mcp';
+import { createMcpClient } from '@agent-fabric/core/mcp';
 import { loadMcpTools, type AgentTool } from '@agent-fabric/core/agent';
 import { getScraperJsonMaxBytes } from '../utils/httpBody';
 
@@ -70,14 +59,6 @@ export type McpClientServerRecord = {
   tenantId: string;
   createdAt: string;
   updatedAt: string;
-};
-
-export type RedactedMcpClientServer = Omit<
-  McpClientServerRecord,
-  'authHeader'
-> & {
-  authHeader: string;
-  hasAuthHeader: boolean;
 };
 
 export type McpDiscoveredTool = {
@@ -193,16 +174,6 @@ async function findMcpServerRow(id: string): Promise<any | null> {
   return rows[0] ?? null;
 }
 
-export function redactMcpServer(
-  rec: McpClientServerRecord,
-): RedactedMcpClientServer {
-  return {
-    ...rec,
-    authHeader: rec.authHeader ? REDACTED_SECRET : '',
-    hasAuthHeader: Boolean(rec.authHeader),
-  };
-}
-
 export async function listMcpClientServers(
   tenantId?: string,
 ): Promise<McpClientServerRecord[]> {
@@ -233,235 +204,6 @@ export async function getMcpClientServerById(
   await connectDb();
   const row = await findMcpServerRow(id);
   return row ? mapRow(row) : null;
-}
-
-function parseList(raw: unknown): string[] {
-  if (Array.isArray(raw)) {
-    return Array.from(
-      new Set(raw.map((s) => String(s).trim()).filter(Boolean)),
-    );
-  }
-  if (typeof raw === 'string') {
-    return Array.from(
-      new Set(
-        raw
-          .split(',')
-          .map((s) => s.trim())
-          .filter(Boolean),
-      ),
-    );
-  }
-  return [];
-}
-
-export async function createMcpClientServer(input: {
-  name: string;
-  url: string;
-  enabled?: boolean;
-  authHeaderName?: string;
-  authHeader?: string;
-  allowedTools?: string[] | string;
-  allowedGroups?: string[] | string;
-  timeoutMs?: number;
-  scope?: McpServerScope;
-  ownerUserId?: string | null;
-  defaultEnabled?: boolean;
-  tenantId?: string;
-}): Promise<McpClientServerRecord> {
-  await connectDb();
-  const name = (input.name || '').trim();
-  const url = (input.url || '').trim();
-  if (!name) throw new Error('name required');
-  if (!/^https?:\/\//i.test(url)) throw new Error('valid http(s) url required');
-  await assertMcpServerUrlSafe(url);
-
-  const now = new Date();
-  const authHeader = (input.authHeader || '').trim();
-  const authHeaderEnc = authHeader ? encryptString(authHeader) : null;
-  const scope = normalizeMcpScope(input.scope);
-  const record = {
-    id: crypto.randomUUID(),
-    name,
-    url,
-    isEnabled: input.enabled !== false,
-    authHeaderName: (input.authHeaderName || 'Authorization').trim(),
-    encryptedAuthHeaderValue: authHeaderEnc,
-    allowedTools: parseList(input.allowedTools),
-    allowedGroups: scope === 'user' ? [] : parseList(input.allowedGroups),
-    timeoutMs: Math.max(
-      1000,
-      Math.min(60000, Math.round(Number(input.timeoutMs) || 10000)),
-    ),
-    scope,
-    ownerSubject: scope === 'user' ? (input.ownerUserId ?? null) : null,
-    isDefaultEnabled:
-      scope === 'global_required' ? true : Boolean(input.defaultEnabled),
-    tenantId: normalizeTenantId(input.tenantId),
-    createdAt: now,
-    updatedAt: now,
-  };
-
-  if (getDbBackend() === 'postgres') {
-    const db = getPgDb();
-    await db.insert(mcpClientServersPg).values(record);
-  } else {
-    const db = getSqliteDb();
-    await db.insert(mcpClientServers).values(record);
-  }
-
-  return mapRow(record);
-}
-
-export async function updateMcpClientServer(
-  id: string,
-  patch: {
-    name?: string;
-    url?: string;
-    enabled?: boolean;
-    authHeaderName?: string;
-    authHeader?: string;
-    allowedTools?: string[] | string;
-    allowedGroups?: string[] | string;
-    timeoutMs?: number;
-    scope?: McpServerScope;
-    defaultEnabled?: boolean;
-  },
-  tenantId?: string,
-): Promise<McpClientServerRecord> {
-  await connectDb();
-  const existingRow = await findMcpServerRow(id);
-  const existing = existingRow ? mapRow(existingRow) : null;
-  if (
-    !existing ||
-    !existingRow ||
-    (tenantId !== undefined &&
-      normalizeTenantId(existing.tenantId) !== normalizeTenantId(tenantId))
-  ) {
-    throw new Error('MCP server not found');
-  }
-
-  if (patch.url !== undefined && patch.url.trim()) {
-    await assertMcpServerUrlSafe(patch.url.trim());
-  }
-
-  const nextUrl = patch.url?.trim() || existing.url;
-  const urlChanged = nextUrl !== existing.url;
-
-  let authHeader = existing.authHeader;
-  if (patch.authHeader !== undefined && !isRedactedSecret(patch.authHeader)) {
-    authHeader = patch.authHeader.trim();
-  } else if (urlChanged) {
-    // Drop stored auth headers when the URL changes without a newly supplied secret
-    // to prevent repointing a server at an attacker-controlled endpoint.
-    authHeader = '';
-  }
-
-  const nextScope =
-    patch.scope !== undefined ? normalizeMcpScope(patch.scope) : existing.scope;
-
-  const next = {
-    name: patch.name?.trim() || existing.name,
-    url: patch.url?.trim() || existing.url,
-    isEnabled:
-      patch.enabled !== undefined ? Boolean(patch.enabled) : existing.enabled,
-    authHeaderName: patch.authHeaderName?.trim() || existing.authHeaderName,
-    encryptedAuthHeaderValue: authHeader ? encryptString(authHeader) : null,
-    allowedTools:
-      patch.allowedTools !== undefined
-        ? parseList(patch.allowedTools)
-        : existing.allowedTools,
-    allowedGroups:
-      nextScope === 'user'
-        ? []
-        : patch.allowedGroups !== undefined
-          ? parseList(patch.allowedGroups)
-          : existing.allowedGroups,
-    timeoutMs:
-      patch.timeoutMs !== undefined
-        ? Math.max(
-            1000,
-            Math.min(60000, Math.round(Number(patch.timeoutMs) || 10000)),
-          )
-        : existing.timeoutMs,
-    scope: nextScope,
-    ownerSubject: nextScope === 'user' ? existing.ownerUserId : null,
-    isDefaultEnabled:
-      nextScope === 'global_required'
-        ? true
-        : patch.defaultEnabled !== undefined
-          ? Boolean(patch.defaultEnabled)
-          : existing.defaultEnabled,
-    updatedAt: new Date(),
-  };
-
-  if (getDbBackend() === 'postgres') {
-    const db = getPgDb();
-    await db
-      .update(mcpClientServersPg)
-      .set(next)
-      .where(eq(mcpClientServersPg.id, existingRow.id));
-  } else {
-    const db = getSqliteDb();
-    await db
-      .update(mcpClientServers)
-      .set(next)
-      .where(eq(mcpClientServers.id, existingRow.id));
-  }
-
-  await cacheDel(`mcp:tools:${id}`).catch(() => undefined);
-  return (await getMcpClientServerById(id))!;
-}
-
-export async function deleteMcpClientServer(
-  id: string,
-  tenantId?: string,
-): Promise<void> {
-  await connectDb();
-  const existingRow = await findMcpServerRow(id);
-  if (!existingRow) {
-    if (tenantId !== undefined) throw new Error('MCP server not found');
-    return;
-  }
-  if (tenantId !== undefined) {
-    if (normalizeTenantId(existingRow.tenantId) !== normalizeTenantId(tenantId)) {
-      throw new Error('MCP server not found');
-    }
-  }
-  // Removes the choices people made for this server, too.
-  await mcpServerRegistry().remove(existingRow.tenantId, existingRow.id);
-  await cacheDel(`mcp:tools:${id}`).catch(() => undefined);
-}
-
-function mcpServerRegistry() {
-  return createMcpServerRegistry(getCoreDbClient());
-}
-
-/** The person's own on/off choices, by server id. */
-export async function listMcpServerChoices(
-  tenantId: string | undefined,
-  subject: string,
-): Promise<Record<string, boolean>> {
-  await connectDb();
-  const choices = await mcpServerRegistry().choices(
-    normalizeTenantId(tenantId),
-    subject,
-  );
-  return Object.fromEntries(choices);
-}
-
-export async function setMcpServerChoice(
-  tenantId: string | undefined,
-  subject: string,
-  serverId: string,
-  enabled: boolean,
-): Promise<void> {
-  await connectDb();
-  await mcpServerRegistry().setChoice(
-    normalizeTenantId(tenantId),
-    subject,
-    serverId,
-    enabled,
-  );
 }
 
 function matchesActorGroups(

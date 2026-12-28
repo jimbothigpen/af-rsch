@@ -361,7 +361,7 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
       const res = await fetch('/api/mcp-servers');
       if (!res.ok) return;
       const data = await res.json();
-      const list: McpServerSummary[] = (data.servers || [])
+      const list: McpServerSummary[] = (data.items || [])
         .filter((s: any) => s.enabled)
         .map((s: any) => ({
           id: String(s.id),
