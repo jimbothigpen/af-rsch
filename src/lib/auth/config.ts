@@ -8,7 +8,7 @@ import {
 } from '@agent-fabric/core/auth';
 import { safeFetchService } from '../utils/urlSecurity';
 import { getEnvBool, getEnvInt, getEnvOrFile } from '../config/env';
-import { hasLocalAdminCredentials } from './local';
+import { assertNoClearLocalAdminPassword, hasLocalUsers } from './local';
 import configManager from '../config';
 
 export interface OidcRuntimeConfig {
@@ -152,26 +152,25 @@ export function getOidcClientOptions(
 /**
  * Resolves the runtime auth mode with `@agent-fabric/core/auth` without
  * throwing, so request-time guards can detect the explicit `open-dev` mode.
- * `localUserSource` is derived from the plaintext/`.secrets` local-admin
- * configuration af-rsch supports in addition to the `LOCAL_ADMIN_*` env
- * contract core understands.
+ * `localUserSource` covers the env break-glass admin and database users.
  */
 export async function getAuthMode(bindHost?: string): Promise<AuthModeResolution> {
   return resolveAuthModeCore({
     oidcEnabled: getOidcConfig().enabled,
-    localUserSource: hasLocalAdminCredentials(),
+    localUserSource: await hasLocalUsers(),
     bindHost,
   });
 }
 
 /**
- * Boot-time auth-mode guard: fails fast when neither OIDC, local credentials,
- * nor an explicit (topology-restricted) `AUTH_MODE=open-dev` can authenticate a
- * caller. Core also refuses `open-dev` on a non-loopback bind unless
- * `AUTH_OPEN_DEV_ALLOW_REMOTE=true`.
+ * Boot-time auth-mode guard: refuses a clear `LOCAL_ADMIN_PASSWORD`, then fails
+ * fast when neither OIDC, a local user, nor an explicit (topology-restricted)
+ * `AUTH_MODE=open-dev` can authenticate a caller. Core also refuses `open-dev`
+ * on a non-loopback bind unless `AUTH_OPEN_DEV_ALLOW_REMOTE=true`.
  */
 export async function assertAuthConfigured(bindHost?: string): Promise<AuthModeResolution> {
+  assertNoClearLocalAdminPassword();
   const oidcEnabled = getOidcConfig().enabled;
-  const localUserSource = hasLocalAdminCredentials();
+  const localUserSource = await hasLocalUsers();
   return requireAuthConfigured({ oidcEnabled, localUserSource, bindHost });
 }

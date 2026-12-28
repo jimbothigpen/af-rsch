@@ -133,7 +133,7 @@ test('start check: a clear LOCAL_ADMIN_PASSWORD stops the start, also beside a h
     try {
       const { message } = await startError();
       assert.match(message, /LOCAL_ADMIN_PASSWORD_HASH/);
-      assert.match(message, /hashPassword/);
+      assert.match(message, /scrypt/);
       assert.ok(!message.includes(secret), 'the message must not show the password');
     } finally {
       delete process.env.OIDC_ENABLED;
