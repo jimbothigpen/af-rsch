@@ -1,6 +1,10 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import Database from 'better-sqlite3';
+import { Client } from 'pg';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,9 +21,10 @@ process.env.PUBLIC_URL = 'http://localhost:3000';
 delete process.env.AF_KEYS_URL;
 delete process.env.AF_KEYS_INTROSPECT_TOKEN;
 
-import { closeDbConnections, getSqliteDb } from '../src/lib/db/client';
+import { closeDbConnections, getCoreDbClient, getSqliteDb, getSqliteInstance } from '../src/lib/db/client';
 import { runMigrations } from '../src/lib/db/migrate';
 import { eq } from 'drizzle-orm';
+import { withTransaction } from '@agent-fabric/core/db';
 import { apiKeys, users } from '../src/lib/db/schema.sqlite';
 
 let migrations: Promise<void> | null = null;
@@ -487,3 +492,196 @@ test('cef63798: MCP audit rows record the real auth method', async () => {
     delete process.env.AF_KEYS_INTROSPECT_TOKEN;
   }
 });
+
+test('rsch-108: a secret in an audit detail is removed from every stored column', async () => {
+  await ensureDb();
+  const { writeAuditLog } = await import('../src/lib/audit/logger');
+  await writeAuditLog({
+    action: 'rsch108.secret',
+    detail: { apiKey: 'clear-key-rsch108', note: 'password=clear-pw-rsch108' },
+  });
+  const row = getSqliteInstance()
+    .prepare("SELECT * FROM audit_logs WHERE action = 'rsch108.secret'")
+    .get() as Record<string, unknown>;
+  assert.doesNotMatch(JSON.stringify(row), /clear-key-rsch108|clear-pw-rsch108/);
+  // Core keeps a structured copy beside the text; it holds the redacted value.
+  assert.match(String(row.detail_data), /apiKey/);
+});
+
+test('rsch-108: the audit list holds one tenant, the default one when none is named', async () => {
+  await ensureDb();
+  const { listAuditLogs, writeAuditLog } = await import('../src/lib/audit/logger');
+  for (const tenantId of ['rsch108-a', 'rsch108-b', ' ']) {
+    await writeAuditLog({ action: 'rsch108.tenant', resourceId: tenantId.trim(), tenantId });
+  }
+  const ids = async (tenantId?: string) =>
+    (await listAuditLogs(500, tenantId))
+      .filter((r) => r.action === 'rsch108.tenant')
+      .map((r) => [r.tenantId, r.resourceId]);
+  assert.deepEqual(await ids('rsch108-a'), [['rsch108-a', 'rsch108-a']]);
+  assert.deepEqual(await ids('rsch108-b'), [['rsch108-b', 'rsch108-b']]);
+  assert.deepEqual(await ids(), [['default', null]]);
+});
+
+test('rsch-108: a failed audit insert inside a transaction fails the change', async () => {
+  await ensureDb();
+  const { writeAuditLog } = await import('../src/lib/audit/logger');
+  const sqlite = getSqliteInstance();
+  sqlite.exec(`
+    CREATE TABLE rsch108_change (id TEXT);
+    CREATE TRIGGER rsch108_refuse BEFORE INSERT ON audit_logs BEGIN SELECT RAISE(ABORT, 'audit refused'); END;`);
+  try {
+    await assert.rejects(
+      withTransaction(getCoreDbClient(), async (tx) => {
+        sqlite.prepare("INSERT INTO rsch108_change VALUES ('c1')").run();
+        await writeAuditLog({ action: 'rsch108.change' }, { tx });
+      }),
+      (err: Error) => /audit refused/.test(`${err.message} ${(err.cause as Error)?.message}`),
+    );
+    assert.deepEqual(sqlite.prepare('SELECT id FROM rsch108_change').all(), []);
+    // Outside a transaction auditing still never breaks the caller.
+    assert.equal(await writeAuditLog({ action: 'rsch108.change' }), null);
+  } finally {
+    sqlite.exec('DROP TRIGGER rsch108_refuse; DROP TABLE rsch108_change;');
+  }
+});
+
+/** Runs `body` in its own process, for a database this process is not bound to. */
+async function inProcess(env: Record<string, string>, body: string): Promise<any> {
+  const script = path.join(env.DATA_DIR, 'run.cts');
+  const src = (p: string) => JSON.stringify(path.join(process.cwd(), 'src', p));
+  fs.writeFileSync(
+    script,
+    `(async () => {
+      const { runMigrations } = require(${src('lib/db/migrate')});
+      const audit = require(${src('lib/audit/logger')});
+      const { getCoreDbClient } = require(${src('lib/db/client')});
+      const { withTransaction } = require(${JSON.stringify(require.resolve('@agent-fabric/core/db'))});
+      await runMigrations();
+      ${body}
+    })().then((out) => { process.stdout.write('\\nRESULT ' + JSON.stringify(out ?? null)); process.exit(0); })
+      .catch((err) => { console.error(err); process.exit(1); });`,
+  );
+  const { stdout } = await promisify(execFile)(process.execPath, ['--import', 'tsx', script], {
+    env: {
+      PATH: process.env.PATH!,
+      HOME: process.env.HOME!,
+      NODE_ENV: 'test',
+      AUTH_MODE: 'open-dev',
+      APP_ENCRYPTION_KEY: process.env.APP_ENCRYPTION_KEY!,
+      ...env,
+    },
+  });
+  return JSON.parse(stdout.split('\nRESULT ').pop()!);
+}
+
+const OLD_AUDIT_TABLE = `CREATE TABLE audit_logs (
+  id TEXT PRIMARY KEY, actor TEXT, auth_method TEXT, resource_type TEXT, resource_id TEXT,
+  action TEXT NOT NULL, summary TEXT, detail TEXT, tenant_id TEXT NOT NULL DEFAULT 'default',
+  created_at TEXT NOT NULL);
+  CREATE INDEX audit_logs_created_at_idx ON audit_logs(created_at);`;
+
+const OLD_ROW = {
+  id: '3f0c2f9e-1d55-4a57-9a43-1d3c7c1f0a11',
+  actor: 'user-1',
+  authMethod: 'session',
+  resourceType: '/api/config',
+  resourceId: 'r1',
+  action: 'update',
+  summary: 'kept',
+  detail: '{"outcome":"success"}',
+  tenantId: 't1',
+  createdAt: '2026-12-01T10:20:30.456Z',
+};
+
+const OLD_INSERT = `INSERT INTO audit_logs VALUES (${Object.values(OLD_ROW)
+  .map((v) => `'${v}'`)
+  .join(', ')})`;
+
+/** Lists, then tries a change whose audit row the database refuses. */
+const convertedBody = (refuse: string) => `
+  const listed = await audit.listAuditLogs(10, 't1');
+  const other = await audit.listAuditLogs(10, 't2');
+  const client = getCoreDbClient();
+  const run = (sql) => client.backend === 'postgres' ? client.pool.query(sql).then((r) => r.rows) : client.sqlite.prepare(sql).all();
+  const exec = (sql) => client.backend === 'postgres' ? client.pool.query(sql) : client.sqlite.exec(sql);
+  await exec('CREATE TABLE rsch108_change (id TEXT)');
+  await exec(${JSON.stringify(refuse)});
+  let failed = null;
+  try {
+    await withTransaction(client, async (tx) => {
+      const insert = "INSERT INTO rsch108_change VALUES ('c1')";
+      if (tx.backend === 'postgres') await tx.client.query(insert);
+      else tx.sqlite.exec(insert);
+      await audit.writeAuditLog({ action: 'rsch108.change' }, { tx });
+    });
+  } catch (err) {
+    failed = String(err.message) + ' ' + String(err.cause && err.cause.message);
+  }
+  return {
+    listed,
+    other,
+    failed,
+    changes: await run('SELECT id FROM rsch108_change'),
+    kept: await run('SELECT id, created_at FROM audit_logs_before_core'),
+  };
+`;
+
+function assertConverted(out: any): void {
+  assert.deepEqual(out.listed, [OLD_ROW]);
+  assert.deepEqual(out.other, []);
+  assert.deepEqual(out.kept, [{ id: OLD_ROW.id, created_at: OLD_ROW.createdAt }]);
+  assert.match(out.failed, /audit refused/);
+  assert.deepEqual(out.changes, []);
+}
+
+test('rsch-108: SQLite audit rows move to core\'s table, the old table is kept', async () => {
+  const dir = fs.mkdtempSync(path.join(tmpDir, 'old-'));
+  fs.mkdirSync(path.join(dir, 'data'));
+  const db = new Database(path.join(dir, 'data', 'db.sqlite'));
+  db.exec(`${OLD_AUDIT_TABLE} ${OLD_INSERT};`);
+  db.close();
+  const env = { DATA_DIR: dir, DB_BACKEND: 'sqlite' };
+  assertConverted(
+    await inProcess(
+      env,
+      convertedBody("CREATE TRIGGER refuse BEFORE INSERT ON audit_logs BEGIN SELECT RAISE(ABORT, 'audit refused'); END"),
+    ),
+  );
+});
+
+test(
+  'rsch-108: PostgreSQL audit rows move to core\'s table, a refused one fails its transaction',
+  { skip: process.env.TEST_POSTGRES_URL ? false : 'set TEST_POSTGRES_URL to run' },
+  async () => {
+    const name = `rsch108_${crypto.randomBytes(4).toString('hex')}`;
+    const admin = new Client({ connectionString: process.env.TEST_POSTGRES_URL });
+    await admin.connect();
+    await admin.query(`CREATE DATABASE ${name}`);
+    const url = new URL(process.env.TEST_POSTGRES_URL!);
+    url.pathname = `/${name}`;
+    try {
+      const old = new Client({ connectionString: url.href });
+      await old.connect();
+      await old.query(`${OLD_AUDIT_TABLE} ${OLD_INSERT};`);
+      await old.end();
+      const env = {
+        DATA_DIR: fs.mkdtempSync(path.join(tmpDir, 'pg-')),
+        DB_BACKEND: 'postgres',
+        DATABASE_URL: url.href,
+        DATABASE_SSL_MODE: 'disable',
+      };
+      assertConverted(
+        await inProcess(
+          env,
+          convertedBody(`
+            CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'audit refused'; END $$;
+            CREATE TRIGGER refuse BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION refuse();`),
+        ),
+      );
+    } finally {
+      await admin.query(`DROP DATABASE ${name} WITH (FORCE)`);
+      await admin.end();
+    }
+  },
+);
