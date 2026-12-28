@@ -99,13 +99,6 @@ export const usersPg = pgTable('users', {
   tenantId: text('tenant_id').notNull().default('default'),
 });
 
-export const userSessionsPg = pgTable('user_sessions', {
-  id: text('id').primaryKey(),
-  userId: text('user_id').notNull(),
-  expiresAt: text('expires_at').notNull(),
-  createdAt: text('created_at').notNull(),
-});
-
 export const researchCollectionsPg = pgTable(
   'research_collections',
   {

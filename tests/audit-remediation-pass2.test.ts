@@ -225,7 +225,7 @@ test('F15: getLocalUsersHandlers wires auditStore to logAuditEvent for create, r
     assert.ok(handlers, 'expected local users handlers');
 
     const sessionManager = getSessionManager();
-    const { setCookie } = sessionManager.create({
+    const { setCookie } = await sessionManager.create({
       sub: 'env:audit-admin',
       tenantId: 'default',
       roles: ['admin'],

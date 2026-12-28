@@ -25,7 +25,7 @@ import {
 } from '../src/lib/db/client';
 import { resetMigrationsState, runMigrations } from '../src/lib/db/migrate';
 import { dbRepo } from '../src/lib/db/repository';
-import { apiKeys, userSessions, users } from '../src/lib/db/schema.sqlite';
+import { apiKeys, users } from '../src/lib/db/schema.sqlite';
 import {
   generateApiKeyToken,
   hashApiKey,

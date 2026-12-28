@@ -208,17 +208,6 @@ test('dbRepo isolates chats and sessions per OIDC user', async () => {
     assert.equal(updatedAlice?.preferences.theme, 'dark');
     assert.equal(updatedAlice?.personalization.systemInstructions, 'Be concise.');
 
-    // Sessions round-trip
-    await dbRepo.createUserSession({
-      id: 'sess-hash-1',
-      userId: alice.id,
-      expiresAt: new Date(Date.now() + 3600_000).toISOString(),
-      createdAt: new Date().toISOString(),
-    });
-    const sess = await dbRepo.getUserSession('sess-hash-1');
-    assert.equal(sess?.userId, alice.id);
-    await dbRepo.deleteUserSession('sess-hash-1');
-    assert.equal(await dbRepo.getUserSession('sess-hash-1'), null);
   } finally {
     await closeDbConnections();
     if (prevDataDir === undefined) delete process.env.DATA_DIR;

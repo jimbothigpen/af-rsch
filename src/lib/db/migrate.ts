@@ -7,6 +7,7 @@ import {
   coreMigrations,
   isoTextToTimestamp,
   runAdvisoryMigrations,
+  sessionMigrations,
   settingsMigrations,
   type DbClient,
   type Migration,
@@ -476,12 +477,6 @@ function sqliteSteps(): Migration[] {
       createdAt TEXT NOT NULL,
       lastLoginAt TEXT NOT NULL
     );
-    CREATE TABLE IF NOT EXISTS user_sessions (
-      id TEXT PRIMARY KEY,
-      userId TEXT NOT NULL,
-      expiresAt TEXT NOT NULL,
-      createdAt TEXT NOT NULL
-    );
     CREATE TABLE IF NOT EXISTS research_collections (
       id TEXT PRIMARY KEY,
       slug TEXT NOT NULL,
@@ -685,7 +680,6 @@ function sqliteSteps(): Migration[] {
     CREATE INDEX IF NOT EXISTS idx_upload_files_user_id ON upload_files(userId);
     CREATE INDEX IF NOT EXISTS idx_upload_chunks_file_id ON upload_chunks(fileId);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_users_issuer_sub ON users(issuer, oidcSub);
-    CREATE INDEX IF NOT EXISTS idx_user_sessions_user_id ON user_sessions(userId);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_research_collections_tenant_slug ON research_collections(tenant_id, slug);
     CREATE INDEX IF NOT EXISTS idx_research_collections_owner ON research_collections(ownerUserId);
     CREATE INDEX IF NOT EXISTS idx_research_documents_collection ON research_documents(collectionId);
@@ -856,12 +850,6 @@ function postgresSteps(): Migration[] {
         UNIQUE (issuer, oidc_sub)
       );
 
-      CREATE TABLE IF NOT EXISTS user_sessions (
-        id TEXT PRIMARY KEY,
-        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        expires_at TEXT NOT NULL,
-        created_at TEXT NOT NULL
-      );
 
       CREATE TABLE IF NOT EXISTS research_collections (
         id TEXT PRIMARY KEY,
@@ -1006,7 +994,6 @@ function postgresSteps(): Migration[] {
       CREATE INDEX IF NOT EXISTS idx_upload_files_user_id ON upload_files(user_id);
       CREATE INDEX IF NOT EXISTS idx_upload_chunks_file_id ON upload_chunks(file_id);
       CREATE INDEX IF NOT EXISTS idx_upload_chunks_tsv ON upload_chunks USING GIN (tsv);
-      CREATE INDEX IF NOT EXISTS idx_user_sessions_user_id ON user_sessions(user_id);
       CREATE INDEX IF NOT EXISTS idx_research_collections_owner ON research_collections(owner_user_id);
       CREATE INDEX IF NOT EXISTS idx_research_documents_collection ON research_documents(collection_id);
       CREATE INDEX IF NOT EXISTS idx_research_documents_canonical ON research_documents(collection_id, canonical_url);
@@ -1298,6 +1285,32 @@ function convertOwnAuditLogs(tx: TransactionClient): unknown {
   return created?.type.toUpperCase() === 'TEXT' ? convert() : undefined;
 }
 
+/**
+ * Moves af-rsch's former `user_sessions` table aside so core can create its own.
+ * Its rows are kept but no longer read: users sign in once more.
+ */
+function setAsideOwnUserSessions(tx: TransactionClient): void | Promise<void> {
+  const rename = 'ALTER TABLE user_sessions RENAME TO user_sessions_before_core';
+  const isOwnShape = (columns: string[]) =>
+    columns.length > 0 && !columns.includes('subject');
+  if (tx.backend === 'postgres') {
+    return tx.client
+      .query(
+        `SELECT column_name FROM information_schema.columns
+         WHERE table_schema = current_schema() AND table_name = 'user_sessions'`,
+      )
+      .then(async (res) => {
+        if (isOwnShape(res.rows.map((row) => row.column_name as string))) {
+          await tx.client.query(rename);
+        }
+      });
+  }
+  const columns = tx.sqlite.prepare('PRAGMA table_info(user_sessions)').all() as {
+    name: string;
+  }[];
+  if (isOwnShape(columns.map((c) => c.name))) tx.sqlite.exec(rename);
+}
+
 /** Runs `steps` under one lock; an unavailable optional step is left out and stays open. */
 async function runSteps(client: DbClient, steps: Migration[]): Promise<void> {
   let migrations = steps;
@@ -1345,6 +1358,13 @@ export async function runMigrations(): Promise<void> {
           run: convertOwnAuditLogs,
         },
         ...auditMigrations,
+        {
+          id: 'af_rsch_0003_user_sessions_aside',
+          pg: [],
+          sqlite: [],
+          run: setAsideOwnUserSessions,
+        },
+        ...sessionMigrations,
       ]);
       await migrateLegacyLocalAdminOwnership();
     })().catch((err) => {

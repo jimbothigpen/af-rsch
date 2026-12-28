@@ -31,7 +31,7 @@ import {
   getLocalAdminConfig,
   verifyLocalAdmin,
 } from '../src/lib/auth/local';
-import { createSessionManager } from '@agent-fabric/core/auth';
+import { getSessionManager } from '../src/lib/auth/session';
 import {
   createMcpClientServer,
   deleteMcpClientServer,
@@ -45,16 +45,12 @@ function ensureDb(): Promise<void> {
   return migrated;
 }
 
-function makeLocalSessionCookie(opts: {
+async function makeLocalSessionCookie(opts: {
   subject: string;
   tenantId?: string;
   roles?: string[];
-}): string {
-  const manager = createSessionManager({
-    service: 'af-rsch',
-    secret: process.env.AUTH_SESSION_SECRET!,
-  });
-  const { setCookie } = manager.create({
+}): Promise<string> {
+  const { setCookie } = await getSessionManager().create({
     sub: opts.subject,
     tenantId: opts.tenantId ?? 'default',
     authMethod: 'local',
@@ -124,7 +120,7 @@ test('F18: /api/chat enforces fileId ownership and tenantId (403 on mismatch)', 
     });
 
   // Same tenant, different non-admin user -> 403
-  const otherUserCookie = makeLocalSessionCookie({
+  const otherUserCookie = await makeLocalSessionCookie({
     subject: 'other-user',
     tenantId: 'tenant-a',
     roles: ['user'],
@@ -143,7 +139,7 @@ test('F18: /api/chat enforces fileId ownership and tenantId (403 on mismatch)', 
   assert.equal(resOtherUser.status, 403);
 
   // Different tenant, even admin -> 403
-  const otherTenantCookie = makeLocalSessionCookie({
+  const otherTenantCookie = await makeLocalSessionCookie({
     subject: 'other-tenant-admin',
     tenantId: 'tenant-b',
     roles: ['admin'],
@@ -353,7 +349,7 @@ test('POST /api/admin/mcp-servers/test rejects cross-tenant id and strips stored
     role: 'admin',
     tenantId: 'tenant-a',
   });
-  const adminACookie = makeLocalSessionCookie({
+  const adminACookie = await makeLocalSessionCookie({
     subject: 'admin-tenant-a',
     tenantId: 'tenant-a',
     roles: ['admin'],

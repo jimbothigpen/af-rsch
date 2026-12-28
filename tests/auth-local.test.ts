@@ -362,6 +362,95 @@ test('local route: guardLoginRequest rejects cross-site Origin with 403 and non-
   clearLocalEnv();
 });
 
+async function signOut(cookie: string) {
+  const { POST } = await import('../src/app/api/auth/logout/route');
+  return POST(
+    new Request('http://localhost/api/auth/logout', {
+      method: 'POST',
+      headers: { cookie, origin: 'http://localhost', host: 'localhost' },
+    }),
+  );
+}
+
+async function isSignedIn(cookie: string): Promise<boolean> {
+  const { getAuthContext } = await import('../src/lib/auth/session');
+  const req = new Request('http://localhost/api/config', { headers: { cookie } });
+  return (await getAuthContext(req)).authenticated;
+}
+
+async function localCookie(ip: string): Promise<string> {
+  const { runMigrations } = await import('../src/lib/db/migrate');
+  await runMigrations();
+  const username = `signout-${ip}`;
+  setPlaintextEnv(username);
+  const res = await postLocal({ username, password: 's3cret-pass' }, ip);
+  assert.equal(res.status, 200);
+  return (res.headers.get('set-cookie') || '').split(';')[0];
+}
+
+async function oidcCookie(): Promise<string> {
+  const { dbRepo } = await import('../src/lib/db/repository');
+  const { createAuthSession, SESSION_COOKIE_NAME } = await import('../src/lib/auth/session');
+  const { runMigrations } = await import('../src/lib/db/migrate');
+  await runMigrations();
+  const user = await dbRepo.upsertOidcUser({
+    oidcSub: 'signout-oidc',
+    issuer: 'https://issuer.example.test',
+    username: 'signout-oidc',
+    email: null,
+    name: null,
+    groups: [],
+    role: 'user',
+  });
+  const { rawToken } = await createAuthSession(user);
+  return `${SESSION_COOKIE_NAME}=${encodeURIComponent(rawToken)}`;
+}
+
+test('sign-out: a copied env-admin session cookie is refused afterwards', async () => {
+  const cookie = await localCookie('192.0.2.20');
+  assert.equal(await isSignedIn(cookie), true);
+  assert.equal((await signOut(cookie)).status, 204);
+  assert.equal(await isSignedIn(cookie), false);
+  clearLocalEnv();
+});
+
+test('sign-out: a copied OIDC session cookie is refused afterwards', async () => {
+  clearLocalEnv();
+  const cookie = await oidcCookie();
+  assert.equal(await isSignedIn(cookie), true);
+  assert.equal((await signOut(cookie)).status, 204);
+  assert.equal(await isSignedIn(cookie), false);
+});
+
+test('csrf: a session cookie with a foreign bearer key does not pass, for both kinds of users', async () => {
+  const { enforceCsrf } = await import('../src/lib/auth/session');
+  for (const cookie of [await localCookie('192.0.2.21'), await oidcCookie()]) {
+    const req = new Request('http://localhost/api/config', {
+      method: 'POST',
+      headers: {
+        cookie,
+        authorization: 'Bearer foreign-key',
+        origin: 'http://evil.example',
+        host: 'localhost',
+      },
+    });
+    assert.equal(enforceCsrf(req)?.status, 403);
+  }
+  clearLocalEnv();
+});
+
+test('sessions: an OIDC session keeps the configured length', async () => {
+  clearLocalEnv();
+  const { getSessionManager } = await import('../src/lib/auth/session');
+  const { getOidcConfig } = await import('../src/lib/auth/config');
+  const cookie = await oidcCookie();
+  const session = await getSessionManager().get(
+    new Request('http://localhost/', { headers: { cookie } }),
+  );
+  assert.ok(session);
+  assert.equal(session.exp - session.iat, getOidcConfig().sessionTtlSeconds);
+});
+
 test.after(() => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });

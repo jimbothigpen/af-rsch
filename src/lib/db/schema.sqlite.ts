@@ -98,13 +98,6 @@ export const users = sqliteTable('users', {
   tenantId: text('tenant_id').notNull().default('default'),
 });
 
-export const userSessions = sqliteTable('user_sessions', {
-  id: text('id').primaryKey(),
-  userId: text('userId').notNull(),
-  expiresAt: text('expiresAt').notNull(),
-  createdAt: text('createdAt').notNull(),
-});
-
 export interface ResearchCitation {
   title: string;
   url: string;

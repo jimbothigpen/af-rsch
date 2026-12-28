@@ -21,7 +21,6 @@ import {
   uploadChunks,
   uploadFiles,
   users,
-  userSessions,
 } from './schema.sqlite';
 import {
   chatsPg,
@@ -32,7 +31,6 @@ import {
   uploadChunksPg,
   uploadFilesPg,
   usersPg,
-  userSessionsPg,
 } from './schema.pg';
 
 export interface ChatRecord {
@@ -91,13 +89,6 @@ export interface UserRecord {
   personalization: Record<string, any>;
   createdAt: string;
   lastLoginAt: string;
-}
-
-export interface UserSessionRecord {
-  id: string;
-  userId: string;
-  expiresAt: string;
-  createdAt: string;
 }
 
 export interface ResearchJobRecord {
@@ -1128,48 +1119,6 @@ export const dbRepo = {
     }
 
     return this.findUserById(userId);
-  },
-
-  async createUserSession(session: UserSessionRecord): Promise<void> {
-    await connectDb();
-    if (getDbBackend() === 'postgres') {
-      const db = getPgDb();
-      await db.insert(userSessionsPg).values(session);
-      return;
-    }
-    const db = getSqliteDb();
-    await db.insert(userSessions).values(session).execute();
-  },
-
-  async getUserSession(id: string): Promise<UserSessionRecord | null> {
-    await connectDb();
-    if (getDbBackend() === 'postgres') {
-      const db = getPgReadDb();
-      const rows = await db
-        .select()
-        .from(userSessionsPg)
-        .where(eq(userSessionsPg.id, id))
-        .limit(1);
-      return rows[0] ?? null;
-    }
-    const db = getSqliteDb();
-    const rows = await db
-      .select()
-      .from(userSessions)
-      .where(eq(userSessions.id, id))
-      .limit(1);
-    return rows[0] ?? null;
-  },
-
-  async deleteUserSession(id: string): Promise<void> {
-    await connectDb();
-    if (getDbBackend() === 'postgres') {
-      const db = getPgDb();
-      await db.delete(userSessionsPg).where(eq(userSessionsPg.id, id));
-      return;
-    }
-    const db = getSqliteDb();
-    await db.delete(userSessions).where(eq(userSessions.id, id)).execute();
   },
 
   async healthCheck(): Promise<DbHealthInfo> {
