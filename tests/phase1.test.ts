@@ -1097,3 +1097,19 @@ test('PostgreSQL: the read replica serves reads only', { skip: PG_SKIP }, async 
     await admin.end();
   }
 });
+
+test('SQLite: an old MCP server table without an auth header column still migrates', async () => {
+  const db = await sqliteSettings();
+  try {
+    await db.exec(`CREATE TABLE mcp_client_servers (id TEXT PRIMARY KEY, name TEXT NOT NULL, url TEXT NOT NULL,
+      enabled INTEGER NOT NULL DEFAULT 1, authHeaderName TEXT NOT NULL DEFAULT 'Authorization',
+      allowedTools TEXT NOT NULL DEFAULT '[]', allowedGroups TEXT NOT NULL DEFAULT '[]',
+      timeoutMs INTEGER NOT NULL DEFAULT 10000, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL)`);
+    await db.exec(`INSERT INTO mcp_client_servers (id, name, url, createdAt, updatedAt)
+      VALUES ('00000000-0000-4000-8000-0000000000a1', 'kept', 'http://mcp.test', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')`);
+    await migrateStart(db.env);
+    assert.deepEqual(await db.query('SELECT name, encrypted_auth_header_value AS auth FROM mcp_client_servers'), [{ name: 'kept', auth: null }]);
+  } finally {
+    await db.close();
+  }
+});
