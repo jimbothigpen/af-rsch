@@ -1,7 +1,12 @@
 import crypto from 'node:crypto';
 import { z } from 'zod';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
-import type { McpToolDefinition } from '@agent-fabric/core/mcp';
+import {
+  compactJson,
+  DEFAULT_MAX_OUTPUT_CHARS,
+  MIN_OUTPUT_BUDGET_CHARS,
+  type McpToolDefinition,
+} from '@agent-fabric/core/mcp';
 import { PublicError } from '@agent-fabric/core/ops';
 import { hasScopes, type ApiKeyScope } from '@/lib/auth/apiKeys';
 import type { RagActor } from '@/lib/rag/types';
@@ -41,7 +46,57 @@ export const MCP_TOOL_PREFIX = 'rsch';
 export type McpBaseContext = {
 actor: RagActor | (() => RagActor);
 authMethod?: string | (() => string | undefined);
+maxOutputChars?: number | (() => number | undefined);
 };
+
+function resolveOutputBudgetChars(base: McpBaseContext): number {
+const rawFromBase =
+typeof base.maxOutputChars === 'function'
+? base.maxOutputChars()
+: base.maxOutputChars;
+if (
+typeof rawFromBase === 'number' &&
+Number.isInteger(rawFromBase) &&
+rawFromBase >= MIN_OUTPUT_BUDGET_CHARS
+) {
+return rawFromBase;
+}
+const envRaw = process.env.MCP_MAX_OUTPUT_CHARS?.trim();
+if (envRaw) {
+const parsed = Number(envRaw);
+if (Number.isInteger(parsed) && parsed >= MIN_OUTPUT_BUDGET_CHARS) {
+return parsed;
+}
+}
+return DEFAULT_MAX_OUTPUT_CHARS;
+}
+
+/** Binary-searches the largest page end offset whose serialized JSON fits within `budgetChars`. */
+function fitDocumentPage<T>(
+buildPayload: (endChars: number) => T,
+offsetChars: number,
+requestedEndChars: number,
+budgetChars: number,
+): T {
+if (requestedEndChars <= offsetChars) {
+return buildPayload(offsetChars);
+}
+const fullPage = buildPayload(requestedEndChars);
+if (compactJson(fullPage).length <= budgetChars) {
+return fullPage;
+}
+let low = offsetChars;
+let high = requestedEndChars - 1;
+while (low < high) {
+const mid = Math.ceil((low + high) / 2);
+if (compactJson(buildPayload(mid)).length <= budgetChars) {
+low = mid;
+} else {
+high = mid - 1;
+}
+}
+return buildPayload(low);
+}
 
 export type ScrapeToolResult = {
 url: string;
@@ -569,48 +624,56 @@ offsetChars: z
 .optional()
 .default(0)
 .describe('Zero-based character offset to start the page; default 0'),
-maxChars: z
-.number()
-.int()
-.min(1)
-.max(200000)
-.optional()
-.default(50000)
-.describe('Max characters to return (1-200000); default 50000'),
-})
-.strict(),
-handler: async (args, context) => {
-const actor = withTenant(base, context);
-const res = await getAccessibleDocument(args.id, actor);
-if (!res) throw new PublicError(404, 'not_found', 'not found');
-const full = res.document.markdown;
-const totalChars = full.length;
-const offsetChars = Math.min(args.offsetChars, totalChars);
-const endChars = Math.min(totalChars, offsetChars + args.maxChars);
-const markdown = full.slice(offsetChars, endChars);
-const sha256 = crypto
-.createHash('sha256')
-.update(full, 'utf8')
-.digest('hex');
-const nextOffsetChars = endChars < totalChars ? endChars : null;
-return {
-id: res.document.id,
-collectionSlug: res.collection.slug,
-kind: res.document.kind,
-title: res.document.title,
-sourceUrl: res.document.sourceUrl,
-tags: res.document.tags,
-citations: res.document.citations,
-markdown,
-totalChars,
-offsetChars,
-returnedChars: markdown.length,
-hasMore: endChars < totalChars,
-nextOffsetChars,
-sha256,
-updatedAt: res.document.updatedAt,
-};
-},
+          maxChars: z
+            .number()
+            .int()
+            .min(1)
+            .max(200000)
+            .optional()
+            .default(50000)
+            .describe('Max characters to return (1-200000); default 50000 (lowered to fit output budget)'),
+        })
+        .strict(),
+      handler: async (args, context) => {
+        const actor = withTenant(base, context);
+        const res = await getAccessibleDocument(args.id, actor);
+        if (!res) throw new PublicError(404, 'not_found', 'not found');
+        const full = res.document.markdown;
+        const totalChars = full.length;
+        const offsetChars = Math.min(args.offsetChars, totalChars);
+        const requestedEndChars = Math.min(totalChars, offsetChars + args.maxChars);
+        const sha256 = crypto
+          .createHash('sha256')
+          .update(full, 'utf8')
+          .digest('hex');
+        const budgetChars = resolveOutputBudgetChars(base);
+        return fitDocumentPage(
+          (endChars) => {
+            const markdown = full.slice(offsetChars, endChars);
+            const hasMore = endChars < totalChars;
+            return {
+              id: res.document.id,
+              collectionSlug: res.collection.slug,
+              kind: res.document.kind,
+              title: res.document.title,
+              sourceUrl: res.document.sourceUrl,
+              tags: res.document.tags,
+              citations: res.document.citations,
+              markdown,
+              totalChars,
+              offsetChars,
+              returnedChars: markdown.length,
+              hasMore,
+              nextOffsetChars: hasMore ? endChars : null,
+              sha256,
+              updatedAt: res.document.updatedAt,
+            };
+          },
+          offsetChars,
+          requestedEndChars,
+          budgetChars,
+        );
+      },
 }),
 
 rsch_rag_delete_document: (base) =>

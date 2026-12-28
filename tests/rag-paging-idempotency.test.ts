@@ -102,6 +102,89 @@ test('rsch_rag_get_document: lossless paged retrieval with totalChars/sha256/has
   }
 });
 
+test('rsch_rag_get_document: long document with many quotes and line breaks read page by page equals original', async () => {
+  const tmpDir = await freshDb();
+  try {
+    const { upsertNote } = await import('../src/lib/rag/service');
+    const { createAfRschMcpTools } = await import('../src/lib/mcp/server');
+    const { applyOutputBudget, compactJson, DEFAULT_MAX_OUTPUT_CHARS } =
+      await import('@agent-fabric/core/mcp');
+
+    // Heavy JSON escaping: quotes, backslashes, and line breaks double in size when serialized.
+    const unit = '"quoted line\\with\\slashes"\n';
+    const full = `# Escaped Paging Test\n\n` + unit.repeat(2500) + 'end';
+    assert.ok(full.length > 60000);
+
+    const stored = await upsertNote(
+      { title: 'Escaped Paging Doc', markdown: full },
+      adminActor,
+    );
+    assert.equal(stored.document.markdown, full);
+
+    const tools = createAfRschMcpTools({
+      actor: adminActor,
+      authMethod: 'local',
+    });
+    const tool = tools.find((t) => t.name === 'rsch_rag_get_document');
+    assert.ok(tool, 'rsch_rag_get_document tool should be registered');
+
+    const handler = tool.handler as (
+      args: Record<string, unknown>,
+      context?: unknown,
+    ) => Promise<Record<string, unknown>>;
+
+    // Read page by page with default values (offsetChars=0, maxChars=50000).
+    let reassembled = '';
+    let offsetChars: number | null = 0;
+    let pages = 0;
+    while (offsetChars !== null) {
+      const parsedArgs = tool.inputSchema.parse({
+        id: stored.document.id,
+        ...(offsetChars === 0 ? {} : { offsetChars }),
+      }) as Record<string, unknown>;
+      const page = await handler(parsedArgs, { tenantId: 'default' });
+      const budgeted = applyOutputBudget(page, DEFAULT_MAX_OUTPUT_CHARS);
+      assert.equal(
+        budgeted.truncated,
+        false,
+        `page ${pages} must fit within DEFAULT_MAX_OUTPUT_CHARS (${DEFAULT_MAX_OUTPUT_CHARS}), got ${compactJson(page).length}`,
+      );
+      assert.equal(page.offsetChars, offsetChars);
+      assert.equal(page.sha256, sha256(full));
+      assert.equal(page.totalChars, full.length);
+      reassembled += page.markdown as string;
+      pages += 1;
+      if (page.hasMore) {
+        assert.equal(typeof page.nextOffsetChars, 'number');
+        assert.ok((page.nextOffsetChars as number) > offsetChars);
+        offsetChars = page.nextOffsetChars as number;
+      } else {
+        assert.equal(page.nextOffsetChars, null);
+        offsetChars = null;
+      }
+      assert.ok(pages < 20, 'paging loop should terminate in a few pages');
+    }
+
+    assert.ok(pages > 1, 'document should span multiple pages');
+    assert.equal(reassembled, full);
+
+    // A caller's bigger maxChars is lowered to what fits within core's budget.
+    const bigPageArgs = tool.inputSchema.parse({
+      id: stored.document.id,
+      offsetChars: 0,
+      maxChars: 200000,
+    }) as Record<string, unknown>;
+    const bigPage = await handler(bigPageArgs, { tenantId: 'default' });
+    const bigBudgeted = applyOutputBudget(bigPage, DEFAULT_MAX_OUTPUT_CHARS);
+    assert.equal(bigBudgeted.truncated, false);
+    assert.ok((bigPage.returnedChars as number) < 200000);
+    assert.equal(bigPage.hasMore, true);
+    assert.equal(bigPage.nextOffsetChars, bigPage.returnedChars);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
 test('rsch_rag_store: idempotencyKey dedup and bounded-latency save', async () => {
   const tmpDir = await freshDb();
   try {
