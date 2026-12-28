@@ -701,7 +701,7 @@ test('owner access checks use created_by across user, API key, and local admin',
       import { createApiKey } from ${repoImport('src/lib/auth/apiKeys.ts')};
       import { hashPassword } from '@agent-fabric/core/auth';
       import { createAuthSession, SESSION_COOKIE_NAME } from ${repoImport('src/lib/auth/session.ts')};
-      import { POST as localLogin } from ${repoImport('src/app/api/auth/local/route.ts')};
+      import { POST as localLogin } from ${repoImport('src/app/api/auth/login/route.ts')};
       import { GET as getJob } from ${repoImport('src/app/api/jobs/[id]/route.ts')};
       import { GET as streamJob } from ${repoImport('src/app/api/jobs/[id]/stream/route.ts')};
       import { POST as a2aPost } from ${repoImport('src/app/api/a2a/route.ts')};
@@ -790,7 +790,7 @@ test('owner access checks use created_by across user, API key, and local admin',
         groups: [], role: 'user', preferences: {}, personalization: {}, createdAt: now, lastLoginAt: now, tenantId: 'default',
       });
       process.env.LOCAL_ADMIN_PASSWORD_HASH = await hashPassword('admin-password-123456');
-      const loginRes = await localLogin(new Request('http://localhost/api/auth/local', {
+      const loginRes = await localLogin(new Request('http://localhost/api/auth/login', {
         method: 'POST',
         headers: {
           'content-type': 'application/json',

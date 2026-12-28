@@ -238,9 +238,9 @@ test('F23: LOCAL_ADMIN_ENABLED=false disables break-glass env admin login', asyn
       false,
     );
 
-    const sessionRoute = await import('../src/app/api/auth/session/route');
-    const res = await sessionRoute.POST(
-      new Request('http://localhost:3000/api/auth/session', {
+    const localRoute = await import('../src/app/api/auth/login/route');
+    const res = await localRoute.POST(
+      new Request('http://localhost:3000/api/auth/login', {
         method: 'POST',
         headers: {
           origin: 'http://localhost:3000',
@@ -263,7 +263,7 @@ test('F23: LOCAL_ADMIN_ENABLED=false disables break-glass env admin login', asyn
   }
 });
 
-test('F27: /api/auth/login returns generic 500 message without leaking error.message', async () => {
+test('F27: /api/auth/oidc/login returns generic 500 message without leaking error.message', async () => {
   const prevAuthMode = process.env.AUTH_MODE;
   const prevOidcEnabled = process.env.OIDC_ENABLED;
   const prevIssuer = process.env.OIDC_ISSUER;
@@ -280,9 +280,9 @@ test('F27: /api/auth/login returns generic 500 message without leaking error.mes
   }) as typeof fetch;
 
   try {
-    const loginRoute = await import('../src/app/api/auth/login/route');
+    const loginRoute = await import('../src/app/api/auth/oidc/login/route');
     const res = await loginRoute.GET(
-      new NextRequest('http://localhost:3000/api/auth/login'),
+      new NextRequest('http://localhost:3000/api/auth/oidc/login'),
     );
     assert.equal(res.status, 500);
     const body = (await res.json()) as { error: string; message: string };
