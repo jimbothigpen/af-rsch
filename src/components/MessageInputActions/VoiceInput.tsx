@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Loader2, Mic, Square } from 'lucide-react';
 import { toast } from 'sonner';
-import { cn } from '@/lib/utils';
+import { Button } from '@agent-fabric/core/ui';
 
 function encodeWavMono16k(samples: Float32Array, sampleRate: number): Blob {
   const targetRate = 16000;
@@ -62,8 +62,7 @@ async function convertBlobToWav(
   blob: Blob,
 ): Promise<{ file: Blob; filename: string }> {
   try {
-    const AudioCtx =
-      window.AudioContext || (window as any).webkitAudioContext;
+    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
     if (!AudioCtx) {
       return { file: blob, filename: 'recording.webm' };
     }
@@ -202,7 +201,8 @@ const VoiceInput = ({
           }
 
           const data = await res.json();
-          const transcript = typeof data?.text === 'string' ? data.text.trim() : '';
+          const transcript =
+            typeof data?.text === 'string' ? data.text.trim() : '';
           if (transcript) {
             onTranscript(transcript);
           } else {
@@ -220,7 +220,10 @@ const VoiceInput = ({
     } catch (err: any) {
       releaseTracks();
       setState('idle');
-      if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
+      if (
+        err?.name === 'NotAllowedError' ||
+        err?.name === 'PermissionDeniedError'
+      ) {
         toast.error('Microphone permission denied');
       } else {
         toast.error('Could not access microphone');
@@ -229,7 +232,7 @@ const VoiceInput = ({
   };
 
   return (
-    <button
+    <Button
       type="button"
       disabled={disabled || state === 'transcribing'}
       onClick={() => {
@@ -249,12 +252,9 @@ const VoiceInput = ({
       aria-label={
         state === 'recording' ? 'Stop voice recording' : 'Start voice input'
       }
-      className={cn(
-        'flex items-center justify-center p-1.5 rounded-lg transition duration-200 active:scale-95 disabled:opacity-50',
-        state === 'recording'
-          ? 'bg-af-status-error/15 text-af-status-error dark:text-af-status-error border border-af-status-error/40 animate-pulse'
-          : 'text-af-dark-primary/50 dark:text-af-light-primary/50 hover:bg-light-200 hover:dark:bg-dark-200 hover:text-af-dark-primary dark:hover:text-af-light-primary',
-      )}
+      variant={state === 'recording' ? 'danger' : 'secondary'}
+      size="sm"
+      aria-pressed={state === 'recording'}
     >
       {state === 'transcribing' ? (
         <Loader2 size={16} className="animate-spin" />
@@ -263,7 +263,7 @@ const VoiceInput = ({
       ) : (
         <Mic size={16} />
       )}
-    </button>
+    </Button>
   );
 };
 

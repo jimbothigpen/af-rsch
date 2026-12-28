@@ -1,7 +1,7 @@
 import { cn } from '@/lib/utils';
 import { ArrowUp } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import TextareaAutosize from 'react-textarea-autosize';
+import { Button, Textarea } from '@agent-fabric/core/ui';
 import AttachSmall from './MessageInputActions/AttachSmall';
 import Optimization from './MessageInputActions/Optimization';
 import PiiToggle from './MessageInputActions/PiiToggle';
@@ -22,7 +22,9 @@ const MessageInput = () => {
     setMode('single');
   }
 
-  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const formRef = useRef<HTMLFormElement | null>(null);
+  const focusInput = () =>
+    formRef.current?.querySelector<HTMLTextAreaElement>('textarea')?.focus();
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -35,7 +37,7 @@ const MessageInput = () => {
 
       if (e.key === '/' && !isInputFocused) {
         e.preventDefault();
-        inputRef.current?.focus();
+        focusInput();
       }
     };
 
@@ -48,15 +50,22 @@ const MessageInput = () => {
 
   return (
     <form
+      ref={formRef}
       onSubmit={(e) => {
-        if (loading) return;
         e.preventDefault();
+        if (loading) return;
         sendMessage(message);
         setMessage('');
       }}
       onKeyDown={(e) => {
-        if (e.key === 'Enter' && !e.shiftKey && !loading) {
+        if (
+          e.key === 'Enter' &&
+          !e.shiftKey &&
+          !loading &&
+          e.target instanceof HTMLTextAreaElement
+        ) {
           e.preventDefault();
+          e.stopPropagation();
           sendMessage(message);
           setMessage('');
         }
@@ -67,14 +76,24 @@ const MessageInput = () => {
       )}
     >
       {mode === 'single' && <AttachSmall />}
-      <TextareaAutosize
-        ref={inputRef}
+      <Textarea
+        aria-label="Message"
+        rows={textareaRows}
         value={message}
-        onChange={(e) => setMessage(e.target.value)}
-        onHeightChange={(height, props) => {
-          setTextareaRows(Math.ceil(height / props.rowHeight));
+        onChange={(e) => {
+          setMessage(e.target.value);
+          e.target.style.height = 'auto';
+          const rowHeight =
+            parseFloat(getComputedStyle(e.target).lineHeight) || 20;
+          const rows = Math.max(
+            1,
+            Math.ceil((e.target.scrollHeight - 16) / rowHeight),
+          );
+          setTextareaRows(rows);
+          e.target.style.height = `${e.target.scrollHeight}px`;
         }}
-        className="transition bg-transparent dark:placeholder:text-af-light-primary/50 placeholder:text-sm text-sm dark:text-af-light-primary resize-none focus:outline-none w-full px-2 max-h-24 lg:max-h-36 xl:max-h-48 flex-grow flex-shrink"
+        wrapperClassName="flex-grow flex-shrink w-full"
+        className="resize-none max-h-24 lg:max-h-36 xl:max-h-48"
         placeholder="Ask a follow-up"
       />
       {mode === 'single' && (
@@ -85,16 +104,21 @@ const MessageInput = () => {
           <VoiceInput
             disabled={loading}
             onTranscript={(text) => {
-              setMessage((prev) => (prev.trim() ? `${prev.trim()} ${text}` : text));
-              inputRef.current?.focus();
+              setMessage((prev) =>
+                prev.trim() ? `${prev.trim()} ${text}` : text,
+              );
+              focusInput();
             }}
           />
-          <button
+          <Button
+            type="submit"
+            variant="primary"
+            size="sm"
+            aria-label="Send message"
             disabled={message.trim().length === 0 || loading}
-            className="bg-af-accent-500 text-af-light-primary disabled:text-af-dark-primary/50 dark:disabled:text-af-light-primary/50 hover:bg-opacity-85 transition duration-100 disabled:bg-af-light-200/50 dark:disabled:bg-af-light-primary/15 rounded-full p-2"
           >
-            <ArrowUp className="bg-background" size={17} />
-          </button>
+            <ArrowUp size={17} />
+          </Button>
         </div>
       )}
       {mode === 'multi' && (
@@ -107,17 +131,22 @@ const MessageInput = () => {
             <VoiceInput
               disabled={loading}
               onTranscript={(text) => {
-                setMessage((prev) => (prev.trim() ? `${prev.trim()} ${text}` : text));
-                inputRef.current?.focus();
+                setMessage((prev) =>
+                  prev.trim() ? `${prev.trim()} ${text}` : text,
+                );
+                focusInput();
               }}
             />
           </div>
-          <button
+          <Button
+            type="submit"
+            variant="primary"
+            size="sm"
+            aria-label="Send message"
             disabled={message.trim().length === 0 || loading}
-            className="bg-af-accent-500 text-af-light-primary disabled:text-af-dark-primary/50 dark:disabled:text-af-light-primary/50 hover:bg-opacity-85 transition duration-100 disabled:bg-af-light-200/50 dark:disabled:bg-af-light-primary/15 rounded-full p-2"
           >
-            <ArrowUp className="bg-background" size={17} />
-          </button>
+            <ArrowUp size={17} />
+          </Button>
         </div>
       )}
     </form>

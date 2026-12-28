@@ -3,6 +3,7 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- `4a0bcdb7`: Chat input and controls now use core UI buttons and fields while preserving message sending, attachments, model selection and thinking levels.
 - `dc16e2bf`: /api/mcp-servers, /api/mcp-servers/[id], and /api/mcp-servers/test on connectDb() failure: uncaught throw -> logs errorFields via src/lib/logger.ts and returns HTTP 503 service_unavailable.
 - `rsch-984`: `/api/mcp-servers`, `/api/mcp-servers/[id]`, and `/api/mcp-servers/test` on `connectDb()` failure: uncaught throw -> logs `errorFields` via `src/lib/logger.ts` and returns HTTP 503 `service_unavailable`.
 - `b68865eb`: Empty, truncated, or unreadable data/config.json: logged and retired/overwritten during migration -> logs error and aborts migration without retiring to .before-core or overwriting
