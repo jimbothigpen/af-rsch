@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { createAgentRunner } from '@agent-fabric/core/agent';
+import { errorFields, logger } from '@/lib/logger';
 import type BaseLLM from '@/lib/models/base/llm';
 import type BaseEmbedding from '@/lib/models/base/embedding';
 import { toCoreChatModel } from '@/lib/models/coreChatModel';
@@ -464,10 +465,11 @@ export class SubagentCoordinator {
         error: state.error ?? null,
       })
       .catch((err) => {
-        console.warn(
-          `[SubagentCoordinator] Failed to persist subagent ${state.id}:`,
-          err instanceof Error ? err.message : err,
-        );
+        logger.warn('failed to persist subagent state', {
+          jobId: state.jobId,
+          subagentId: state.id,
+          ...errorFields(err),
+        });
       });
   }
 

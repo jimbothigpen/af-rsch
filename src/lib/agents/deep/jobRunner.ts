@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import SessionManager from '@/lib/session';
 import dbRepo from '@/lib/db/repository';
+import { errorFields, logger } from '@/lib/logger';
 import { getBlobStorage } from '@/lib/storage';
 import { classify } from '@/lib/agents/search/classifier';
 import Researcher from '@/lib/agents/search/researcher';
@@ -438,10 +439,11 @@ async function runAsyncJobInBackground(
           );
           savedDocumentId = saved.document.id;
         } catch (err) {
-          console.warn(
-            `[jobRunner] Failed to save report to collection ${input.saveToCollection}:`,
-            err instanceof Error ? err.message : err,
-          );
+          logger.warn('failed to save research report to collection', {
+            jobId,
+            collectionId: input.saveToCollection,
+            ...errorFields(err),
+          });
         }
       }
 
@@ -471,7 +473,7 @@ async function runAsyncJobInBackground(
       });
     } catch (err: any) {
       const errMsg = err instanceof Error ? err.message : String(err);
-      console.error(`[jobRunner] Job ${jobId} failed:`, err);
+      logger.error('research job failed', { jobId, ...errorFields(err) });
       await dbRepo
         .updateResearchJob(jobId, {
           status: 'failed',

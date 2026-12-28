@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { errorFields, logger } from '@/lib/logger';
 import type SessionManager from '@/lib/session';
 import type {
   ResearchPlanBlockData,
@@ -92,10 +93,10 @@ export class DeepResearchOrchestrator {
           completedAt: patch?.completedAt,
         })
         .catch((err) => {
-          console.warn(
-            `[DeepResearchOrchestrator] Failed to update job ${jobId}:`,
-            err instanceof Error ? err.message : err,
-          );
+          logger.warn('failed to update research job', {
+            jobId,
+            ...errorFields(err),
+          });
         });
     };
 
@@ -207,10 +208,10 @@ export class DeepResearchOrchestrator {
           updatedAt: nowIso,
         })
         .catch((err) => {
-          console.warn(
-            `[DeepResearchOrchestrator] Failed to create job ${jobId}:`,
-            err instanceof Error ? err.message : err,
-          );
+          logger.warn('failed to create research job', {
+            jobId,
+            ...errorFields(err),
+          });
         });
     }
 

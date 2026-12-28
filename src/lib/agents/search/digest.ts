@@ -1,4 +1,5 @@
 import { getTokenCount, splitText } from '@agent-fabric/core/ai';
+import { logger } from '@/lib/logger';
 import type BaseLLM from '../../models/base/llm';
 import { resolveRoleLLMChain } from '../../models/roles';
 import { dbRepo } from '../../db/repository';
@@ -133,15 +134,15 @@ export function triggerAgenticDigestAsync(params: AgenticDigestAsyncParams): voi
       }
       const results = await Promise.allSettled(writes);
       if (results.some((result) => result.status === 'rejected')) {
-        console.warn('Agentic digest delivery failed; human answer preserved');
+        logger.warn('agentic digest delivery failed; human answer preserved');
       }
     })().catch(() => {
-      console.warn('Agentic digest generation failed; human answer preserved');
+      logger.warn('agentic digest generation failed; human answer preserved');
     }).then(async () => {
       try {
         await params.onDigestSettled?.(settledDigest);
       } catch {
-        console.warn('Agentic digest settlement failed; human answer preserved');
+        logger.warn('agentic digest settlement failed; human answer preserved');
       }
     });
   });

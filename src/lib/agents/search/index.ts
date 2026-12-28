@@ -1,4 +1,5 @@
 import { ResearcherOutput, SearchAgentInput } from './types';
+import { errorFields, logger } from '@/lib/logger';
 import SessionManager from '@/lib/session';
 import { classify } from './classifier';
 import Researcher from './researcher';
@@ -152,7 +153,7 @@ class SearchAgent {
           return widgetOutputs;
         })
         .catch((err) => {
-          console.warn('Widget execution failed (fail-open):', err);
+          logger.warn('widget execution failed (fail-open)', errorFields(err));
           return [];
         });
 
@@ -450,7 +451,11 @@ class SearchAgent {
         jobId: deepResults?.jobId,
       });
     } catch (err: any) {
-      console.error('Error in SearchAgent.searchAsync:', err);
+      logger.error('SearchAgent.searchAsync failed', {
+        chatId: input.chatId,
+        messageId: input.messageId,
+        ...errorFields(err),
+      });
 
       try {
         session.emit('error', {
@@ -459,7 +464,11 @@ class SearchAgent {
         });
         session.emit('end', {});
       } catch (emitErr) {
-        console.error('Error emitting failure to session:', emitErr);
+        logger.error('failed to emit failure to session', {
+          chatId: input.chatId,
+          messageId: input.messageId,
+          ...errorFields(emitErr),
+        });
       }
 
       try {
@@ -470,7 +479,11 @@ class SearchAgent {
           responseBlocks: session.getAllBlocks(),
         });
       } catch (dbErr) {
-        console.error('Failed to mark message status as error:', dbErr);
+        logger.error('failed to mark message status as error', {
+          chatId: input.chatId,
+          messageId: input.messageId,
+          ...errorFields(dbErr),
+        });
       }
     }
     });

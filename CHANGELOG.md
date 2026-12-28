@@ -23,6 +23,7 @@ Rerank latency of the `0.3.2-412abbb` code, measured live 2026-12-24 with `/api/
 
 ## [Unreleased]
 - `2febd4c6`: /api/tts and /api/stt without a model in their role: 503 -> 409 no_model_for_role.
+- `rsch-601`: Research agents and actions now log structured JSON lines through `src/lib/logger.ts` (`@agent-fabric/core` `createLogger`) with error kind and code only (`console.*` -> `logger.*`).
 - `15b55c9e`: Deep research subagents now execute on @agent-fabric/core's createAgentRunner with signal-aware tool cancellation and wall-clock timeout handling while preserving live board progress.
 - `rsch-919`: `/api/tts` and `/api/stt` without a model in their role: 503 `tts_unavailable` / `stt_unavailable` -> 409 `no_model_for_role`. A chosen model that fails still answers 503.
 - `270ed523`: Model roles API moved from /api/admin/roles (GET, POST) and /api/admin/roles/test to /api/model-roles (GET, PUT) and /api/model-roles/test on core handlers.
