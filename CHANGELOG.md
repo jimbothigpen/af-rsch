@@ -22,6 +22,7 @@ Rerank latency of the `0.3.2-412abbb` code, measured live 2026-12-24 with `/api/
 | 8 | 29.7 s | 47.1 s | 7 of 8 reranked. The eighth returned `busy` at 47.1 s. |
 
 ## [Unreleased]
+- `71e89b8f`: Sanitize SearchAgent error event payload to emit a generic message and internal_error code instead of raw error messages.
 - `fd02f7da`: Config, providers, MCP servers, admin, user preferences, and A2A routes now return core apiError ({ error, message }, Cache-Control: no-store) on HTTP refusals (e.g. { ok: false, error } / { message } -> { error, message }), with no internal/driver error messages exposed.
 - `86397410` (rsch-404): Breaking: without a model in the role `embedding`, nothing is embedded any more; the first embedding model of any provider is no longer taken silently.
 - `18f04f74` (rsch-310b): Research plan and subagent cards show the server's refusal message instead of the error code when a job control action is refused.
