@@ -1,7 +1,9 @@
+import { NoModelForRoleError } from '@agent-fabric/core/agent';
 import { apiError } from '@agent-fabric/core/ops';
 import { NextRequest } from 'next/server';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
 import { enforceCsrf } from '@/lib/auth/session';
+import { getModelRolesConfig } from '@/lib/models/roles';
 import { synthesizeSpeech } from '@/lib/models/specialists';
 import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 
@@ -21,6 +23,12 @@ export const POST = async (req: NextRequest) => {
     const body = parsed.data;
     if (!body.text || !body.text.trim()) {
       return apiError(400, 'missing_text', 'Text is required');
+    }
+
+    const { tts } = getModelRolesConfig();
+    if (!tts.enabled || tts.targets.length === 0) {
+      const none = new NoModelForRoleError('tts');
+      return apiError(none.status, none.code, none.message);
     }
 
     const result = await synthesizeSpeech(body.text, body.voice);
