@@ -1,5 +1,5 @@
 import { enforceCsrf } from '@/lib/auth/session';
-import { NextResponse } from 'next/server';
+import { apiError, isPublicError, json, publicError } from '@agent-fabric/core/ops';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
 import { searchRag } from '@/lib/rag/service';
 import { parseJsonBody } from '@/lib/utils/parseJsonBody';
@@ -18,7 +18,7 @@ export async function POST(req: Request) {
     const body = parsed.data;
     const query = typeof body?.query === 'string' ? body.query.trim() : '';
     if (!query) {
-      return NextResponse.json({ error: 'query is required' }, { status: 400 });
+      return apiError(400, 'invalid_request', 'query is required');
     }
 
     const result = await searchRag(
@@ -31,11 +31,11 @@ export async function POST(req: Request) {
       },
       auth.actor,
     );
-    return NextResponse.json(result);
-  } catch (err: any) {
-    return NextResponse.json(
-      { error: err?.message || 'RAG search failed' },
-      { status: 500 },
-    );
+    return json(result);
+  } catch (err: unknown) {
+    if (isPublicError(err)) {
+      return publicError(err);
+    }
+    return publicError(err, { logMessage: 'RAG search failed' });
   }
 }

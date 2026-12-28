@@ -1,13 +1,15 @@
-import { NextResponse } from 'next/server';
 import {
+  apiError,
   BodyTooLargeError,
   InvalidJsonError,
+  isPublicError,
+  publicError,
   readJsonWithLimit,
 } from '@agent-fabric/core/ops';
 
 export type ParseJsonBodyResult<T> =
   | { ok: true; data: T }
-  | { ok: false; response: NextResponse };
+  | { ok: false; response: Response };
 
 export function isJsonContentType(req: Request): boolean {
   const raw = req.headers.get('content-type') ?? '';
@@ -30,12 +32,10 @@ export async function parseJsonBody<T = unknown>(
   if (!isJsonContentType(req)) {
     return {
       ok: false,
-      response: NextResponse.json(
-        {
-          error: 'unsupported_media_type',
-          message: 'Content-Type must be application/json',
-        },
-        { status: 415 },
+      response: apiError(
+        415,
+        'unsupported_media_type',
+        'Content-Type must be application/json',
       ),
     };
   }
@@ -50,19 +50,19 @@ export async function parseJsonBody<T = unknown>(
     if (err instanceof BodyTooLargeError) {
       return {
         ok: false,
-        response: NextResponse.json(
-          { error: err.code, message: err.message },
-          { status: 413 },
-        ),
+        response: apiError(413, err.code, err.message),
       };
     }
     if (err instanceof InvalidJsonError) {
       return {
         ok: false,
-        response: NextResponse.json(
-          { error: err.code, message: err.message },
-          { status: 400 },
-        ),
+        response: apiError(400, err.code, err.message),
+      };
+    }
+    if (isPublicError(err)) {
+      return {
+        ok: false,
+        response: publicError(err),
       };
     }
     throw err;

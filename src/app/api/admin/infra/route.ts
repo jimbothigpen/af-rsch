@@ -1,4 +1,5 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest } from 'next/server';
+import { apiError, json, publicError } from '@agent-fabric/core/ops';
 import {
   BootstrapConfig,
   getRedactedBootstrapConfig,
@@ -26,7 +27,7 @@ export const GET = async (req: NextRequest) => {
       getBlobStorage().healthCheck(),
     ]);
 
-    return NextResponse.json(
+    return json(
       {
         config,
         status: {
@@ -35,14 +36,12 @@ export const GET = async (req: NextRequest) => {
           storage,
         },
       },
-      { status: 200 },
+      200,
     );
   } catch (err) {
-    console.error('Error fetching infrastructure config/status:', err);
-    return NextResponse.json(
-      { message: 'Failed to load infrastructure configuration.' },
-      { status: 500 },
-    );
+    return publicError(err, {
+      logMessage: 'Error fetching infrastructure config/status',
+    });
   }
 };
 
@@ -55,12 +54,10 @@ export const POST = async (req: NextRequest) => {
 
   try {
     if (isInfraConfigLocked()) {
-      return NextResponse.json(
-        {
-          message:
-            'Infrastructure bootstrap configuration is locked by INFRA_CONFIG_LOCKED=true.',
-        },
-        { status: 403 },
+      return apiError(
+        403,
+        'infra_config_locked',
+        'Infrastructure bootstrap configuration is locked by INFRA_CONFIG_LOCKED=true.',
       );
     }
 
@@ -78,14 +75,14 @@ export const POST = async (req: NextRequest) => {
       outcome: 'success',
     });
 
-    return NextResponse.json(
+    return json(
       {
         config: getRedactedBootstrapConfig(),
         restartRequired: true,
         message:
           'Infrastructure settings saved. Restart or roll the service to apply backend changes.',
       },
-      { status: 200 },
+      200,
     );
   } catch (err) {
     logAuditEvent({
@@ -96,15 +93,8 @@ export const POST = async (req: NextRequest) => {
       summary: 'Failed to update infrastructure bootstrap configuration',
       outcome: 'failure',
     });
-    console.error('Error saving infrastructure config:', err);
-    return NextResponse.json(
-      {
-        message:
-          err instanceof Error
-            ? err.message
-            : 'Failed to save infrastructure configuration.',
-      },
-      { status: 500 },
-    );
+    return publicError(err, {
+      logMessage: 'Error saving infrastructure config',
+    });
   }
 };
