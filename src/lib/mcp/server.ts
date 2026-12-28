@@ -334,7 +334,7 @@ domains: args.domains,
 },
 }),
 
-rsch_web_fetch: (base) =>
+rsch_web_fetch: () =>
 defineTool({
 name: 'rsch_web_fetch',
 description: 'Read 1-3 web pages (URLs) as Markdown; saves no document.',
@@ -405,8 +405,9 @@ if (args.includeMetadata) {
 const metadata = { ...(r.metadata as Record<string, unknown>) };
 // Avoid duplicating the (potentially huge) links array unless it was explicitly requested.
 if (!args.includeLinks && metadata.links) delete metadata.links;
-const { rawHtml, pdfBuffer, ...safeMetadata } = metadata;
-result.metadata = safeMetadata;
+delete metadata.rawHtml;
+delete metadata.pdfBuffer;
+result.metadata = metadata;
 }
 return result;
 }),
@@ -509,7 +510,7 @@ deduplicated: res.deduplicated,
 indexing: res.indexing,
 updatedAt: res.document.updatedAt,
 };
-} catch (err: any) {
+} catch (err) {
 audit(
 'create',
 '/api/rag/documents',
@@ -575,7 +576,7 @@ unchanged: res.unchanged,
 deduplicated: res.deduplicated,
 nextCrawlAt: res.document.nextCrawlAt,
 };
-} catch (err: any) {
+} catch (err) {
 audit(
 'create',
 '/api/rag/documents',
@@ -700,7 +701,7 @@ audit(
 'success',
 );
 return { ok: true, id: args.id };
-} catch (err: any) {
+} catch (err) {
 audit(
 'delete',
 '/api/rag/documents/[id]',
@@ -763,7 +764,7 @@ visibility: collection.visibility,
 allowedGroups: collection.allowedGroups,
 documentCount: collection.documentCount ?? 0,
 };
-} catch (err: any) {
+} catch (err) {
 audit(
 'create',
 '/api/rag/collections',
@@ -1042,7 +1043,7 @@ return { jobId: args.jobId, cancelled: res.ok };
 },
 }),
 
-rsch_web_search: (base) =>
+rsch_web_search: () =>
 defineTool({
 name: 'rsch_web_search',
 description:

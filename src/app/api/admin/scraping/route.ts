@@ -43,7 +43,7 @@ export async function POST(req: Request) {
       ok: true,
       scraping: redactConfigObject(saved),
     });
-  } catch (err: any) {
+  } catch {
     logAuditEvent({
       actor: auth.user,
       authMethod: auth.oidcEnabled ? 'oidc_session' : 'local',

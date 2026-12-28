@@ -450,7 +450,7 @@ class SearchAgent {
         backendId: session.id,
         jobId: deepResults?.jobId,
       });
-    } catch (err: any) {
+    } catch (err) {
       logger.error('SearchAgent.searchAsync failed', {
         chatId: input.chatId,
         messageId: input.messageId,

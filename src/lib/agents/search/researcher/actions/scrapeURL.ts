@@ -65,11 +65,11 @@ const scrapeURLAction: ResearchAction<typeof schema> = {
   getToolDescription: () =>
     'Use this tool to scrape and extract content from the provided URLs. This is useful when you the user has asked you to extract or summarize information from specific web pages. You can provide up to 3 URLs at a time. NEVER CALL THIS TOOL EXPLICITLY YOURSELF UNLESS INSTRUCTED TO DO SO BY THE USER.',
   getDescription: () => actionDescription,
-  enabled: (_) => true,
+  enabled: () => true,
   execute: async (params, additionalConfig) => {
     params.urls = params.urls.slice(0, 3);
 
-    let readingBlockId = crypto.randomUUID();
+    const readingBlockId = crypto.randomUUID();
     let readingEmitted = false;
 
     const researchBlock = additionalConfig.session.getBlock(

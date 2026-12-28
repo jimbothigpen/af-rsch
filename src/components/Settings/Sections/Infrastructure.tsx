@@ -128,7 +128,7 @@ const StatusBadge = ({ ok, label }: { ok: boolean; label: string }) => (
   </span>
 );
 
-const Infrastructure = (_props: { fields?: any; values?: any }) => {
+const Infrastructure = () => {
   const [data, setData] = useState<InfraResponse | null>(null);
   // The config as the server last answered it, to tell what was changed.
   const [loaded, setLoaded] = useState<InfraResponse['config'] | null>(null);

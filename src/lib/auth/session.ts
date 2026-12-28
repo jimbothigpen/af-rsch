@@ -21,7 +21,6 @@ import {
   type SessionData,
   type SessionStore,
 } from '@agent-fabric/core/auth';
-import { NextResponse } from 'next/server';
 import { assertSecrets } from '@agent-fabric/core/config';
 import { apiError } from '@agent-fabric/core/ops';
 import { logAuditEvent, type AuditOutcome } from '../audit/logger';

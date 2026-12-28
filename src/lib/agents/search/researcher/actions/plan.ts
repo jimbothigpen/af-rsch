@@ -29,7 +29,7 @@ const planAction: ResearchAction<typeof schema> = {
     'Use this FIRST on every turn to state your plan in natural language before any other action. Keep it short, action-focused, and tailored to the current query.',
   getDescription: () => actionDescription,
   enabled: (config) => config.mode !== 'fast' && config.mode !== 'speed',
-  execute: async (input, _) => {
+  execute: async (input) => {
     return {
       type: 'reasoning',
       reasoning: input.plan,
