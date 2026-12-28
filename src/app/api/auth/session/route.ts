@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { apiError } from '@agent-fabric/core/ops';
 import {
   authenticateLocalUser,
   createLocalLoginThrottler,
@@ -43,7 +44,7 @@ function noStore(json: Record<string, unknown>, status = 200, extra?: HeadersIni
 export async function POST(req: Request): Promise<Response> {
   // Reject before rate limiter when local login is disabled
   if (!isLocalLoginEnabled()) {
-    return noStore({ error: 'local_login_disabled' }, 403);
+    return apiError(403, 'local_login_disabled', 'Local login is disabled');
   }
 
   // Core guard: same-origin CSRF (Origin/Sec-Fetch-Site/Referer) + JSON 415.
@@ -74,12 +75,12 @@ export async function POST(req: Request): Promise<Response> {
   if (throttleFailure) return throttleFailure;
 
   if (!username || !password) {
-    return noStore({ error: 'missing_credentials' }, 400);
+    return apiError(400, 'missing_credentials', 'Username and password are required');
   }
 
   const store = await getLocalUserStore();
   if (!store) {
-    return noStore({ error: 'invalid_credentials' }, 401);
+    return apiError(401, 'invalid_credentials', 'Invalid username or password');
   }
 
   const user = await authenticateLocalUser(
@@ -88,11 +89,11 @@ export async function POST(req: Request): Promise<Response> {
     { tenantId, dummyParams: dummyVerifyParams() },
   );
   if (!user) {
-    return noStore({ error: 'invalid_credentials' }, 401);
+    return apiError(401, 'invalid_credentials', 'Invalid username or password');
   }
 
   const manager = getSessionManager();
-  const session = createLocalUserSession(manager, user);
+  const session = await createLocalUserSession(manager, user);
   const headers = new Headers(NO_STORE_HEADERS);
   headers.append('set-cookie', session.setCookie);
 
@@ -114,15 +115,19 @@ export async function POST(req: Request): Promise<Response> {
 
 export async function GET(req: Request): Promise<Response> {
   const manager = getSessionManager();
-  const payload = manager.get(req);
-  if (payload) {
+  const payload = await manager.get(req);
+  if (payload?.data?.authMethod === 'local') {
     const localActor = await authenticateLocalSession(req);
     if (!localActor?.subject) {
       const headers = new Headers(NO_STORE_HEADERS);
-      headers.append('set-cookie', manager.destroy());
+      headers.append('set-cookie', await manager.destroy(req));
+      const base = apiError(401, 'unauthorized', 'Authentication required', {
+        headers,
+      });
+      const body = (await base.json()) as Record<string, unknown>;
       return NextResponse.json(
-        { authenticated: false, error: 'authentication_required' },
-        { status: 401, headers },
+        { authenticated: false, ...body },
+        { status: base.status, headers: base.headers },
       );
     }
     const store = await getLocalUserStore();

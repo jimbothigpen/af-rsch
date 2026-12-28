@@ -1,5 +1,5 @@
 import { enforceCsrf } from '@/lib/auth/session';
-import { NextResponse } from 'next/server';
+import { apiError, isPublicError, json, publicError } from '@agent-fabric/core/ops';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
 import { logAuditEvent } from '@/lib/audit/logger';
 import {
@@ -32,7 +32,7 @@ export async function GET(req: Request) {
 
   // Return compact metadata list without full markdown payload unless requested
   const includeContent = url.searchParams.get('includeContent') === 'true';
-  return NextResponse.json({
+  return json({
     documents: docs.map((d) =>
       includeContent
         ? d
@@ -80,10 +80,7 @@ export async function POST(req: Request) {
       const formData = parsed.formData;
       const file = formData.get('file') as File | null;
       if (!file) {
-        return NextResponse.json(
-          { error: 'Missing file in form data' },
-          { status: 400 },
-        );
+        return apiError(400, 'invalid_request', 'Missing file in form data');
       }
       const sizeRejection = checkUploadedFilesSize([file]);
       if (sizeRejection) return sizeRejection;
@@ -104,7 +101,7 @@ export async function POST(req: Request) {
         actor,
       );
       audit('create', `Ingested file "${file.name}"`, 'success');
-      return NextResponse.json(result, { status: 201 });
+      return json(result, 201);
     }
 
     const parsed = await parseJsonBody<any>(req);
@@ -129,7 +126,7 @@ export async function POST(req: Request) {
         actor,
       );
       audit('create', `Ingested URL ${body?.url}`, 'success');
-      return NextResponse.json(result, { status: 201 });
+      return json(result, 201);
     }
 
     if (kind === 'report') {
@@ -150,7 +147,7 @@ export async function POST(req: Request) {
         `Ingested report "${body?.title || 'untitled'}"`,
         'success',
       );
-      return NextResponse.json(result, { status: 201 });
+      return json(result, 201);
     }
 
     const result = await upsertNote(
@@ -166,11 +163,12 @@ export async function POST(req: Request) {
       actor,
     );
     audit('create', `Stored note "${body?.title || 'untitled'}"`, 'success');
-    return NextResponse.json(result, { status: 201 });
-  } catch (err: any) {
-    const msg = err?.message || 'Failed to ingest document';
+    return json(result, 201);
+  } catch (err: unknown) {
     audit('create', 'Failed to ingest document', 'failure');
-    const status = msg.startsWith('Forbidden') ? 403 : 400;
-    return NextResponse.json({ error: msg }, { status });
+    if (isPublicError(err)) {
+      return publicError(err);
+    }
+    return publicError(err, { logMessage: 'Failed to ingest document' });
   }
 }

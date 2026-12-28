@@ -2,6 +2,7 @@ import {
   createProtectedResourceMetadataHandler,
   resolveOAuthAuthorizationServer,
 } from '@agent-fabric/core/mcp';
+import { apiError } from '@agent-fabric/core/ops';
 import { API_KEY_SCOPES } from '@/lib/auth/apiKeys';
 import { getEnvOrFile } from '@/lib/config/env';
 
@@ -36,7 +37,7 @@ export async function GET(
 ): Promise<Response> {
   const { slug } = await context.params;
   if (!isValidResourceSlug(slug)) {
-    return Response.json({ error: 'not_found' }, { status: 404 });
+    return apiError(404, 'not_found', 'Not found');
   }
   return buildHandler()(request);
 }
@@ -47,7 +48,8 @@ export async function HEAD(
 ): Promise<Response> {
   const { slug } = await context.params;
   if (!isValidResourceSlug(slug)) {
-    return new Response(null, { status: 404 });
+    const res = apiError(404, 'not_found', 'Not found');
+    return new Response(null, { status: res.status, headers: res.headers });
   }
   return buildHandler()(request);
 }

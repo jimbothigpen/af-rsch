@@ -25,3 +25,12 @@ Check that every `*_FILE` secret is readable; an unreadable one stops the start.
 Set `DB_SSL` and `DB_SSL_CA_FILE` if the database needs TLS settings, and replace old Redis variable names with the current ones listed in [deployment](../DEPLOYMENT.md).
 
 `GET /api/ready` now includes a `migrations` check.
+
+Rename `DATABASE_*` variables to `DB_*`, `AUTH_SESSION_TTL_SECONDS` to `AUTH_SESSION_MAX_AGE_SECONDS`, and the other legacy names listed in the changelog. Replace `LOCAL_ADMIN_PASSWORD` with `LOCAL_ADMIN_PASSWORD_HASH`; the start refuses the clear password.
+
+Everyone signs in again: sessions are converted to core's form and the old table is kept as `user_sessions_before_core`. `users`, `api_keys` and `audit_logs` are converted the same way with `*_before_core` backups.
+
+The image uses `/app` and `/data` (`DATA_DIR=/data`); custom bind mounts must target `/data/data` and `/data/data/uploads`.
+
+Central API keys need `AF_KEYS_URL` and `AF_KEYS_INTROSPECT_TOKEN`.
+

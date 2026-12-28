@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { apiError } from '@agent-fabric/core/ops';
 import { getLocalUsersHandlers } from '@/lib/auth/session';
 
 export const dynamic = 'force-dynamic';
@@ -9,9 +9,10 @@ export async function PATCH(
 ): Promise<Response> {
   const handlers = await getLocalUsersHandlers();
   if (!handlers) {
-    return NextResponse.json(
-      { error: 'local_users_unavailable', message: 'Local user store is not available' },
-      { status: 503, headers: { 'Cache-Control': 'no-store' } },
+    return apiError(
+      503,
+      'local_users_unavailable',
+      'Local user store is not available',
     );
   }
   const { id } = await context.params;

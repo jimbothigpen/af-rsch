@@ -31,7 +31,7 @@ import {
   getLocalAdminConfig,
   verifyLocalAdmin,
 } from '../src/lib/auth/local';
-import { createSessionManager } from '@agent-fabric/core/auth';
+import { getSessionManager } from '../src/lib/auth/session';
 import {
   createMcpClientServer,
   deleteMcpClientServer,
@@ -45,16 +45,12 @@ function ensureDb(): Promise<void> {
   return migrated;
 }
 
-function makeLocalSessionCookie(opts: {
+async function makeLocalSessionCookie(opts: {
   subject: string;
   tenantId?: string;
   roles?: string[];
-}): string {
-  const manager = createSessionManager({
-    service: 'af-rsch',
-    secret: process.env.AUTH_SESSION_SECRET!,
-  });
-  const { setCookie } = manager.create({
+}): Promise<string> {
+  const { setCookie } = await getSessionManager().create({
     sub: opts.subject,
     tenantId: opts.tenantId ?? 'default',
     authMethod: 'local',
@@ -124,7 +120,7 @@ test('F18: /api/chat enforces fileId ownership and tenantId (403 on mismatch)', 
     });
 
   // Same tenant, different non-admin user -> 403
-  const otherUserCookie = makeLocalSessionCookie({
+  const otherUserCookie = await makeLocalSessionCookie({
     subject: 'other-user',
     tenantId: 'tenant-a',
     roles: ['user'],
@@ -143,7 +139,7 @@ test('F18: /api/chat enforces fileId ownership and tenantId (403 on mismatch)', 
   assert.equal(resOtherUser.status, 403);
 
   // Different tenant, even admin -> 403
-  const otherTenantCookie = makeLocalSessionCookie({
+  const otherTenantCookie = await makeLocalSessionCookie({
     subject: 'other-tenant-admin',
     tenantId: 'tenant-b',
     roles: ['admin'],
@@ -353,7 +349,7 @@ test('POST /api/admin/mcp-servers/test rejects cross-tenant id and strips stored
     role: 'admin',
     tenantId: 'tenant-a',
   });
-  const adminACookie = makeLocalSessionCookie({
+  const adminACookie = await makeLocalSessionCookie({
     subject: 'admin-tenant-a',
     tenantId: 'tenant-a',
     roles: ['admin'],
@@ -397,38 +393,21 @@ test('POST /api/admin/mcp-servers/test rejects cross-tenant id and strips stored
   assert.equal(resCrossTenant.status, 404);
 
   // 2. Stored authHeader must NOT be sent when url changes, but IS sent when url matches
-  const capturedRequests: Array<{ hostname: string; auth: string | undefined }> = [];
-  t.mock.method(https, 'request', ((options: any, cb: any) => {
-    const headers = options?.headers ?? {};
-    const authKey = Object.keys(headers).find(
-      (k) => k.toLowerCase() === 'authorization',
-    );
-    capturedRequests.push({
-      hostname: String(options?.hostname ?? ''),
-      auth: authKey ? String(headers[authKey]) : undefined,
-    });
-
-    const req = new EventEmitter() as any;
-    req.write = () => {};
-    req.destroy = () => {};
-    req.setTimeout = () => {};
-    req.end = () => {
-      const res = new EventEmitter() as any;
-      res.statusCode = 200;
-      res.rawHeaders = ['content-type', 'application/json'];
-      res.headers = { 'content-type': 'application/json' };
-      res.resume = () => {};
-      cb(res);
-      res.emit(
-        'data',
-        Buffer.from(
-          JSON.stringify({ jsonrpc: '2.0', id: 1, result: { tools: [] } }),
-        ),
-      );
-      res.emit('end');
-    };
-    return req;
-  }) as any);
+  const capturedRequests: Array<{
+    hostname: string;
+    auth: string | undefined;
+  }> = [];
+  const { mockSafeFetchTransport } = await import('./mockSafeFetch');
+  mockSafeFetchTransport(t, (request) => {
+    const headers = new Headers(request.headers);
+    capturedRequests.push({ hostname: new URL(request.url).hostname, auth: headers.get('authorization') ?? undefined });
+    const rpc = JSON.parse(request.body || '{}');
+    if (rpc.method === 'notifications/initialized') return new Response(null, { status: 204 });
+    if (request.method === 'GET') return new Response(null, { status: 405 });
+    return Response.json({ jsonrpc: '2.0', id: rpc.id, result: rpc.method === 'initialize'
+      ? { protocolVersion: '2025-03-26', capabilities: {}, serverInfo: { name: 'fixture', version: '1' } }
+      : { tools: [] } });
+  });
 
   try {
     const resUrlChanged = await adminTestRoute.POST(

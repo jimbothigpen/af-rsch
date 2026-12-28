@@ -1,13 +1,17 @@
 import crypto from 'node:crypto';
-import { desc, eq } from 'drizzle-orm';
+import { desc, eq, or } from 'drizzle-orm';
 import {
-afKeysIntrospectionFailure,
+authenticateApiKey as coreAuthenticateApiKey,
 generateApiKey as coreGenerateApiKey,
 getEnvAfKeysClient,
 hashApiKey as coreHashApiKey,
 keyPrefix as coreKeyPrefix,
 normalizeTenantId,
+type AfKeysIntrospection,
+type ApiKeyRecord as CoreApiKeyRecord,
+type LocalUserRecord,
 } from '@agent-fabric/core/auth';
+import { apiError } from '@agent-fabric/core/ops';
 import {
   connectDb,
   getDbBackend,
@@ -15,10 +19,10 @@ import {
   getPgReadDb,
   getSqliteDb,
 } from '../db/client';
-import { apiKeys } from '../db/schema.sqlite';
-import { apiKeysPg } from '../db/schema.pg';
+import { apiKeys, users } from '../db/schema.sqlite';
+import { apiKeysPg, usersPg } from '../db/schema.pg';
 import { dbRepo } from '../db/repository';
-import { cacheDel, cacheGet, cacheSet, checkRateLimit } from '../cache';
+import { checkRateLimit } from '../cache';
 import { getAuthContext } from './session';
 import { getOidcConfig } from './config';
 import { getLocalUserStore } from './local';
@@ -98,7 +102,6 @@ export type ApiKeyRecord = {
 
 export type PublicApiKey = Omit<ApiKeyRecord, 'keyHash'>;
 
-const KEY_CACHE_TTL_SECONDS = 60;
 const LAST_USED_TOUCH_INTERVAL_MS = 60_000;
 const lastTouchedMap = new Map<string, number>();
 
@@ -115,25 +118,59 @@ function toPublicKey(rec: ApiKeyRecord): PublicApiKey {
   return pub;
 }
 
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function toNullableIso(value: Date | string | null | undefined): string | null {
+  if (value === null || value === undefined) return null;
+  if (value instanceof Date) return value.toISOString();
+  return String(value);
+}
+
 function mapKeyRow(row: any): ApiKeyRecord {
   return {
     id: row.id,
-    userId: row.userId ?? null,
+    userId: row.userId ?? row.createdBy ?? null,
     name: row.name,
     keyPrefix: row.keyPrefix,
     keyHash: row.keyHash,
     scopes: (Array.isArray(row.scopes) ? row.scopes : []) as ApiKeyScope[],
     rateLimitRpm: Number(row.rateLimitRpm ?? 60),
-    expiresAt: row.expiresAt ?? null,
-    lastUsedAt: row.lastUsedAt ?? null,
-    revokedAt: row.revokedAt ?? null,
-    createdAt: row.createdAt,
+    expiresAt: toNullableIso(row.expiresAt),
+    lastUsedAt: toNullableIso(row.lastUsedAt),
+    revokedAt: toNullableIso(row.revokedAt),
+    createdAt: toNullableIso(row.createdAt) ?? new Date().toISOString(),
     tenantId: normalizeTenantId(row.tenantId),
   };
 }
 
-function keyCacheKey(keyHash: string): string {
-  return `apikey:hash:${keyHash}`;
+async function resolveStoredUserId(
+  actorUserId: string | null,
+): Promise<{ userId: string | null; createdBy: string | null }> {
+  if (!actorUserId) return { userId: null, createdBy: null };
+  if (getDbBackend() === 'postgres') {
+    if (!UUID_RE.test(actorUserId)) {
+      return { userId: null, createdBy: actorUserId };
+    }
+    const db = getPgReadDb();
+    const found = await db
+      .select({ id: usersPg.id })
+      .from(usersPg)
+      .where(eq(usersPg.id, actorUserId))
+      .limit(1);
+    return found[0]
+      ? { userId: actorUserId, createdBy: actorUserId }
+      : { userId: null, createdBy: actorUserId };
+  }
+  const db = getSqliteDb();
+  const found = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.id, actorUserId))
+    .limit(1);
+  return found[0]
+    ? { userId: actorUserId, createdBy: actorUserId }
+    : { userId: null, createdBy: actorUserId };
 }
 
 export function extractApiKeyFromRequest(req: Request): string | null {
@@ -149,10 +186,6 @@ export function extractApiKeyFromRequest(req: Request): string | null {
 
 async function findByHash(keyHash: string): Promise<ApiKeyRecord | null> {
   await connectDb();
-  const cached = await cacheGet<ApiKeyRecord>(keyCacheKey(keyHash));
-  if (cached && cached.id) return cached;
-
-  let rec: ApiKeyRecord | null = null;
   if (getDbBackend() === 'postgres') {
     const db = getPgReadDb();
     const rows = await db
@@ -160,26 +193,21 @@ async function findByHash(keyHash: string): Promise<ApiKeyRecord | null> {
       .from(apiKeysPg)
       .where(eq(apiKeysPg.keyHash, keyHash))
       .limit(1);
-    rec = rows[0] ? mapKeyRow(rows[0]) : null;
-  } else {
-    const db = getSqliteDb();
-    const rows = await db
-      .select()
-      .from(apiKeys)
-      .where(eq(apiKeys.keyHash, keyHash))
-      .limit(1);
-    rec = rows[0] ? mapKeyRow(rows[0]) : null;
+    return rows[0] ? mapKeyRow(rows[0]) : null;
   }
-
-  if (rec) {
-    await cacheSet(keyCacheKey(keyHash), rec, KEY_CACHE_TTL_SECONDS);
-  }
-  return rec;
+  const db = getSqliteDb();
+  const rows = await db
+    .select()
+    .from(apiKeys)
+    .where(eq(apiKeys.keyHash, keyHash))
+    .limit(1);
+  return rows[0] ? mapKeyRow(rows[0]) : null;
 }
 
 async function findById(id: string): Promise<ApiKeyRecord | null> {
   await connectDb();
   if (getDbBackend() === 'postgres') {
+    if (!UUID_RE.test(id)) return null;
     const db = getPgReadDb();
     const rows = await db
       .select()
@@ -203,20 +231,20 @@ async function touchLastUsed(id: string): Promise<void> {
   if (nowMs - prev < LAST_USED_TOUCH_INTERVAL_MS) return;
   lastTouchedMap.set(id, nowMs);
 
-  const nowIso = new Date(nowMs).toISOString();
+  const nowDate = new Date(nowMs);
   try {
     await connectDb();
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       await db
         .update(apiKeysPg)
-        .set({ lastUsedAt: nowIso })
+        .set({ lastUsedAt: nowDate, updatedAt: nowDate })
         .where(eq(apiKeysPg.id, id));
     } else {
       const db = getSqliteDb();
       await db
         .update(apiKeys)
-        .set({ lastUsedAt: nowIso })
+        .set({ lastUsedAt: nowDate, updatedAt: nowDate })
         .where(eq(apiKeys.id, id));
     }
   } catch {
@@ -274,10 +302,17 @@ export async function createApiKey(
   const token = generateApiKeyToken();
   const keyHash = hashApiKey(token);
   const keyPrefix = coreKeyPrefix(token, 18);
-  const nowIso = new Date().toISOString();
+  const nowDate = new Date();
+  const nowIso = nowDate.toISOString();
+  const expiresDate = expiresAt ? new Date(expiresAt) : null;
+  const { userId: storedUserId, createdBy } = await resolveStoredUserId(
+    actor.userId,
+  );
+  const tenantId = normalizeTenantId(actor.tenantId);
+  const id = crypto.randomUUID();
 
   const rec: ApiKeyRecord = {
-    id: crypto.randomUUID(),
+    id,
     userId: actor.userId,
     name,
     keyPrefix,
@@ -288,15 +323,33 @@ export async function createApiKey(
     lastUsedAt: null,
     revokedAt: null,
     createdAt: nowIso,
-    tenantId: normalizeTenantId(actor.tenantId),
+    tenantId,
+  };
+
+  const dbValues = {
+    id,
+    userId: storedUserId,
+    name,
+    keyPrefix,
+    keyHash,
+    scopes,
+    rateLimitRpm,
+    expiresAt: expiresDate,
+    createdBy,
+    hashKind: 'sha256',
+    lastUsedAt: null,
+    revokedAt: null,
+    createdAt: nowDate,
+    updatedAt: nowDate,
+    tenantId,
   };
 
   if (getDbBackend() === 'postgres') {
     const db = getPgDb();
-    await db.insert(apiKeysPg).values(rec);
+    await db.insert(apiKeysPg).values(dbValues);
   } else {
     const db = getSqliteDb();
-    await db.insert(apiKeys).values(rec);
+    await db.insert(apiKeys).values(dbValues);
   }
 
   return {
@@ -314,25 +367,37 @@ export async function listApiKeys(
   if (getDbBackend() === 'postgres') {
     const db = getPgReadDb();
     rows =
-      (actor.role === 'admin' && includeAllForAdmin)
+      actor.role === 'admin' && includeAllForAdmin
         ? await db.select().from(apiKeysPg).orderBy(desc(apiKeysPg.createdAt))
         : actor.userId
           ? await db
               .select()
               .from(apiKeysPg)
-              .where(eq(apiKeysPg.userId, actor.userId))
+              .where(
+                UUID_RE.test(actor.userId)
+                  ? or(
+                      eq(apiKeysPg.userId, actor.userId),
+                      eq(apiKeysPg.createdBy, actor.userId),
+                    )
+                  : eq(apiKeysPg.createdBy, actor.userId),
+              )
               .orderBy(desc(apiKeysPg.createdAt))
           : [];
   } else {
     const db = getSqliteDb();
     rows =
-      (actor.role === 'admin' && includeAllForAdmin)
+      actor.role === 'admin' && includeAllForAdmin
         ? await db.select().from(apiKeys).orderBy(desc(apiKeys.createdAt))
         : actor.userId
           ? await db
               .select()
               .from(apiKeys)
-              .where(eq(apiKeys.userId, actor.userId))
+              .where(
+                or(
+                  eq(apiKeys.userId, actor.userId),
+                  eq(apiKeys.createdBy, actor.userId),
+                ),
+              )
               .orderBy(desc(apiKeys.createdAt))
           : [];
   }
@@ -356,7 +421,7 @@ export async function revokeOrDeleteApiKey(
     throw new Error('Forbidden');
   }
 
-  const nowIso = new Date().toISOString();
+  const nowDate = new Date();
   if (getDbBackend() === 'postgres') {
     const db = getPgDb();
     if (hardDelete) {
@@ -364,7 +429,7 @@ export async function revokeOrDeleteApiKey(
     } else {
       await db
         .update(apiKeysPg)
-        .set({ revokedAt: nowIso })
+        .set({ revokedAt: nowDate, updatedAt: nowDate })
         .where(eq(apiKeysPg.id, id));
     }
   } else {
@@ -374,12 +439,10 @@ export async function revokeOrDeleteApiKey(
     } else {
       await db
         .update(apiKeys)
-        .set({ revokedAt: nowIso })
+        .set({ revokedAt: nowDate, updatedAt: nowDate })
         .where(eq(apiKeys.id, id));
     }
   }
-
-  await cacheDel(keyCacheKey(existing.keyHash));
 }
 
 export function hasScopes(
@@ -420,8 +483,6 @@ export type ApiKeyAuthResult =
       fromIntrospection?: true;
     };
 
-const AF_CENTRAL_KEY_PREFIX = 'af_live_';
-
 function resolveCentralKeyRateLimitRpm(local?: ApiKeyRecord | null): number {
   const raw =
     local?.rateLimitRpm && local.rateLimitRpm > 0
@@ -454,158 +515,48 @@ async function enforceApiKeyRateLimit(
   return null;
 }
 
-/**
-* Authenticates an `af_live_*` bearer token by introspecting it against
-* af-keys. A central revocation or kill-switch always wins, even when local
-* grants exist. Central scopes/grants are merged with any additive local
-* grants persisted on `api_keys`.
-*/
-async function authenticateCentralApiKey(
-  token: string,
-  requiredScopes?: ApiKeyScope[],
-): Promise<ApiKeyAuthResult> {
-  const client = getEnvAfKeysClient(undefined, { service: 'af-rsch' });
-  if (!client) {
-    return { ok: false, status: 401, error: 'invalid api key' };
-  }
+type StoredKey = {
+  row: ApiKeyRecord;
+  /** The bound local user; `null` when unbound or not a local user. */
+  owner: LocalUserRecord | null;
+};
 
-  const introspection = await client.introspect(token);
-
-  // af-keys unavailable or throttled is not a bad credential: 503 or 429 with
-  // Retry-After so clients retry, never 401.
-  const introspectionFailure = afKeysIntrospectionFailure(introspection);
-  if (
-    introspectionFailure &&
-    (introspectionFailure.status === 503 || introspectionFailure.status === 429)
-  ) {
-    return {
-      ok: false,
-      status: introspectionFailure.status,
-      error: introspectionFailure.message,
-      headers:
-        introspectionFailure.retryAfter !== undefined
-          ? { 'Retry-After': String(introspectionFailure.retryAfter) }
-          : undefined,
-      fromIntrospection: true,
-    };
-  }
-
-  // Central kill-switch always wins — check before consulting local grants.
-  if (introspection.killSwitch) {
-    return {
-      ok: false,
-      status: 403,
-      error: 'api key disabled by central kill-switch',
-      fromIntrospection: true,
-    };
-  }
-  if (!introspection.active) {
-    return { ok: false, status: 401, error: 'invalid api key' };
-  }
-
-  const local = await findByHash(hashApiKey(token));
-  if (local?.revokedAt) {
-    return { ok: false, status: 401, error: 'api key revoked' };
-  }
-
-  const centralGrants = [
-    ...(introspection.grants ?? []),
-    ...(introspection.scopes ?? []),
-  ];
-  let rawScopes = Array.from(
-    new Set([...centralGrants, ...(local?.scopes ?? [])]),
-  );
-
-  if (local?.userId) {
-    const localStore = await getLocalUserStore();
-    const localUser = localStore?.findById
-      ? await localStore.findById(local.userId, normalizeTenantId(introspection.tenantId ?? local.tenantId))
+/** The stored row for a key hash, with its owner looked up in the row's tenant. */
+async function findStoredKey(keyHash: string): Promise<StoredKey | null> {
+  const row = await findByHash(keyHash);
+  if (!row) return null;
+  const users = row.userId ? await getLocalUserStore() : null;
+  const owner =
+    row.userId && users?.findById
+      ? await users.findById(row.userId, normalizeTenantId(row.tenantId))
       : null;
-    if (localUser) {
-      if (!localUser.isActive) {
-        return {
-          ok: false,
-          status: 403,
-          error: 'user account is disabled',
-          fromIntrospection: true,
-        };
-      }
-      if (localUser.role !== 'admin') {
-        rawScopes = rawScopes.filter(
-          (s) =>
-            s !== 'admin' &&
-            s !== 'rsch:config:write' &&
-            s !== 'rsch:*' &&
-            s !== '*',
-        );
-      }
-    }
-  }
-
-  const scopes = expandScopes(rawScopes);
-
-  const scopeCheck = hasScopes(scopes, requiredScopes);
-  if (!scopeCheck.ok) {
-    return {
-      ok: false,
-      status: 403,
-      error: `missing scope: ${scopeCheck.missing}`,
-    };
-  }
-
-  const tenantId = normalizeTenantId(
-    introspection.tenantId ?? local?.tenantId,
-  );
-
-  const keyId =
-    local?.id ?? `af_keys:${introspection.subject ?? hashApiKey(token)}`;
-
-  const rateLimitRpm = resolveCentralKeyRateLimitRpm(local);
-  const rlFailure = await enforceApiKeyRateLimit(keyId, rateLimitRpm);
-  if (rlFailure) return rlFailure;
-
-  // Propagate groups so group-visibility RAG collections admit matching
-  // agents. The af-keys client normalizes introspection responses to a fixed
-  // shape without group claims, so groups come from the bound local user
-  // record; fail closed to `[]` when the key is not bound to a user.
-  const userId = local?.userId ?? null;
-  let boundUserGroups: string[] = [];
-  if (userId) {
-    const userRec = await dbRepo.findUserById(userId);
-    boundUserGroups = userRec?.groups ?? [];
-  }
-
-  const actor: RagActor = {
-    userId,
-    subject: userId ?? introspection.subject ?? `key:${keyId}`,
-    keyId,
-    scopes,
-    groups: boundUserGroups,
-    role: scopes.includes('admin') ? 'admin' : 'user',
-    oidcEnabled: true,
-    tenantId,
-  };
-
-  const apiKey: PublicApiKey = {
-    id: keyId,
-    userId: local?.userId ?? null,
-    name: local?.name ?? 'af-keys',
-    keyPrefix: coreKeyPrefix(token, 18),
-    scopes,
-    rateLimitRpm,
-    expiresAt: introspection.expiresAt ?? local?.expiresAt ?? null,
-    lastUsedAt: local?.lastUsedAt ?? null,
-    revokedAt: null,
-    createdAt: local?.createdAt ?? new Date().toISOString(),
-    tenantId,
-  };
-
-  if (local) {
-    touchLastUsed(local.id).catch(() => undefined);
-  }
-
-  return { ok: true, authMethod: 'af_keys', apiKey, actor };
+  return { row, owner };
 }
+
+function toCoreRecord({ row, owner }: StoredKey): CoreApiKeyRecord {
+  // No `rateLimitRpm`: the limit applies after the scope check, so a request
+  // without the scope is a 403 and does not count against the key.
+  return {
+    id: row.id,
+    keyHash: row.keyHash,
+    keyPrefix: row.keyPrefix,
+    userId: row.userId,
+    grants: row.scopes,
+    tenantId: row.tenantId,
+    revokedAt: row.revokedAt,
+    expiresAt: row.expiresAt,
+    ownerActive: owner ? owner.isActive : null,
+  };
+}
+
+const withoutAdminScopes = (scopes: readonly string[]) =>
+  scopes.filter(
+    (s) =>
+      s !== 'admin' &&
+      s !== 'rsch:config:write' &&
+      s !== 'rsch:*' &&
+      s !== '*',
+  );
 
 export async function authenticateApiKey(
   req: Request,
@@ -616,53 +567,84 @@ export async function authenticateApiKey(
     return { ok: false, status: 401, error: 'missing api key' };
   }
 
-  if (token.startsWith(AF_CENTRAL_KEY_PREFIX)) {
-    return authenticateCentralApiKey(token, requiredScopes);
+  // Core keeps one client per configuration, so its answers are remembered
+  // until the af-keys settings change.
+  const client = getEnvAfKeysClient(undefined, { service: 'af-rsch' });
+  let central: AfKeysIntrospection | undefined;
+  let stored: StoredKey | null = null;
+
+  const result = await coreAuthenticateApiKey(req, {
+    service: 'af-rsch',
+    headers: ['bearer', 'x-api-key'],
+    // Any stored hash is a local key, whatever prefix it was issued with. An
+    // `af_live_*` token core does not take for a central key is never one.
+    localKeyPrefixes: token.startsWith('af_live_') ? [] : [token],
+    // Local rows extend central grants.
+    grantMode: 'additive',
+    afKeys: client && {
+      introspect: async (key, options) =>
+        (central = await client.introspect(key, options)),
+    },
+    store: {
+      findByHash: async (keyHash) => {
+        stored = await findStoredKey(keyHash);
+        return stored && toCoreRecord(stored);
+      },
+    },
+  });
+  // Assigned inside the callback above, which control flow analysis misses.
+  const { row, owner } = (stored as StoredKey | null) ?? {
+    row: null,
+    owner: null,
+  };
+  const isCentral = central !== undefined;
+
+  if (!result.ok) {
+    if (result.reason === 'owner_inactive') {
+      return {
+        ok: false,
+        status: 403,
+        error: 'user account is disabled',
+        ...(isCentral ? { fromIntrospection: true as const } : {}),
+      };
+    }
+    if (result.status === 503 || result.status === 429 || result.status === 403) {
+      return {
+        ok: false,
+        status: result.status,
+        error:
+          result.status === 403
+            ? 'api key disabled by central kill-switch'
+            : result.message,
+        headers:
+          result.retryAfter !== undefined
+            ? { 'Retry-After': String(result.retryAfter) }
+            : undefined,
+        fromIntrospection: true,
+      };
+    }
+    // A refusal by af-keys itself stays a plain invalid key.
+    const refusedByRow = !central || central.active;
+    const error =
+      refusedByRow && result.reason === 'expired'
+        ? 'api key expired'
+        : refusedByRow && result.reason === 'revoked'
+          ? 'api key revoked'
+          : 'invalid api key';
+    return { ok: false, status: 401, error };
   }
 
-  const hash = hashApiKey(token);
-  const rec = await findByHash(hash);
-  if (!rec) {
-    return { ok: false, status: 401, error: 'invalid api key' };
-  }
-
-  if (rec.revokedAt) {
-    return { ok: false, status: 401, error: 'api key revoked' };
-  }
-
-  if (rec.expiresAt && new Date(rec.expiresAt).getTime() <= Date.now()) {
-    return { ok: false, status: 401, error: 'api key expired' };
-  }
-
-  let rawScopes: string[] = [...rec.scopes];
-  let localUserGroups: string[] | null = null;
-  let owner: Awaited<ReturnType<typeof dbRepo.findUserById>> = null;
-  const stripAdminScopes = (scopesList: string[]) =>
-    scopesList.filter(
-      (s) =>
-        s !== 'admin' &&
-        s !== 'rsch:config:write' &&
-        s !== 'rsch:*' &&
-        s !== '*',
-    );
-  if (rec.userId) {
-    const localStore = await getLocalUserStore();
-    const localUser = localStore?.findById
-      ? await localStore.findById(rec.userId, normalizeTenantId(rec.tenantId))
-      : null;
-    if (localUser) {
-      if (!localUser.isActive) {
-        return { ok: false, status: 403, error: 'user account is disabled' };
-      }
-      if (localUser.role !== 'admin') {
-        rawScopes = stripAdminScopes(rawScopes);
-      }
-      localUserGroups = localUser.role === 'admin' ? ['local-admins'] : [];
-    } else {
-      owner = await dbRepo.findUserById(rec.userId);
-      if (owner && owner.role !== 'admin') {
-        rawScopes = stripAdminScopes(rawScopes);
-      }
+  let rawScopes = [...new Set([...result.grants, ...result.scopes])];
+  let dbOwner: Awaited<ReturnType<typeof dbRepo.findUserById>> = null;
+  if (row?.userId) {
+    // A central key takes its groups from the database user; a local key only
+    // needs that record when the owner is not a local user.
+    if (isCentral || !owner) {
+      dbOwner = await dbRepo.findUserById(row.userId);
+    }
+    const ownerRole = owner?.role ?? (isCentral ? undefined : dbOwner?.role);
+    if (ownerRole && ownerRole !== 'admin') {
+      rawScopes = withoutAdminScopes(rawScopes);
     }
   }
 
@@ -677,44 +659,74 @@ export async function authenticateApiKey(
     };
   }
 
-  const rlFailure = await enforceApiKeyRateLimit(rec.id, rec.rateLimitRpm);
+  const keyId =
+    row?.id ?? `af_keys:${result.subject ?? hashApiKey(token)}`;
+  const rateLimitRpm = isCentral
+    ? resolveCentralKeyRateLimitRpm(row)
+    : row!.rateLimitRpm;
+  const rlFailure = await enforceApiKeyRateLimit(keyId, rateLimitRpm);
   if (rlFailure) return rlFailure;
+
+  // Groups let group-visibility RAG collections admit the key. They come from
+  // the bound user; an unbound key has none.
+  const userId = row?.userId ?? null;
+  const groups =
+    !isCentral && owner
+      ? owner.role === 'admin'
+        ? ['local-admins']
+        : []
+      : (dbOwner?.groups ?? []);
 
   // API keys retain their own scopes and roles regardless of whether OIDC is
   // enabled. An OIDC-off deployment must never promote a scoped key to admin.
-  let actor: RagActor;
-  if (rec.userId) {
-    actor = {
-      userId: rec.userId,
-      subject: rec.userId,
-      keyId: rec.id,
-      scopes,
-      groups: localUserGroups ?? owner?.groups ?? [],
-      role: scopes.includes('admin') ? 'admin' : 'user',
-      oidcEnabled: true,
-      tenantId: normalizeTenantId(rec.tenantId),
-    };
-  } else {
-    actor = {
-      userId: null,
-      subject: `key:${rec.id}`,
-      keyId: rec.id,
-      scopes,
-      groups: [],
-      role: scopes.includes('admin') ? 'admin' : 'user',
-      oidcEnabled: true,
-      tenantId: normalizeTenantId(rec.tenantId),
-    };
+  const actor: RagActor = {
+    userId,
+    subject:
+      userId ?? (isCentral ? result.subject : undefined) ?? `key:${keyId}`,
+    keyId,
+    scopes,
+    groups,
+    role: scopes.includes('admin') ? 'admin' : 'user',
+    oidcEnabled: true,
+    tenantId: result.tenantId,
+  };
+
+  const apiKey: PublicApiKey = isCentral
+    ? {
+        id: keyId,
+        userId,
+        name: row?.name ?? 'af-keys',
+        keyPrefix: coreKeyPrefix(token, 18),
+        scopes,
+        rateLimitRpm,
+        expiresAt: central?.expiresAt ?? row?.expiresAt ?? null,
+        lastUsedAt: row?.lastUsedAt ?? null,
+        revokedAt: null,
+        createdAt: row?.createdAt ?? new Date().toISOString(),
+        tenantId: result.tenantId,
+      }
+    : { ...toPublicKey(row!), scopes };
+
+  if (row) {
+    touchLastUsed(row.id).catch(() => undefined);
   }
 
-  touchLastUsed(rec.id).catch(() => undefined);
+  return { ok: true, authMethod: result.authMethod, apiKey, actor };
+}
 
-  return {
-    ok: true,
-    authMethod: 'api_key',
-    apiKey: { ...toPublicKey(rec), scopes },
-    actor,
-  };
+function mapApiKeyErrorCode(status: number, message: string): string {
+  if (status === 429) return 'rate_limited';
+  if (status === 503) return 'introspection_unavailable';
+  if (status === 403) {
+    return message === 'user account is disabled'
+      ? 'account_disabled'
+      : 'forbidden';
+  }
+  if (message === 'missing api key') return 'missing_token';
+  if (message === 'api key expired') return 'expired';
+  if (message === 'api key revoked') return 'revoked';
+  if (message === 'invalid api key') return 'invalid_token';
+  return 'unauthorized';
 }
 
 export async function requireApiKeyOrSession(
@@ -730,9 +742,11 @@ export async function requireApiKeyOrSession(
     if (!res.ok) {
       return {
         ok: false,
-        response: Response.json(
-          { error: res.error },
-          { status: res.status, headers: res.headers },
+        response: apiError(
+          res.status,
+          mapApiKeyErrorCode(res.status, res.error),
+          res.error,
+          { headers: res.headers },
         ),
       };
     }
@@ -756,6 +770,6 @@ export async function requireApiKeyOrSession(
 
   return {
     ok: false,
-    response: Response.json({ error: 'unauthorized' }, { status: 401 }),
+    response: apiError(401, 'unauthorized', 'Unauthorized'),
   };
 }

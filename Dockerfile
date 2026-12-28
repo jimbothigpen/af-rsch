@@ -10,7 +10,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 make g++ \
     && rm -rf /var/lib/apt/lists/*
 
-WORKDIR /home/af-rsch
+WORKDIR /app
 
 COPY package.json package-lock.json .npmrc ./
 ENV npm_config_onnxruntime_node_install_cuda=skip
@@ -21,7 +21,7 @@ COPY src ./src
 COPY public ./public
 COPY drizzle ./drizzle
 
-RUN mkdir -p /home/af-rsch/data
+RUN mkdir -p /app/data
 RUN npm run build
 
 FROM node:26.14.0-slim AS runner
@@ -30,24 +30,26 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates wget \
     && rm -rf /var/lib/apt/lists/*
 
-WORKDIR /home/af-rsch
+WORKDIR /app
 
 ENV NODE_ENV=production \
     PORT=3000 \
     HOSTNAME=0.0.0.0 \
-    DATA_DIR=/home/af-rsch
+    DATA_DIR=/data
 
+ARG BUILD_VERSION=
 ARG GIT_COMMIT=
-ENV APP_REVISION=$GIT_COMMIT
+ENV BUILD_VERSION=$BUILD_VERSION \
+    GIT_COMMIT=$GIT_COMMIT
 
-COPY --from=builder /home/af-rsch/public ./public
-COPY --from=builder /home/af-rsch/.next/static ./.next/static
-COPY --from=builder /home/af-rsch/.next/standalone ./
-COPY --from=builder /home/af-rsch/drizzle ./drizzle
+COPY --from=builder /app/public ./public
+COPY --from=builder /app/.next/static ./.next/static
+COPY --from=builder /app/.next/standalone ./
+COPY --from=builder /app/drizzle ./drizzle
 COPY entrypoint.sh ./entrypoint.sh
 
-RUN mkdir -p /home/af-rsch/data /home/af-rsch/uploads \
-    && chown -R node:node /home/af-rsch \
+RUN mkdir -p /data/data /data/data/uploads \
+    && chown -R node:node /app /data \
     && chmod +x ./entrypoint.sh
 
 USER node
@@ -57,4 +59,4 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD wget -qO- http://127.0.0.1:3000/api/health >/dev/null || exit 1
 
-CMD ["/home/af-rsch/entrypoint.sh"]
+CMD ["/app/entrypoint.sh"]

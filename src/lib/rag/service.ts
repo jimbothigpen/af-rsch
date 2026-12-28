@@ -12,6 +12,7 @@ import { extractTextWithOcr, transcribeAudio } from '../models/specialists';
 import Scraper from '../scraper';
 import { getBlobStorage } from '../storage';
 import { computeSimilarity } from '@agent-fabric/core/ai';
+import { idempotent, PublicError } from '@agent-fabric/core/ops';
 import { validateScrapeUrl } from '../utils/urlSecurity';
 import type { ResearchCitation } from '../db/schema.sqlite';
 import { getEnvInt } from '../config/env';
@@ -273,10 +274,10 @@ export async function resolveCollectionForWrite(
     (await ragRepo.getCollectionById(key, tenantId)) ||
     (await ragRepo.getCollectionBySlug(key, tenantId));
   if (!col) {
-    throw new Error(`Collection not found: ${key}`);
+    throw new PublicError(404, 'not_found', `Collection not found: ${key}`);
   }
   if (!canWriteCollection(col, actor)) {
-    throw new Error('Forbidden: no write access to this collection');
+    throw new PublicError(403, 'forbidden', 'Forbidden: no write access to this collection');
   }
   return col;
 }
@@ -299,7 +300,7 @@ export async function createCollection(
   actor: RagActor,
 ): Promise<ResearchCollectionRecord> {
   const name = (input.name || '').trim();
-  if (!name) throw new Error('Collection name is required');
+  if (!name) throw new PublicError(400, 'invalid_request', 'Collection name is required');
 
   const tenantId = normalizeTenantId(actor.tenantId);
   let slug = slugifyCollectionName(input.slug || name);
@@ -352,9 +353,13 @@ export async function updateCollection(
   actor: RagActor,
 ): Promise<ResearchCollectionRecord> {
   const col = await ragRepo.getCollectionById(id, normalizeTenantId(actor.tenantId));
-  if (!col) throw new Error('Collection not found');
+  if (!col) throw new PublicError(404, 'not_found', 'Collection not found');
   if (!canManageCollection(col, actor)) {
-    throw new Error('Forbidden: only the owner or an admin can edit this collection');
+    throw new PublicError(
+      403,
+      'forbidden',
+      'Forbidden: only the owner or an admin can edit this collection',
+    );
   }
 
   const nextVisibility = patch.visibility ?? col.visibility;
@@ -382,9 +387,13 @@ export async function deleteCollection(
 ): Promise<void> {
   const tenantId = normalizeTenantId(actor.tenantId);
   const col = await ragRepo.getCollectionById(id, tenantId);
-  if (!col) throw new Error('Collection not found');
+  if (!col) throw new PublicError(404, 'not_found', 'Collection not found');
   if (!canManageCollection(col, actor)) {
-    throw new Error('Forbidden: only the owner or an admin can delete this collection');
+    throw new PublicError(
+      403,
+      'forbidden',
+      'Forbidden: only the owner or an admin can delete this collection',
+    );
   }
 
   const docs = await ragRepo.listDocumentsByCollectionIds([id], 5000, tenantId);
@@ -450,14 +459,14 @@ export async function deleteAccessibleDocument(
 ): Promise<void> {
   const tenantId = normalizeTenantId(actor.tenantId);
   const doc = await ragRepo.getDocumentById(id, tenantId);
-  if (!doc) throw new Error('Document not found');
+  if (!doc) throw new PublicError(404, 'not_found', 'Document not found');
   const col = await ragRepo.getCollectionById(doc.collectionId, tenantId);
-  if (!col) throw new Error('Collection not found');
+  if (!col) throw new PublicError(404, 'not_found', 'Collection not found');
 
   const isDocOwner =
     Boolean(doc.ownerUserId && actor.userId && doc.ownerUserId === actor.userId);
   if (!isDocOwner && !canManageCollection(col, actor)) {
-    throw new Error('Forbidden: cannot delete this document');
+    throw new PublicError(403, 'forbidden', 'Forbidden: cannot delete this document');
   }
 
   await ragRepo.deleteDocument(id);
@@ -523,7 +532,7 @@ export async function ingestReport(
   const col = await resolveCollectionForWrite(input.collectionId, actor);
   const title = (input.title || input.query || 'Saved Research Report').trim();
   const body = (input.markdown || '').trim();
-  if (!body) throw new Error('Report markdown content is required');
+  if (!body) throw new PublicError(400, 'invalid_request', 'Report markdown content is required');
 
   const citations = (input.citations || [])
     .filter((c) => c && typeof c.url === 'string')
@@ -614,7 +623,11 @@ export async function ingestUrl(
   const rawUrl = (input.url || '').trim();
   const check = await validateScrapeUrl(rawUrl);
   if (!check.allowed) {
-    throw new Error(check.reason || 'URL blocked by SSRF policy');
+    throw new PublicError(
+      400,
+      'invalid_request',
+      check.reason || 'URL blocked by SSRF policy',
+    );
   }
 
   const normalizedUrl = check.normalizedUrl || rawUrl;
@@ -624,13 +637,15 @@ export async function ingestUrl(
   });
 
   if (scraped.backend === 'blocked' || scraped.backend === 'error') {
-    throw new Error(
+    throw new PublicError(
+      400,
+      'crawl_failed',
       scraped.metadata.fallbackReason || scraped.markdown || 'Failed to crawl URL',
     );
   }
 
   const markdown = (scraped.markdown || scraped.text || '').trim();
-  if (!markdown) throw new Error('Scraped page contained no text');
+  if (!markdown) throw new PublicError(400, 'invalid_request', 'Scraped page contained no text');
 
   const contentHash = hashContent(markdown);
   const now = new Date();
@@ -723,13 +738,13 @@ export async function recrawlDocument(
 }> {
   const tenantId = normalizeTenantId(actor.tenantId);
   const existing = await ragRepo.getDocumentById(documentId, tenantId);
-  if (!existing) throw new Error('Document not found');
+  if (!existing) throw new PublicError(404, 'not_found', 'Document not found');
   const col = await ragRepo.getCollectionById(existing.collectionId, tenantId);
   if (!col || !canWriteCollection(col, actor)) {
-    throw new Error('Forbidden: cannot recrawl this document');
+    throw new PublicError(403, 'forbidden', 'Forbidden: cannot recrawl this document');
   }
   if (!existing.sourceUrl) {
-    throw new Error('Document has no source URL to recrawl');
+    throw new PublicError(400, 'invalid_request', 'Document has no source URL to recrawl');
   }
 
   const now = new Date();
@@ -819,7 +834,7 @@ async function extractTextFromFileBuffer(
     );
   }
 
-  throw new Error(`Unsupported file type: ${mimeType || ext}`);
+  throw new PublicError(400, 'unsupported_file_type', `Unsupported file type: ${mimeType || ext}`);
 }
 
 export async function ingestFile(
@@ -838,7 +853,7 @@ export async function ingestFile(
     await extractTextFromFileBuffer(input.buffer, input.fileName, input.mimeType)
   ).trim();
   if (!extracted) {
-    throw new Error(`No text could be extracted from "${input.fileName}"`);
+    throw new PublicError(400, 'invalid_request', `No text could be extracted from "${input.fileName}"`);
   }
 
   const contentHash = hashContent(extracted);
@@ -887,6 +902,25 @@ export async function ingestFile(
   return { document: doc, deduplicated: false };
 }
 
+function getRagIdempotencyTtlSeconds(): number {
+  return Math.max(1, getEnvInt('RAG_IDEMPOTENCY_TTL_SECONDS', 86_400) ?? 86_400);
+}
+
+function computeNoteIdempotencyFingerprint(payload: {
+  id: string | null;
+  collectionId: string;
+  title: string;
+  markdown: string;
+  sourceUrl: string | null;
+  tags: string[] | null;
+  summary: string | null;
+}): string {
+  return crypto
+    .createHash('sha256')
+    .update(JSON.stringify(payload), 'utf8')
+    .digest('hex');
+}
+
 export async function upsertNote(
   input: {
     id?: string;
@@ -909,135 +943,145 @@ export async function upsertNote(
   const col = await resolveCollectionForWrite(input.collectionId, actor);
   const title = (input.title || '').trim();
   const markdown = (input.markdown || '').trim();
-  if (!title) throw new Error('Note title is required');
-  if (!markdown) throw new Error('Note markdown is required');
-
-  const idempotencyKey = (input.idempotencyKey || '').trim() || null;
-  let actorKey: string | null = null;
-  const identity = getActorOwnerSubject(actor);
-  if (idempotencyKey) {
-    actorKey = identity ?? `key:${actor.keyId ?? 'anonymous'}`;
-    const prior = await ragRepo.findDocumentByIdempotencyKey(
-      tenantId,
-      actorKey,
-      idempotencyKey,
-    );
-    if (prior) {
-      return { document: prior, deduplicated: true, indexing: 'complete' };
-    }
-  }
+  if (!title) throw new PublicError(400, 'invalid_request', 'Note title is required');
+  if (!markdown) throw new PublicError(400, 'invalid_request', 'Note markdown is required');
 
   const canonicalUrl = input.sourceUrl ? canonicalizeUrl(input.sourceUrl) : null;
   const contentHash = hashContent(markdown);
+  const idempotencyKey = (input.idempotencyKey || '').trim() || null;
 
-  let existing: ResearchDocumentRecord | null = null;
-  if (input.id) {
-    existing = await ragRepo.getDocumentById(input.id, tenantId);
-    if (existing && existing.collectionId !== col.id) {
-      const existingCol = await ragRepo.getCollectionById(existing.collectionId, tenantId);
-      if (!existingCol || !canWriteCollection(existingCol, actor)) {
-        throw new Error('Forbidden');
+  const executeUpsert = async (): Promise<{
+    document: ResearchDocumentRecord;
+    deduplicated: boolean;
+    indexing: 'complete' | 'deferred';
+  }> => {
+    let existing: ResearchDocumentRecord | null = null;
+    if (input.id) {
+      existing = await ragRepo.getDocumentById(input.id, tenantId);
+      if (existing && existing.collectionId !== col.id) {
+        const existingCol = await ragRepo.getCollectionById(existing.collectionId, tenantId);
+        if (!existingCol || !canWriteCollection(existingCol, actor)) {
+          throw new PublicError(403, 'forbidden', 'Forbidden');
+        }
+      }
+    } else if (canonicalUrl) {
+      existing = await ragRepo.findDocumentByCanonicalUrl(col.id, canonicalUrl);
+    }
+
+    if (!existing) {
+      const dup = await ragRepo.findDocumentByContentHash(col.id, contentHash);
+      if (dup) {
+        return { document: dup, deduplicated: true, indexing: 'complete' };
       }
     }
-  } else if (canonicalUrl) {
-    existing = await ragRepo.findDocumentByCanonicalUrl(col.id, canonicalUrl);
-  }
 
-  if (!existing) {
-    const dup = await ragRepo.findDocumentByContentHash(col.id, contentHash);
-    if (dup) {
-      if (idempotencyKey && actorKey) {
-        await ragRepo.recordIdempotencyKey({
-          tenantId,
-          actorKey,
-          idempotencyKey,
-          documentId: dup.id,
-        });
+    const now = new Date().toISOString();
+    const doc: ResearchDocumentRecord = {
+      id: existing?.id || crypto.randomUUID(),
+      collectionId: col.id,
+      ownerUserId: existing?.ownerUserId ?? actor.userId,
+      kind: 'note',
+      title,
+      sourceUrl: input.sourceUrl?.trim() || existing?.sourceUrl || null,
+      canonicalUrl,
+      contentHash,
+      markdown,
+      summary: input.summary?.trim() || markdown.replace(/^#+\s+/gm, '').slice(0, 280),
+      tags:
+        input.tags !== undefined
+          ? normalizeTags(input.tags)
+          : existing?.tags ?? [],
+      citations: input.sourceUrl
+        ? [{ title, url: input.sourceUrl.trim() }]
+        : existing?.citations ?? [],
+      s3RawKey: existing?.s3RawKey ?? null,
+      s3MarkdownKey: existing?.s3MarkdownKey ?? null,
+      mimeType: 'text/markdown',
+      embeddingModel: existing?.embeddingModel ?? null,
+      chunkCount: 0,
+      refreshIntervalHours: null,
+      lastCrawledAt: null,
+      nextCrawlAt: null,
+      crawlStatus: 'idle',
+      crawlError: null,
+      tenantId,
+      createdAt: existing?.createdAt || now,
+      updatedAt: now,
+    };
+
+    if (input.boundedIndexing) {
+      const timeoutMs = getRagIndexTimeoutMs();
+      const indexing = indexDocumentMarkdown(doc);
+      const result = await Promise.race([
+        indexing.then((d) => ({ timedOut: false as const, doc: d })),
+        new Promise<{ timedOut: true }>((resolve) => {
+          const timer = setTimeout(() => resolve({ timedOut: true }), timeoutMs);
+          if (typeof timer.unref === 'function') timer.unref();
+          indexing.catch(() => undefined).then(() => clearTimeout(timer));
+        }),
+      ]);
+
+      if (!result.timedOut) {
+        return {
+          document: result.doc,
+          deduplicated: Boolean(existing),
+          indexing: 'complete',
+        };
       }
-      return { document: dup, deduplicated: true, indexing: 'complete' };
-    }
-  }
 
-  const now = new Date().toISOString();
-  const doc: ResearchDocumentRecord = {
-    id: existing?.id || crypto.randomUUID(),
-    collectionId: col.id,
-    ownerUserId: existing?.ownerUserId ?? actor.userId,
-    kind: 'note',
-    title,
-    sourceUrl: input.sourceUrl?.trim() || existing?.sourceUrl || null,
-    canonicalUrl,
-    contentHash,
-    markdown,
-    summary: input.summary?.trim() || markdown.replace(/^#+\s+/gm, '').slice(0, 280),
-    tags:
-      input.tags !== undefined
-        ? normalizeTags(input.tags)
-        : existing?.tags ?? [],
-    citations: input.sourceUrl
-      ? [{ title, url: input.sourceUrl.trim() }]
-      : existing?.citations ?? [],
-    s3RawKey: existing?.s3RawKey ?? null,
-    s3MarkdownKey: existing?.s3MarkdownKey ?? null,
-    mimeType: 'text/markdown',
-    embeddingModel: existing?.embeddingModel ?? null,
-    chunkCount: 0,
-    refreshIntervalHours: null,
-    lastCrawledAt: null,
-    nextCrawlAt: null,
-    crawlStatus: 'idle',
-    crawlError: null,
-    tenantId,
-    createdAt: existing?.createdAt || now,
-    updatedAt: now,
+      // Bounded latency: persist the record now (fast) and defer slow embedding.
+      const persisted = await persistDocumentRecordFast(doc);
+      scheduleDeferredIndex(persisted);
+      return { document: persisted, deduplicated: Boolean(existing), indexing: 'deferred' };
+    }
+
+    const docIndexed = await indexDocumentMarkdown(doc);
+    return {
+      document: docIndexed,
+      deduplicated: Boolean(existing),
+      indexing: 'complete',
+    };
   };
 
-  const recordIdempotency = async () => {
-    if (idempotencyKey && actorKey) {
-      await ragRepo.recordIdempotencyKey({
+  if (!idempotencyKey) {
+    return executeUpsert();
+  }
+
+  const identity = getActorOwnerSubject(actor);
+  const actorKey = identity ?? `key:${actor.keyId ?? 'anonymous'}`;
+  const scopedKey = JSON.stringify([tenantId, actorKey, idempotencyKey]);
+  const fingerprint = computeNoteIdempotencyFingerprint({
+    id: input.id ?? null,
+    collectionId: col.id,
+    title,
+    markdown,
+    sourceUrl: canonicalUrl ?? (input.sourceUrl?.trim() || null),
+    tags: input.tags !== undefined ? normalizeTags(input.tags) : null,
+    summary: input.summary?.trim() || null,
+  });
+  const store = await ragRepo.getIdempotencyStore();
+  let executed = false;
+  const result = await idempotent(
+    {
+      store,
+      key: scopedKey,
+      ttlSeconds: getRagIdempotencyTtlSeconds(),
+      fingerprint,
+    },
+    async () => {
+      executed = true;
+      const prior = await ragRepo.findDocumentByIdempotencyKey(
         tenantId,
         actorKey,
         idempotencyKey,
-        documentId: doc.id,
-      });
-    }
-  };
-
-  if (input.boundedIndexing) {
-    const timeoutMs = getRagIndexTimeoutMs();
-    const indexing = indexDocumentMarkdown(doc);
-    const result = await Promise.race([
-      indexing.then((d) => ({ timedOut: false as const, doc: d })),
-      new Promise<{ timedOut: true }>((resolve) => {
-        const timer = setTimeout(() => resolve({ timedOut: true }), timeoutMs);
-        if (typeof timer.unref === 'function') timer.unref();
-        indexing.catch(() => undefined).then(() => clearTimeout(timer));
-      }),
-    ]);
-
-    if (!result.timedOut) {
-      await recordIdempotency();
-      return {
-        document: result.doc,
-        deduplicated: Boolean(existing),
-        indexing: 'complete',
-      };
-    }
-
-    // Bounded latency: persist the record now (fast) and defer slow embedding.
-    const persisted = await persistDocumentRecordFast(doc);
-    await recordIdempotency();
-    scheduleDeferredIndex(persisted);
-    return { document: persisted, deduplicated: Boolean(existing), indexing: 'deferred' };
-  }
-
-  const docIndexed = await indexDocumentMarkdown(doc);
-  await recordIdempotency();
-  return {
-    document: docIndexed,
-    deduplicated: Boolean(existing),
-    indexing: 'complete',
-  };
+      );
+      if (prior) {
+        return { document: prior, deduplicated: true, indexing: 'complete' as const };
+      }
+      return executeUpsert();
+    },
+  );
+  return executed ? result : { ...result, deduplicated: true };
 }
 
 function lexicalScoreInMemory(query: string, text: string): number {

@@ -1,4 +1,5 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest } from 'next/server';
+import { apiError, json, publicError } from '@agent-fabric/core/ops';
 import { Pool } from 'pg';
 import {
   BootstrapPostgresConfig,
@@ -50,20 +51,20 @@ export const POST = async (req: NextRequest) => {
         const extensions = Object.fromEntries(
           extRes.rows.map((r) => [r.extname, r.extversion]),
         );
-        return NextResponse.json({
+        return json({
           ok: true,
           latencyMs: Date.now() - start,
           version: verRes.rows[0]?.version,
           extensions,
         });
       } catch (err) {
-        return NextResponse.json(
+        return json(
           {
             ok: false,
             latencyMs: Date.now() - start,
             error: err instanceof Error ? err.message : String(err),
           },
-          { status: 200 },
+          200,
         );
       } finally {
         await pool.end().catch(() => undefined);
@@ -77,7 +78,7 @@ export const POST = async (req: NextRequest) => {
       }) as BootstrapRedisConfig;
 
       const result = await testRedisConfig(merged);
-      return NextResponse.json(result, { status: 200 });
+      return json(result, 200);
     }
 
     if (body.target === 's3') {
@@ -87,21 +88,17 @@ export const POST = async (req: NextRequest) => {
       }) as BootstrapS3Config;
 
       const result = await testS3Config({ ...merged, enabled: true });
-      return NextResponse.json(result, { status: 200 });
+      return json(result, 200);
     }
 
-    return NextResponse.json(
-      { message: 'Invalid target. Expected "postgres", "redis", or "s3".' },
-      { status: 400 },
+    return apiError(
+      400,
+      'invalid_target',
+      'Invalid target. Expected "postgres", "redis", or "s3".',
     );
   } catch (err) {
-    console.error('Error testing infrastructure connection:', err);
-    return NextResponse.json(
-      {
-        ok: false,
-        error: err instanceof Error ? err.message : 'Connection test failed',
-      },
-      { status: 500 },
-    );
+    return publicError(err, {
+      logMessage: 'Error testing infrastructure connection',
+    });
   }
 };

@@ -25,7 +25,7 @@ import {
 } from '../src/lib/db/client';
 import { resetMigrationsState, runMigrations } from '../src/lib/db/migrate';
 import { dbRepo } from '../src/lib/db/repository';
-import { apiKeys, userSessions, users } from '../src/lib/db/schema.sqlite';
+import { apiKeys, users } from '../src/lib/db/schema.sqlite';
 import {
   generateApiKeyToken,
   hashApiKey,
@@ -71,8 +71,27 @@ async function seedUser(opts: {
   role: 'admin' | 'user';
   tenantId?: string;
 }): Promise<string> {
-  const now = new Date().toISOString();
-  const userRecord = {
+  const now = new Date();
+  const nowIso = now.toISOString();
+  await getSqliteDb()
+    .insert(users)
+    .values({
+      id: opts.id,
+      oidcSubject: `sub-${opts.id}`,
+      issuer: 'local',
+      username: opts.id,
+      email: `${opts.id}@example.test`,
+      displayName: opts.id,
+      groups: [] as string[],
+      role: opts.role,
+      preferences: {},
+      createdAt: now,
+      updatedAt: now,
+      lastLoginAt: now,
+      tenantId: opts.tenantId ?? 'default',
+    })
+    .onConflictDoNothing();
+  const { rawToken } = await createAuthSession({
     id: opts.id,
     oidcSub: `sub-${opts.id}`,
     issuer: 'local',
@@ -83,12 +102,10 @@ async function seedUser(opts: {
     role: opts.role,
     preferences: {},
     personalization: {},
-    createdAt: now,
-    lastLoginAt: now,
+    createdAt: nowIso,
+    lastLoginAt: nowIso,
     tenantId: opts.tenantId ?? 'default',
-  };
-  await getSqliteDb().insert(users).values(userRecord).onConflictDoNothing();
-  const { rawToken } = await createAuthSession(userRecord);
+  });
   return `${SESSION_COOKIE_NAME}=${encodeURIComponent(rawToken)}`;
 }
 
@@ -104,7 +121,8 @@ async function seedKey(opts: {
     .insert(apiKeys)
     .values({
       id,
-      userId: opts.userId,
+      userId: null,
+      createdBy: opts.userId,
       name: `test-${id}`,
       keyPrefix: token.slice(0, 18),
       keyHash: hashApiKey(token),
@@ -113,7 +131,8 @@ async function seedKey(opts: {
       expiresAt: null,
       lastUsedAt: null,
       revokedAt: null,
-      createdAt: new Date().toISOString(),
+      createdAt: new Date(),
+      updatedAt: new Date(),
       tenantId: opts.tenantId ?? 'default',
     });
   return { id, token };

@@ -1,11 +1,10 @@
-import { NextResponse } from 'next/server';
+import { apiError } from '@agent-fabric/core/ops';
 
 export const dynamic = 'force-dynamic';
 
 export { POST } from '@/app/api/auth/session/route';
 
 export const GET = async () =>
-  NextResponse.json(
-    { error: 'method_not_allowed' },
-    { status: 405, headers: { Allow: 'POST' } },
-  );
+  apiError(405, 'method_not_allowed', 'Method not allowed', {
+    headers: { Allow: 'POST' },
+  });

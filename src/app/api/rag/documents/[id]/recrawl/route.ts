@@ -1,5 +1,5 @@
 import { enforceCsrf } from '@/lib/auth/session';
-import { NextResponse } from 'next/server';
+import { isPublicError, json, publicError } from '@agent-fabric/core/ops';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
 import { logAuditEvent } from '@/lib/audit/logger';
 import { recrawlDocument } from '@/lib/rag/service';
@@ -32,15 +32,12 @@ export async function POST(
   try {
     const result = await recrawlDocument(id, auth.actor);
     audit('success');
-    return NextResponse.json(result);
-  } catch (err: any) {
-    const msg = err?.message || 'Recrawl failed';
+    return json(result);
+  } catch (err: unknown) {
     audit('failure');
-    const status = msg.startsWith('Forbidden')
-      ? 403
-      : msg.includes('not found')
-        ? 404
-        : 502;
-    return NextResponse.json({ error: msg }, { status });
+    if (isPublicError(err)) {
+      return publicError(err);
+    }
+    return publicError(err, { logMessage: 'Recrawl failed' });
   }
 }

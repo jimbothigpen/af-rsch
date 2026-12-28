@@ -1,7 +1,10 @@
 import { and, asc, desc, eq, inArray, lte } from 'drizzle-orm';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
+import { idempotencyMigrations, runAdvisoryMigrations } from '@agent-fabric/core/db';
+import { createSqlIdempotencyStore } from '@agent-fabric/core/ops';
 import {
   connectDb,
+  getCoreDbClient,
   getDbBackend,
   getPgDb,
   getPgPool,
@@ -27,6 +30,11 @@ import type {
   ResearchCollectionRecord,
   ResearchDocumentRecord,
 } from './types';
+
+const idempotencyStores = new WeakMap<
+  object,
+  Promise<ReturnType<typeof createSqlIdempotencyStore>>
+>();
 
 function mapCollection(row: any): ResearchCollectionRecord {
   return {
@@ -500,105 +508,72 @@ export const ragRepo = {
   ): Promise<ResearchDocumentRecord | null> {
     await connectDb();
     const resolvedTenant = normalizeTenantId(tenantId);
-    if (getDbBackend() === 'postgres') {
-      const db = getPgReadDb();
+    try {
+      if (getDbBackend() === 'postgres') {
+        const db = getPgReadDb();
+        const rows = await db
+          .select({
+            documentId: researchIdempotencyKeysPg.documentId,
+          })
+          .from(researchIdempotencyKeysPg)
+          .where(
+            and(
+              eq(researchIdempotencyKeysPg.tenantId, resolvedTenant),
+              eq(researchIdempotencyKeysPg.actorKey, actorKey),
+              eq(researchIdempotencyKeysPg.idempotencyKey, idempotencyKey),
+            ),
+          )
+          .limit(1);
+        const docId = rows[0]?.documentId;
+        if (!docId) return null;
+        return this.getDocumentById(docId, resolvedTenant);
+      }
+      const db = getSqliteDb();
       const rows = await db
         .select({
-          documentId: researchIdempotencyKeysPg.documentId,
+          documentId: researchIdempotencyKeys.documentId,
         })
-        .from(researchIdempotencyKeysPg)
+        .from(researchIdempotencyKeys)
         .where(
           and(
-            eq(researchIdempotencyKeysPg.tenantId, resolvedTenant),
-            eq(researchIdempotencyKeysPg.actorKey, actorKey),
-            eq(researchIdempotencyKeysPg.idempotencyKey, idempotencyKey),
+            eq(researchIdempotencyKeys.tenantId, resolvedTenant),
+            eq(researchIdempotencyKeys.actorKey, actorKey),
+            eq(researchIdempotencyKeys.idempotencyKey, idempotencyKey),
           ),
         )
         .limit(1);
       const docId = rows[0]?.documentId;
       if (!docId) return null;
       return this.getDocumentById(docId, resolvedTenant);
+    } catch (err: any) {
+      const msg = String(err?.message || '');
+      if (
+        err?.code === '42P01' ||
+        msg.includes('no such table') ||
+        msg.includes('does not exist')
+      ) {
+        return null;
+      }
+      throw err;
     }
-    const db = getSqliteDb();
-    const rows = await db
-      .select({
-        documentId: researchIdempotencyKeys.documentId,
-      })
-      .from(researchIdempotencyKeys)
-      .where(
-        and(
-          eq(researchIdempotencyKeys.tenantId, resolvedTenant),
-          eq(researchIdempotencyKeys.actorKey, actorKey),
-          eq(researchIdempotencyKeys.idempotencyKey, idempotencyKey),
-        ),
-      )
-      .limit(1);
-    const docId = rows[0]?.documentId;
-    if (!docId) return null;
-    return this.getDocumentById(docId, resolvedTenant);
   },
 
-  async recordIdempotencyKey(input: {
-    tenantId: string;
-    actorKey: string;
-    idempotencyKey: string;
-    documentId: string;
-  }): Promise<void> {
+  async getIdempotencyStore(): Promise<ReturnType<typeof createSqlIdempotencyStore>> {
     await connectDb();
-    const createdAt = new Date().toISOString();
-    const resolvedTenant = normalizeTenantId(input.tenantId);
-    if (getDbBackend() === 'postgres') {
-      const db = getPgDb();
-      await db
-        .insert(researchIdempotencyKeysPg)
-        .values({
-          tenantId: resolvedTenant,
-          actorKey: input.actorKey,
-          idempotencyKey: input.idempotencyKey,
-          documentId: input.documentId,
-          createdAt,
-        })
-        .onConflictDoNothing({
-          target: [
-            researchIdempotencyKeysPg.tenantId,
-            researchIdempotencyKeysPg.actorKey,
-            researchIdempotencyKeysPg.idempotencyKey,
-          ],
-        });
-      return;
-    }
-    const db = getSqliteDb();
-    await db
-      .insert(researchIdempotencyKeys)
-      .values({
-        tenantId: resolvedTenant,
-        actorKey: input.actorKey,
-        idempotencyKey: input.idempotencyKey,
-        documentId: input.documentId,
-        createdAt,
-      })
-      .onConflictDoNothing({
-        target: [
-          researchIdempotencyKeys.tenantId,
-          researchIdempotencyKeys.actorKey,
-          researchIdempotencyKeys.idempotencyKey,
-        ],
+    const client = getCoreDbClient();
+    const connection = client.backend === 'postgres' ? client.pool : client.sqlite;
+    let pending = idempotencyStores.get(connection);
+    if (!pending) {
+      pending = (async () => {
+        await runAdvisoryMigrations(client, { migrations: idempotencyMigrations });
+        return createSqlIdempotencyStore(client);
+      })().catch((err) => {
+        idempotencyStores.delete(connection);
+        throw err;
       });
-  },
-
-  async deleteIdempotencyKeysForDocument(documentId: string): Promise<void> {
-    await connectDb();
-    if (getDbBackend() === 'postgres') {
-      const db = getPgDb();
-      await db
-        .delete(researchIdempotencyKeysPg)
-        .where(eq(researchIdempotencyKeysPg.documentId, documentId));
-      return;
+      idempotencyStores.set(connection, pending);
     }
-    const db = getSqliteDb();
-    await db
-      .delete(researchIdempotencyKeys)
-      .where(eq(researchIdempotencyKeys.documentId, documentId));
+    return pending;
   },
 
   async upsertDocument(doc: ResearchDocumentRecord): Promise<void> {
@@ -764,7 +739,6 @@ export const ragRepo = {
 
   async deleteDocument(id: string): Promise<void> {
     await connectDb();
-    await this.deleteIdempotencyKeysForDocument(id);
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       await db

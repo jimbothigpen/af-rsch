@@ -129,6 +129,148 @@ test('Phase 5: API key creation, scopes, revocation, expiry, and rate limits', a
   if (!expRes.ok) assert.equal(expRes.status, 401);
 });
 
+/** Runs `body` against a fake af-keys; a fresh introspect token gives a fresh client. */
+async function withAfKeys(
+  name: string,
+  answer: () => Response,
+  body: (questions: () => number) => Promise<void>,
+): Promise<void> {
+  let asked = 0;
+  const originalFetch = globalThis.fetch;
+  process.env.AF_KEYS_URL = 'https://af-keys.example';
+  process.env.AF_KEYS_INTROSPECT_TOKEN = `introspect-${name}`;
+  globalThis.fetch = (async () => {
+    asked += 1;
+    return answer();
+  }) as typeof fetch;
+  try {
+    await body(() => asked);
+  } finally {
+    globalThis.fetch = originalFetch;
+    delete process.env.AF_KEYS_URL;
+    delete process.env.AF_KEYS_INTROSPECT_TOKEN;
+  }
+}
+
+const activeAnswer = (extra: Record<string, unknown> = {}) => () =>
+  Response.json({
+    active: true,
+    subject: 'agent-central',
+    serviceGrants: { 'af-rsch': ['rsch:search:read'] },
+    ...extra,
+  });
+
+const keyRequest = (token: string) =>
+  new Request('http://localhost/api/mcp', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+
+async function insertKeyRow(
+  token: string,
+  row: { userId?: string; expiresAt?: string } = {},
+): Promise<void> {
+  const { getSqliteDb } = await import('../src/lib/db/client');
+  const { apiKeys } = await import('../src/lib/db/schema.sqlite');
+  const { hashApiKey } = await import('../src/lib/auth/apiKeys');
+  await getSqliteDb()
+    .insert(apiKeys)
+    .values({
+      id: `row-${token}`,
+      userId: null,
+      createdBy: row.userId ?? null,
+      name: token,
+      keyPrefix: token.slice(0, 18),
+      keyHash: hashApiKey(token),
+      scopes: ['search'],
+      rateLimitRpm: 60,
+      expiresAt: row.expiresAt ? new Date(row.expiresAt) : null,
+      lastUsedAt: null,
+      revokedAt: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      tenantId: 'default',
+    });
+}
+
+test('API keys: two calls with a central key ask af-keys once', async () => {
+  const { authenticateApiKey } = await import('../src/lib/auth/apiKeys');
+  await withAfKeys('remembered', activeAnswer(), async (questions) => {
+    for (let call = 0; call < 2; call += 1) {
+      const res = await authenticateApiKey(keyRequest('af_live_remembered'), ['search']);
+      assert.equal(res.ok, true);
+    }
+    assert.equal(questions(), 1);
+  });
+});
+
+test('API keys: an expired key row refuses a central and a local key', async () => {
+  const { authenticateApiKey } = await import('../src/lib/auth/apiKeys');
+  const expiresAt = new Date(Date.now() - 10_000).toISOString();
+  await insertKeyRow('af_live_expired', { expiresAt });
+  await insertKeyRow('af_rsch_live_expired', { expiresAt });
+
+  await withAfKeys('expired', activeAnswer(), async () => {
+    for (const token of ['af_live_expired', 'af_rsch_live_expired']) {
+      const res = await authenticateApiKey(keyRequest(token));
+      assert.equal(res.ok, false, token);
+      if (!res.ok) {
+        assert.equal(res.status, 401);
+        assert.equal(res.error, 'api key expired');
+      }
+    }
+  });
+});
+
+test('API keys: a key of a deactivated local user is refused, also under another central tenant', async () => {
+  const { authenticateApiKey } = await import('../src/lib/auth/apiKeys');
+  const { getLocalUserStore } = await import('../src/lib/auth/local');
+  const store = await getLocalUserStore();
+  const user = await store!.createUser({
+    username: 'gone-owner',
+    passwordHash: 'not-a-real-password-hash',
+    role: 'user',
+    isActive: false,
+  });
+  await insertKeyRow('af_rsch_live_gone', { userId: user.id });
+  await insertKeyRow('af_live_gone', { userId: user.id });
+
+  await withAfKeys('gone', activeAnswer({ tenantId: 'other-tenant' }), async () => {
+    for (const token of ['af_rsch_live_gone', 'af_live_gone']) {
+      const res = await authenticateApiKey(keyRequest(token));
+      assert.equal(res.ok, false, token);
+      if (!res.ok) {
+        assert.equal(res.status, 403);
+        assert.equal(res.error, 'user account is disabled');
+      }
+    }
+  });
+});
+
+test('API keys: a stored row never makes a malformed af_live_ token a local key', async () => {
+  const { authenticateApiKey } = await import('../src/lib/auth/apiKeys');
+  await insertKeyRow('af_live_not:central');
+  await withAfKeys('malformed', activeAnswer(), async (questions) => {
+    const res = await authenticateApiKey(keyRequest('af_live_not:central'));
+    assert.equal(res.ok, false);
+    if (!res.ok) assert.equal(res.status, 401);
+    assert.equal(questions(), 0);
+  });
+});
+
+test('API keys: af-keys away answers 503 with Retry-After, not 401', async () => {
+  const { authenticateApiKey } = await import('../src/lib/auth/apiKeys');
+  const away = () => new Response('down', { status: 503, headers: { 'Retry-After': '7' } });
+  await withAfKeys('away', away, async () => {
+    const res = await authenticateApiKey(keyRequest('af_live_away'));
+    assert.equal(res.ok, false);
+    if (!res.ok) {
+      assert.equal(res.status, 503);
+      assert.equal(res.headers?.['Retry-After'], '7');
+      assert.equal(res.fromIntrospection, true);
+    }
+  });
+});
+
 test('Phase 5: formatSearchSources supports full, metadata-only, and summary-only', async () => {
   const { formatSearchSources } = await import(
     '../src/lib/search/executeSearch'
@@ -285,7 +427,7 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
       );
     }
 
-    // Scope gate: read-only key cannot call rsch_rag_store -> HTTP 403
+    // Scope gate: read-only key cannot call rsch_rag_store -> MCP tool error
     const forbidden = await POST(
       mcpRequest(
         {
@@ -300,7 +442,13 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
         readOnlyToken,
       ),
     );
-    assert.equal(forbidden.status, 403);
+    assert.equal(forbidden.status, 200);
+    const forbiddenBody = await forbidden.json();
+    assert.equal(forbiddenBody.result?.isError, true);
+    assert.match(
+      String(forbiddenBody.result?.content?.[0]?.text ?? ''),
+      /Missing required scope\(s\):.*rag:write/,
+    );
 
     // Round-trip: rsch_rag_ingest_url -> rsch_rag_store -> rsch_rag_search -> rsch_rag_get_document -> rsch_web_fetch -> rsch_rag_delete_document
     const ingestRes = await POST(

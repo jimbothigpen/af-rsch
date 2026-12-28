@@ -21,7 +21,6 @@ import {
   uploadChunks,
   uploadFiles,
   users,
-  userSessions,
 } from './schema.sqlite';
 import {
   chatsPg,
@@ -32,7 +31,6 @@ import {
   uploadChunksPg,
   uploadFilesPg,
   usersPg,
-  userSessionsPg,
 } from './schema.pg';
 
 export interface ChatRecord {
@@ -91,13 +89,7 @@ export interface UserRecord {
   personalization: Record<string, any>;
   createdAt: string;
   lastLoginAt: string;
-}
-
-export interface UserSessionRecord {
-  id: string;
-  userId: string;
-  expiresAt: string;
-  createdAt: string;
+  tenantId?: string;
 }
 
 export interface ResearchJobRecord {
@@ -175,6 +167,58 @@ export type ChatUserScope =
   | undefined
   | typeof ALL_CHATS
   | typeof LEGACY_UNSCOPED;
+
+function splitUserPreferences(raw: unknown): {
+  preferences: Record<string, any>;
+  personalization: Record<string, any>;
+} {
+  const obj =
+    raw && typeof raw === 'object' && !Array.isArray(raw)
+      ? { ...(raw as Record<string, any>) }
+      : {};
+  const rawPers = obj.personalization;
+  const personalization =
+    rawPers && typeof rawPers === 'object' && !Array.isArray(rawPers)
+      ? { ...(rawPers as Record<string, any>) }
+      : {};
+  delete obj.personalization;
+  return { preferences: obj, personalization };
+}
+
+function mergeUserPreferences(
+  preferences: Record<string, any>,
+  personalization: Record<string, any>,
+): Record<string, any> {
+  if (Object.keys(personalization).length > 0) {
+    return { ...preferences, personalization };
+  }
+  return { ...preferences };
+}
+
+function toIsoString(value: Date | string | null | undefined): string {
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value === 'string') return value;
+  return new Date().toISOString();
+}
+
+function mapUserRow(r: any): UserRecord {
+  const { preferences, personalization } = splitUserPreferences(r.preferences);
+  return {
+    id: r.id,
+    oidcSub: r.oidcSubject ?? '',
+    issuer: r.issuer ?? '',
+    username: r.username ?? '',
+    email: r.email ?? null,
+    name: r.displayName ?? null,
+    groups: Array.isArray(r.groups) ? (r.groups as string[]) : [],
+    role: r.role === 'admin' ? 'admin' : 'user',
+    preferences,
+    personalization,
+    createdAt: toIsoString(r.createdAt),
+    lastLoginAt: toIsoString(r.lastLoginAt ?? r.createdAt),
+    tenantId: r.tenantId ?? 'default',
+  };
+}
 
 export const dbRepo = {
   chatScope(
@@ -942,7 +986,7 @@ export const dbRepo = {
     role: 'admin' | 'user';
   }): Promise<UserRecord> {
     await connectDb();
-    const now = new Date().toISOString();
+    const now = new Date();
 
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
@@ -952,7 +996,7 @@ export const dbRepo = {
         .where(
           and(
             eq(usersPg.issuer, input.issuer),
-            eq(usersPg.oidcSub, input.oidcSub),
+            eq(usersPg.oidcSubject, input.oidcSub),
           ),
         )
         .limit(1);
@@ -963,20 +1007,15 @@ export const dbRepo = {
           .set({
             username: input.username,
             email: input.email ?? null,
-            name: input.name ?? null,
+            displayName: input.name ?? null,
             groups: input.groups,
             role: input.role,
             lastLoginAt: now,
+            updatedAt: now,
           })
           .where(eq(usersPg.id, existing[0].id))
           .returning();
-        const r = updated[0];
-        return {
-          ...r,
-          groups: r.groups || [],
-          preferences: r.preferences || {},
-          personalization: r.personalization || {},
-        };
+        return mapUserRow(updated[0]);
       }
 
       const id = crypto.randomUUID();
@@ -984,26 +1023,20 @@ export const dbRepo = {
         .insert(usersPg)
         .values({
           id,
-          oidcSub: input.oidcSub,
+          oidcSubject: input.oidcSub,
           issuer: input.issuer,
           username: input.username,
           email: input.email ?? null,
-          name: input.name ?? null,
+          displayName: input.name ?? null,
           groups: input.groups,
           role: input.role,
           preferences: {},
-          personalization: {},
           createdAt: now,
+          updatedAt: now,
           lastLoginAt: now,
         })
         .returning();
-      const r = inserted[0];
-      return {
-        ...r,
-        groups: r.groups || [],
-        preferences: r.preferences || {},
-        personalization: r.personalization || {},
-      };
+      return mapUserRow(inserted[0]);
     }
 
     const db = getSqliteDb();
@@ -1011,7 +1044,7 @@ export const dbRepo = {
       .select()
       .from(users)
       .where(
-        and(eq(users.issuer, input.issuer), eq(users.oidcSub, input.oidcSub)),
+        and(eq(users.issuer, input.issuer), eq(users.oidcSubject, input.oidcSub)),
       )
       .limit(1);
 
@@ -1021,10 +1054,11 @@ export const dbRepo = {
         .set({
           username: input.username,
           email: input.email ?? null,
-          name: input.name ?? null,
+          displayName: input.name ?? null,
           groups: input.groups,
           role: input.role,
           lastLoginAt: now,
+          updatedAt: now,
         })
         .where(eq(users.id, existing[0].id))
         .execute();
@@ -1036,16 +1070,16 @@ export const dbRepo = {
       .insert(users)
       .values({
         id,
-        oidcSub: input.oidcSub,
+        oidcSubject: input.oidcSub,
         issuer: input.issuer,
         username: input.username,
         email: input.email ?? null,
-        name: input.name ?? null,
+        displayName: input.name ?? null,
         groups: input.groups,
         role: input.role,
         preferences: {},
-        personalization: {},
         createdAt: now,
+        updatedAt: now,
         lastLoginAt: now,
       })
       .execute();
@@ -1056,20 +1090,16 @@ export const dbRepo = {
   async findUserById(id: string): Promise<UserRecord | null> {
     await connectDb();
     if (getDbBackend() === 'postgres') {
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+        return null;
+      }
       const db = getPgReadDb();
       const rows = await db
         .select()
         .from(usersPg)
         .where(eq(usersPg.id, id))
         .limit(1);
-      const r = rows[0];
-      if (!r) return null;
-      return {
-        ...r,
-        groups: r.groups || [],
-        preferences: r.preferences || {},
-        personalization: r.personalization || {},
-      };
+      return rows[0] ? mapUserRow(rows[0]) : null;
     }
 
     const db = getSqliteDb();
@@ -1078,14 +1108,7 @@ export const dbRepo = {
       .from(users)
       .where(eq(users.id, id))
       .limit(1);
-    const r = rows[0];
-    if (!r) return null;
-    return {
-      ...r,
-      groups: r.groups || [],
-      preferences: r.preferences || {},
-      personalization: r.personalization || {},
-    };
+    return rows[0] ? mapUserRow(rows[0]) : null;
   },
 
   async updateUserSettings(
@@ -1105,14 +1128,19 @@ export const dbRepo = {
     const nextPersonalization = patch.personalization
       ? { ...existing.personalization, ...patch.personalization }
       : existing.personalization;
+    const storedPreferences = mergeUserPreferences(
+      nextPreferences,
+      nextPersonalization,
+    );
+    const now = new Date();
 
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       await db
         .update(usersPg)
         .set({
-          preferences: nextPreferences,
-          personalization: nextPersonalization,
+          preferences: storedPreferences,
+          updatedAt: now,
         })
         .where(eq(usersPg.id, userId));
     } else {
@@ -1120,56 +1148,14 @@ export const dbRepo = {
       await db
         .update(users)
         .set({
-          preferences: nextPreferences,
-          personalization: nextPersonalization,
+          preferences: storedPreferences,
+          updatedAt: now,
         })
         .where(eq(users.id, userId))
         .execute();
     }
 
     return this.findUserById(userId);
-  },
-
-  async createUserSession(session: UserSessionRecord): Promise<void> {
-    await connectDb();
-    if (getDbBackend() === 'postgres') {
-      const db = getPgDb();
-      await db.insert(userSessionsPg).values(session);
-      return;
-    }
-    const db = getSqliteDb();
-    await db.insert(userSessions).values(session).execute();
-  },
-
-  async getUserSession(id: string): Promise<UserSessionRecord | null> {
-    await connectDb();
-    if (getDbBackend() === 'postgres') {
-      const db = getPgReadDb();
-      const rows = await db
-        .select()
-        .from(userSessionsPg)
-        .where(eq(userSessionsPg.id, id))
-        .limit(1);
-      return rows[0] ?? null;
-    }
-    const db = getSqliteDb();
-    const rows = await db
-      .select()
-      .from(userSessions)
-      .where(eq(userSessions.id, id))
-      .limit(1);
-    return rows[0] ?? null;
-  },
-
-  async deleteUserSession(id: string): Promise<void> {
-    await connectDb();
-    if (getDbBackend() === 'postgres') {
-      const db = getPgDb();
-      await db.delete(userSessionsPg).where(eq(userSessionsPg.id, id));
-      return;
-    }
-    const db = getSqliteDb();
-    await db.delete(userSessions).where(eq(userSessions.id, id)).execute();
   },
 
   async healthCheck(): Promise<DbHealthInfo> {

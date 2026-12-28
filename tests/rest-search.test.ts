@@ -186,7 +186,8 @@ test('POST /api/search preserves default full, honors brief success/failure, and
   );
   assert.equal(briefStream.status, 400);
   const briefStreamBody = await briefStream.json();
-  assert.match(briefStreamBody.error, /not supported with stream/);
+  assert.equal(briefStreamBody.error, 'invalid_request');
+  assert.match(briefStreamBody.message, /not supported with stream/);
   assert.equal(searchSpy.mock.callCount(), callsBeforeInvalid);
 
   const fullStream = await POST(

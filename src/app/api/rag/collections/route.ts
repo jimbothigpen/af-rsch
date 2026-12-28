@@ -1,5 +1,5 @@
 import { enforceCsrf } from '@/lib/auth/session';
-import { NextResponse } from 'next/server';
+import { isPublicError, json, publicError } from '@agent-fabric/core/ops';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
 import { logAuditEvent } from '@/lib/audit/logger';
 import {
@@ -19,7 +19,7 @@ export async function GET(req: Request) {
     await ensureDefaultCollection(actor);
     collections = await listAccessibleCollections(actor);
   }
-  return NextResponse.json({ collections });
+  return json({ collections });
 }
 
 export async function POST(req: Request) {
@@ -60,8 +60,8 @@ export async function POST(req: Request) {
       summary: `Created collection "${collection.name}"`,
       outcome: 'success',
     });
-    return NextResponse.json({ collection }, { status: 201 });
-  } catch (err: any) {
+    return json({ collection }, 201);
+  } catch (err: unknown) {
     logAuditEvent({
       actor: auth.actor.userId,
       authMethod: auth.apiKey
@@ -74,9 +74,9 @@ export async function POST(req: Request) {
       summary: 'Failed to create collection',
       outcome: 'failure',
     });
-    return NextResponse.json(
-      { error: err?.message || 'Failed to create collection' },
-      { status: 400 },
-    );
+    if (isPublicError(err)) {
+      return publicError(err);
+    }
+    return publicError(err, { logMessage: 'Failed to create collection' });
   }
 }

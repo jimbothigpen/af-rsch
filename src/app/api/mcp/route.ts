@@ -2,29 +2,24 @@ import {
 createMcpHandler,
 createSkillProvider,
 DEFAULT_MAX_OUTPUT_CHARS,
-formatBearerWwwAuthenticate,
 resolveOAuthAuthorizationServer,
-type McpAuthContext,
+type McpAuthRejection,
 type McpHandler,
 type ProtectedResourceMetadataOptions,
 type SkillDefinition,
 } from '@agent-fabric/core/mcp';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
-import { resolveVersion } from '@agent-fabric/core/ops';
+import { apiError, resolveVersion } from '@agent-fabric/core/ops';
 import {
 authenticateApiKey,
-hasScopes,
 type ApiKeyAuthResult,
-type ApiKeyScope,
 } from '@/lib/auth/apiKeys';
 import type { RagActor } from '@/lib/rag/types';
 import {
 createAfRschMcpTools,
 MCP_TOOL_PREFIX,
-MCP_TOOL_SCOPES,
 } from '@/lib/mcp/server';
 import { writeAuditLog } from '@/lib/audit/logger';
-import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 
 export const dynamic = 'force-dynamic';
 
@@ -118,62 +113,31 @@ body: [
 },
 ];
 
-type AuthState = {
-context: McpAuthContext;
-actor: RagActor;
-};
-
-const authCache = new WeakMap<Request, AuthState>();
-
 // Only central-key denials flagged fromIntrospection are forwarded with their
 // status: 503 and 429 (with Retry-After), and 403 for kill-switch or disabled
 // identity. Every other auth failure, including the local per-key rate limit,
-// keeps the 401 challenge.
+// returns null so core answers with the 401 Bearer challenge.
 type IntrospectionAuthFailure = Extract<ApiKeyAuthResult, { ok: false }>;
-const authIntrospectionFailures = new WeakMap<Request, IntrospectionAuthFailure>();
 
-function introspectionAuthFailureResponse(req: Request): Response | null {
-const failure = authIntrospectionFailures.get(req);
-if (!failure) return null;
-return Response.json(
-{
-error:
+function toAuthRejection(failure: IntrospectionAuthFailure): McpAuthRejection {
+const retryAfterRaw = failure.headers?.['Retry-After'];
+const retryAfter =
+retryAfterRaw !== undefined ? Number(retryAfterRaw) : undefined;
+return {
+reject: {
+status: failure.status,
+code:
 failure.status === 503
 ? 'auth_unavailable'
 : failure.status === 403
 ? 'api_key_disabled'
 : 'rate_limited',
 message: failure.error,
+...(retryAfter !== undefined && Number.isFinite(retryAfter)
+? { retryAfter }
+: {}),
 },
-{
-status: failure.status,
-headers: {
-...failure.headers,
-'cache-control': 'no-store',
-},
-},
-);
-}
-
-async function resolveAuth(req: Request): Promise<AuthState | null> {
-const cached = authCache.get(req);
-if (cached) return cached;
-
-const auth = await authenticateApiKey(req);
-if (!auth.ok) {
-if (auth.fromIntrospection) authIntrospectionFailures.set(req, auth);
-return null;
-}
-
-const context: McpAuthContext = {
-subject: auth.actor.userId ?? auth.apiKey.id,
-scopes: auth.apiKey.scopes,
-authMethod: auth.authMethod ?? 'api_key',
-tenantId: normalizeTenantId(auth.actor.tenantId),
 };
-const state: AuthState = { context, actor: auth.actor };
-authCache.set(req, state);
-return state;
 }
 
 function resolveProtectedResourceMetadata(): ProtectedResourceMetadataOptions | undefined {
@@ -191,77 +155,24 @@ resourceName: 'af-rsch MCP',
 };
 }
 
-function unauthorized(req: Request): Response {
-const metadata = resolveProtectedResourceMetadata();
-return new Response(
-JSON.stringify({
-error: 'unauthorized',
-message: 'Missing or invalid bearer token',
-}),
-{
-status: 401,
-headers: {
-'www-authenticate': formatBearerWwwAuthenticate(metadata, req),
-'content-type': 'application/json; charset=utf-8',
-'cache-control': 'no-store',
-},
-},
-);
-}
-
-function methodNotAllowed(): Response {
-return new Response(
-JSON.stringify({
-error: 'method_not_allowed',
-message: 'Only POST is supported on the MCP endpoint.',
-}),
-{
-status: 405,
-headers: {
-allow: 'POST',
-'content-type': 'application/json; charset=utf-8',
-'cache-control': 'no-store',
-},
-},
-);
-}
-
-type ParsedCall = {
-missing: ApiKeyScope | null;
-fullReport: boolean;
-};
-
-async function inspectCalls(req: Request, scopes: readonly string[]): Promise<ParsedCall> {
+async function isFullReportRequest(req: Request): Promise<boolean> {
 let parsed: unknown;
 try {
 parsed = await req.clone().json();
 } catch {
-return { missing: null, fullReport: false };
+return false;
 }
 const calls = Array.isArray(parsed) ? parsed : [parsed];
-let missing: ApiKeyScope | null = null;
-let fullReport = false;
 for (const rpc of calls as Array<Record<string, any>>) {
 if (rpc?.method !== 'tools/call') continue;
-const toolName = String(rpc?.params?.name || '');
-if (toolName === 'rsch_research_result') {
+if (String(rpc?.params?.name || '') !== 'rsch_research_result') continue;
 const fmt = rpc?.params?.arguments?.format;
 const legacy = rpc?.params?.arguments?.responseFormat;
 if (fmt === 'full' || (fmt === undefined && legacy === 'full')) {
-fullReport = true;
+return true;
 }
 }
-const required = MCP_TOOL_SCOPES[toolName];
-if (!required || required.length === 0) continue;
-const extra: ApiKeyScope[] =
-toolName === 'rsch_research_search' &&
-rpc?.params?.arguments?.saveToCollection
-? ['rag:write']
-: [];
-const check = hasScopes(scopes as ApiKeyScope[], [...required, ...extra]);
-if (!check.ok && !missing) missing = check.missing;
-}
-return { missing, fullReport };
+return false;
 }
 
 let skillsPromise: ReturnType<typeof createSkillProvider> | null = null;
@@ -276,18 +187,32 @@ return skillsPromise;
 // complete-report path gets a larger deterministic bound instead of truncating.
 const FULL_REPORT_MAX_OUTPUT_CHARS = 200_000;
 
-async function buildHandler(
-actor: RagActor,
-maxOutputChars: number,
-authMethod?: string,
-): Promise<McpHandler> {
+async function buildHandler(maxOutputChars: number): Promise<McpHandler> {
 const skills = await getSkills();
 const protectedResourceMetadata = resolveProtectedResourceMetadata();
+let authState: { actor: RagActor; authMethod?: string } | null = null;
 return createMcpHandler({
 name: 'af-rsch',
 version: resolveVersion().version,
-authenticate: async (req) => (await resolveAuth(req))?.context ?? null,
-tools: createAfRschMcpTools({ actor, authMethod }),
+authenticate: async (req) => {
+const auth = await authenticateApiKey(req);
+if (!auth.ok) {
+return auth.fromIntrospection ? toAuthRejection(auth) : null;
+}
+const authMethod = auth.authMethod ?? 'api_key';
+authState = { actor: auth.actor, authMethod };
+return {
+subject: auth.actor.userId ?? auth.apiKey.id,
+scopes: auth.apiKey.scopes,
+authMethod,
+tenantId: normalizeTenantId(auth.actor.tenantId),
+keyId: auth.apiKey.id,
+};
+},
+tools: createAfRschMcpTools({
+actor: () => authState!.actor,
+authMethod: () => authState?.authMethod,
+}),
 toolPrefix: MCP_TOOL_PREFIX,
 skills,
 maxOutputChars,
@@ -314,45 +239,31 @@ tenantId: event.tenantId,
 }
 
 export async function POST(req: Request): Promise<Response> {
-const state = await resolveAuth(req);
-if (!state) return introspectionAuthFailureResponse(req) ?? unauthorized(req);
-
-const parsedBody = await parseJsonBody<unknown>(req.clone());
-if (!parsedBody.ok) return parsedBody.response;
-
-const { missing, fullReport } = await inspectCalls(
-req,
-state.context.scopes,
-);
-if (missing) {
-return Response.json(
-{ error: `missing scope: ${missing}` },
-{ status: 403 },
-);
-}
-
+const fullReport = await isFullReportRequest(req);
 try {
 const handler = await buildHandler(
-state.actor,
 fullReport ? FULL_REPORT_MAX_OUTPUT_CHARS : DEFAULT_MAX_OUTPUT_CHARS,
-state.context.authMethod,
 );
 return await handler(req);
-} catch (err) {
-return Response.json(
-{
-error: 'mcp_error',
-message: err instanceof Error ? err.message : 'MCP request failed',
-},
-{ status: 500 },
+} catch {
+return apiError(500, 'mcp_error', 'MCP request failed');
+}
+}
+
+export function GET(): Promise<Response>;
+export function GET(req: Request): Promise<Response>;
+export async function GET(req?: Request): Promise<Response> {
+const handler = await buildHandler(DEFAULT_MAX_OUTPUT_CHARS);
+return await handler(
+req ?? new Request('http://localhost/api/mcp', { method: 'GET' }),
 );
 }
-}
 
-export async function GET(): Promise<Response> {
-return methodNotAllowed();
-}
-
-export async function DELETE(): Promise<Response> {
-return methodNotAllowed();
+export function DELETE(): Promise<Response>;
+export function DELETE(req: Request): Promise<Response>;
+export async function DELETE(req?: Request): Promise<Response> {
+const handler = await buildHandler(DEFAULT_MAX_OUTPUT_CHARS);
+return await handler(
+req ?? new Request('http://localhost/api/mcp', { method: 'DELETE' }),
+);
 }

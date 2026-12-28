@@ -147,7 +147,8 @@ test('MCP refusals keep their text as PublicError; login without a trusted IP is
     expiresAt: null,
     lastUsedAt: null,
     revokedAt: null,
-    createdAt: new Date().toISOString(),
+    createdAt: new Date(),
+    updatedAt: new Date(),
     tenantId: 'default',
   });
   const { POST: mcpPost } = await import('../src/app/api/mcp/route');

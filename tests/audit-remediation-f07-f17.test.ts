@@ -54,7 +54,8 @@ async function seedApiKey(
     .insert(apiKeys)
     .values({
       id: `key-${crypto.randomUUID()}`,
-      userId,
+      userId: null,
+      createdBy: userId,
       name: `test-${scopes.join(',')}`,
       keyPrefix: token.slice(0, 18),
       keyHash: hashApiKey(token),
@@ -63,7 +64,8 @@ async function seedApiKey(
       expiresAt: null,
       lastUsedAt: null,
       revokedAt: null,
-      createdAt: new Date().toISOString(),
+      createdAt: new Date(),
+      updatedAt: new Date(),
       tenantId,
     });
   return token;
@@ -372,7 +374,7 @@ test('F10 & F11: OIDC login sets httpOnly SameSite=Lax state cookie, callback en
         scopes: 'openid profile email',
         groupsClaim: 'groups',
         usernameClaim: 'preferred_username',
-        roleMapping: 'admins:admin',
+        roleMapping: 'admins:admin,users:user',
         allowedGroups: '',
         publicUrl: 'https://af-rsch.example.com',
       };
@@ -460,7 +462,7 @@ test('F10 & F11: OIDC login sets httpOnly SameSite=Lax state cookie, callback en
   const loginRes = await loginRoute.GET(
     new NextRequest('https://af-rsch.example.com/api/auth/login?returnTo=/chat'),
   );
-  assert.equal(loginRes.status, 307);
+  assert.equal(loginRes.status, 302);
   const location = new URL(loginRes.headers.get('location')!);
   const state = location.searchParams.get('state')!;
   capturedNonce = location.searchParams.get('nonce')!;
@@ -491,31 +493,30 @@ test('F10 & F11: OIDC login sets httpOnly SameSite=Lax state cookie, callback en
       },
     ),
   );
-  assert.equal(validCallbackRes.status, 307);
-  assert.equal(
-    validCallbackRes.headers.get('location'),
-    'https://af-rsch.example.com/chat',
-  );
-  const clearedCookie = validCallbackRes.cookies.get(OIDC_STATE_COOKIE);
-  assert.equal(clearedCookie?.value, '');
+  assert.equal(validCallbackRes.status, 302);
+  assert.equal(validCallbackRes.headers.get('location'), '/chat');
+  const clearedCookie = validCallbackRes.headers
+    .getSetCookie()
+    .find((c) => c.startsWith(`${OIDC_STATE_COOKIE}=`));
+  assert.match(clearedCookie ?? '', new RegExp(`^${OIDC_STATE_COOKIE}=;.*Max-Age=0`));
 
   const [provisioned] = await getSqliteDb()
     .select()
     .from(users)
-    .where(eq(users.oidcSub, 'oidc-first-user'));
+    .where(eq(users.oidcSubject, 'oidc-first-user'));
   assert.ok(provisioned);
   assert.equal(provisioned?.role, 'user');
 });
 
-test('F12: OIDC_SESSION_TTL_SECONDS defaults to 3600 and falls back to AUTH_SESSION_TTL_SECONDS', () => {
+test('F12: OIDC_SESSION_TTL_SECONDS defaults to 3600 and falls back to AUTH_SESSION_MAX_AGE_SECONDS', () => {
   const prevOidc = process.env.OIDC_SESSION_TTL_SECONDS;
-  const prevAuth = process.env.AUTH_SESSION_TTL_SECONDS;
+  const prevAuth = process.env.AUTH_SESSION_MAX_AGE_SECONDS;
   try {
     delete process.env.OIDC_SESSION_TTL_SECONDS;
-    delete process.env.AUTH_SESSION_TTL_SECONDS;
+    delete process.env.AUTH_SESSION_MAX_AGE_SECONDS;
     assert.equal(getOidcConfig().sessionTtlSeconds, 3600);
 
-    process.env.AUTH_SESSION_TTL_SECONDS = '7200';
+    process.env.AUTH_SESSION_MAX_AGE_SECONDS = '7200';
     assert.equal(getOidcConfig().sessionTtlSeconds, 7200);
 
     process.env.OIDC_SESSION_TTL_SECONDS = '1800';
@@ -523,8 +524,8 @@ test('F12: OIDC_SESSION_TTL_SECONDS defaults to 3600 and falls back to AUTH_SESS
   } finally {
     if (prevOidc === undefined) delete process.env.OIDC_SESSION_TTL_SECONDS;
     else process.env.OIDC_SESSION_TTL_SECONDS = prevOidc;
-    if (prevAuth === undefined) delete process.env.AUTH_SESSION_TTL_SECONDS;
-    else process.env.AUTH_SESSION_TTL_SECONDS = prevAuth;
+    if (prevAuth === undefined) delete process.env.AUTH_SESSION_MAX_AGE_SECONDS;
+    else process.env.AUTH_SESSION_MAX_AGE_SECONDS = prevAuth;
   }
 });
 

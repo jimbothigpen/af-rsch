@@ -5,6 +5,7 @@ import { Montserrat } from 'next/font/google';
 import { headers } from 'next/headers';
 import { SuiteShell, ThemeProvider, type NavItem } from '@agent-fabric/core/ui';
 import { createManifest } from '@agent-fabric/core/icons';
+import { resolveVersion } from '@agent-fabric/core/ops';
 import './globals.css';
 import { cn } from '@/lib/utils';
 import { Toaster } from 'sonner';
@@ -107,7 +108,7 @@ export default async function RootLayout({
                 service={{
                   slug: 'af-rsch',
                   name: 'af-rsch',
-                  version: process.env.NEXT_PUBLIC_VERSION ?? '1.12.2',
+                  version: resolveVersion().version,
                 }}
                 nav={NAV}
                 activeId={activeIdFor(pathname)}

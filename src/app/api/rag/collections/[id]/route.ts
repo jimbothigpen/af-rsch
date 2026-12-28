@@ -1,5 +1,5 @@
 import { enforceCsrf } from '@/lib/auth/session';
-import { NextResponse } from 'next/server';
+import { isPublicError, json, publicError } from '@agent-fabric/core/ops';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
 import { logAuditEvent } from '@/lib/audit/logger';
 import { deleteCollection, updateCollection } from '@/lib/rag/service';
@@ -54,9 +54,8 @@ export async function PATCH(
       summary: `Updated collection "${collection.name}"`,
       outcome: 'success',
     });
-    return NextResponse.json({ collection });
-  } catch (err: any) {
-    const msg = err?.message || 'Failed to update collection';
+    return json({ collection });
+  } catch (err: unknown) {
     logAuditEvent({
       ...auditActor(auth),
       resource: '/api/rag/collections/[id]',
@@ -64,12 +63,10 @@ export async function PATCH(
       summary: 'Failed to update collection',
       outcome: 'failure',
     });
-    const status = msg.startsWith('Forbidden')
-      ? 403
-      : msg.includes('not found')
-        ? 404
-        : 400;
-    return NextResponse.json({ error: msg }, { status });
+    if (isPublicError(err)) {
+      return publicError(err);
+    }
+    return publicError(err, { logMessage: 'Failed to update collection' });
   }
 }
 
@@ -93,9 +90,8 @@ export async function DELETE(
       summary: `Deleted collection "${id}"`,
       outcome: 'success',
     });
-    return NextResponse.json({ ok: true });
-  } catch (err: any) {
-    const msg = err?.message || 'Failed to delete collection';
+    return json({ ok: true });
+  } catch (err: unknown) {
     logAuditEvent({
       ...auditActor(auth),
       resource: '/api/rag/collections/[id]',
@@ -103,11 +99,9 @@ export async function DELETE(
       summary: `Failed to delete collection "${id}"`,
       outcome: 'failure',
     });
-    const status = msg.startsWith('Forbidden')
-      ? 403
-      : msg.includes('not found')
-        ? 404
-        : 400;
-    return NextResponse.json({ error: msg }, { status });
+    if (isPublicError(err)) {
+      return publicError(err);
+    }
+    return publicError(err, { logMessage: 'Failed to delete collection' });
   }
 }

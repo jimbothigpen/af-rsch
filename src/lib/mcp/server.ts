@@ -1,9 +1,14 @@
 import crypto from 'node:crypto';
 import { z } from 'zod';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
-import type { McpToolDefinition } from '@agent-fabric/core/mcp';
+import {
+  compactJson,
+  DEFAULT_MAX_OUTPUT_CHARS,
+  MIN_OUTPUT_BUDGET_CHARS,
+  type McpToolDefinition,
+} from '@agent-fabric/core/mcp';
 import { PublicError } from '@agent-fabric/core/ops';
-import type { ApiKeyScope } from '@/lib/auth/apiKeys';
+import { hasScopes, type ApiKeyScope } from '@/lib/auth/apiKeys';
 import type { RagActor } from '@/lib/rag/types';
 import {
 createCollection,
@@ -35,30 +40,63 @@ generateAgenticDigest,
 } from '@/lib/agents/search/digest';
 import { extractExcerpts, MAX_LINKS, type Excerpt } from '@/lib/mcp/excerpts';
 
-export const MCP_TOOL_SCOPES: Record<string, ApiKeyScope[]> = {
-rsch_research_search: ['search'],
-rsch_web_search: ['search'],
-rsch_research_start: ['search'],
-rsch_research_status: ['search'],
-rsch_research_result: ['search'],
-rsch_research_cancel: ['search'],
-rsch_web_fetch: ['scrape'],
-rsch_rag_search: ['rag:read'],
-rsch_rag_store: ['rag:write'],
-rsch_rag_ingest_url: ['rag:write', 'scrape'],
-rsch_rag_list_collections: ['rag:read'],
-rsch_rag_get_document: ['rag:read'],
-rsch_rag_delete_document: ['rag:write'],
-rsch_rag_create_collection: ['rag:write'],
-};
-
 /** Every MCP tool name starts with `<prefix>_`; enforced by the core handler. */
 export const MCP_TOOL_PREFIX = 'rsch';
 
 export type McpBaseContext = {
-actor: RagActor;
-authMethod?: string;
+actor: RagActor | (() => RagActor);
+authMethod?: string | (() => string | undefined);
+maxOutputChars?: number | (() => number | undefined);
 };
+
+function resolveOutputBudgetChars(base: McpBaseContext): number {
+const rawFromBase =
+typeof base.maxOutputChars === 'function'
+? base.maxOutputChars()
+: base.maxOutputChars;
+if (
+typeof rawFromBase === 'number' &&
+Number.isInteger(rawFromBase) &&
+rawFromBase >= MIN_OUTPUT_BUDGET_CHARS
+) {
+return rawFromBase;
+}
+const envRaw = process.env.MCP_MAX_OUTPUT_CHARS?.trim();
+if (envRaw) {
+const parsed = Number(envRaw);
+if (Number.isInteger(parsed) && parsed >= MIN_OUTPUT_BUDGET_CHARS) {
+return parsed;
+}
+}
+return DEFAULT_MAX_OUTPUT_CHARS;
+}
+
+/** Binary-searches the largest page end offset whose serialized JSON fits within `budgetChars`. */
+function fitDocumentPage<T>(
+buildPayload: (endChars: number) => T,
+offsetChars: number,
+requestedEndChars: number,
+budgetChars: number,
+): T {
+if (requestedEndChars <= offsetChars) {
+return buildPayload(offsetChars);
+}
+const fullPage = buildPayload(requestedEndChars);
+if (compactJson(fullPage).length <= budgetChars) {
+return fullPage;
+}
+let low = offsetChars;
+let high = requestedEndChars - 1;
+while (low < high) {
+const mid = Math.ceil((low + high) / 2);
+if (compactJson(buildPayload(mid)).length <= budgetChars) {
+low = mid;
+} else {
+high = mid - 1;
+}
+}
+return buildPayload(low);
+}
 
 export type ScrapeToolResult = {
 url: string;
@@ -118,19 +156,26 @@ deepDigestInFlight.set(jobId, pending);
 return pending;
 }
 
+function resolveActor(base: McpBaseContext): RagActor {
+return typeof base.actor === 'function' ? base.actor() : base.actor;
+}
+
 function withTenant(
 base: McpBaseContext,
 context?: { tenantId?: string },
 ): RagActor {
+const actor = resolveActor(base);
 return {
-...base.actor,
-tenantId: normalizeTenantId(context?.tenantId ?? base.actor.tenantId),
+...actor,
+tenantId: normalizeTenantId(context?.tenantId ?? actor.tenantId),
 };
 }
 
 function auditFor(base: McpBaseContext, actor: RagActor) {
+const explicitAuthMethod =
+typeof base.authMethod === 'function' ? base.authMethod() : base.authMethod;
 const authMethod =
-base.authMethod ??
+explicitAuthMethod ??
 (actor.oidcEnabled ? 'oidc_session' : 'local');
 return (
 action: string,
@@ -249,6 +294,16 @@ domains: z
 .strict(),
 handler: async (args, context) => {
 const actor = withTenant(base, context);
+if (args.saveToCollection) {
+const callerScopes = context?.auth?.scopes ?? actor.scopes;
+if (callerScopes && !hasScopes(callerScopes, ['rag:write']).ok) {
+throw new PublicError(
+403,
+'forbidden',
+'Missing required scope(s): rag:write',
+);
+}
+}
 if (args.format === undefined && args.responseFormat !== undefined) {
 return await executeSearch({
 query: args.query,
@@ -569,48 +624,56 @@ offsetChars: z
 .optional()
 .default(0)
 .describe('Zero-based character offset to start the page; default 0'),
-maxChars: z
-.number()
-.int()
-.min(1)
-.max(200000)
-.optional()
-.default(50000)
-.describe('Max characters to return (1-200000); default 50000'),
-})
-.strict(),
-handler: async (args, context) => {
-const actor = withTenant(base, context);
-const res = await getAccessibleDocument(args.id, actor);
-if (!res) throw new PublicError(404, 'not_found', 'not found');
-const full = res.document.markdown;
-const totalChars = full.length;
-const offsetChars = Math.min(args.offsetChars, totalChars);
-const endChars = Math.min(totalChars, offsetChars + args.maxChars);
-const markdown = full.slice(offsetChars, endChars);
-const sha256 = crypto
-.createHash('sha256')
-.update(full, 'utf8')
-.digest('hex');
-const nextOffsetChars = endChars < totalChars ? endChars : null;
-return {
-id: res.document.id,
-collectionSlug: res.collection.slug,
-kind: res.document.kind,
-title: res.document.title,
-sourceUrl: res.document.sourceUrl,
-tags: res.document.tags,
-citations: res.document.citations,
-markdown,
-totalChars,
-offsetChars,
-returnedChars: markdown.length,
-hasMore: endChars < totalChars,
-nextOffsetChars,
-sha256,
-updatedAt: res.document.updatedAt,
-};
-},
+          maxChars: z
+            .number()
+            .int()
+            .min(1)
+            .max(200000)
+            .optional()
+            .default(50000)
+            .describe('Max characters to return (1-200000); default 50000 (lowered to fit output budget)'),
+        })
+        .strict(),
+      handler: async (args, context) => {
+        const actor = withTenant(base, context);
+        const res = await getAccessibleDocument(args.id, actor);
+        if (!res) throw new PublicError(404, 'not_found', 'not found');
+        const full = res.document.markdown;
+        const totalChars = full.length;
+        const offsetChars = Math.min(args.offsetChars, totalChars);
+        const requestedEndChars = Math.min(totalChars, offsetChars + args.maxChars);
+        const sha256 = crypto
+          .createHash('sha256')
+          .update(full, 'utf8')
+          .digest('hex');
+        const budgetChars = resolveOutputBudgetChars(base);
+        return fitDocumentPage(
+          (endChars) => {
+            const markdown = full.slice(offsetChars, endChars);
+            const hasMore = endChars < totalChars;
+            return {
+              id: res.document.id,
+              collectionSlug: res.collection.slug,
+              kind: res.document.kind,
+              title: res.document.title,
+              sourceUrl: res.document.sourceUrl,
+              tags: res.document.tags,
+              citations: res.document.citations,
+              markdown,
+              totalChars,
+              offsetChars,
+              returnedChars: markdown.length,
+              hasMore,
+              nextOffsetChars: hasMore ? endChars : null,
+              sha256,
+              updatedAt: res.document.updatedAt,
+            };
+          },
+          offsetChars,
+          requestedEndChars,
+          budgetChars,
+        );
+      },
 }),
 
 rsch_rag_delete_document: (base) =>
@@ -1070,3 +1133,19 @@ throw asRefusal(err);
 };
 });
 }
+
+/** Authoritative per-tool scopes, derived once from each tool definition. */
+export const MCP_TOOL_SCOPES: Record<string, ApiKeyScope[]> = Object.fromEntries(
+Object.values(toolFactories).map((factory) => {
+const tool = factory({
+actor: {
+userId: 'capabilities',
+role: 'user',
+tenantId: 'default',
+groups: [],
+oidcEnabled: false,
+},
+});
+return [tool.name, [...(tool.scopes ?? [])] as ApiKeyScope[]];
+}),
+);

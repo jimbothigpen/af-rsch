@@ -58,19 +58,20 @@ test('27237486: af_live_* keys propagate groups so group-visibility RAG collecti
   const userRows = await getSqliteDb().select().from(users);
   const boundUser = userRows.find((u: any) => u.id === 'bundle1-user');
   if (!boundUser) {
+    const now = new Date();
     await getSqliteDb().insert(users).values({
       id: 'bundle1-user',
-      oidcSub: 'bundle1-user',
+      oidcSubject: 'bundle1-user',
       issuer: 'local',
       username: 'bundle1',
       email: 'bundle1@example.com',
       groups: ['ops'],
       role: 'user',
       preferences: {},
-      personalization: {},
-      createdAt: new Date().toISOString(),
-      lastLoginAt: new Date().toISOString(),
-    } as any);
+      createdAt: now,
+      updatedAt: now,
+      lastLoginAt: now,
+    });
   } else {
     await getSqliteDb()
       .update(users)
@@ -89,7 +90,8 @@ test('27237486: af_live_* keys propagate groups so group-visibility RAG collecti
     expiresAt: null,
     lastUsedAt: null,
     revokedAt: null,
-    createdAt: new Date().toISOString(),
+    createdAt: new Date(),
+    updatedAt: new Date(),
     tenantId: 'default',
   });
 
@@ -190,7 +192,8 @@ test('27237486: af_live_* auth is fail-closed when no groups are present', async
     expiresAt: null,
     lastUsedAt: null,
     revokedAt: null,
-    createdAt: new Date().toISOString(),
+    createdAt: new Date(),
+    updatedAt: new Date(),
     tenantId: 'default',
   });
 
@@ -271,7 +274,8 @@ test('1377761a: rsch_rag_create_collection MCP tool enforces rag:write and per-c
       expiresAt: null,
       lastUsedAt: null,
       revokedAt: null,
-      createdAt: new Date().toISOString(),
+      createdAt: new Date(),
+      updatedAt: new Date(),
       tenantId: 'default',
     });
   }
@@ -293,11 +297,15 @@ test('1377761a: rsch_rag_create_collection MCP tool enforces rag:write and per-c
   assert.equal(created.visibility, 'group');
   assert.deepEqual(created.allowedGroups, ['research']);
 
-  // Reader (no rag:write) is rejected at the scope gate.
+  // Reader (no rag:write) is rejected at the scope gate with a tool error.
   const deniedRes = await createCall(readerToken, { name: 'bundle1-denied' });
-  assert.equal(deniedRes.status, 403);
+  assert.equal(deniedRes.status, 200);
   const deniedBody: any = await deniedRes.json();
-  assert.match(String(deniedBody.error), /missing scope: rag:write/);
+  assert.equal(deniedBody.result?.isError, true);
+  assert.match(
+    String(deniedBody.result?.content?.[0]?.text ?? ''),
+    /Missing required scope\(s\):.*rag:write/,
+  );
 
   // REST parity: the same per-collection ACL logic gates reads/writes.
   const { listAccessibleCollections } = await import('../src/lib/rag/service');
@@ -346,7 +354,8 @@ test('f52cff7b: RAG crawl routes require the scrape scope for API key callers', 
       expiresAt: null,
       lastUsedAt: null,
       revokedAt: null,
-      createdAt: new Date().toISOString(),
+      createdAt: new Date(),
+      updatedAt: new Date(),
       tenantId: 'default',
     });
   }
@@ -369,7 +378,8 @@ test('f52cff7b: RAG crawl routes require the scrape scope for API key callers', 
   );
   assert.equal(denied.status, 403);
   const deniedJson: any = await denied.json();
-  assert.match(deniedJson.error, /missing scope: scrape/);
+  assert.equal(deniedJson.error, 'forbidden');
+  assert.match(deniedJson.message, /missing scope: scrape/);
 
   // A key with scrape is not rejected at the scope gate (may fail later on
   // network/scraper, but must not fail on the scrape scope check).
@@ -402,7 +412,8 @@ test('f52cff7b: RAG crawl routes require the scrape scope for API key callers', 
   );
   assert.equal(deniedRecrawl.status, 403);
   const deniedRecrawlJson: any = await deniedRecrawl.json();
-  assert.match(deniedRecrawlJson.error, /missing scope: scrape/);
+  assert.equal(deniedRecrawlJson.error, 'forbidden');
+  assert.match(deniedRecrawlJson.message, /missing scope: scrape/);
 });
 
 test('cef63798: MCP audit rows record the real auth method', async () => {
@@ -423,7 +434,8 @@ test('cef63798: MCP audit rows record the real auth method', async () => {
     expiresAt: null,
     lastUsedAt: null,
     revokedAt: null,
-    createdAt: new Date().toISOString(),
+    createdAt: new Date(),
+    updatedAt: new Date(),
     tenantId: 'default',
   });
 
@@ -669,7 +681,7 @@ test(
         DATA_DIR: fs.mkdtempSync(path.join(tmpDir, 'pg-')),
         DB_BACKEND: 'postgres',
         DATABASE_URL: url.href,
-        DATABASE_SSL_MODE: 'disable',
+        DB_SSL: 'disable',
       };
       assertConverted(
         await inProcess(
