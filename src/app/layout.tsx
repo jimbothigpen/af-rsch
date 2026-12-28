@@ -39,7 +39,7 @@ const suiteManifest = createManifest('af-rsch', {
 export const metadata: Metadata = {
   title: String(suiteManifest.name || 'af-rsch - Agent Fabric Research'),
   description: 'af-rsch is an AI-powered research and answering engine.',
-  manifest: '/manifest.json',
+  manifest: '/manifest.webmanifest',
   appleWebApp: {
     capable: true,
     statusBarStyle: 'black-translucent',

@@ -832,7 +832,7 @@ test('suite icons exist', () => {
     'public/favicon.svg',
     'public/icons/icon-192.png',
     'public/icons/icon-512.png',
-    'public/manifest.json',
+    'src/app/manifest.ts',
   ];
   for (const file of files) {
     assert.ok(fs.existsSync(path.join(process.cwd(), file)), `${file} should exist`);

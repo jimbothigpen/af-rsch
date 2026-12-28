@@ -22,6 +22,8 @@ Rerank latency of the `0.3.2-412abbb` code, measured live 2026-12-24 with `/api/
 | 8 | 29.7 s | 47.1 s | 7 of 8 reranked. The eighth returned `busy` at 47.1 s. |
 
 ## [Unreleased]
+- `7cf60c2d`: Web app manifest unified in src/app/manifest.ts via @agent-fabric/core/icons createManifest: /manifest.json (public/manifest.json) -> /manifest.webmanifest, and service worker cache af-rsch-pwa-v1 -> af-rsch-pwa-v2 in public/sw.js.
+- `rsch-932`: Web app manifest unified in `src/app/manifest.ts` via `@agent-fabric/core/icons` `createManifest`: `/manifest.json` (`public/manifest.json`) -> `/manifest.webmanifest`, and service worker cache `af-rsch-pwa-v1` -> `af-rsch-pwa-v2` in `public/sw.js`.
 - `38b01ed5`: Theme provider and toggle moved from src/components/theme/* (theme storage key) -> @agent-fabric/core/ui ThemeProvider and ThemeToggleButton (af-theme storage key, with one-time migration of saved light/dark/system values).
 - `2bebb1ea`: /api/user/preferences: POST -> PATCH, personalization moves inside preferences, only declared keys returned or accepted, open-dev 200 -> 403, failed save 500 -> 503, local users' saves now stored.
 - `rsch-923`: `/api/user/preferences` is core's handler: `POST` -> `PATCH` (`null` removes a key), reply `{preferences, personalization}` -> `{preferences}` with `personalization` inside, any key -> core's keys plus `personalization` and `mcpDefaultServerIds` (other saved keys stay stored but are not returned), no user (open-dev) 200 -> 403, failed save 500 `failed_to_save_preferences` -> 503 `service_unavailable`, local users' saves dropped -> stored.
