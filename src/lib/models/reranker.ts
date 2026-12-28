@@ -320,7 +320,7 @@ export async function rerankItems<T>(
     scores.map((s) => s.index).filter((i) => i < items.length),
   );
   const ordered = [
-    ...Array.from(scored, (i) => items[i]),
+    ...Array.from(scored).flatMap((i) => items.slice(i, i + 1)),
     ...items.filter((_, i) => !scored.has(i)),
   ];
   getActivePipelineTrace()?.recordRerank(true);

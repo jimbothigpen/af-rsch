@@ -3,6 +3,7 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- `rsch-938`: `src/lib` and `src/app`: 100 reports under `noUncheckedIndexedAccess` -> 0, guarded by `tests/strict-index-rule.test.ts` (`tsconfig.json` does not enable the rule yet). A saved chat or embedding provider without models: a browser `TypeError` -> the "No chat models found" / "No embedding models found" message.
 - `b68865eb`: Empty, truncated, or unreadable data/config.json: logged and retired/overwritten during migration -> logs error and aborts migration without retiring to .before-core or overwriting
 - `aff1f7f1`: tests: replace internal `.local` domain and literal URL credentials in test fixtures -> af-verify scrub reports 0 findings
 - `25627c65`: Answer blocks (ArtifactCard, ComparisonTableBlock, MermaidBlock, CodeBlock): raw HTML buttons/inputs/tables -> @agent-fabric/core/ui Button, Input, and DataTable parts

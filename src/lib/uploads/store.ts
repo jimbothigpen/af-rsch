@@ -133,29 +133,26 @@ class UploadStore {
       if (this.records.length === 0) return [];
 
       const expectedDim = queryEmbeddings[0]?.length;
-      const mismatchedIndices: number[] = [];
-      if (expectedDim) {
-        this.records.forEach((record, idx) => {
-          if (
-            !Array.isArray(record.embedding) ||
-            record.embedding.length !== expectedDim
-          ) {
-            mismatchedIndices.push(idx);
-          }
-        });
-      }
+      const mismatched = expectedDim
+        ? this.records.filter(
+            (record) =>
+              !Array.isArray(record.embedding) ||
+              record.embedding.length !== expectedDim,
+          )
+        : [];
 
-      if (mismatchedIndices.length > 0) {
+      if (mismatched.length > 0) {
         logger.warn(
           'UploadStore detected chunks with mismatched embedding dimensions; re-embedding in memory',
-          { mismatchedCount: mismatchedIndices.length, expectedDim },
+          { mismatchedCount: mismatched.length, expectedDim },
         );
         const reEmbedded = await this.embeddingModel.embedText(
-          mismatchedIndices.map((idx) => this.records[idx].content),
+          mismatched.map((record) => record.content),
         );
-        mismatchedIndices.forEach((recordIdx, i) => {
-          if (reEmbedded[i]) {
-            this.records[recordIdx].embedding = reEmbedded[i];
+        mismatched.forEach((record, i) => {
+          const embedding = reEmbedded[i];
+          if (embedding) {
+            record.embedding = embedding;
           }
         });
       }
@@ -196,9 +193,8 @@ class UploadStore {
     const scoreMap: Map<string, number> = new Map();
     const k = 60;
 
-    for (let i = 0; i < results.length; i++) {
-      for (let j = 0; j < results[i].length; j++) {
-        const item = results[i][j];
+    for (const ranked of results) {
+      for (const [j, item] of ranked.entries()) {
         chunkMap.set(item.chunkKey, item.chunk);
         scoreMap.set(
           item.chunkKey,

@@ -56,25 +56,20 @@ const uploadsSearchAction: ResearchAction<typeof schema> = {
 
     const results = await uploadStore.query(input.queries, 10);
 
-    const seenIds = new Map<string, number>();
+    const seenUrls = new Map<string, (typeof results)[number]>();
 
-    const filteredSearchResults = results
-      .map((result, index) => {
-        if (result.metadata.url && !seenIds.has(result.metadata.url)) {
-          seenIds.set(result.metadata.url, index);
-          return result;
-        } else if (result.metadata.url && seenIds.has(result.metadata.url)) {
-          const existingIndex = seenIds.get(result.metadata.url)!;
-          const existingResult = results[existingIndex];
+    const filteredSearchResults = results.filter((result) => {
+      if (!result.metadata.url) return true;
 
-          existingResult.content += `\n\n${result.content}`;
+      const existingResult = seenUrls.get(result.metadata.url);
+      if (existingResult) {
+        existingResult.content += `\n\n${result.content}`;
+        return false;
+      }
 
-          return undefined;
-        }
-
-        return result;
-      })
-      .filter((r) => r !== undefined);
+      seenUrls.set(result.metadata.url, result);
+      return true;
+    });
 
     if (researchBlock && researchBlock.type === 'research') {
       researchBlock.data.subSteps.push({

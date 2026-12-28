@@ -218,8 +218,7 @@ class SessionManager {
     this.emitter.on('end', endHandler);
     this.emitter.on('error', errorHandler);
 
-    for (let i = 0; i < currentEventsLength; i++) {
-      const { event, data } = this.events[i];
+    for (const { event, data } of this.events.slice(0, currentEventsLength)) {
       listener(event, data);
     }
 

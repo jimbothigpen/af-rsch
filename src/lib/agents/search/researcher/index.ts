@@ -168,12 +168,10 @@ class Researcher {
               }
             }
 
-            const existingIndex = finalToolCalls.findIndex(
-              (ftc) => ftc.id === tc.id,
-            );
+            const existingCall = finalToolCalls.find((ftc) => ftc.id === tc.id);
 
-            if (existingIndex !== -1) {
-              finalToolCalls[existingIndex].arguments = tc.arguments;
+            if (existingCall) {
+              existingCall.arguments = tc.arguments;
             } else {
               finalToolCalls.push(tc);
             }
@@ -185,7 +183,7 @@ class Researcher {
         break;
       }
 
-      if (finalToolCalls[finalToolCalls.length - 1].name === 'done') {
+      if (finalToolCalls.at(-1)?.name === 'done') {
         break;
       }
 
@@ -248,7 +246,7 @@ class Researcher {
                     ],
             };
           }
-          const single = await ActionRegistry.executeAll([tc], {
+          const [single] = await ActionRegistry.executeAll([tc], {
             llm: input.config.llm,
             embedding: input.config.embedding,
             session: session,
@@ -259,18 +257,19 @@ class Researcher {
             ragCollection: input.config.ragCollection,
             domains: input.config.domains,
           });
-          return single[0];
+          if (!single) throw new Error(`No result from action ${tc.name}`);
+          return single;
         }),
       );
 
       actionOutput.push(...actionResults);
 
-      actionResults.forEach((action, i) => {
+      finalToolCalls.forEach((call, i) => {
         agentMessageHistory.push({
           role: 'tool',
-          id: finalToolCalls[i].id,
-          name: finalToolCalls[i].name,
-          content: JSON.stringify(action),
+          id: call.id,
+          name: call.name,
+          content: JSON.stringify(actionResults[i]),
         });
       });
     }
@@ -279,26 +278,23 @@ class Researcher {
       .filter((a) => a.type === 'search_results')
       .flatMap((a) => a.results);
 
-    const seenUrls = new Map<string, number>();
+    const seenUrls = new Map<string, (typeof searchResults)[number]>();
     const filteredSearchResults: typeof searchResults = [];
 
     for (const result of searchResults) {
       const normalized = result.metadata.url
         ? normalizeUrl(result.metadata.url)
         : '';
+      const existingResult = seenUrls.get(normalized);
 
-      if (normalized && seenUrls.has(normalized)) {
-        const existingIndex = seenUrls.get(normalized)!;
-        const existingResult = filteredSearchResults[existingIndex];
-        filteredSearchResults[existingIndex] = {
-          ...existingResult,
-          content: `${existingResult.content}\n\n${result.content}`,
-        };
+      if (existingResult) {
+        existingResult.content += `\n\n${result.content}`;
       } else {
+        const copy = { ...result };
         if (normalized) {
-          seenUrls.set(normalized, filteredSearchResults.length);
+          seenUrls.set(normalized, copy);
         }
-        filteredSearchResults.push({ ...result });
+        filteredSearchResults.push(copy);
       }
     }
 

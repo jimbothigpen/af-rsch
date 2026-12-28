@@ -179,7 +179,7 @@ const scrapeURLAction: ResearchAction<typeof schema> = {
                 'extraction failed; falling back to raw content',
                 errorFields(err),
               );
-              accumulatedContent = chunks[0];
+              accumulatedContent = chunks[0] ?? '';
             }
           } else {
             accumulatedContent = scraped.content;

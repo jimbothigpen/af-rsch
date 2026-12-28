@@ -92,14 +92,17 @@ export async function extractExcerpts(
     .slice(0, cappedTopN)
     .sort((a, b) => a.index - b.index);
 
-  const excerpts: Excerpt[] = top.map((s) => {
+  const excerpts: Excerpt[] = top.flatMap((s) => {
     const chunk = chunks[s.index];
-    return {
-      chunkIndex: chunk.chunkIndex,
-      headingPath: chunk.headingPath,
-      score: Math.round(s.score * 10000) / 10000,
-      content: chunk.content.slice(0, maxChars),
-    };
+    if (!chunk) return [];
+    return [
+      {
+        chunkIndex: chunk.chunkIndex,
+        headingPath: chunk.headingPath,
+        score: Math.round(s.score * 10000) / 10000,
+        content: chunk.content.slice(0, maxChars),
+      },
+    ];
   });
 
   // Chunk content normally already begins with its section heading; only add a

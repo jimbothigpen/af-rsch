@@ -784,7 +784,8 @@ export const ragRepo = {
         .from(researchDocumentsPg)
         .where(idCond)
         .limit(1);
-      if (existing.length > 0) {
+      const [stored] = existing;
+      if (stored) {
         await db
           .update(researchDocumentsPg)
           .set({
@@ -810,7 +811,7 @@ export const ragRepo = {
             crawlError: doc.crawlError,
             updatedAt,
           })
-          .where(eq(researchDocumentsPg.id, existing[0].id));
+          .where(eq(researchDocumentsPg.id, stored.id));
       } else {
         await db.insert(researchDocumentsPg).values({
           ...doc,
@@ -842,7 +843,8 @@ export const ragRepo = {
         ),
       )
       .limit(1);
-    if (existing.length > 0) {
+    const [stored] = existing;
+    if (stored) {
       await db
         .update(researchDocuments)
         .set({
@@ -868,7 +870,7 @@ export const ragRepo = {
           crawlError: doc.crawlError,
           updatedAt,
         })
-        .where(eq(researchDocuments.id, existing[0].id));
+        .where(eq(researchDocuments.id, stored.id));
     } else {
       await db.insert(researchDocuments).values({
         ...doc,

@@ -156,6 +156,11 @@ const checkConfig = async (
     const chatModel =
       chatModelProvider.chatModels.find((m) => m.key === chatModelKey) ??
       chatModelProvider.chatModels[0];
+    if (!chatModel) {
+      throw new Error(
+        'No chat models found, pleae configure them in the settings page.',
+      );
+    }
     chatModelKey = chatModel.key;
 
     const embeddingModelProvider =
@@ -174,6 +179,11 @@ const checkConfig = async (
       embeddingModelProvider.embeddingModels.find(
         (m) => m.key === embeddingModelKey,
       ) ?? embeddingModelProvider.embeddingModels[0];
+    if (!embeddingModel) {
+      throw new Error(
+        'No embedding models found, pleae configure them in the settings page.',
+      );
+    }
     embeddingModelKey = embeddingModel.key;
 
     localStorage.setItem('chatModelKey', chatModelKey);
@@ -266,8 +276,9 @@ const loadMessages = async (
 
   console.debug(new Date(), 'app:messages_loaded');
 
-  if (messages.length > 0) {
-    document.title = messages[0].query;
+  const [firstMessage] = messages;
+  if (firstMessage) {
+    document.title = firstMessage.query;
   }
 
   const files = data.chat.files.map((file: any) => {
@@ -616,8 +627,8 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
     setIsReady(true);
     console.debug(new Date(), 'app:ready');
 
-    if (messages.length > 0) {
-      const lastMsg = messages[messages.length - 1];
+    const lastMsg = messages.at(-1);
+    if (lastMsg) {
 
       if (lastMsg.status === 'answering') {
         setLoading(true);
@@ -729,14 +740,14 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
 
   const rewrite = (messageId: string) => {
     const index = messages.findIndex((msg) => msg.messageId === messageId);
+    const messageToRewrite = messages[index];
 
-    if (index === -1) return;
+    if (!messageToRewrite) return;
 
     setMessages((prev) => prev.slice(0, index));
 
     chatHistory.current = chatHistory.current.slice(0, index * 2);
 
-    const messageToRewrite = messages[index];
     sendMessage(messageToRewrite.query, messageToRewrite.messageId, true);
   };
 
@@ -871,7 +882,7 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
 
         const autoMediaSearch = getAutoMediaSearch();
 
-        if (autoMediaSearch) {
+        if (autoMediaSearch && lastMsg) {
           setTimeout(() => {
             document
               .getElementById(`search-images-${lastMsg.messageId}`)

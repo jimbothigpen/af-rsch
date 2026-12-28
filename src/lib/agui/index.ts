@@ -377,8 +377,7 @@ export function parseAgUiRunInput(
   let lastUserIndex = -1;
   let lastNonSystemRole: string | null = null;
 
-  for (let i = 0; i < messages.length; i++) {
-    const m = messages[i];
+  for (const m of messages) {
     if (m.role === 'system' || m.role === 'developer' || m.role === 'activity') {
       continue;
     }
@@ -417,15 +416,15 @@ export function parseAgUiRunInput(
 
   const hasTrailingToolResults = lastNonSystemRole === 'tool';
 
+  const lastUser = turns[lastUserIndex];
   let followUp = '';
   let chatHistory: ChatTurnMessage[] = [];
 
   if (resume.length > 0) {
     // Resume turn doesn't require a new user prompt
-    followUp =
-      lastUserIndex >= 0 ? turns[lastUserIndex].content : 'Resume research';
+    followUp = lastUser?.content ?? 'Resume research';
     chatHistory = turns.slice(0, Math.max(0, lastUserIndex));
-  } else if (hasTrailingToolResults && lastUserIndex >= 0) {
+  } else if (hasTrailingToolResults && lastUser) {
     // Client returned frontend tool results for the latest user question:
     // keep prior history + tool results in chatHistory, and combine the user question + tool results as followUp
     const toolResultSuffix = turns
@@ -433,13 +432,13 @@ export function parseAgUiRunInput(
       .filter((t) => t.content.startsWith('[Frontend tool result'))
       .map((t) => t.content)
       .join('\n');
-    const origQuestion = turns[lastUserIndex].content;
+    const origQuestion = lastUser.content;
     followUp = toolResultSuffix
       ? `${origQuestion}\n\n${toolResultSuffix}`
       : origQuestion;
     chatHistory = turns.slice(0, lastUserIndex);
-  } else if (lastUserIndex >= 0) {
-    followUp = turns[lastUserIndex].content;
+  } else if (lastUser) {
+    followUp = lastUser.content;
     chatHistory = turns.slice(0, lastUserIndex);
   } else if (typeof forwarded.query === 'string' && forwarded.query.trim()) {
     followUp = forwarded.query.trim();
