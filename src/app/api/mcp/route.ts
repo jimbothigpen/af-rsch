@@ -20,7 +20,6 @@ type ApiKeyScope,
 import type { RagActor } from '@/lib/rag/types';
 import {
 createAfRschMcpTools,
-currentMcpToolName,
 MCP_TOOL_PREFIX,
 MCP_TOOL_SCOPES,
 } from '@/lib/mcp/server';
@@ -244,8 +243,7 @@ let missing: ApiKeyScope | null = null;
 let fullReport = false;
 for (const rpc of calls as Array<Record<string, any>>) {
 if (rpc?.method !== 'tools/call') continue;
-// Calls may still use a former name; gate them like the current one.
-const toolName = currentMcpToolName(String(rpc?.params?.name || ''));
+const toolName = String(rpc?.params?.name || '');
 if (toolName === 'rsch_research_result') {
 const fmt = rpc?.params?.arguments?.format;
 const legacy = rpc?.params?.arguments?.responseFormat;

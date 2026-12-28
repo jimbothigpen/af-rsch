@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { hashPassword, LEGACY_SCRYPT_PARAMS } from '@agent-fabric/core/auth';
+import { hashPassword } from '@agent-fabric/core/auth';
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-auth-local-'));
 process.env.DATA_DIR = tmpDir;
@@ -111,12 +111,12 @@ test('verifyLocalAdmin: unknown and known usernames cost the same scrypt work', 
   const { verifyLocalAdmin } = await import('../src/lib/auth/local');
   clearLocalEnv();
   process.env.LOCAL_ADMIN_USERNAME = 'admin';
-  // Legacy params (N=16384): fast enough for a test but a real scrypt cost.
+  // Non-default params (N=16384): fast enough for a test but a real scrypt cost.
   // A mismatch between the dummy verify's params and the stored hash's params
   // makes the two paths differ by ~8x, which is the leak this asserts against.
   process.env.LOCAL_ADMIN_PASSWORD_HASH = await hashPassword(
     'hashed-pass',
-    LEGACY_SCRYPT_PARAMS,
+    { N: 16_384, r: 8, p: 1, keylen: 64 },
   );
 
   // Record what each verify asks of scrypt instead of timing it: wall-clock
