@@ -22,6 +22,7 @@ Rerank latency of the `0.3.2-412abbb` code, measured live 2026-12-24 with `/api/
 | 8 | 29.7 s | 47.1 s | 7 of 8 reranked. The eighth returned `busy` at 47.1 s. |
 
 ## [Unreleased]
+- `rsch-935`: Server startup (`src/instrumentation.ts`) and `src/lib/` modules (`mcp/*`, `models/*`, `rag/*`, `scraper*`, `search/webLookup`) now log structured JSON lines via `src/lib/logger.ts` with error kind and code only (`console.*` -> `logger.*`).
 - `7cf60c2d`: Web app manifest unified in src/app/manifest.ts via @agent-fabric/core/icons createManifest: /manifest.json (public/manifest.json) -> /manifest.webmanifest, and service worker cache af-rsch-pwa-v1 -> af-rsch-pwa-v2 in public/sw.js.
 - `rsch-932`: Web app manifest unified in `src/app/manifest.ts` via `@agent-fabric/core/icons` `createManifest`: `/manifest.json` (`public/manifest.json`) -> `/manifest.webmanifest`, and service worker cache `af-rsch-pwa-v1` -> `af-rsch-pwa-v2` in `public/sw.js`.
 - `38b01ed5`: Theme provider and toggle moved from src/components/theme/* (theme storage key) -> @agent-fabric/core/ui ThemeProvider and ThemeToggleButton (af-theme storage key, with one-time migration of saved light/dark/system values).

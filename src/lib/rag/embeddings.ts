@@ -3,6 +3,7 @@ import { OpenAIProvider, toEmbedder } from '@agent-fabric/models';
 import BaseEmbedding from '../models/base/embedding';
 import { createHttpStatusError, modelSlotRunner } from '../models/roles';
 import { safeFetchService } from '../utils/urlSecurity';
+import { errorFields, logger } from '../logger';
 
 const EMBED_BATCH_SIZE = 16;
 const EMBED_TIMEOUT_MS = 90000;
@@ -81,10 +82,7 @@ async function embedViaRoleGateway(
       };
     },
     (_entry, error) =>
-      console.warn(
-        'RAG embedding target failed:',
-        error instanceof Error ? error.message : error,
-      ),
+      logger.warn('RAG embedding target failed', errorFields(error)),
   );
 }
 
@@ -114,9 +112,9 @@ export async function embedTextsForRag(
         modelName: 'active-embedding',
       };
     } catch (error) {
-      console.warn(
-        'Override embedding model failed for RAG, trying configured role:',
-        error instanceof Error ? error.message : error,
+      logger.warn(
+        'override embedding model failed for RAG; trying configured role',
+        errorFields(error),
       );
     }
   }

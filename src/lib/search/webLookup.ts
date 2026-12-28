@@ -4,6 +4,7 @@ import { getModelRolesConfig, resolveRoleLLM } from '@/lib/models/roles';
 import { rerankItems, type RerankReason } from '@/lib/models/reranker';
 import { resolveDefaultModels } from '@/lib/search/executeSearch';
 import { stripThinkingBlocks } from '@/lib/utils/formatHistory';
+import { errorFields, logger } from '@/lib/logger';
 import { repairJson } from '@toolsycc/json-repair';
 
 export type WebLookupTimeRange = 'day' | 'week' | 'month' | 'year';
@@ -259,9 +260,9 @@ async function defaultSummarizeResults(
 
     return { overview, summaries };
   } catch (err) {
-    console.warn(
-      '[webLookup] Brief result summarization failed (fail-open):',
-      err instanceof Error ? err.message : err,
+    logger.warn(
+      'webLookup brief result summarization failed (fail-open)',
+      errorFields(err),
     );
     return null;
   }
@@ -377,10 +378,7 @@ export async function runWebLookup(
         snippet: r.snippet,
       })),
     ).catch((err) => {
-      console.warn(
-        '[webLookup] Summarizer failed (fail-open):',
-        err instanceof Error ? err.message : err,
-      );
+      logger.warn('webLookup summarizer failed (fail-open)', errorFields(err));
       return null;
     });
     if (summaryRes) {
