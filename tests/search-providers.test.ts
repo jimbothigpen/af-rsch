@@ -258,7 +258,8 @@ async function lookupWithStoredAnswer(t: TestContext, answer: string) {
   ]);
   t.mock.method(ModelRegistry.prototype, 'loadChatModel', async () => ({
     generateText: async () => ({ content: answer }),
-  }));
+  }) as any);
+  t.mock.method(ModelRegistry.prototype, 'loadEmbeddingModel', async () => ({}) as any);
   return runWebLookup({
     query: 'q',
     rerank: false,
