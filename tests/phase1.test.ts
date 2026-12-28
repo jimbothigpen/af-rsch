@@ -26,7 +26,11 @@ import {
   checkRateLimit,
 } from '../src/lib/cache';
 import { LocalStorageProvider } from '../src/lib/storage';
+import net from 'node:net';
+import { createDbClient } from '@agent-fabric/core/db';
+import * as dbClient from '../src/lib/db/client';
 import { closeDbConnections } from '../src/lib/db/client';
+import { dbRepo } from '../src/lib/db';
 import { resetMigrationsState, runMigrations } from '../src/lib/db/migrate';
 import { dbRepo } from '../src/lib/db/repository';
 
@@ -665,5 +669,193 @@ test('SQLite: without an encryption key the old clear file loads and is left alo
     assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), OLD_SETTINGS);
   } finally {
     await db.close();
+  }
+});
+
+/** Runs `body` with `vars` as the database settings, on fresh connections. */
+async function withDbEnv(vars: Record<string, string>, body: (dir: string) => Promise<void>): Promise<void> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-client-'));
+  const saved = { ...process.env };
+  const reset = async () => {
+    await closeDbConnections();
+    resetMigrationsState();
+  };
+  await reset();
+  for (const key of Object.keys(process.env)) {
+    if (/^(DB_|DATABASE_)/.test(key)) delete process.env[key];
+  }
+  Object.assign(process.env, { DATA_DIR: dir }, vars);
+  getBootstrapConfig(true);
+  try {
+    await body(dir);
+  } finally {
+    await reset();
+    process.env = saved;
+    getBootstrapConfig(true);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('SQLite: a failed connect is not cached, the next call works', async () => {
+  await withDbEnv({ DB_BACKEND: 'sqlite' }, async (dir) => {
+    const inTheWay = path.join(dir, 'data');
+    fs.writeFileSync(inTheWay, 'not a directory');
+    await assert.rejects(dbClient.connectDb());
+    await assert.rejects(runMigrations());
+    assert.throws(() => dbClient.getSqliteInstance(), /not connected/);
+    fs.rmSync(inTheWay);
+    await runMigrations();
+    assert.equal(await dbRepo.findChatById('none'), null);
+  });
+});
+
+test('one client serves the service tables and core stores', async () => {
+  await withDbEnv({ DB_BACKEND: 'sqlite' }, async () => {
+    const [a, b] = await Promise.all([dbClient.connectDb(), dbClient.connectDb()]);
+    assert.equal(a, b);
+    assert.equal(a.backend, 'sqlite');
+    const sqlite = dbClient.getSqliteInstance();
+    assert.equal(a.backend === 'sqlite' && a.sqlite, sqlite);
+    const core = dbClient.getCoreDbClient();
+    assert.equal(core.backend === 'sqlite' && core.sqlite, sqlite);
+    await core.close();
+    assert.equal(sqlite.open, true, 'a core store must not close the shared connection');
+    assert.equal(sqlite.pragma('foreign_keys', { simple: true }), 1);
+    assert.equal(sqlite.pragma('busy_timeout', { simple: true }), 5000);
+    await closeDbConnections();
+    assert.equal(sqlite.open, false);
+  });
+});
+
+test('DB_SSL and DB_SSL_CA_FILE set the TLS options, a stored verify-ca still verifies', async () => {
+  const url = 'postgresql://u:p@db.invalid:5432/x';
+  const pool = async () => {
+    const client = await dbClient.connectDb();
+    assert.equal(client.backend, 'postgres');
+    const options = (dbClient.getPgPool() as any).options;
+    const forTest = dbClient.createPgPoolConfig(getBootstrapConfig().postgres).ssl;
+    await closeDbConnections();
+    return { options, forTest };
+  };
+  await withDbEnv({ DATABASE_URL: url }, async (dir) => {
+    const ca = path.join(dir, 'ca.pem');
+    fs.writeFileSync(ca, 'test-ca');
+    const check = async (vars: Record<string, string>, expected: unknown) => {
+      delete process.env.DB_SSL;
+      delete process.env.DB_SSL_CA_FILE;
+      delete process.env.DATABASE_SSL_MODE;
+      Object.assign(process.env, vars);
+      getBootstrapConfig(true);
+      const { options, forTest } = await pool();
+      for (const ssl of [options.ssl, forTest]) {
+        const { checkServerIdentity, ...rest } = typeof ssl === 'object' ? (ssl as any) : ({} as any);
+        assert.deepEqual(typeof ssl === 'object' ? rest : ssl, expected, JSON.stringify(vars));
+      }
+      // Core's own reading of the same settings gives the same options.
+      if (vars.DB_SSL) {
+        const core = await createDbClient({ databaseUrl: url, env: { DB_SSL: vars.DB_SSL, DB_SSL_CA_FILE: vars.DB_SSL_CA_FILE } });
+        assert.equal(core.backend, 'postgres');
+        if (core.backend === 'postgres') {
+          assert.equal(JSON.stringify((core.pool as any).options.ssl), JSON.stringify(options.ssl));
+        }
+        await core.close();
+      }
+    };
+    await check({}, { rejectUnauthorized: false });
+    await check({ DB_SSL: 'disable' }, false);
+    await check({ DB_SSL: 'require' }, { rejectUnauthorized: false });
+    await check({ DB_SSL: 'require', DB_SSL_CA_FILE: ca }, { rejectUnauthorized: true, ca: 'test-ca' });
+    await check({ DB_SSL: 'verify-full', DB_SSL_CA_FILE: ca }, { rejectUnauthorized: true, ca: 'test-ca' });
+    await check({ DATABASE_SSL_MODE: 'verify-ca' }, { rejectUnauthorized: true });
+    await check({ DATABASE_SSL_MODE: 'disable', DB_SSL: 'verify-full' }, { rejectUnauthorized: true });
+
+    process.env.DB_SSL = 'sometimes';
+    await assert.rejects(dbClient.connectDb(), /DB_SSL/);
+    process.env.DB_SSL = 'disable';
+    await dbClient.connectDb();
+  });
+});
+
+test('an address with its own SSL parameters still decides, and clashes with DB_SSL', async () => {
+  const url = 'postgresql://u:p@db.invalid:5432/x?sslmode=disable';
+  await withDbEnv({ DATABASE_URL: url }, async () => {
+    await dbClient.connectDb();
+    assert.equal((dbClient.getPgPool() as any).options.ssl, undefined);
+    await closeDbConnections();
+    process.env.DB_SSL = 'verify-full';
+    await assert.rejects(dbClient.connectDb(), /sslmode/);
+  });
+});
+
+const PG_SKIP = process.env.TEST_POSTGRES_URL ? false : 'set TEST_POSTGRES_URL to run';
+
+test('PostgreSQL: server away at the first call, then back: the second call works', { skip: PG_SKIP }, async () => {
+  const target = new URL(process.env.TEST_POSTGRES_URL!);
+  const probe = net.createServer();
+  await new Promise<void>((done) => probe.listen(0, '127.0.0.1', done));
+  const port = (probe.address() as net.AddressInfo).port;
+  await new Promise((done) => probe.close(done));
+
+  const url = new URL(target.href);
+  url.hostname = '127.0.0.1';
+  url.port = String(port);
+  const sockets: net.Socket[] = [];
+  const proxy = net.createServer((socket) => {
+    const up = net.connect(Number(target.port || 5432), target.hostname);
+    sockets.push(socket, up);
+    socket.pipe(up).pipe(socket);
+  });
+  try {
+    await withDbEnv({ DATABASE_URL: url.href, DB_SSL: 'disable' }, async () => {
+      await assert.rejects(runMigrations(), /ECONNREFUSED/);
+      await new Promise<void>((done) => proxy.listen(port, '127.0.0.1', done));
+      await dbClient.connectDb();
+      assert.equal((await dbClient.getPgPool().query('SELECT 1 AS one')).rows[0].one, 1);
+    });
+  } finally {
+    sockets.forEach((s) => s.destroy());
+    proxy.close();
+  }
+});
+
+test('PostgreSQL: the read replica serves reads only', { skip: PG_SKIP }, async () => {
+  const admin = new Client({ connectionString: process.env.TEST_POSTGRES_URL });
+  await admin.connect();
+  const suffix = `${process.pid}_${Date.now()}`;
+  const [primary, replica] = [`primary_${suffix}`, `replica_${suffix}`];
+  const urlOf = (name: string) => {
+    const url = new URL(process.env.TEST_POSTGRES_URL!);
+    url.pathname = `/${name}`;
+    return url.href;
+  };
+  const chat = (id: string) => ({ id, userId: null, title: id, createdAt: new Date().toISOString(), sources: [], files: [] });
+  const ids = async (name: string) => {
+    const client = new Client({ connectionString: urlOf(name) });
+    await client.connect();
+    const res = await client.query('SELECT id FROM chats ORDER BY id');
+    await client.end();
+    return res.rows.map((r) => r.id);
+  };
+  try {
+    await admin.query(`CREATE DATABASE ${primary}`);
+    await withDbEnv({ DATABASE_URL: urlOf(primary), DB_SSL: 'disable' }, async () => {
+      await runMigrations();
+    });
+    await admin.query(`CREATE DATABASE ${replica} TEMPLATE ${primary}`);
+    await withDbEnv({ DATABASE_URL: urlOf(primary), DATABASE_READ_URL: urlOf(replica), DB_SSL: 'disable' }, async () => {
+      // No migrations here: the repository connects by itself.
+      await dbRepo.ensureChatExists(chat('written'));
+      assert.equal(await dbRepo.findChatById('written'), null, 'the read must go to the replica');
+      assert.deepEqual(await ids(primary), ['written']);
+      assert.deepEqual(await ids(replica), []);
+      const client = await dbClient.connectDb();
+      assert.equal(client.backend === 'postgres' && client.pool, dbClient.getPgPool());
+      assert.equal(client.backend === 'postgres' && client.readPool, dbClient.getPgReadPool());
+      assert.notEqual(dbClient.getPgReadPool(), dbClient.getPgPool());
+    });
+  } finally {
+    await admin.query(`DROP DATABASE IF EXISTS ${replica} WITH (FORCE)`);
+    await admin.query(`DROP DATABASE IF EXISTS ${primary} WITH (FORCE)`);
+    await admin.end();
   }
 });
