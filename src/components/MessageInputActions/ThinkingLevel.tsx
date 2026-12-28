@@ -6,12 +6,16 @@ import { AnimatePresence, motion } from 'motion/react';
 import { ThinkingLevelValue, useChat } from '@/lib/hooks/useChat';
 import { Button, Input } from '@agent-fabric/core/ui';
 
-const LEVELS: { value: ThinkingLevelValue; label: string; hint: string }[] = [
-  {
-    value: 'auto',
-    label: 'Auto',
-    hint: 'Decision model picks Off / Low / Med / High per query',
-  },
+type Level = { value: ThinkingLevelValue; label: string; hint: string };
+
+const AUTO_LEVEL: Level = {
+  value: 'auto',
+  label: 'Auto',
+  hint: 'Decision model picks Off / Low / Med / High per query',
+};
+
+const LEVELS: Level[] = [
+  AUTO_LEVEL,
   {
     value: 'off',
     label: 'Off',
@@ -24,11 +28,8 @@ const LEVELS: { value: ThinkingLevelValue; label: string; hint: string }[] = [
 
 const ThinkingLevel = () => {
   const { thinkingLevel, setThinkingLevel } = useChat();
-  const currentIndex = Math.max(
-    0,
-    LEVELS.findIndex((l) => l.value === thinkingLevel),
-  );
-  const current = LEVELS[currentIndex];
+  const current = LEVELS.find((l) => l.value === thinkingLevel) ?? AUTO_LEVEL;
+  const currentIndex = LEVELS.indexOf(current);
 
   return (
     <Popover className="relative">

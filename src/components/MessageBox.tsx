@@ -86,7 +86,8 @@ const MessageBox = ({
   const uiblockTagRe = /<uiblock\s+id="([^"]+)"/gi;
   let tagMatch: RegExpExecArray | null;
   while ((tagMatch = uiblockTagRe.exec(parsedMessage)) !== null) {
-    inlineUiBlockIds.add(tagMatch[1]);
+    const [, id] = tagMatch;
+    if (id) inlineUiBlockIds.add(id);
   }
   const trailingUiBlocks = contentUiBlocks.filter(
     (b) => !inlineUiBlockIds.has(b.id),

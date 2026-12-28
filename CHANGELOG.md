@@ -3,6 +3,7 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- `rsch-939`: `src/components`: 31 reports under `noUncheckedIndexedAccess` -> 0, guarded by `tests/strict-index-rule.test.ts` (`tsconfig.json` does not enable the rule yet).
 - `6d6421ef`: rsch-938: src/lib and src/app: 100 reports under noUncheckedIndexedAccess -> 0, guarded by tests/strict-index-rule.test.ts; a saved chat or embedding provider without models now shows the No chat/embedding models found message instead of a browser TypeError
 - `4a0bcdb7`: Chat input and controls now use core UI buttons and fields while preserving message sending, attachments, model selection and thinking levels.
 - `dc16e2bf`: /api/mcp-servers, /api/mcp-servers/[id], and /api/mcp-servers/test on connectDb() failure: uncaught throw -> logs errorFields via src/lib/logger.ts and returns HTTP 503 service_unavailable.
