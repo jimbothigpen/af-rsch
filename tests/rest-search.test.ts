@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { afterEach, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -19,6 +19,10 @@ import { closeDbConnections } from '../src/lib/db/client';
 import { runMigrations } from '../src/lib/db/migrate';
 import { dbRepo } from '../src/lib/db/repository';
 import { fallbackAgenticDigest } from '../src/lib/agents/search/digest';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const HUMAN_ANSWER = 'Human answer [1]';
 const RAW_SOURCES = [
@@ -79,25 +83,17 @@ function deferredSearch(
   })();
 }
 
-test('POST /api/search preserves default full, honors brief success/failure, and rejects brief streaming', async (t) => {
-  t.mock.method(ModelRegistry.prototype, 'getActiveProviders', async () => [
+test('POST /api/search preserves default full, honors brief success/failure, and rejects brief streaming', async () => {
+  vi.spyOn(ModelRegistry.prototype, 'getActiveProviders').mockImplementation((async () => [
     {
       id: 'mock',
       name: 'mock',
       chatModels: [{ key: 'm' }],
       embeddingModels: [{ key: 'e' }],
     },
-  ]);
-  t.mock.method(
-    ModelRegistry.prototype,
-    'loadChatModel',
-    async () => new RestMockLLM(),
-  );
-  t.mock.method(
-    ModelRegistry.prototype,
-    'loadEmbeddingModel',
-    async () => new MockEmbedding({}),
-  );
+  ]) as never);
+  vi.spyOn(ModelRegistry.prototype, 'loadChatModel').mockImplementation(async () => new RestMockLLM());
+  vi.spyOn(ModelRegistry.prototype, 'loadEmbeddingModel').mockImplementation(async () => new MockEmbedding({}));
 
   const { default: APISearchAgent } =
     await import('../src/lib/agents/search/api');
@@ -107,17 +103,13 @@ test('POST /api/search preserves default full, honors brief success/failure, and
 
   let nextDigest: string | null = 'Terse digest [1]';
   let lastConfig: any = null;
-  const searchSpy = t.mock.method(
-    APISearchAgent.prototype,
-    'searchAsync',
-    async (
+  const searchSpy = vi.spyOn(APISearchAgent.prototype, 'searchAsync').mockImplementation(async (
       session: import('../src/lib/session').default,
       input: import('../src/lib/agents/search/types').SearchAgentInput,
     ) => {
       lastConfig = input.config;
       return deferredSearch(session, input, nextDigest);
-    },
-  );
+    });
 
   const defaultFull = await POST(
     searchRequest({
@@ -168,12 +160,12 @@ test('POST /api/search preserves default full, honors brief success/failure, and
     { title: 'Doc', url: 'https://example.com/a' },
   ]);
 
-  const callsBeforeInvalid = searchSpy.mock.callCount();
+  const callsBeforeInvalid = searchSpy.mock.calls.length;
   const invalidFormat = await POST(
     searchRequest({ query: 'q', format: 'terse' }),
   );
   assert.equal(invalidFormat.status, 400);
-  assert.equal(searchSpy.mock.callCount(), callsBeforeInvalid);
+  assert.equal(searchSpy.mock.calls.length, callsBeforeInvalid);
 
   const briefStream = await POST(
     searchRequest({
@@ -188,7 +180,7 @@ test('POST /api/search preserves default full, honors brief success/failure, and
   const briefStreamBody = await briefStream.json();
   assert.equal(briefStreamBody.error, 'invalid_request');
   assert.match(briefStreamBody.message, /not supported with stream/);
-  assert.equal(searchSpy.mock.callCount(), callsBeforeInvalid);
+  assert.equal(searchSpy.mock.calls.length, callsBeforeInvalid);
 
   const fullStream = await POST(
     searchRequest({
@@ -211,39 +203,27 @@ test('POST /api/search preserves default full, honors brief success/failure, and
   assert.equal(lastConfig?.onDigestSettled, undefined);
 });
 
-test('POST /api/v1/chat/completions supports brief and rejects brief streaming', async (t) => {
-  t.mock.method(ModelRegistry.prototype, 'getActiveProviders', async () => [
+test('POST /api/v1/chat/completions supports brief and rejects brief streaming', async () => {
+  vi.spyOn(ModelRegistry.prototype, 'getActiveProviders').mockImplementation((async () => [
     {
       id: 'mock',
       name: 'mock',
       chatModels: [{ key: 'm' }],
       embeddingModels: [{ key: 'e' }],
     },
-  ]);
-  t.mock.method(
-    ModelRegistry.prototype,
-    'loadChatModel',
-    async () => new RestMockLLM(),
-  );
-  t.mock.method(
-    ModelRegistry.prototype,
-    'loadEmbeddingModel',
-    async () => new MockEmbedding({}),
-  );
+  ]) as never);
+  vi.spyOn(ModelRegistry.prototype, 'loadChatModel').mockImplementation(async () => new RestMockLLM());
+  vi.spyOn(ModelRegistry.prototype, 'loadEmbeddingModel').mockImplementation(async () => new MockEmbedding({}));
 
   const { default: APISearchAgent } =
     await import('../src/lib/agents/search/api');
   const { POST } = await import('../src/app/api/v1/chat/completions/route');
 
   let nextDigest: string | null = 'Terse digest [1]';
-  t.mock.method(
-    APISearchAgent.prototype,
-    'searchAsync',
-    async (
+  vi.spyOn(APISearchAgent.prototype, 'searchAsync').mockImplementation(async (
       session: import('../src/lib/session').default,
       input: import('../src/lib/agents/search/types').SearchAgentInput,
-    ) => deferredSearch(session, input, nextDigest),
-  );
+    ) => deferredSearch(session, input, nextDigest));
 
   const v1Request = (body: Record<string, unknown>) =>
     new Request('http://localhost:3000/api/v1/chat/completions', {

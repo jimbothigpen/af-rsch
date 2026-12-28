@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { afterEach, onTestFinished, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -6,6 +6,10 @@ import path from 'node:path';
 import z from 'zod';
 import { EventType, type BaseEvent } from '@ag-ui/core';
 import { EventEncoder } from '@ag-ui/encoder';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 test('SSE adoption: AG-UI routes preserve frames, heartbeat while quiet, and detach on cancellation', async () => {
 const { createApiKey } = await import('../src/lib/auth/apiKeys');
@@ -722,7 +726,7 @@ test('Phase 9: A2UI v0.8 declarative surfaces over AG-UI and A2A (plans, subagen
   assert.equal(a2uiCustom.value.messages.length, 3);
 });
 
-test('SSE adoption: OpenAI preserves bytes and DONE, heartbeats while quiet, and detaches on cancel or abort', { timeout: 25_000 }, async (t) => {
+test('SSE adoption: OpenAI preserves bytes and DONE, heartbeats while quiet, and detaches on cancel or abort', { timeout: 25_000 }, async () => {
   setupTempEnv();
   process.env.REDIS_BACKEND = 'memory';
   const { runMigrations } = await import('../src/lib/db/migrate');
@@ -733,11 +737,11 @@ test('SSE adoption: OpenAI preserves bytes and DONE, heartbeats while quiet, and
   const { default: APISearchAgent } = await import('../src/lib/agents/search/api');
   const { POST } = await import('../src/app/api/v1/chat/completions/route');
   const { token } = await createApiKey({ name: 'sse-openai', scopes: ['openai'] }, SYSTEM_ADMIN_ACTOR);
-  t.mock.method(ModelRegistry.prototype, 'getActiveProviders', async () => [{ id: 'mock', chatModels: [{ key: 'm' }], embeddingModels: [{ key: 'e' }] }]);
-  t.mock.method(ModelRegistry.prototype, 'loadChatModel', async () => ({}));
-  t.mock.method(ModelRegistry.prototype, 'loadEmbeddingModel', async () => ({}));
+  vi.spyOn(ModelRegistry.prototype, 'getActiveProviders').mockImplementation((async () => [{ id: 'mock', chatModels: [{ key: 'm' }], embeddingModels: [{ key: 'e' }] }]) as never);
+  vi.spyOn(ModelRegistry.prototype, 'loadChatModel').mockImplementation((async () => ({})) as never);
+  vi.spyOn(ModelRegistry.prototype, 'loadEmbeddingModel').mockImplementation((async () => ({})) as never);
   let session: import('../src/lib/session').default | undefined;
-  t.mock.method(APISearchAgent.prototype, 'searchAsync', async (value: import('../src/lib/session').default) => {
+  vi.spyOn(APISearchAgent.prototype, 'searchAsync').mockImplementation(async (value: import('../src/lib/session').default) => {
     session = value;
     value.emit('data', { type: 'response', data: 'First\n"雪"' });
   });
@@ -785,22 +789,22 @@ test('SSE adoption: OpenAI preserves bytes and DONE, heartbeats while quiet, and
       await reader.cancel();
     }
   }
-  const calls = (APISearchAgent.prototype.searchAsync as any).mock.callCount();
+  const calls = (APISearchAgent.prototype.searchAsync as any).mock.calls.length;
   const aborted = new AbortController();
   aborted.abort();
   const response = await POST(request(aborted.signal));
   assert.equal(await response.text(), '');
-  assert.equal((APISearchAgent.prototype.searchAsync as any).mock.callCount(), calls);
+  assert.equal((APISearchAgent.prototype.searchAsync as any).mock.calls.length, calls);
 });
 
-test('SSE adoption: chat retains NDJSON bytes and detaches quiet streams on cancel or abort', { timeout: 10_000 }, async (t) => {
+test('SSE adoption: chat retains NDJSON bytes and detaches quiet streams on cancel or abort', { timeout: 10_000 }, async () => {
   setupTempEnv();
   process.env.REDIS_BACKEND = 'memory';
   const authMode = process.env.AUTH_MODE;
   const hostname = process.env.HOSTNAME;
   process.env.HOSTNAME = '127.0.0.1';
   process.env.AUTH_MODE = 'open-dev';
-  t.after(() => {
+  onTestFinished(() => {
     if (hostname === undefined) delete process.env.HOSTNAME;
     else process.env.HOSTNAME = hostname;
     if (authMode === undefined) delete process.env.AUTH_MODE;
@@ -811,11 +815,11 @@ test('SSE adoption: chat retains NDJSON bytes and detaches quiet streams on canc
   const { default: ModelRegistry } = await import('../src/lib/models/registry');
   const { default: SearchAgent } = await import('../src/lib/agents/search');
   const { POST } = await import('../src/app/api/chat/route');
-  t.mock.method(ModelRegistry.prototype, 'loadChatModel', async () => ({}));
-  t.mock.method(ModelRegistry.prototype, 'loadEmbeddingModel', async () => ({}));
+  vi.spyOn(ModelRegistry.prototype, 'loadChatModel').mockImplementation((async () => ({})) as never);
+  vi.spyOn(ModelRegistry.prototype, 'loadEmbeddingModel').mockImplementation((async () => ({})) as never);
   let session: import('../src/lib/session').default | undefined;
   const block = { id: 'ndjson-block', type: 'text', data: 'First\n"雪"' };
-  t.mock.method(SearchAgent.prototype, 'searchAsync', async (value: import('../src/lib/session').default) => {
+  vi.spyOn(SearchAgent.prototype, 'searchAsync').mockImplementation(async (value: import('../src/lib/session').default) => {
     session = value;
     value.emit('data', { type: 'block', block });
   });

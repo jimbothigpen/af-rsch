@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -646,7 +646,7 @@ async function assertNoClearKey(db: SettingsDb, ...secrets: string[]): Promise<v
 
 for (const [backend, open, skip] of [
   ['SQLite', sqliteSettings, false],
-  ['PostgreSQL', postgresSettings, process.env.TEST_POSTGRES_URL ? false : 'set TEST_POSTGRES_URL to run'],
+  ['PostgreSQL', postgresSettings, !process.env.TEST_POSTGRES_URL],
 ] as const) {
   test(`${backend}: a saved provider key is stored encrypted and a masked value keeps it`, { skip }, async () => {
     const db = await open();
@@ -778,7 +778,7 @@ async function ledger(db: SettingsDb): Promise<string[]> {
 
 for (const [backend, open, skip] of [
   ['SQLite', sqliteSettings, false],
-  ['PostgreSQL', postgresSettings, process.env.TEST_POSTGRES_URL ? false : 'set TEST_POSTGRES_URL to run'],
+  ['PostgreSQL', postgresSettings, !process.env.TEST_POSTGRES_URL],
 ] as const) {
   // The SQL files sit in DATA_DIR/drizzle, as in the container image.
   const openWithFiles = async () => {
@@ -880,7 +880,7 @@ for (const [backend, open, skip] of [
   });
 }
 
-test('PostgreSQL: a step whose extension cannot be created stays open and runs later', { skip: process.env.TEST_POSTGRES_URL ? false : 'set TEST_POSTGRES_URL to run' }, async () => {
+test('PostgreSQL: a step whose extension cannot be created stays open and runs later', { skip: !process.env.TEST_POSTGRES_URL }, async () => {
   const db = await postgresSettings();
   const owner = `plain_${process.pid}_${Date.now()}`;
   try {
@@ -1080,7 +1080,7 @@ test('an address with its own SSL parameters still decides, and clashes with DB_
   });
 });
 
-const PG_SKIP = process.env.TEST_POSTGRES_URL ? false : 'set TEST_POSTGRES_URL to run';
+const PG_SKIP = !process.env.TEST_POSTGRES_URL;
 
 test('PostgreSQL: server away at the first call, then back: the second call works', { skip: PG_SKIP }, async () => {
   const target = new URL(process.env.TEST_POSTGRES_URL!);

@@ -37,14 +37,6 @@ import { OIDC_STATE_COOKIE } from '../src/lib/auth/session';
 import { startAsyncResearchJob } from '../src/lib/agents/deep/jobRunner';
 import { mockSafeFetchTransport } from './mockSafeFetch';
 
-// The shape tests/mockSafeFetch.ts takes, while node:test files still share it (rsch-941).
-const transportMock = {
-  mock: {
-    method: (target: any, name: string, impl: (...args: any[]) => any) =>
-      vi.spyOn(target, name as never).mockImplementation(impl as never),
-  },
-};
-
 afterEach(() => {
   vi.restoreAllMocks();
 });
@@ -424,7 +416,7 @@ test('F10 & F11: OIDC login sets httpOnly SameSite=Lax state cookie, callback en
     return `${header}.${payload}.${sig}`;
   };
 
-  mockSafeFetchTransport(transportMock, async (req) => {
+  mockSafeFetchTransport(async (req) => {
     const u = req.url;
     if (u.endsWith('/.well-known/openid-configuration')) {
       return new Response(

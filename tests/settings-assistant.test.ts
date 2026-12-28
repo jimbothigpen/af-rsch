@@ -4,7 +4,7 @@ import http from 'node:http';
 import os from 'node:os';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
-import test from 'node:test';
+import { afterAll, beforeAll, test } from 'vitest';
 import { ThemeProvider } from '@agent-fabric/core/ui';
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-assistant-'));
@@ -127,7 +127,7 @@ const model = http.createServer((req, res) => {
   });
 });
 
-test.before(async () => {
+beforeAll(async () => {
   // Set before the app is imported: it builds a provider from these.
   await new Promise<void>((done) => model.listen(0, '127.0.0.1', done));
   const { port } = model.address() as AddressInfo;
@@ -156,7 +156,7 @@ test.before(async () => {
 
 });
 
-test.after(async () => {
+afterAll(async () => {
   const { getRedisClient } = await import('../src/lib/cache');
   const { closeDbConnections } = await import('../src/lib/db/client');
   model.close();

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import test, { mock } from 'node:test';
+import { afterAll, afterEach, beforeAll, test, vi } from 'vitest';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
 import { NextRequest } from 'next/server';
@@ -33,6 +33,10 @@ import * as providers from '../src/app/api/providers/route';
 import { createApiKey } from '../src/lib/auth/apiKeys';
 import { SYSTEM_ADMIN_ACTOR } from '../src/lib/rag/service';
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 const STORED_SECRET = 'stored-client-secret';
 
 /** An API key per page role, so the MCP addresses answer as that user. */
@@ -54,7 +58,7 @@ function mcpRequest(token: string, url: string, init: RequestInit = {}) {
   return req.method === 'POST' ? mcpList.POST(req) : mcpList.GET(req);
 }
 
-test.before(async () => {
+beforeAll(async () => {
   await runMigrations();
   const key = async (
     userId: string,
@@ -85,7 +89,7 @@ test.before(async () => {
   }
 });
 
-test.after(async () => {
+afterAll(async () => {
   await closeDbConnections();
   resetMigrationsState();
   fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -132,10 +136,7 @@ async function onRendered(
     IS_REACT_ACT_ENVIRONMENT: true,
   });
   const calls: Call[] = [];
-  const fetchMock = mock.method(
-    globalThis,
-    'fetch',
-    async (input: string, init: RequestInit = {}) => {
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation((async (input: string, init: RequestInit = {}) => {
       const method = init.method ?? 'GET';
       calls.push({ url: input, method, body: init.body as string | undefined });
       const { pathname } = new URL(input, 'http://localhost');
@@ -190,8 +191,7 @@ async function onRendered(
       return Response.json(replies[pathname] ?? {}, {
         status: pathname in replies ? 200 : 404,
       });
-    },
-  );
+    }) as never);
   const { createRoot } = await import('react-dom/client');
   const element = await load();
   const root = createRoot(dom.window.document.getElementById('root')!);
@@ -201,7 +201,7 @@ async function onRendered(
     await check(dom.window.document, calls);
   } finally {
     await act(async () => root.unmount());
-    fetchMock.mock.restore();
+    fetchMock.mockRestore();
     dom.window.close();
   }
 }

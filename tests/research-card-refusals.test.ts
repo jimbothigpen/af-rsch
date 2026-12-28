@@ -1,10 +1,14 @@
-import test, { mock } from 'node:test';
+import { afterEach, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
 import { toast } from 'sonner';
 import SubagentBoard from '../src/components/GenerativeUI/SubagentBoard';
 import ResearchPlanCard from '../src/components/GenerativeUI/ResearchPlanCard';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const REFUSAL = { error: 'conflict', message: 'Job is no longer actively running' };
 
@@ -20,10 +24,9 @@ async function clickAndCollectToasts(
     document: dom.window.document,
     IS_REACT_ACT_ENVIRONMENT: true,
   });
-  const fetchMock = mock.method(globalThis, 'fetch', async () =>
-    Response.json(body, { status: 409 }),
-  );
-  const toastMock = mock.method(toast, 'error', () => '');
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+    Response.json(body, { status: 409 }));
+  const toastMock = vi.spyOn(toast, 'error').mockImplementation(() => '');
   const { createRoot } = await import('react-dom/client');
   const root = createRoot(dom.window.document.getElementById('root')!);
   try {
@@ -33,11 +36,11 @@ async function clickAndCollectToasts(
     await act(async () => {
       button.click();
     });
-    return toastMock.mock.calls.map((call) => call.arguments[0]);
+    return toastMock.mock.calls.map((call) => call[0]);
   } finally {
     await act(async () => root.unmount());
-    fetchMock.mock.restore();
-    toastMock.mock.restore();
+    fetchMock.mockRestore();
+    toastMock.mockRestore();
     dom.window.close();
   }
 }

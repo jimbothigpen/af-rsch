@@ -1,14 +1,24 @@
-import test from 'node:test';
+import { afterEach, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import dns from 'node:dns/promises';
 import { chromium } from 'playwright';
-import configManager from '../src/lib/config';
-import { Crawl4AIScraper } from '../src/lib/scraper/crawl4ai';
-import { FetchScraper } from '../src/lib/scraper/fetchScraper';
 import type { ScrapeResult } from '../src/lib/scraper/types';
 import { mockSafeFetchTransport } from './mockSafeFetch';
+// Native require cannot load this app's TypeScript sources; tsx's hook makes it.
+import 'tsx/cjs';
+import { createRequire } from 'node:module';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+// Loaded through require so loadScraper() below can drop modules from require.cache.
+const require = createRequire(import.meta.url);
+const configManager: typeof import('../src/lib/config').default = require('../src/lib/config').default;
+const { Crawl4AIScraper }: typeof import('../src/lib/scraper/crawl4ai') = require('../src/lib/scraper/crawl4ai');
+const { FetchScraper }: typeof import('../src/lib/scraper/fetchScraper') = require('../src/lib/scraper/fetchScraper');
 
 const { registry } = require('playwright-core/lib/server/registry/index');
 const executable = '/nonexistent-test-browser/chromium-headless-shell';
@@ -35,35 +45,35 @@ function result(backend: 'fetch' | 'playwright'): ScrapeResult {
 }
 
 for (const installed of [false, true]) {
-  test(`crawl4ai fallback ${installed ? 'retains installed' : 'skips missing'} headless shell`, async (t) => {
-    t.mock.method(configManager, 'getConfig', () => ({
+  test(`crawl4ai fallback ${installed ? 'retains installed' : 'skips missing'} headless shell`, async () => {
+    vi.spyOn(configManager, 'getConfig').mockImplementation(() => ({
       backend: 'crawl4ai',
       crawl4aiUrl: '',
       cacheTtlSeconds: 0,
       failOpenFallback: true,
     }));
-    t.mock.method(dns, 'lookup', async () => [{ address: '93.184.216.34', family: 4 }]);
-    const findExecutable = t.mock.method(registry, 'findExecutable', (channel: string) => {
+    vi.spyOn(dns, 'lookup').mockImplementation((async () => [{ address: '93.184.216.34', family: 4 }]) as never);
+    const findExecutable = vi.spyOn(registry, 'findExecutable').mockImplementation(((channel: string) => {
       assert.equal(channel, 'chromium-headless-shell');
       return { executablePath: () => executable };
-    });
+    }) as never);
     const existsSync = fs.existsSync;
     let checks = 0;
-    t.mock.method(fs, 'existsSync', (path: fs.PathLike) => {
+    vi.spyOn(fs, 'existsSync').mockImplementation((path: fs.PathLike) => {
       if (path !== executable) return existsSync(path);
       checks++;
       return installed;
     });
-    const launch = t.mock.method(chromium, 'launch', async () => {
+    const launch = vi.spyOn(chromium, 'launch').mockImplementation(async () => {
       throw new Error("Executable doesn't exist");
     });
-    const warn = t.mock.method(console, 'warn', () => undefined);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const { Scraper, PlaywrightScraper, isPlaywrightAvailable } = loadScraper();
-    const playwright = t.mock.method(PlaywrightScraper.prototype, 'scrape', async () => {
+    const playwright = vi.spyOn(PlaywrightScraper.prototype, 'scrape').mockImplementation(async () => {
       if (!installed) await chromium.launch();
       return result('playwright');
     });
-    const fetch = t.mock.method(FetchScraper.prototype, 'scrape', async () => result('fetch'));
+    const fetch = vi.spyOn(FetchScraper.prototype, 'scrape').mockImplementation(async () => result('fetch'));
 
     for (let i = 0; i < 2; i++) {
       const scraped = await Scraper.scrapeRich(url, { bypassCache: true });
@@ -71,44 +81,44 @@ for (const installed of [false, true]) {
       assert.equal(scraped.metadata.fallbackReason, 'crawl4ai: AF_RSCH_CRAWL4AI_URL not configured');
     }
     assert.equal(isPlaywrightAvailable(), installed);
-    assert.equal(findExecutable.mock.callCount(), 1);
+    assert.equal(findExecutable.mock.calls.length, 1);
     assert.equal(checks, 1);
-    assert.equal(playwright.mock.callCount(), installed ? 2 : 0);
-    assert.equal(fetch.mock.callCount(), installed ? 0 : 2);
-    assert.equal(launch.mock.callCount(), 0);
-    assert.equal(warn.mock.callCount(), 0);
+    assert.equal(playwright.mock.calls.length, installed ? 2 : 0);
+    assert.equal(fetch.mock.calls.length, installed ? 0 : 2);
+    assert.equal(launch.mock.calls.length, 0);
+    assert.equal(warn.mock.calls.length, 0);
   });
 }
 
-test('headless shell detection safely caches resolution failure', (t) => {
-  const findExecutable = t.mock.method(registry, 'findExecutable', () => {
+test('headless shell detection safely caches resolution failure', () => {
+  const findExecutable = vi.spyOn(registry, 'findExecutable').mockImplementation(() => {
     throw new Error('Registry unavailable');
   });
   const { isPlaywrightAvailable } = loadScraper();
   assert.equal(isPlaywrightAvailable(), false);
   assert.equal(isPlaywrightAvailable(), false);
-  assert.equal(findExecutable.mock.callCount(), 1);
+  assert.equal(findExecutable.mock.calls.length, 1);
 });
 
-test('missing headless shell does not skip explicitly selected Playwright', async (t) => {
-  t.mock.method(configManager, 'getConfig', () => ({
+test('missing headless shell does not skip explicitly selected Playwright', async () => {
+  vi.spyOn(configManager, 'getConfig').mockImplementation(() => ({
     backend: 'playwright',
     cacheTtlSeconds: 0,
     failOpenFallback: true,
   }));
-  t.mock.method(dns, 'lookup', async () => [{ address: '93.184.216.34', family: 4 }]);
-  const findExecutable = t.mock.method(registry, 'findExecutable', () => undefined);
+  vi.spyOn(dns, 'lookup').mockImplementation((async () => [{ address: '93.184.216.34', family: 4 }]) as never);
+  const findExecutable = vi.spyOn(registry, 'findExecutable').mockImplementation(() => undefined);
   const { Scraper, PlaywrightScraper } = loadScraper();
-  const playwright = t.mock.method(PlaywrightScraper.prototype, 'scrape', async () => result('playwright'));
+  const playwright = vi.spyOn(PlaywrightScraper.prototype, 'scrape').mockImplementation(async () => result('playwright'));
   assert.equal((await Scraper.scrapeRich(url)).backend, 'playwright');
-  assert.equal(playwright.mock.callCount(), 1);
-  assert.equal(findExecutable.mock.callCount(), 0);
+  assert.equal(playwright.mock.calls.length, 1);
+  assert.equal(findExecutable.mock.calls.length, 0);
 });
 
 for (const bypassCache of [undefined, false, true]) {
-  test(`Crawl4AI /md sends cache flag for bypassCache=${bypassCache}`, async (t) => {
+  test(`Crawl4AI /md sends cache flag for bypassCache=${bypassCache}`, async () => {
     const requests: Array<{ url: string; payload: unknown }> = [];
-    mockSafeFetchTransport(t, (req) => {
+    mockSafeFetchTransport((req) => {
       requests.push({ url: req.url, payload: JSON.parse(req.body) });
       return Response.json({ markdown: '# Article\n\nArticle body' });
     });
@@ -125,18 +135,18 @@ for (const bypassCache of [undefined, false, true]) {
   });
 }
 
-test('FetchScraper cuts a slow server at the configured timeoutMs', async (t) => {
-  t.mock.method(configManager, 'getConfig', () => ({
+test('FetchScraper cuts a slow server at the configured timeoutMs', async () => {
+  vi.spyOn(configManager, 'getConfig').mockImplementation(() => ({
     backend: 'fetch',
     timeoutMs: 100,
   }));
-  const { getScrapingConfig } = await import('../src/lib/scraper/config');
+  const { getScrapingConfig } = require('../src/lib/scraper/config');
   // getScrapingConfig clamps timeoutMs to [3000, 120000]; mock getScrapingConfig via configManager
   // Wait: getScrapingConfig clamps, so test with opts.timeoutMs and also verify configManager value is used when >= 3000.
   assert.equal(getScrapingConfig().timeoutMs, 3000);
 
   let aborted = false;
-  mockSafeFetchTransport(t, (req) => {
+  mockSafeFetchTransport((req) => {
     return new Promise<Response>((resolve) => {
       const timer = setTimeout(() => {
         resolve(new Response('<html><body>too late</body></html>', {
@@ -163,13 +173,13 @@ test('FetchScraper cuts a slow server at the configured timeoutMs', async (t) =>
   assert.ok(elapsed < 300, `expected timeout near 100ms, got ${elapsed}ms`);
 });
 
-test('FetchScraper and Crawl4AIScraper forward configured timeoutMs > 15s to safeFetch without clipping at 15s', async (t) => {
+test('FetchScraper and Crawl4AIScraper forward configured timeoutMs > 15s to safeFetch without clipping at 15s', async () => {
   const { EventEmitter } = await import('node:events');
   const https = (await import('node:https')).default;
   const observedTimeouts: number[] = [];
 
-  t.mock.method(dns, 'lookup', async () => [{ address: '93.184.216.34', family: 4 }]);
-  t.mock.method(https, 'request', (options: any, cb?: (res: any) => void) => {
+  vi.spyOn(dns, 'lookup').mockImplementation((async () => [{ address: '93.184.216.34', family: 4 }]) as never);
+  vi.spyOn(https, 'request').mockImplementation(((options: any, cb?: (res: any) => void) => {
     const req = new EventEmitter() as any;
     req.write = () => true;
     req.setTimeout = (ms: number) => {
@@ -197,9 +207,9 @@ test('FetchScraper and Crawl4AIScraper forward configured timeoutMs > 15s to saf
       return req;
     };
     return req;
-  });
+  }) as never);
 
-  t.mock.method(configManager, 'getConfig', () => ({
+  vi.spyOn(configManager, 'getConfig').mockImplementation(() => ({
     backend: 'fetch',
     timeoutMs: 25000,
     crawl4aiUrl: 'https://crawler.example.com',
@@ -222,22 +232,22 @@ test('FetchScraper and Crawl4AIScraper forward configured timeoutMs > 15s to saf
   }
 });
 
-test('one failed page fetch writes one JSON line without console calls or driver/request text', async (t) => {
+test('one failed page fetch writes one JSON line without console calls or driver/request text', async () => {
   const secretDriverMsg = 'secret-driver-error-details';
   const secretUrl = 'https://example.com/private?token=secret-query-token';
-  t.mock.method(configManager, 'getConfig', () => ({
+  vi.spyOn(configManager, 'getConfig').mockImplementation(() => ({
     backend: 'fetch',
     cacheTtlSeconds: 0,
     failOpenFallback: false,
   }));
-  t.mock.method(dns, 'lookup', async () => [{ address: '93.184.216.34', family: 4 }]);
-  t.mock.method(FetchScraper.prototype, 'scrape', async () => {
+  vi.spyOn(dns, 'lookup').mockImplementation((async () => [{ address: '93.184.216.34', family: 4 }]) as never);
+  vi.spyOn(FetchScraper.prototype, 'scrape').mockImplementation(async () => {
     throw Object.assign(new Error(secretDriverMsg), { code: 'ECONNRESET' });
   });
 
   const lines: string[] = [];
   const consoleCalls: string[] = [];
-  t.mock.method(process.stdout, 'write', (chunk: unknown) => {
+  vi.spyOn(process.stdout, 'write').mockImplementation((chunk: unknown) => {
     const text = typeof chunk === 'string' ? chunk : String(chunk);
     for (const part of text.split('\n')) {
       if (part.trim().length > 0) lines.push(part);
@@ -245,7 +255,7 @@ test('one failed page fetch writes one JSON line without console calls or driver
     return true;
   });
   for (const method of ['log', 'warn', 'error', 'info', 'debug'] as const) {
-    t.mock.method(console, method, (...args: unknown[]) => {
+    vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
       consoleCalls.push(`${method}: ${args.map(String).join(' ')}`);
     });
   }

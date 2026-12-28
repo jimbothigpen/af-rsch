@@ -54,14 +54,6 @@ import type { RagActor } from '../src/lib/rag/types';
 import { createPlaywrightSsrfRouteHandler } from '../src/lib/scraper/playwrightScraper';
 import { mockSafeFetchTransport } from './mockSafeFetch';
 
-// The shape tests/mockSafeFetch.ts takes, while node:test files still share it (rsch-941).
-const transportMock = {
-  mock: {
-    method: (target: any, name: string, impl: (...args: any[]) => any) =>
-      vi.spyOn(target, name as never).mockImplementation(impl as never),
-  },
-};
-
 afterEach(() => {
   vi.restoreAllMocks();
 });
@@ -246,7 +238,7 @@ test('F01: role user with OIDC off is not admin, global_required refused, cross-
   assert.equal(testOther.status, 404);
 
   // 4. test never sends the stored authHeader to a url the caller supplies
-  const calls = mockSafeFetchTransport(transportMock, () =>
+  const calls = mockSafeFetchTransport(() =>
     new Response(
       JSON.stringify({ jsonrpc: '2.0', id: 1, result: { tools: [] } }),
       { status: 200, headers: { 'content-type': 'application/json' } },

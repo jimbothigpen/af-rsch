@@ -1,4 +1,4 @@
-import test, { type TestContext } from 'node:test';
+import { afterEach, onTestFinished, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 
 import { RerankerClient } from '@agent-fabric/models';
@@ -8,28 +8,32 @@ import { rerankDocuments, rerankItems } from '../src/lib/models/reranker';
 import { resetCircuitBreakers } from '../src/lib/models/roles';
 import { mockSafeFetchTransport } from './mockSafeFetch';
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 /** The per-request limit of every core client that is asked. */
-function budgets(t: TestContext) {
+function budgets() {
   const seen: number[] = [];
   const original = RerankerClient.prototype.rerank;
-  t.mock.method(RerankerClient.prototype, 'rerank', function (this: any, ...args: any[]) {
+  vi.spyOn(RerankerClient.prototype, 'rerank').mockImplementation(function (this: any, ...args: any[]) {
     seen.push(this.targets[0].budgetMs);
     return original.apply(this, args as Parameters<typeof original>);
   });
   return seen;
 }
 
-function configureReranker(t: TestContext, timeoutMs?: number) {
+function configureReranker(timeoutMs?: number) {
   // A budget above every per-target cap, so these tests observe the cap.
   const budget = process.env.AF_RSCH_RERANK_BUDGET_MS;
   process.env.AF_RSCH_RERANK_BUDGET_MS = '60000';
-  t.after(() => {
+  onTestFinished(() => {
     if (budget === undefined) delete process.env.AF_RSCH_RERANK_BUDGET_MS;
     else process.env.AF_RSCH_RERANK_BUDGET_MS = budget;
   });
   resetCircuitBreakers();
-  t.after(resetCircuitBreakers);
-  t.mock.method(configManager, 'getConfig', (key: string, fallback?: unknown) => {
+  onTestFinished(resetCircuitBreakers);
+  vi.spyOn(configManager, 'getConfig').mockImplementation((key: string, fallback?: unknown) => {
     if (key === 'modelRoles') {
       return {
         reranker: {
@@ -46,27 +50,27 @@ function configureReranker(t: TestContext, timeoutMs?: number) {
 }
 
 for (const count of [0, 1, 2, 3]) {
-  test(`rerankDocuments skips ${count} documents before configuration or network access`, async (t) => {
-    const config = t.mock.method(configManager, 'getConfig', () => {
+  test(`rerankDocuments skips ${count} documents before configuration or network access`, async () => {
+    const config = vi.spyOn(configManager, 'getConfig').mockImplementation(() => {
       throw new Error('Configuration must not be read');
     });
-    const fetchMock = t.mock.method(globalThis, 'fetch', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
       throw new Error('Network must not be accessed');
     });
 
     assert.equal(await rerankDocuments('query', Array(count).fill('document')), null);
-    assert.equal(config.mock.callCount(), 0);
-    assert.equal(fetchMock.mock.callCount(), 0);
+    assert.equal(config.mock.calls.length, 0);
+    assert.equal(fetchMock.mock.calls.length, 0);
   });
 }
 
-test('rerankDocuments caps requests at 16 documents and 450 characters with a 35000 ms default timeout', async (t) => {
-  configureReranker(t);
+test('rerankDocuments caps requests at 16 documents and 450 characters with a 35000 ms default timeout', async () => {
+  configureReranker();
   const documents = Array.from({ length: 24 }, (_, i) => `${i}:`.padEnd(700, 'x'));
   documents[0] = 'short';
   documents[1] = 'y'.repeat(450);
-  const limits = budgets(t);
-  const calls = mockSafeFetchTransport(t, async (req) => {
+  const limits = budgets();
+  const calls = mockSafeFetchTransport(async (req) => {
     assert.equal(req.url, 'http://reranker.test/v1/rerank');
     assert.equal(req.method, 'POST');
     assert.deepEqual(JSON.parse(req.body), {
@@ -86,10 +90,10 @@ test('rerankDocuments caps requests at 16 documents and 450 characters with a 35
   assert.deepEqual(limits, [35000]);
 });
 
-test('rerankDocuments reranks four documents and preserves target timeout overrides', async (t) => {
-  configureReranker(t, 42000);
-  const limits = budgets(t);
-  const calls = mockSafeFetchTransport(t, async () =>
+test('rerankDocuments reranks four documents and preserves target timeout overrides', async () => {
+  configureReranker(42000);
+  const limits = budgets();
+  const calls = mockSafeFetchTransport(async () =>
     Response.json({ results: [{ index: 3, score: 0.9 }, { index: 1, score: 0.5 }] }),
   );
   const items = ['alpha', 'beta', 'gamma', 'delta'];
@@ -102,9 +106,9 @@ test('rerankDocuments reranks four documents and preserves target timeout overri
   assert.deepEqual(limits, [42000]);
 });
 
-test('rerankItems preserves original ordering and topN when three documents skip reranking', async (t) => {
-  configureReranker(t);
-  const fetchMock = t.mock.method(globalThis, 'fetch', async () => {
+test('rerankItems preserves original ordering and topN when three documents skip reranking', async () => {
+  configureReranker();
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
     throw new Error('Network must not be accessed');
   });
 
@@ -112,5 +116,5 @@ test('rerankItems preserves original ordering and topN when three documents skip
     items: ['alpha', 'beta'],
     reranked: false,
   });
-  assert.equal(fetchMock.mock.callCount(), 0);
+  assert.equal(fetchMock.mock.calls.length, 0);
 });

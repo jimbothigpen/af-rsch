@@ -5,14 +5,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { mockSafeFetchTransport } from './mockSafeFetch';
 
-// The shape tests/mockSafeFetch.ts takes, while node:test files still share it (rsch-941).
-const transportMock = {
-  mock: {
-    method: (target: any, name: string, impl: (...args: any[]) => any) =>
-      vi.spyOn(target, name as never).mockImplementation(impl as never),
-  },
-};
-
 afterEach(() => {
   vi.restoreAllMocks();
 });
@@ -107,7 +99,7 @@ test('fetchScraper: oversized HTML is truncated, not buffered whole', async () =
   process.env.AF_RSCH_SCRAPER_MAX_BYTES = '65536';
   try {
     const html = `<html><head><title>Big</title></head><body><p>${'a'.repeat(300000)}</p></body></html>`;
-    mockSafeFetchTransport(transportMock, () =>
+    mockSafeFetchTransport(() =>
       new Response(html, {
         status: 200,
         headers: { 'content-type': 'text/html' },
@@ -130,7 +122,7 @@ test('brave: oversized JSON response is rejected', async () => {
   const saved = saveEnv();
   clearEnv();
   process.env.AF_RSCH_BRAVE_SEARCH_API_KEY = 'brave-key';
-  mockSafeFetchTransport(transportMock, () =>
+  mockSafeFetchTransport(() =>
     Response.json({ web: { results: [{ title: 'x'.repeat(200000), url: 'https://example.com' }] } }),
   );
   try {
@@ -147,7 +139,7 @@ test('brave: offset is a zero-based page index clamped to 0..9', async () => {
   clearEnv();
   process.env.AF_RSCH_BRAVE_SEARCH_API_KEY = 'brave-key';
   const offsets: (string | null)[] = [];
-  mockSafeFetchTransport(transportMock, (req) => {
+  mockSafeFetchTransport((req) => {
     offsets.push(new URL(req.url).searchParams.get('offset'));
     return Response.json({ web: { results: [] } });
   });

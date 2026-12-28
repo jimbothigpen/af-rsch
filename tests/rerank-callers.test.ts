@@ -1,4 +1,4 @@
-import test, { type TestContext } from 'node:test';
+import { afterEach, onTestFinished, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -19,6 +19,10 @@ import BaseEmbedding from '../src/lib/models/base/embedding';
 import SessionManager from '../src/lib/session';
 import { mockSafeFetchTransport } from './mockSafeFetch';
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 /** More documents than the default limit of 16. */
 const NAMES = Array.from({ length: 20 }, (_, i) => `doc${String(i + 1).padStart(2, '0')}`);
 
@@ -26,10 +30,10 @@ const NAMES = Array.from({ length: 20 }, (_, i) => `doc${String(i + 1).padStart(
  * A reranker that reverses whatever it is sent, with negative scores (raw
  * logits), so an unscored document given 0 must not outrank a scored one.
  */
-function configure(t: TestContext) {
+function configure() {
   resetCircuitBreakers();
-  t.after(resetCircuitBreakers);
-  t.mock.method(configManager, 'getConfig', (key: string, fallback?: unknown) => {
+  onTestFinished(resetCircuitBreakers);
+  vi.spyOn(configManager, 'getConfig').mockImplementation((key: string, fallback?: unknown) => {
     if (key === 'modelRoles') {
       return { reranker: { enabled: true, targets: [{ providerId: 'rr', modelKey: 'rr' }] } };
     }
@@ -40,9 +44,9 @@ function configure(t: TestContext) {
     return fallback;
   });
   // Skip llama-server slot probing.
-  t.mock.method(globalThis, 'fetch', async () => new Response('', { status: 404 }));
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('', { status: 404 }));
   const sent: number[] = [];
-  mockSafeFetchTransport(t, (req) => {
+  mockSafeFetchTransport((req) => {
     if (req.url.startsWith('http://searxng.test/')) {
       return Response.json({
         results: NAMES.map((d) => ({ title: d, url: `https://example.com/${d}`, content: d })),
@@ -65,8 +69,8 @@ const scoredThenUnscored = <T>(items: T[]) => [
   ...items.slice(16),
 ];
 
-test('rerankItems returns unscored items after the scored ones, then applies topN', async (t) => {
-  const sent = configure(t);
+test('rerankItems returns unscored items after the scored ones, then applies topN', async () => {
+  const sent = configure();
 
   const all = await rerankItems('q', NAMES, (d) => d);
   const top = await rerankItems('q', NAMES, (d) => d, 17);
@@ -76,8 +80,8 @@ test('rerankItems returns unscored items after the scored ones, then applies top
   assert.deepEqual(sent, [16, 16]);
 });
 
-test('web search keeps results beyond the document limit', async (t) => {
-  configure(t);
+test('web search keeps results beyond the document limit', async () => {
+  configure();
 
   const out = await runWebLookup({
     query: 'q',
@@ -92,13 +96,13 @@ test('web search keeps results beyond the document limit', async (t) => {
   assert.deepEqual(out.results.map((r) => r.rank), NAMES.map((_, i) => i + 1));
 });
 
-test('research keeps findings beyond the document limit', async (t) => {
+test('research keeps findings beyond the document limit', async () => {
   const { default: Researcher } = await import('../src/lib/agents/search/researcher');
   const { ActionRegistry } = await import('../src/lib/agents/search/researcher/actions');
   const { runMigrations } = await import('../src/lib/db/migrate');
   await runMigrations();
-  configure(t);
-  t.mock.method(ActionRegistry, 'executeAll', async () => [
+  configure();
+  vi.spyOn(ActionRegistry, 'executeAll').mockImplementation(async () => [
     {
       type: 'search_results' as const,
       results: NAMES.map((d) => ({ content: d, metadata: { title: d, url: `https://example.com/${d}` } })),
@@ -137,15 +141,15 @@ class MockEmbedding extends BaseEmbedding<any> {
   }
 }
 
-test('research web search returns up to 20 results, scored or not', async (t) => {
+test('research web search returns up to 20 results, scored or not', async () => {
   const { executeSearch } = await import(
     '../src/lib/agents/search/researcher/actions/search/baseSearch'
   );
-  const sent = configure(t);
+  const sent = configure();
   const block = { id: 'b', type: 'research' as const, data: { subSteps: [] } };
   const embedding = new MockEmbedding({});
   // No embeddings: keep every result, in search order.
-  t.mock.method(embedding, 'embedText', async () => {
+  vi.spyOn(embedding, 'embedText').mockImplementation(async () => {
     throw new Error('no embeddings');
   });
 
@@ -162,14 +166,14 @@ test('research web search returns up to 20 results, scored or not', async (t) =>
   assert.deepEqual(out.map((r) => r.metadata.title), scoredThenUnscored(NAMES));
 });
 
-test('RAG search returns up to topK hits beyond the document limit', async (t) => {
+test('RAG search returns up to topK hits beyond the document limit', async () => {
   const { runMigrations } = await import('../src/lib/db/migrate');
   await runMigrations();
   const { searchRag, upsertNote, SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
   for (const name of NAMES) {
     await upsertNote({ title: name, markdown: `quantum ${name}` }, SYSTEM_ADMIN_ACTOR);
   }
-  const sent = configure(t);
+  const sent = configure();
 
   const out = await searchRag(
     { query: 'quantum', topK: 20, overrideEmbedding: new MockEmbedding({}) },
@@ -184,8 +188,8 @@ test('RAG search returns up to topK hits beyond the document limit', async (t) =
 const PAGE = NAMES.map((n) => `# ${n}\n\nSection text for ${n}.`).join('\n\n');
 const headings = (e: { headingPath: string }[]) => e.map((x) => x.headingPath);
 
-test('page excerpts prefer scored chunks over unscored ones', async (t) => {
-  const sent = configure(t);
+test('page excerpts prefer scored chunks over unscored ones', async () => {
+  const sent = configure();
 
   const { excerpts } = await extractExcerpts(PAGE, 'section');
 
@@ -195,10 +199,12 @@ test('page excerpts prefer scored chunks over unscored ones', async (t) => {
   assert.ok(excerpts.every((e) => e.score < 0));
 });
 
-test('page excerpts fill free places with unscored chunks in page order, score 0', async (t) => {
+test('page excerpts fill free places with unscored chunks in page order, score 0', async () => {
   process.env.AF_RSCH_RERANK_MAX_DOCS = '4';
-  t.after(() => delete process.env.AF_RSCH_RERANK_MAX_DOCS);
-  configure(t);
+  onTestFinished(() => {
+    delete process.env.AF_RSCH_RERANK_MAX_DOCS;
+  });
+  configure();
 
   const { excerpts } = await extractExcerpts(PAGE, 'section');
 
@@ -207,10 +213,10 @@ test('page excerpts fill free places with unscored chunks in page order, score 0
 });
 
 /** A configured decision role whose model cannot be reached. */
-function decisionModelAway(t: TestContext) {
+function decisionModelAway() {
   resetCircuitBreakers();
-  t.after(resetCircuitBreakers);
-  t.mock.method(configManager, 'getConfig', (key: string, fallback?: unknown) => {
+  onTestFinished(resetCircuitBreakers);
+  vi.spyOn(configManager, 'getConfig').mockImplementation((key: string, fallback?: unknown) => {
     if (key === 'modelRoles') {
       return { decision: { enabled: true, targets: [{ providerId: 'd', modelKey: 'd' }] } };
     }
@@ -219,10 +225,10 @@ function decisionModelAway(t: TestContext) {
     }
     return fallback;
   });
-  t.mock.method(globalThis, 'fetch', async () => new Response('', { status: 404 }));
-  t.mock.method(console, 'warn', () => {});
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('', { status: 404 }));
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
   const urls: string[] = [];
-  mockSafeFetchTransport(t, (req) => {
+  mockSafeFetchTransport((req) => {
     urls.push(req.url);
     if (req.url.endsWith('/systemone')) throw new Error('connection refused');
     return new Response('', { status: 503 });
@@ -230,9 +236,9 @@ function decisionModelAway(t: TestContext) {
   return urls;
 }
 
-test('decision model away: classification is the one of the chat model', async (t) => {
+test('decision model away: classification is the one of the chat model', async () => {
   const { classify } = await import('../src/lib/agents/search/classifier');
-  const urls = decisionModelAway(t);
+  const urls = decisionModelAway();
   const byChatModel = {
     classification: { skipSearch: false },
     standaloneFollowUp: 'q',
@@ -248,16 +254,16 @@ test('decision model away: classification is the one of the chat model', async (
   assert.deepEqual(urls, ['http://decision.test/v1/systemone']);
 });
 
-test('decision model away: the role test reports HTTP 404 from fetch', async (t) => {
+test('decision model away: the role test reports HTTP 404 from fetch', async () => {
   const { runMigrations } = await import('../src/lib/db/migrate');
   await runMigrations();
   const { POST } = await import('../src/app/api/model-roles/test/route');
   const { NextRequest } = await import('next/server');
-  decisionModelAway(t);
+  decisionModelAway();
   // No sign-in in this test.
   const before = { AUTH_MODE: process.env.AUTH_MODE, HOSTNAME: process.env.HOSTNAME };
   Object.assign(process.env, { AUTH_MODE: 'open-dev', HOSTNAME: '127.0.0.1' });
-  t.after(() => {
+  onTestFinished(() => {
     for (const [key, value] of Object.entries(before)) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;

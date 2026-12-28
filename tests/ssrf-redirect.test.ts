@@ -1,10 +1,14 @@
-import test from 'node:test';
+import { afterAll, afterEach, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { SafeFetchError } from '@agent-fabric/core/net';
 import { mockSafeFetchTransport } from './mockSafeFetch';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-ssrf-redirect-'));
 process.env.DATA_DIR = tmpDir;
@@ -20,10 +24,9 @@ const PUBLIC_URL = `https://${PUBLIC_IP}/article`;
 type Recorded = { url: string };
 
 function recordingFetch(
-  t: { mock: { method: (target: unknown, name: string, impl: (...args: any[]) => any) => any } },
   handler: (url: string, hop: number) => Response,
 ) {
-  return mockSafeFetchTransport(t, (req, hop) => handler(req.url, hop), {
+  return mockSafeFetchTransport((req, hop) => handler(req.url, hop), {
     dnsAddress: PUBLIC_IP,
     dnsFamily: 4,
   });
@@ -33,8 +36,8 @@ function redirectTo(location: string, status = 302): Response {
   return new Response(null, { status, headers: { location } });
 }
 
-test('fetchWithUrlValidation: manual redirect mode, max 5 hops', async (t) => {
-  const calls = recordingFetch(t, () => new Response('ok', { status: 200 }));
+test('fetchWithUrlValidation: manual redirect mode, max 5 hops', async () => {
+  const calls = recordingFetch(() => new Response('ok', { status: 200 }));
   const { fetchWithUrlValidation, MAX_REDIRECT_HOPS } = await import(
     '../src/lib/utils/urlSecurity'
   );
@@ -45,8 +48,8 @@ test('fetchWithUrlValidation: manual redirect mode, max 5 hops', async (t) => {
   assert.equal(calls.length, 1);
 });
 
-test('fetchWithUrlValidation: blocks redirect to loopback', async (t) => {
-  const calls = recordingFetch(t, () => redirectTo('http://127.0.0.1:8080/admin'));
+test('fetchWithUrlValidation: blocks redirect to loopback', async () => {
+  const calls = recordingFetch(() => redirectTo('http://127.0.0.1:8080/admin'));
   const { fetchWithUrlValidation } = await import('../src/lib/utils/urlSecurity');
 
   await assert.rejects(
@@ -56,8 +59,8 @@ test('fetchWithUrlValidation: blocks redirect to loopback', async (t) => {
   assert.equal(calls.length, 1, 'private redirect target must never be requested');
 });
 
-test('fetchWithUrlValidation: blocks redirect to link-local metadata', async (t) => {
-  const calls = recordingFetch(t, () =>
+test('fetchWithUrlValidation: blocks redirect to link-local metadata', async () => {
+  const calls = recordingFetch(() =>
     redirectTo('http://169.254.169.254/latest/meta-data/iam/security-credentials/'),
   );
   const { fetchWithUrlValidation } = await import('../src/lib/utils/urlSecurity');
@@ -69,8 +72,8 @@ test('fetchWithUrlValidation: blocks redirect to link-local metadata', async (t)
   assert.equal(calls.length, 1);
 });
 
-test('fetchWithUrlValidation: blocks redirect to RFC 1918 host', async (t) => {
-  const calls = recordingFetch(t, () => redirectTo('http://10.0.0.5/internal')); // af-verify-scrub-ignore: synthetic RFC 1918 SSRF fixture
+test('fetchWithUrlValidation: blocks redirect to RFC 1918 host', async () => {
+  const calls = recordingFetch(() => redirectTo('http://10.0.0.5/internal')); // af-verify-scrub-ignore: synthetic RFC 1918 SSRF fixture
   const { fetchWithUrlValidation } = await import('../src/lib/utils/urlSecurity');
 
   await assert.rejects(
@@ -80,8 +83,8 @@ test('fetchWithUrlValidation: blocks redirect to RFC 1918 host', async (t) => {
   assert.equal(calls.length, 1);
 });
 
-test('fetchWithUrlValidation: blocks redirect chain longer than 5 hops', async (t) => {
-  const calls = recordingFetch(t, (_url, hop) => redirectTo(`https://${PUBLIC_IP}/hop-${hop + 1}`));
+test('fetchWithUrlValidation: blocks redirect chain longer than 5 hops', async () => {
+  const calls = recordingFetch((_url, hop) => redirectTo(`https://${PUBLIC_IP}/hop-${hop + 1}`));
   const { fetchWithUrlValidation } = await import('../src/lib/utils/urlSecurity');
 
   await assert.rejects(
@@ -91,8 +94,8 @@ test('fetchWithUrlValidation: blocks redirect chain longer than 5 hops', async (
   assert.equal(calls.length, 6, 'original + 5 followed hops, sixth redirect refused');
 });
 
-test('fetchWithUrlValidation: follows safe redirects and returns final response', async (t) => {
-  const calls = recordingFetch(t, (url) =>
+test('fetchWithUrlValidation: follows safe redirects and returns final response', async () => {
+  const calls = recordingFetch((url) =>
     url.endsWith('/article')
       ? redirectTo(`https://${PUBLIC_IP}/final`)
       : new Response('final body', { status: 200 }),
@@ -108,8 +111,8 @@ test('fetchWithUrlValidation: follows safe redirects and returns final response'
   );
 });
 
-test('fetchWithUrlValidation: relative Location is resolved against current hop', async (t) => {
-  const calls = recordingFetch(t, (url) =>
+test('fetchWithUrlValidation: relative Location is resolved against current hop', async () => {
+  const calls = recordingFetch((url) =>
     url.endsWith('/article') ? redirectTo('/next') : new Response('next', { status: 200 }),
   );
   const { fetchWithUrlValidation } = await import('../src/lib/utils/urlSecurity');
@@ -121,8 +124,8 @@ test('fetchWithUrlValidation: relative Location is resolved against current hop'
   );
 });
 
-test('FetchScraper: does not follow a redirect into private space', async (t) => {
-  const calls = recordingFetch(t, () => redirectTo('http://192.168.1.10/secret')); // af-verify-scrub-ignore: synthetic RFC 1918 SSRF fixture
+test('FetchScraper: does not follow a redirect into private space', async () => {
+  const calls = recordingFetch(() => redirectTo('http://192.168.1.10/secret')); // af-verify-scrub-ignore: synthetic RFC 1918 SSRF fixture
   const { FetchScraper } = await import('../src/lib/scraper/fetchScraper');
 
   await assert.rejects(
@@ -132,9 +135,9 @@ test('FetchScraper: does not follow a redirect into private space', async (t) =>
   assert.equal(calls.length, 1);
 });
 
-test('Crawl4AIScraper: PDF redirect into private space is not followed', async (t) => {
+test('Crawl4AIScraper: PDF redirect into private space is not followed', async () => {
   const pdfUrl = `https://${PUBLIC_IP}/paper.pdf`;
-  const calls = recordingFetch(t, (url) => {
+  const calls = recordingFetch((url) => {
     if (url === pdfUrl) return redirectTo('http://169.254.169.254/latest/meta-data');
     return Response.json({ markdown: '# Article\n\nBody' });
   });
@@ -266,27 +269,27 @@ test('validateScrapeUrl: bracketed IPv6 literals bypassing IPv4 checks are block
   }
 });
 
-test('validateScrapeUrl: DNS answers pointing at IPv6 embedded IPv4 are blocked', async (t) => {
+test('validateScrapeUrl: DNS answers pointing at IPv6 embedded IPv4 are blocked', async () => {
   const dns = (await import('node:dns/promises')).default;
-  const lookup = t.mock.method(dns, 'lookup', async () => [
+  const lookup = vi.spyOn(dns, 'lookup').mockImplementation((async () => [
     { address: '2606:2800:220:1:248:1893:25c8:1946', family: 6 },
     { address: '::ffff:169.254.169.254', family: 6 },
-  ]);
+  ]) as never);
   const { validateScrapeUrl } = await import('../src/lib/utils/urlSecurity');
 
   const check = await validateScrapeUrl('https://rebind.example.com/page');
   assert.equal(check.allowed, false);
   assert.match(String(check.reason), /private\/reserved IP/);
 
-  lookup.mock.mockImplementation(async () => [
+  lookup.mockImplementation((async () => [
     { address: '2606:2800:220:1:248:1893:25c8:1946', family: 6 },
-  ]);
+  ]) as never);
   assert.equal((await validateScrapeUrl('https://rebind.example.com/page')).allowed, true);
 });
 
-test('fetchWithUrlValidation: multi-hop chain ending at metadata is blocked at the last hop', async (t) => {
+test('fetchWithUrlValidation: multi-hop chain ending at metadata is blocked at the last hop', async () => {
   const startUrl = `http://${PUBLIC_IP}/article`;
-  const calls = recordingFetch(t, (url) => {
+  const calls = recordingFetch((url) => {
     if (url.endsWith('/article')) return redirectTo(`http://${PUBLIC_IP}/hop-1`);
     if (url.endsWith('/hop-1')) return redirectTo(`http://${PUBLIC_IP}/hop-2`);
     if (url.endsWith('/hop-2')) return redirectTo('http://[::ffff:169.254.169.254]/latest/meta-data');
@@ -305,9 +308,8 @@ test('fetchWithUrlValidation: multi-hop chain ending at metadata is blocked at t
   );
 });
 
-test('F28: safeFetchService allows localhost/127.0.0.1 while blocking link-local/metadata with blocked_address', async (t) => {
+test('F28: safeFetchService allows localhost/127.0.0.1 while blocking link-local/metadata with blocked_address', async () => {
   const calls = mockSafeFetchTransport(
-    t,
     (req) => new Response(`ok:${req.url}`, { status: 200 }),
     { dnsAddress: '127.0.0.1', dnsFamily: 4 },
   );
@@ -336,9 +338,8 @@ test('F28: safeFetchService allows localhost/127.0.0.1 while blocking link-local
   assert.equal(calls.length, 2, 'link-local/metadata targets must never be requested');
 });
 
-test('egress modes: metadata and link-local refused in both public and private; loopback and LAN allowed only in private', async (t) => {
+test('egress modes: metadata and link-local refused in both public and private; loopback and LAN allowed only in private', async () => {
   const calls = mockSafeFetchTransport(
-    t,
     (req) => new Response(`ok:${req.url}`, { status: 200 }),
     { dnsAddress: '10.0.0.5', dnsFamily: 4 }, // af-verify-scrub-ignore: synthetic RFC 1918 SSRF fixture
   );
@@ -395,6 +396,6 @@ test('egress modes: metadata and link-local refused in both public and private; 
   assert.equal(calls.length, privateOnly.length);
 });
 
-test.after(() => {
+afterAll(() => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });

@@ -3,6 +3,7 @@ import dns from 'node:dns/promises';
 import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
+import { vi } from 'vitest';
 
 export type MockHttpRequest = {
   url: string;
@@ -14,16 +15,11 @@ export type MockHttpRequest = {
 };
 
 export function mockSafeFetchTransport(
-  t: {
-    mock: {
-      method: (target: any, name: string, impl: (...args: any[]) => any) => any;
-    };
-  },
   handler: (req: MockHttpRequest, callIndex: number) => Response | Promise<Response>,
   opts?: { dnsAddress?: string; dnsFamily?: number },
 ): MockHttpRequest[] {
   const calls: MockHttpRequest[] = [];
-  t.mock.method(dns, 'lookup', async (hostname: string) => {
+  vi.spyOn(dns, 'lookup').mockImplementation((async (hostname: string) => {
     const bare =
       hostname.startsWith('[') && hostname.endsWith(']')
         ? hostname.slice(1, -1)
@@ -38,7 +34,7 @@ export function mockSafeFetchTransport(
         family: opts?.dnsFamily ?? 4,
       },
     ];
-  });
+  }) as never);
 
   // `http.request` is called two ways:
   // - `request(options, callback?)` (our safeFetch path)
@@ -128,7 +124,7 @@ export function mockSafeFetchTransport(
     return req;
   };
 
-  t.mock.method(http, 'request', impl);
-  t.mock.method(https, 'request', impl);
+  vi.spyOn(http, 'request').mockImplementation(impl);
+  vi.spyOn(https, 'request').mockImplementation(impl);
   return calls;
 }

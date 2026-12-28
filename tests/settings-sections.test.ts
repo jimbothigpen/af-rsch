@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
-import test, { mock } from 'node:test';
+import { afterEach, test, vi } from 'vitest';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
 import { ThemeProvider } from '@agent-fabric/core/ui';
 import type { UIConfigField } from '../src/lib/config/types';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 type Call = { url: string; method: string; body?: any };
 type Page = {
@@ -52,18 +56,14 @@ async function onSection(
     removeEventListener() {},
   })) as any;
   const calls: Call[] = [];
-  const fetchMock = mock.method(
-    globalThis,
-    'fetch',
-    async (url: string, init: RequestInit = {}) => {
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation((async (url: string, init: RequestInit = {}) => {
       calls.push({
         url,
         method: init.method ?? 'GET',
         body: init.body ? JSON.parse(init.body as string) : undefined,
       });
       return Response.json({ scraping, ok: true });
-    },
-  );
+    }) as never);
   const { createRoot } = await import('react-dom/client');
   const { default: Section } = await import(path);
   const document = dom.window.document;
@@ -119,7 +119,7 @@ async function onSection(
     });
   } finally {
     await act(async () => root.unmount());
-    fetchMock.mock.restore();
+    fetchMock.mockRestore();
     dom.window.close();
   }
 }

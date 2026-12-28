@@ -3,6 +3,8 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- `fb63a277`: npm test now runs every test file with vitest only (previously vitest, then tsx --test for the remaining files).
+- `rsch-941`: tests `phase0` to the end of the alphabet, `answer-blocks`, `app-shell`: `node:test` -> vitest; `npm test`: `vitest run && tsx --test <files>` -> `vitest run`.
 - `858d4c0b`: Tests audit-* to openapi-routes: node:test -> vitest; npm test runs vitest, then node:test for the remaining files.
 - `rsch-905`: tests `audit-*` to `openapi-routes`: `node:test` -> vitest (`vitest.config.ts`); `npm test`: `tsx --test tests/*.test.ts` -> `vitest run`, then `tsx --test` for the remaining files.
 - `91722c5b`: tsconfig.json noUncheckedIndexedAccess off -> on; typecheck rejects unhandled missing entries

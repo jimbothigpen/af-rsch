@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -8,7 +8,7 @@ const pgUrl = process.env.TEST_POSTGRES_URL;
 
 test(
   'PostgreSQL guarded digest setters persist, block stale writes, and advance job timestamps',
-  { skip: pgUrl ? false : 'set TEST_POSTGRES_URL to run' },
+  { skip: !pgUrl },
   async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-pg-digest-'));
     process.env.DATA_DIR = tmpDir;
