@@ -163,7 +163,7 @@ export async function scrapeUrlTool(
         if (collectedSnippets.length < 12) {
           collectedSnippets.push(`[${cid}] ${scraped.title || url}: ${excerpt.slice(0, 400)}`);
         }
-      } catch (scrapeErr: any) {
+      } catch (scrapeErr) {
         scrapedLines.push(
           `Failed to scrape ${url}: ${scrapeErr instanceof Error ? scrapeErr.message : String(scrapeErr)}`,
         );
@@ -221,7 +221,7 @@ export async function searchActionTool(
           ? formatted.join('\n\n').slice(0, 10_000)
           : 'No results found.',
     };
-  } catch (toolErr: any) {
+  } catch (toolErr) {
     return {
       content: JSON.stringify({
         error: toolErr instanceof Error ? toolErr.message : String(toolErr),

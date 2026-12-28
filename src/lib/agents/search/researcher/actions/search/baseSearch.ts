@@ -94,7 +94,7 @@ export const executeSearch = async (input: {
             }),
           )
         ).filter((c) => c.metadata.similarity > 0.5);
-      } catch (err) {
+      } catch {
         resultChunks = domainFilteredResults.map((r) => {
           const content = r.content || r.title;
 
@@ -400,7 +400,7 @@ export const executeSearch = async (input: {
     });
 
     await Promise.all(
-      filteredResults.map(async (result, i) => {
+      filteredResults.map(async (result) => {
         try {
           const scrapedData = await Scraper.scrape(result.metadata.url).catch(
             (err) => {

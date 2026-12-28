@@ -471,7 +471,7 @@ async function runAsyncJobInBackground(
         llm,
         jobId,
       });
-    } catch (err: any) {
+    } catch (err) {
       const errMsg = err instanceof Error ? err.message : String(err);
       logger.error('research job failed', { jobId, ...errorFields(err) });
       await dbRepo

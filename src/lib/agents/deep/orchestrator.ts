@@ -582,7 +582,7 @@ export class DeepResearchOrchestrator {
         subagents: coordinator.getAllStates(),
         cancelled,
       };
-    } catch (err: any) {
+    } catch (err) {
       status = 'failed';
       emitOrUpdatePlanBlock(false);
       await persistJob({

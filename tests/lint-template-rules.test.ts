@@ -27,5 +27,5 @@ for (const rule of [
 
 test('src/ gains no explicit any', async () => {
   const found = await reportsOf('@typescript-eslint/no-explicit-any');
-  assert.ok(found.length <= 342, `${found.length} reports, at most 342 allowed`);
+  assert.ok(found.length <= 338, `${found.length} reports, at most 338 allowed`);
 });

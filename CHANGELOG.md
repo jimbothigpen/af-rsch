@@ -3,6 +3,7 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- Lint: `src/` had 64 reports of the template's TypeScript rules (all `no-unused-vars`, `prefer-const` and `no-unused-expressions`, 17 `no-explicit-any`) -> fixed, guarded by `tests/lint-template-rules.test.ts`; `eslint.config.mjs` does not take the preset yet.
 - `14d1157a`: chore(verify): old verify script and master-triggered CI/docker-build -> new af-verify.json, af-verify --strict-adapters --strict-ui, standard ci.yml, and main-triggered docker-build.yaml
 - `3c6a69cd`: Server logs in `src/app/api/` routes: `console.*` -> `src/lib/logger.ts` structured JSON logger (`errorKind`/`errorCode` only, no driver text or request content); added `tests/no-console.test.ts` guard.
 - `05f4a667`: Server logs in src/lib/ (audit, auth, cache, config, db, session, uploads): console.* -> src/lib/logger.ts structured JSON logger (errorKind/errorCode only, no driver text or request content).

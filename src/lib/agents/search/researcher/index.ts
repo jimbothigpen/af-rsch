@@ -16,7 +16,7 @@ class Researcher {
     session: SessionManager,
     input: ResearcherInput,
   ): Promise<ResearcherOutput> {
-    let actionOutput: ActionOutput[] = [];
+    const actionOutput: ActionOutput[] = [];
     let maxIteration =
       input.config.mode === 'fast' || input.config.mode === 'speed'
         ? 2
@@ -113,9 +113,9 @@ class Researcher {
       const block = session.getBlock(researchBlockId);
 
       let reasoningEmitted = false;
-      let reasoningId = crypto.randomUUID();
+      const reasoningId = crypto.randomUUID();
 
-      let finalToolCalls: ToolCall[] = [];
+      const finalToolCalls: ToolCall[] = [];
 
       for await (const partialRes of actionStream) {
         if (partialRes.toolCallChunk.length > 0) {

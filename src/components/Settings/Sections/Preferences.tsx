@@ -16,12 +16,10 @@ const textareaCls =
 const SectionField = ({
   field,
   initialValue,
-  dataAdd,
   onSaveServer,
 }: {
   field: UIConfigField;
   initialValue: any;
-  dataAdd: string;
   onSaveServer: (key: string, newValue: any) => Promise<void>;
 }) => {
   const [value, setValue] = useState(initialValue);
@@ -164,7 +162,6 @@ export const SectionFields = ({
                 ? localStorage.getItem(field.key)
                 : values[field.key]) ?? field.default
             }
-            dataAdd={dataAdd}
             onSaveServer={saveServerField}
           />
         </section>

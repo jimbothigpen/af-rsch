@@ -417,7 +417,8 @@ export function resolveRoleLLM(
             `No gateway endpoint configured for role "${role}" target "${target.modelKey}"`,
           );
         }
-        const { Authorization: _auth, ...extraHeaders } = endpoint.headers;
+        const extraHeaders = { ...endpoint.headers };
+        delete extraHeaders.Authorization;
         return new OpenAILLM({
           apiKey: endpoint.apiKey,
           model: endpoint.modelKey,

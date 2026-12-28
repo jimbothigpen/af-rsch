@@ -654,7 +654,7 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
                 messageHandler(json);
               }
               partialChunk = '';
-            } catch (error) {
+            } catch {
               console.warn('Incomplete JSON, waiting for next chunk...');
             }
           }

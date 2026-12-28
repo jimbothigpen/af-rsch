@@ -40,7 +40,7 @@ export default function MermaidBlock({ data }: { data: DiagramBlockData }) {
           setSvg(out.svg);
           setRenderError(null);
         }
-      } catch (err: any) {
+      } catch (err) {
         if (active) {
           setSvg(null);
           setRenderError(

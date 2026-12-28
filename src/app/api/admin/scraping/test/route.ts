@@ -91,7 +91,7 @@ export async function POST(req: Request) {
       },
       { status: ok ? 200 : 502 },
     );
-  } catch (err: any) {
+  } catch {
     return apiError(500, 'internal_error', 'Scrape test failed');
   }
 }

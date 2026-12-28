@@ -15,7 +15,7 @@ type ScrapingForm = {
   failOpenFallback: boolean;
 };
 
-const Scraping = (_props: { fields?: any; values?: any }) => {
+const Scraping = () => {
   const [cfg, setCfg] = useState<ScrapingForm | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
