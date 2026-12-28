@@ -23,6 +23,7 @@ Rerank latency of the `0.3.2-412abbb` code, measured live 2026-12-24 with `/api/
 
 ## [Unreleased]
 - `419a4fb7`: Deep research orchestrator now runs on @agent-fabric/core's createAgentRunner with enforced wall-clock timeouts and beforeStep steering/cancellation.
+- `a2bdf6fe` (`rsch-904`): No change for users or operators: the tools of a research subagent moved from the coordinator into `src/lib/agents/deep/subagentTools.ts`.
 - `f74fa26c`: Extracted the research orchestrator's tool definitions and handlers into src/lib/agents/deep/orchestratorTools.ts with no behaviour change.
 - `ad0df5e9`: No change for users or operators: core's agent runner can now use af-rsch models through toCoreChatModel, which nothing calls yet.
 - `rsch-909`: Non-breaking: added `toCoreChatModel`, which lets core's agent runner use an af-rsch model. Nothing calls it yet, so behaviour is unchanged.

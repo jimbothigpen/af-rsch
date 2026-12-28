@@ -1,5 +1,4 @@
 import crypto from 'crypto';
-import z from 'zod';
 import type BaseLLM from '@/lib/models/base/llm';
 import type BaseEmbedding from '@/lib/models/base/embedding';
 import type SessionManager from '@/lib/session';
@@ -20,11 +19,24 @@ import ActionRegistry from '@/lib/agents/search/researcher/actions/registry';
 // Ensure all search actions are registered on import
 import '@/lib/agents/search/researcher/actions';
 import dbRepo from '@/lib/db/repository';
-import Scraper from '@/lib/scraper';
 import { stripThinkingBlocks } from '@/lib/utils/formatHistory';
 import { publishJobEvent } from './jobEvents';
 import { SourceRegistry } from './sourceRegistry';
 import { JobScratchpad } from './scratchpad';
+import {
+  doneTool,
+  doneToolSchema,
+  listNotesTool,
+  listNotesToolSchema,
+  readNoteTool,
+  readNoteToolSchema,
+  scrapeUrlTool,
+  searchActionTool,
+  writeNoteTool,
+  writeNoteToolSchema,
+  type SubagentToolContext,
+  type SubagentToolResult,
+} from './subagentTools';
 import type {
   EffortMode,
   SubagentSpec,
@@ -107,23 +119,6 @@ const SPECIALIST_SYSTEM_PROMPTS: Record<SubagentSpecialist, string> = {
   fact_verifier:
     'You are a Fact Verifier subagent. Read existing scratchpad notes via list_notes/read_note, verify key factual claims or resolve contradictions using targeted web_search/scrape_url, and write a concise verification report via write_note flagging confirmed facts and any discrepancies with [N] citations. Then call done.',
 };
-
-const writeNoteToolSchema = z.object({
-  key: z.string().describe('Short slug key for this note (e.g. benchmarks, pricing, verification).'),
-  content: z.string().describe('Distilled markdown findings with [N] source citations.'),
-});
-
-const readNoteToolSchema = z.object({
-  key: z.string().describe('Scratchpad note key to read.'),
-});
-
-const listNotesToolSchema = z.object({});
-
-const doneToolSchema = z.object({
-  summary: z
-    .string()
-    .describe('Concise 2-5 sentence executive summary of what you found with [N] citations.'),
-});
 
 function isTerminalStatus(status: SubagentStatus): boolean {
   return status === 'completed' || status === 'failed' || status === 'cancelled';
@@ -840,136 +835,43 @@ export class SubagentCoordinator {
       for (const tc of toolCalls) {
         if (signal.aborted) throw new Error('Cancelled');
 
+        const context: SubagentToolContext = {
+          state,
+          scratchpad: this.opts.scratchpad,
+          sourceRegistry: this.opts.sourceRegistry,
+          collectedSnippets,
+          emitBoardUpdate: () => this.emitBoardUpdate(),
+          signal,
+          toolName: tc.name,
+          cleanContent,
+          finalSummary,
+          wroteNoteKey,
+          actionConfig: {
+            llm,
+            embedding: this.opts.embedding,
+            session: virtualSession,
+            ragActor: this.opts.ragActor,
+            ragCollection: this.opts.ragCollection,
+            researchBlockId: virtualBlockId,
+            fileIds: this.opts.fileIds,
+            mode: actionMode,
+            domains: this.opts.domains,
+          },
+        };
+        let result: SubagentToolResult;
+
         if (tc.name === 'done') {
-          const parsed = doneToolSchema.safeParse(tc.arguments || {});
-          finalSummary =
-            (parsed.success ? parsed.data.summary : cleanContent) ||
-            finalSummary ||
-            'Research subagent completed.';
-          messages.push({
-            role: 'tool',
-            id: tc.id,
-            name: tc.name,
-            content: JSON.stringify({ ok: true }),
-          });
-          finished = true;
-          continue;
-        }
-
-        if (tc.name === 'write_note') {
-          const parsed = writeNoteToolSchema.safeParse(tc.arguments || {});
-          const noteKey = parsed.success
-            ? `${state.id}-${parsed.data.key}`
-            : `subagent-${state.id}`;
-          const noteContent = parsed.success
-            ? parsed.data.content
-            : String(tc.arguments?.content || cleanContent || '');
-          const saved = await this.opts.scratchpad.writeNote(
-            noteKey,
-            noteContent,
-            state.id,
-            'note',
-          );
-          wroteNoteKey = saved.key;
-          if (!finalSummary) {
-            finalSummary = noteContent.slice(0, 600);
-          }
-          // Keep live summary updated so partial findings survive if wall-clock timeout hits
-          state.scratchpadKey = saved.key;
-          state.summary = noteContent.slice(0, 1200);
-          messages.push({
-            role: 'tool',
-            id: tc.id,
-            name: tc.name,
-            content: JSON.stringify({ ok: true, key: saved.key }),
-          });
-          continue;
-        }
-
-        if (tc.name === 'list_notes') {
-          messages.push({
-            role: 'tool',
-            id: tc.id,
-            name: tc.name,
-            content: JSON.stringify(this.opts.scratchpad.listNotes()),
-          });
-          continue;
-        }
-
-        if (tc.name === 'read_note') {
-          const parsed = readNoteToolSchema.safeParse(tc.arguments || {});
-          const entry = parsed.success
-            ? await this.opts.scratchpad.readNote(parsed.data.key)
-            : null;
-          messages.push({
-            role: 'tool',
-            id: tc.id,
-            name: tc.name,
-            content: entry
-              ? entry.content.slice(0, 8000)
-              : JSON.stringify({ error: 'Note not found' }),
-          });
-          continue;
-        }
-
-        if (tc.name === 'scrape_url') {
-          // Direct zero-LLM scrape via Scraper (Crawl4AI/Fetch) to avoid extractor LLM fan-out storms
-          const rawUrls = Array.isArray(tc.arguments?.urls)
-            ? tc.arguments.urls
-            : typeof tc.arguments?.url === 'string'
-              ? [tc.arguments.url]
-              : [];
-          const urls = rawUrls
-            .filter((u: any) => typeof u === 'string' && /^https?:\/\//i.test(u.trim()))
-            .slice(0, 3);
-          state.currentActivity = `Reading ${urls.length} page${urls.length === 1 ? '' : 's'}`;
-          this.emitBoardUpdate();
-
-          const scrapedLines: string[] = [];
-          await Promise.all(
-            urls.map(async (url: string) => {
-              try {
-                const scraped = await Scraper.scrape(url);
-                const text = (scraped.content || '').trim();
-                if (!text) return;
-                const excerpt = text.slice(0, 4500);
-                const cid = this.opts.sourceRegistry.register({
-                  content: excerpt,
-                  metadata: {
-                    title: scraped.title || url,
-                    url,
-                  },
-                });
-                state.pagesRead += 1;
-                const line = `[${cid}] ${scraped.title || url} (${url}):\n${excerpt}`;
-                scrapedLines.push(line);
-                if (collectedSnippets.length < 12) {
-                  collectedSnippets.push(`[${cid}] ${scraped.title || url}: ${excerpt.slice(0, 400)}`);
-                }
-              } catch (scrapeErr: any) {
-                scrapedLines.push(
-                  `Failed to scrape ${url}: ${scrapeErr instanceof Error ? scrapeErr.message : String(scrapeErr)}`,
-                );
-              }
-            }),
-          );
-          if (collectedSnippets.length > 0 && !wroteNoteKey) {
-            state.summary = `Partial findings (${collectedSnippets.length} sources):\n${collectedSnippets.slice(0, 5).join('\n')}`.slice(0, 1200);
-          }
-          messages.push({
-            role: 'tool',
-            id: tc.id,
-            name: tc.name,
-            content:
-              scrapedLines.length > 0
-                ? scrapedLines.join('\n\n---\n\n').slice(0, 12_000)
-                : 'No content could be scraped from the provided URLs.',
-          });
-          continue;
-        }
-
-        // Native external MCP tool execution
-        if (this.opts.nativeMcp?.hasTool(tc.name)) {
+          result = doneTool(tc.arguments, context);
+        } else if (tc.name === 'write_note') {
+          result = await writeNoteTool(tc.arguments, context);
+        } else if (tc.name === 'list_notes') {
+          result = listNotesTool(tc.arguments, context);
+        } else if (tc.name === 'read_note') {
+          result = await readNoteTool(tc.arguments, context);
+        } else if (tc.name === 'scrape_url') {
+          result = await scrapeUrlTool(tc.arguments, context);
+        } else if (this.opts.nativeMcp?.hasTool(tc.name)) {
+          // Native external MCP tool execution
           try {
             state.currentActivity = `Calling ${tc.name}`;
             this.emitBoardUpdate();
@@ -1012,71 +914,19 @@ export class SubagentCoordinator {
             });
           }
           continue;
+        } else {
+          result = await searchActionTool(tc.arguments, context);
         }
 
-        // Delegate to ActionRegistry search/KB/MCP action
-        try {
-          state.currentActivity = `Running ${tc.name}`;
-          this.emitBoardUpdate();
-
-          const out = await ActionRegistry.execute(tc.name, tc.arguments || {}, {
-            llm,
-            embedding: this.opts.embedding,
-            session: virtualSession,
-            ragActor: this.opts.ragActor,
-            ragCollection: this.opts.ragCollection,
-            researchBlockId: virtualBlockId,
-            fileIds: this.opts.fileIds,
-            mode: actionMode,
-            domains: this.opts.domains,
-          });
-
-          if (out.type === 'search_results') {
-            const formatted: string[] = [];
-            for (const chunk of out.results || []) {
-              const cid = this.opts.sourceRegistry.register(chunk);
-              const title = chunk.metadata?.title || chunk.metadata?.url || `Source ${cid}`;
-              const url = chunk.metadata?.url || '';
-              const excerpt = (chunk.content || '').replace(/\s+/g, ' ').slice(0, 900);
-              const line = `[${cid}] ${title}${url ? ` (${url})` : ''}: ${excerpt}`;
-              formatted.push(line);
-              if (collectedSnippets.length < 12) {
-                collectedSnippets.push(line);
-              }
-            }
-            if (collectedSnippets.length > 0 && !wroteNoteKey) {
-              state.summary = `Partial findings (${collectedSnippets.length} sources):\n${collectedSnippets.slice(0, 5).join('\n')}`.slice(0, 1200);
-            }
-            if (tc.name === 'scrape_url') {
-              state.pagesRead += (out.results || []).length;
-            }
-            messages.push({
-              role: 'tool',
-              id: tc.id,
-              name: tc.name,
-              content:
-                formatted.length > 0
-                  ? formatted.join('\n\n').slice(0, 10_000)
-                  : 'No results found.',
-            });
-          } else {
-            messages.push({
-              role: 'tool',
-              id: tc.id,
-              name: tc.name,
-              content: JSON.stringify(out),
-            });
-          }
-        } catch (toolErr: any) {
-          messages.push({
-            role: 'tool',
-            id: tc.id,
-            name: tc.name,
-            content: JSON.stringify({
-              error: toolErr instanceof Error ? toolErr.message : String(toolErr),
-            }),
-          });
-        }
+        finalSummary = result.finalSummary ?? finalSummary;
+        wroteNoteKey = result.wroteNoteKey ?? wroteNoteKey;
+        finished = result.finished || finished;
+        messages.push({
+          role: 'tool',
+          id: tc.id,
+          name: tc.name,
+          content: result.content,
+        });
       }
 
       if (finished) break;

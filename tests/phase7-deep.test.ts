@@ -39,6 +39,17 @@ import {
 import { runMigrations, resetMigrationsState } from '../src/lib/db/migrate';
 import { closeDbConnections } from '../src/lib/db/client';
 import dbRepo from '../src/lib/db/repository';
+import Scraper from '../src/lib/scraper';
+import ActionRegistry from '../src/lib/agents/search/researcher/actions/registry';
+import {
+  doneTool,
+  listNotesTool,
+  readNoteTool,
+  scrapeUrlTool,
+  searchActionTool,
+  writeNoteTool,
+  type SubagentToolContext,
+} from '../src/lib/agents/deep/subagentTools';
 
 class MockPlannerLLM extends BaseLLM<Record<string, never>> {
   private turn = 0;
@@ -509,6 +520,104 @@ test('Phase 7: DeepResearchOrchestrator supports plan approval gate, steering, a
     await closeDbConnections();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+function subagentToolContext(
+  overrides: Partial<SubagentToolContext> = {},
+): SubagentToolContext {
+  return {
+    state: {
+      id: 'sub_tools',
+      specialist: 'web_researcher',
+      goal: 'g',
+      status: 'running',
+      pagesRead: 0,
+      stepsUsed: 1,
+      maxSteps: 4,
+    } as SubagentToolContext['state'],
+    scratchpad: new JobScratchpad('job_tools', { persistToDb: false }),
+    sourceRegistry: new SourceRegistry(),
+    collectedSnippets: [],
+    emitBoardUpdate: () => undefined,
+    signal: new AbortController().signal,
+    toolName: 'web_search',
+    cleanContent: '',
+    finalSummary: '',
+    wroteNoteKey: undefined,
+    actionConfig: {} as SubagentToolContext['actionConfig'],
+    ...overrides,
+  };
+}
+
+test('Phase 7: subagent done tool finishes with the given summary', () => {
+  assert.deepEqual(doneTool({ summary: 'Found [1]' }, subagentToolContext()), {
+    content: '{"ok":true}',
+    finalSummary: 'Found [1]',
+    finished: true,
+  });
+  assert.equal(
+    doneTool({}, subagentToolContext()).finalSummary,
+    'Research subagent completed.',
+  );
+});
+
+test('Phase 7: subagent write_note tool saves the note and the live summary', async () => {
+  const context = subagentToolContext();
+  const result = await writeNoteTool({ key: 'facts', content: 'A [1]' }, context);
+  assert.equal(result.wroteNoteKey, 'sub_tools-facts');
+  assert.equal(result.finalSummary, 'A [1]');
+  assert.equal(context.state.scratchpadKey, 'sub_tools-facts');
+  assert.equal(context.state.summary, 'A [1]');
+});
+
+test('Phase 7: subagent list_notes tool lists the scratchpad', async () => {
+  const context = subagentToolContext();
+  await context.scratchpad.writeNote('facts', 'A', 'sub_tools', 'note');
+  const listed = JSON.parse(listNotesTool({}, context).content);
+  assert.equal(listed.length, 1);
+  assert.equal(listed[0].key, 'facts');
+});
+
+test('Phase 7: subagent read_note tool returns the note or an error', async () => {
+  const context = subagentToolContext();
+  await context.scratchpad.writeNote('facts', 'A', 'sub_tools', 'note');
+  assert.equal((await readNoteTool({ key: 'facts' }, context)).content, 'A');
+  assert.equal(
+    (await readNoteTool({ key: 'none' }, context)).content,
+    '{"error":"Note not found"}',
+  );
+});
+
+test('Phase 7: subagent scrape_url tool registers the scraped page', async (t) => {
+  t.mock.method(Scraper, 'scrape', async () => ({ title: 'Page', content: 'text' }));
+  const context = subagentToolContext();
+  const result = await scrapeUrlTool({ url: 'https://example.com/p' }, context);
+  assert.equal(result.content, '[1] Page (https://example.com/p):\ntext');
+  assert.equal(context.state.pagesRead, 1);
+  assert.equal(context.sourceRegistry.size(), 1);
+  assert.deepEqual(context.collectedSnippets, ['[1] Page: text']);
+});
+
+test('Phase 7: subagent search action tool cites results and reports failures', async (t) => {
+  const execute = t.mock.method(ActionRegistry, 'execute', async () => ({
+    type: 'search_results',
+    results: [
+      { content: 'hit', metadata: { title: 'S', url: 'https://example.com/s' } },
+    ],
+  }));
+  const context = subagentToolContext();
+  const result = await searchActionTool({ queries: ['q'] }, context);
+  assert.equal(result.content, '[1] S (https://example.com/s): hit');
+  assert.equal(context.state.currentActivity, 'Running web_search');
+  assert.equal(context.collectedSnippets.length, 1);
+
+  execute.mock.mockImplementation(async () => {
+    throw new Error('search down');
+  });
+  assert.equal(
+    (await searchActionTool({}, context)).content,
+    '{"error":"search down"}',
+  );
 });
 
 function createToolTestContext(overrides?: Partial<OrchestratorToolContext>): {
