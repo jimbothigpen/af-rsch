@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import Database from 'better-sqlite3';
+import { Client } from 'pg';
 
 import {
   decryptSecretsInObject,
@@ -448,3 +451,235 @@ test('dbRepo SQLite migrations, chats/messages ordering, appConfig, and uploads 
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+// --- runtime settings in app_config (core's documents, encrypted) -----------
+
+const SETTINGS_KEY = 'phase1-settings-test-key-0123456789abcdef';
+const OLD = { apiKey: 'sk-old-clear-provider-key', oidc: 'old-clear-oidc-secret' };
+const OLD_SETTINGS = {
+  version: 1,
+  setupComplete: true,
+  preferences: { theme: 'light' },
+  personalization: {},
+  modelProviders: [
+    { id: 'p1', name: 'Old', type: 'openai', config: { apiKey: OLD.apiKey }, chatModels: [], embeddingModels: [], hash: 'h1' },
+  ],
+  search: { searxngURL: '' },
+  auth: { oidc: { enabled: false, clientSecret: OLD.oidc } },
+};
+
+/** Runs `body` in its own process, as one start of the service. */
+function start(env: Record<string, string>, body: string): any {
+  const script = path.join(env.DATA_DIR, 'start.cts');
+  const src = (p: string) => JSON.stringify(path.join(process.cwd(), 'src', p));
+  fs.writeFileSync(
+    script,
+    `(async () => {
+      const settings = require(${src('lib/config/index')}).default;
+      const route = () => require(${src('app/api/config/route')});
+      const { NextRequest } = require(${JSON.stringify(require.resolve('next/server'))});
+      const post = async (key, value) => (await route().POST(new NextRequest('http://localhost/api/config', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', host: 'localhost', origin: 'http://localhost' },
+        body: JSON.stringify({ key, value }),
+      }))).status;
+      await require(${src('lib/db/migrate')}).runMigrations();
+      await settings.hydrateFromDatabase();
+      const out = await (async () => { ${body} })();
+      process.stdout.write('\\nRESULT ' + JSON.stringify(out ?? null));
+      process.exit(0);
+    })().catch((err) => { console.error(err); process.exit(1); });`,
+  );
+  const out = execFileSync(process.execPath, ['--import', 'tsx', script], {
+    encoding: 'utf8',
+    env: { PATH: process.env.PATH!, HOME: process.env.HOME!, NODE_ENV: 'test', AUTH_MODE: 'open-dev', HOSTNAME: '127.0.0.1', APP_ENCRYPTION_KEY: SETTINGS_KEY, ...env },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  return JSON.parse(out.slice(out.lastIndexOf('\nRESULT ') + 8));
+}
+
+const READ = `return {
+  apiKey: settings.getConfig('modelProviders')[0]?.config.apiKey,
+  oidc: settings.getConfig('auth.oidc.clientSecret'),
+  theme: settings.getConfig('preferences.theme'),
+};`;
+const SAVE_MASKED = `const status = await post('auth', { oidc: { enabled: false, clientSecret: '********' } });
+  return { status, oidc: settings.getConfig('auth.oidc.clientSecret') };`;
+const SAVE_THEME = `const status = await post('preferences.theme', 'dark');
+  return { status, theme: settings.getConfig('preferences.theme') };`;
+
+interface SettingsDb {
+  env: Record<string, string>;
+  rows: () => Promise<{ key: string; value: string }[]>;
+  exec: (sql: string) => Promise<unknown>;
+  failWrites: () => Promise<unknown>;
+  close: () => Promise<unknown>;
+}
+
+async function sqliteSettings(): Promise<SettingsDb> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-settings-'));
+  const file = () => new Database(path.join(dir, 'data', 'db.sqlite'));
+  const use = <T>(fn: (db: InstanceType<typeof Database>) => T) => {
+    const db = file();
+    try {
+      return fn(db);
+    } finally {
+      db.close();
+    }
+  };
+  fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
+  return {
+    env: { DATA_DIR: dir, DB_BACKEND: 'sqlite' },
+    rows: async () => use((db) => db.prepare('SELECT key, value FROM app_config').all() as any),
+    exec: async (sql) => use((db) => db.exec(sql)),
+    failWrites: async () =>
+      use((db) =>
+        db.exec(`
+          CREATE TRIGGER refuse_insert BEFORE INSERT ON app_config BEGIN SELECT RAISE(ABORT, 'refused'); END;
+          CREATE TRIGGER refuse_update BEFORE UPDATE ON app_config BEGIN SELECT RAISE(ABORT, 'refused'); END;`),
+      ),
+    close: async () => fs.rmSync(dir, { recursive: true, force: true }),
+  };
+}
+
+/** A database of its own on the server of TEST_POSTGRES_URL. */
+async function postgresSettings(): Promise<SettingsDb> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-settings-pg-'));
+  const name = `settings_${path.basename(dir).slice(-6).toLowerCase()}`;
+  const admin = new Client({ connectionString: process.env.TEST_POSTGRES_URL });
+  await admin.connect();
+  await admin.query(`CREATE DATABASE ${name}`);
+  const url = new URL(process.env.TEST_POSTGRES_URL!);
+  url.pathname = `/${name}`;
+  const client = new Client({ connectionString: url.href });
+  await client.connect();
+  return {
+    env: { DATA_DIR: dir, DB_BACKEND: 'postgres', DATABASE_URL: url.href, DATABASE_SSL_MODE: 'disable' },
+    rows: async () => (await client.query('SELECT key, value::text AS value FROM app_config')).rows,
+    exec: (sql) => client.query(sql),
+    failWrites: () =>
+      client.query(`
+        CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused'; END $$;
+        CREATE TRIGGER refuse_write BEFORE INSERT OR UPDATE ON app_config FOR EACH ROW EXECUTE FUNCTION refuse();`),
+    close: async () => {
+      await client.end();
+      await admin.query(`DROP DATABASE ${name} WITH (FORCE)`);
+      await admin.end();
+      fs.rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}
+
+async function assertNoClearKey(db: SettingsDb, ...secrets: string[]): Promise<void> {
+  const rows = await db.rows();
+  assert.ok(rows.some((r) => r.key === 'modelProviders'), 'no modelProviders document');
+  for (const secret of secrets) {
+    assert.ok(!JSON.stringify(rows).includes(secret), `app_config holds ${secret} in clear text`);
+  }
+}
+
+for (const [backend, open, skip] of [
+  ['SQLite', sqliteSettings, false],
+  ['PostgreSQL', postgresSettings, process.env.TEST_POSTGRES_URL ? false : 'set TEST_POSTGRES_URL to run'],
+] as const) {
+  test(`${backend}: a saved provider key is stored encrypted and a masked value keeps it`, { skip }, async () => {
+    const db = await open();
+    try {
+      start(db.env, `await settings.addModelProvider('openai', 'New', { apiKey: 'sk-new-clear-key' });
+        await post('auth', { oidc: { clientSecret: '${OLD.oidc}' } });`);
+      await assertNoClearKey(db, 'sk-new-clear-key', OLD.oidc);
+      assert.deepEqual(start(db.env, SAVE_MASKED), { status: 200, oidc: OLD.oidc });
+      assert.equal(start(db.env, READ).oidc, OLD.oidc);
+    } finally {
+      await db.close();
+    }
+  });
+
+  test(`${backend}: a failing write answers with an error and changes nothing`, { skip }, async () => {
+    const db = await open();
+    try {
+      start(db.env, `await post('preferences.theme', 'light');`);
+      await db.failWrites();
+      assert.deepEqual(start(db.env, SAVE_THEME), { status: 500, theme: 'light' });
+    } finally {
+      await db.close();
+    }
+  });
+
+  test(`${backend}: a stored bao: reference is refused, not used as a secret`, { skip }, async () => {
+    const db = await open();
+    try {
+      start(db.env, `await post('auth', { oidc: { clientSecret: 'x-secret' } });`);
+      await db.exec(`UPDATE app_config SET value = '{"oidc":{"clientSecret":"bao:secret/app"}}' WHERE key = 'auth'`);
+      assert.notEqual(start(db.env, READ).oidc, 'bao:secret/app');
+      assert.equal(start(db.env, SAVE_THEME).status, 500);
+    } finally {
+      await db.close();
+    }
+  });
+}
+
+test('SQLite: an old clear config.json moves into the database once', async () => {
+  const db = await sqliteSettings();
+  const file = path.join(db.env.DATA_DIR, 'data', 'config.json');
+  try {
+    fs.writeFileSync(file, JSON.stringify(OLD_SETTINGS));
+    const expected = { apiKey: OLD.apiKey, oidc: OLD.oidc, theme: 'light' };
+    assert.deepEqual(start(db.env, READ), expected);
+    await assertNoClearKey(db, OLD.apiKey, OLD.oidc);
+    assert.ok(!fs.existsSync(file));
+    assert.deepEqual(JSON.parse(fs.readFileSync(`${file}.before-core`, 'utf8')), OLD_SETTINGS);
+    const rows = await db.rows();
+    assert.deepEqual(start(db.env, READ), expected);
+    assert.deepEqual(await db.rows(), rows);
+  } finally {
+    await db.close();
+  }
+});
+
+test('SQLite: without an encryption key the old clear file loads and is left alone', async () => {
+  const db = await sqliteSettings();
+  const file = path.join(db.env.DATA_DIR, 'data', 'config.json');
+  try {
+    fs.writeFileSync(file, JSON.stringify(OLD_SETTINGS));
+    const env = { ...db.env, APP_ENCRYPTION_KEY: '', NODE_ENV: 'production' };
+    const out = start(env, `const before = settings.getConfig('modelProviders')[0].config.apiKey;
+      let refused = false;
+      await settings.updateConfig('preferences.theme', 'dark').catch(() => { refused = true; });
+      return { before, refused };`);
+    assert.deepEqual(out, { before: OLD.apiKey, refused: true });
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), OLD_SETTINGS);
+  } finally {
+    await db.close();
+  }
+});
+
+test(
+  'PostgreSQL: an old runtime_config row becomes encrypted documents, the old table is kept',
+  { skip: process.env.TEST_POSTGRES_URL ? false : 'set TEST_POSTGRES_URL to run' },
+  async () => {
+    const db = await postgresSettings();
+    try {
+      // The table and row as the release before wrote them (secrets encrypted).
+      const old = {
+        ...OLD_SETTINGS,
+        modelProviders: [{ ...OLD_SETTINGS.modelProviders[0], config: { apiKey: encryptString(OLD.apiKey, SETTINGS_KEY) } }],
+        auth: { oidc: { enabled: false, clientSecret: encryptString(OLD.oidc, SETTINGS_KEY) } },
+      };
+      await db.exec(`CREATE TABLE app_config (key TEXT PRIMARY KEY, value JSONB NOT NULL, version INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL, tenant_id TEXT NOT NULL DEFAULT 'default')`);
+      await db.exec(`INSERT INTO app_config (key, value, updated_at) VALUES ('runtime_config', '${JSON.stringify(old)}', '2026-12-01T00:00:00.000Z')`);
+
+      const expected = { apiKey: OLD.apiKey, oidc: OLD.oidc, theme: 'light' };
+      assert.deepEqual(start(db.env, READ), expected);
+      await assertNoClearKey(db, OLD.apiKey, OLD.oidc);
+      const rows = await db.rows();
+      assert.ok(!rows.some((r) => r.key === 'runtime_config'));
+      assert.deepEqual(start(db.env, READ), expected);
+      assert.deepEqual(await db.rows(), rows);
+      const kept: any = await db.exec('SELECT key FROM app_config_before_core');
+      assert.deepEqual(kept.rows, [{ key: 'runtime_config' }]);
+    } finally {
+      await db.close();
+    }
+  },
+);
