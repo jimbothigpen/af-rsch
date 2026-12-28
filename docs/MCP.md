@@ -27,3 +27,5 @@ Scopes are enforced by core's MCP handler. Set `MCP_ENABLED=false` to refuse eve
 `rsch_rag_get_document` returns pages sized to fit the output budget (`MCP_MAX_OUTPUT_CHARS`); read the next page with the returned offset.
 
 External MCP servers are called through core's guarded MCP client: private egress mode, URLs checked first, and tool schemas converted by core's shared converter.
+
+Manage external MCP servers at `/api/mcp-servers`, `/api/mcp-servers/[id]`, and `/api/mcp-servers/test`, or in `/settings?section=mcp-servers` (`/api/admin/mcp-servers*` and `?section=external-mcp` are removed).

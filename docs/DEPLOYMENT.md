@@ -52,6 +52,10 @@ Set `AF_RSCH_ROLE_RERANKER` to the reranker model targets to enable reranking, u
 
 Model roles are the nine standard core roles (`agent`, `utility`, `embedding`, `reranker`, `decision`, `stt`, `tts`, `ocr`, `pii_guard`) plus this app's own roles (writers, `researcher`, `extractor`, deep planner/subagent/verifier, `audioUnderstanding`). Each takes targets from `AF_RSCH_ROLE_<NAME>` or the admin settings. The old `classifier` role is now `decision`, and `/api/admin/config-assistant` is removed.
 
+Runtime settings are read and updated via `GET`/`PATCH /api/settings` (`/api/config` is removed; `POST /api/config/setup-complete` stays). The `/settings` UI uses core panels for `Providers` (`?section=providers`), `Models` (`?section=models`), and `MCP servers` (`?section=mcp-servers`, backed by `/api/mcp-servers*`; `/api/admin/mcp-servers*` and `?section=external-mcp` are removed).
+
+The admin-only settings assistant is served at `/assistant` via `/api/assistant/*` (`chat`, `proposals/[id]/apply`, `proposals/[id]/reject`) and `/api/agents`, using the `agent` model role and `/api/settings` keys `agent.builtin.settings` and `agent.decisions.retentionDays`.
+
 Set `AF_RSCH_RERANK_BUDGET_MS` (default `20000`) to bound one request to one reranker target, counted from the start of that request. A shorter `timeoutMs` on the target still applies.
 
 Set `AF_RSCH_RERANK_TOTAL_MS` (default `45000`) to bound one rerank step for the caller, including the wait. A deployment that set `AF_RSCH_RERANK_BUDGET_MS` (previously `RERANK_BUDGET_MS`) as the total must now set `AF_RSCH_RERANK_TOTAL_MS` for that.

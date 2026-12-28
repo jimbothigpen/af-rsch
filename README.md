@@ -12,6 +12,8 @@ Serve AG-UI at `GET` and `POST /api/ag-ui`.
 
 Serve OpenAI-compatible APIs under `/api/v1`.
 
+Manage settings via `/settings` (`?section=providers`, `?section=models`, `?section=mcp-servers`) and `/api/settings` (`GET`/`PATCH`), or use the admin-only settings assistant at `/assistant`.
+
 ## Install
 
 Run `npm ci`.
@@ -111,6 +113,8 @@ Run `npm run lint`.
 Run `npm test`.
 
 Run `npm run build`.
+
+Run `npm run verify` (`af-verify --strict-adapters --strict-ui`, configured by [af-verify.json](af-verify.json)).
 
 ## Documentation
 
