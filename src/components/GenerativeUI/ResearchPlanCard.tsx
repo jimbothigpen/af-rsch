@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { Button, Input } from '@agent-fabric/core/ui';
 import {
   CheckCircle2,
   ChevronDown,
@@ -166,10 +167,12 @@ export default function ResearchPlanCard({
   return (
     <div className="rounded-xl border border-light-200 dark:border-dark-200 bg-light-secondary/60 dark:bg-dark-secondary/60 overflow-hidden">
       <div className="flex items-center justify-between gap-2 px-4 py-3">
-        <button
+        <Button
           type="button"
+          variant="secondary"
+          size="sm"
           onClick={() => setExpanded((v) => !v)}
-          className="flex items-center gap-2 text-left min-w-0 flex-1"
+          className="flex items-center gap-2 text-left min-w-0 flex-1 justify-start"
         >
           <Sparkles className="w-4 h-4 text-af-accent-500 shrink-0" />
           <span className="text-sm font-medium text-af-dark-primary dark:text-af-light-primary truncate">
@@ -194,19 +197,22 @@ export default function ResearchPlanCard({
           ) : (
             <ChevronDown className="w-4 h-4 text-af-dark-primary/40 dark:text-af-light-primary/40 ml-auto shrink-0" />
           )}
-        </button>
+        </Button>
 
         {isActive && (
-          <button
+          <Button
             type="button"
+            variant="danger"
+            size="sm"
             disabled={submitting}
             onClick={() => sendControl({ action: 'cancel' })}
             title="Cancel research job"
-            className="px-2 py-1 rounded-md text-xs border border-af-status-error/30 text-af-status-error dark:text-af-status-error hover:bg-af-status-error/10 transition flex items-center gap-1 shrink-0"
+            aria-label="Cancel research job"
+            className="shrink-0"
           >
             <Square className="w-3 h-3 fill-current" />
             Stop
-          </button>
+          </Button>
         )}
       </div>
 
@@ -222,30 +228,36 @@ export default function ResearchPlanCard({
                   <span className="text-xs font-mono text-af-dark-primary/40 dark:text-af-light-primary/40 w-5">
                     {idx + 1}.
                   </span>
-                  <input
+                  <Input
+                    wrapperClassName="flex-1"
+                    aria-label={`Research step ${idx + 1}`}
                     value={step.title}
                     onChange={(e) => {
                       const next = [...editableSteps];
                       next[idx] = { ...step, title: e.target.value };
                       setEditableSteps(next);
                     }}
-                    className="flex-1 rounded-lg border border-light-200 dark:border-dark-200 bg-light-primary dark:bg-dark-primary px-2.5 py-1.5 text-xs text-af-dark-primary dark:text-af-light-primary focus:outline-none focus:border-af-accent-500"
                   />
-                  <button
+                  <Button
                     type="button"
+                    variant="secondary"
+                    size="sm"
                     onClick={() =>
                       setEditableSteps((prev) => prev.filter((_, i) => i !== idx))
                     }
-                    className="p-1.5 text-af-dark-primary/40 hover:text-af-status-error transition"
+                    className="p-1.5"
                     title="Remove step"
+                    aria-label="Remove step"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  </Button>
                 </div>
               ))}
               <div className="flex items-center justify-between pt-1">
-                <button
+                <Button
                   type="button"
+                  variant="secondary"
+                  size="sm"
                   onClick={() =>
                     setEditableSteps((prev) => [
                       ...prev,
@@ -257,34 +269,31 @@ export default function ResearchPlanCard({
                       },
                     ])
                   }
-                  className="text-xs text-af-accent-600 dark:text-af-accent-500 hover:underline flex items-center gap-1"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   Add step
-                </button>
+                </Button>
 
                 <div className="flex items-center gap-2">
-                  <button
+                  <Button
                     type="button"
+                    variant="secondary"
+                    size="sm"
                     disabled={submitting}
                     onClick={() => sendControl({ action: 'cancel' })}
-                    className="px-3 py-1.5 rounded-lg text-xs border border-light-200 dark:border-dark-200 text-af-dark-primary/70 dark:text-af-light-primary/70 hover:bg-light-200 dark:hover:bg-dark-200 transition"
                   >
                     Cancel
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
-                    disabled={submitting}
+                    variant="primary"
+                    size="sm"
+                    busy={submitting}
                     onClick={handleApprove}
-                    className="px-3 py-1.5 rounded-lg text-xs bg-af-accent-500 text-af-light-primary font-medium hover:opacity-90 transition flex items-center gap-1.5"
                   >
-                    {submitting ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Play className="w-3 h-3 fill-current" />
-                    )}
+                    {!submitting && <Play className="w-3 h-3 fill-current" />}
                     Approve &amp; Run
-                  </button>
+                  </Button>
                 </div>
               </div>
             </div>
@@ -328,20 +337,22 @@ export default function ResearchPlanCard({
 
           {isActive && (
             <form onSubmit={handleSteer} className="flex items-center gap-2 pt-2">
-              <input
+              <Input
+                wrapperClassName="flex-1"
+                aria-label="Steer active research"
                 value={steerText}
                 onChange={(e) => setSteerText(e.target.value)}
                 placeholder="Steer active research (e.g., focus on 2026 benchmarks)..."
-                className="flex-1 rounded-lg border border-light-200 dark:border-dark-200 bg-light-primary dark:bg-dark-primary px-2.5 py-1.5 text-xs text-af-dark-primary dark:text-af-light-primary placeholder:text-af-dark-primary/40 dark:placeholder:text-af-light-primary/40 focus:outline-none focus:border-af-accent-500"
               />
-              <button
+              <Button
                 type="submit"
+                variant="primary"
+                size="sm"
                 disabled={submitting || !steerText.trim()}
-                className="px-2.5 py-1.5 rounded-lg text-xs bg-af-accent-500/90 text-af-light-primary disabled:opacity-40 hover:opacity-100 transition flex items-center gap-1"
               >
                 <Send className="w-3 h-3" />
                 Steer
-              </button>
+              </Button>
             </form>
           )}
         </div>
