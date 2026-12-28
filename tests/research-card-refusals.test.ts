@@ -46,10 +46,11 @@ function board(status: 'running' | 'failed') {
   return React.createElement(SubagentBoard, {
     isLive: true,
     data: {
+      kind: 'subagent_board',
       jobId: 'job_1',
       maxConcurrency: 1,
       subagents: [
-        { id: 'a1', specialist: 'web_researcher', goal: 'g', status, stepsUsed: 0, maxSteps: 3 },
+        { id: 'a1', specialist: 'web_researcher', goal: 'g', status, modelRole: 'fast', stepsUsed: 0, pagesRead: 0, maxSteps: 3 },
       ],
     },
   });
@@ -57,7 +58,7 @@ function board(status: 'running' | 'failed') {
 
 const plan = React.createElement(ResearchPlanCard, {
   isLive: true,
-  data: { jobId: 'job_1', title: 't', effort: 'deep', status: 'running', steps: [] },
+  data: { kind: 'plan', jobId: 'job_1', title: 't', effort: 'deep', status: 'running', steps: [] },
 });
 
 for (const [name, element, title] of [
