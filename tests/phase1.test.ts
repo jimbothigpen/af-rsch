@@ -509,7 +509,7 @@ function start(env: Record<string, string>, body: string): any {
     script,
     `(async () => {
       const settings = require(${src('lib/config/index')}).default;
-      const route = () => require(${src('app/api/config/route')});
+      const route = () => require(${src('app/api/settings/route')});
       const { NextRequest } = require(${JSON.stringify(require.resolve('next/server'))});
       const providerRoutes = () => require(${src('app/api/providers/route')});
 const createProvider = async (name, apiKey) => {
@@ -520,11 +520,21 @@ body: JSON.stringify({ type: 'openai', name, config: { apiKey, baseURL: 'http://
 if (response.status !== 201) throw new Error(await response.text());
 return response.json();
 };
-const post = async (key, value) => (await route().POST(new NextRequest('http://localhost/api/config', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', host: 'localhost', origin: 'http://localhost' },
-        body: JSON.stringify({ key, value }),
-      }))).status;
+const post = async (key, value) => {
+  const [topKey, ...rest] = key.split('.');
+  let doc = value;
+  for (let i = rest.length - 1; i >= 0; i--) {
+    doc = { [rest[i]]: doc };
+  }
+  if (rest.length === 0 && (typeof doc !== 'object' || doc === null || Array.isArray(doc))) {
+    doc = { value: doc };
+  }
+  return (await route().PATCH(new NextRequest('http://localhost/api/settings', {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json', host: 'localhost', origin: 'http://localhost' },
+    body: JSON.stringify({ [topKey]: doc }),
+  }))).status;
+};
       await require(${src('lib/db/migrate')}).runMigrations();
       await settings.hydrateFromDatabase();
       const out = await (async () => { ${body} })();
@@ -678,7 +688,7 @@ for (const [backend, open, skip] of [
     try {
       start(db.env, `await post('preferences.theme', 'light');`);
       await db.failWrites();
-      assert.deepEqual(start(db.env, SAVE_THEME), { status: 500, theme: 'light' });
+      assert.deepEqual(start(db.env, SAVE_THEME), { status: 503, theme: 'light' });
     } finally {
       await db.close();
     }
@@ -690,7 +700,7 @@ for (const [backend, open, skip] of [
       start(db.env, `await post('auth', { oidc: { clientSecret: 'x-secret' } });`);
       await db.exec(`UPDATE app_config SET value = '{"oidc":{"clientSecret":"bao:secret/app"}}' WHERE key = 'auth'`);
       assert.notEqual(start(db.env, READ).oidc, 'bao:secret/app');
-      assert.equal(start(db.env, SAVE_THEME).status, 500);
+      assert.equal(start(db.env, SAVE_THEME).status, 503);
     } finally {
       await db.close();
     }

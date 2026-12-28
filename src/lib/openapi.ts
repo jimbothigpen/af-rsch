@@ -9,6 +9,7 @@ import {
   type OpenApiRoute,
 } from '@agent-fabric/core/ops';
 import { buildPreferencesOpenApiRoutes } from '@agent-fabric/core/auth';
+import { buildSettingsOpenApiRoutes } from '@agent-fabric/core/config';
 import { buildMcpServerOpenApiRoutes } from '@agent-fabric/core/mcp';
 import { buildModelRoleOpenApiRoutes } from '@agent-fabric/models';
 import { z } from 'zod';
@@ -256,6 +257,19 @@ function preferencesOpenApiRoutes(): OpenApiRoute[] {
       Object.entries(entry.responses ?? {}).map(([status, reply]) => [
         status,
         Number(status) < 400 ? reply : { ...reply, schema: coreErrorSchema },
+      ]),
+    ),
+  }));
+}
+
+/** Core's settings entries, with error replies on core's error schema. */
+function settingsOpenApiRoutes(): OpenApiRoute[] {
+  return buildSettingsOpenApiRoutes().map((entry) => ({
+    ...entry,
+    responses: Object.fromEntries(
+      Object.entries(entry.responses ?? {}).map(([status, response]) => [
+        status,
+        Number(status) < 400 ? response : { ...response, schema: coreErrorSchema },
       ]),
     ),
   }));
@@ -669,18 +683,7 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
   }),
 
   // Admin & Config
-  route('get', '/api/config', 'admin', {
-    summary: 'Get runtime configuration',
-    security: SESSION,
-    returns: 'Configuration snapshot.',
-    errors: [500],
-  }),
-  route('post', '/api/config', 'admin', {
-    summary: 'Save runtime configuration',
-    security: SESSION,
-    returns: 'Saved.',
-    errors: [400, 500],
-  }),
+  ...settingsOpenApiRoutes(),
   route('post', '/api/config/setup-complete', 'admin', {
     summary: 'Mark first-run setup as done',
     security: SESSION,

@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { Switch } from '@headlessui/react';
 import { toast } from 'sonner';
+import type { UIConfigField } from '@/lib/config/types';
 import Infrastructure from './Sections/Infrastructure';
 import ModelRoles from './Sections/ModelRoles';
 import Models from './Sections/Models/Section';
@@ -585,24 +586,118 @@ function buildSections({
   );
 }
 
+const UI_CONFIG_SECTIONS: Record<
+  'preferences' | 'personalization' | 'search',
+  UIConfigField[]
+> = {
+  preferences: [
+    {
+      name: 'Theme',
+      key: 'theme',
+      type: 'select',
+      options: [
+        { name: 'Light', value: 'light' },
+        { name: 'Dark', value: 'dark' },
+      ],
+      required: false,
+      description: 'Choose between light and dark layouts for the app.',
+      default: 'dark',
+      scope: 'client',
+    },
+    {
+      name: 'Auto video & image search',
+      key: 'autoMediaSearch',
+      type: 'switch',
+      required: false,
+      description: 'Automatically search for relevant images and videos.',
+      default: true,
+      scope: 'client',
+    },
+  ],
+  personalization: [
+    {
+      name: 'Measurement Units',
+      key: 'measurementUnits',
+      type: 'select',
+      required: false,
+      description:
+        'Choose consistent measurement units for answers and tool results.',
+      default: 'auto',
+      scope: 'client',
+      options: [
+        { name: 'Auto (match query)', value: 'auto' },
+        { name: 'Imperial (lb, mi, °F)', value: 'imperial' },
+        { name: 'Metric (kg, km, °C)', value: 'metric' },
+      ],
+    },
+    {
+      name: 'System Instructions',
+      key: 'systemInstructions',
+      type: 'textarea',
+      required: false,
+      description: 'Add custom behavior or tone for the model.',
+      placeholder:
+        'e.g., "Respond in a friendly and concise tone" or "Use British English and format answers as bullet points."',
+      scope: 'client',
+    },
+  ],
+  search: [
+    {
+      name: 'SearXNG URL',
+      key: 'searxngURL',
+      type: 'string',
+      required: false,
+      description: 'The URL of your SearXNG instance',
+      placeholder: 'http://localhost:4000',
+      default: '',
+      scope: 'server',
+      env: 'AF_RSCH_SEARXNG_API_URL',
+    },
+  ],
+};
+
 const RschSettings = () => {
   const [access, setAccess] = useState<Access | null>(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     const load = async () => {
-      const [cfgRes, capRes, meRes] = await Promise.all([
-        fetch('/api/config'),
+      const [capRes, meRes] = await Promise.all([
         fetch('/api/auth/capabilities', { cache: 'no-store' }),
         fetch('/api/auth/me', { cache: 'no-store' }),
       ]);
-      if (!cfgRes.ok || !meRes.ok) throw new Error('Failed to load settings');
-      const config = await cfgRes.json();
+      if (!meRes.ok) throw new Error('Failed to load settings');
       const capabilities = capRes.ok ? await capRes.json() : null;
       const me = await meRes.json();
+      const isAdmin = Boolean(me.openDev) || me.user?.role === 'admin';
+
+      let settings: { values?: Record<string, any> } | null = null;
+      let providersData: { providers?: any[]; types?: any[] } | null = null;
+      if (isAdmin) {
+        const [settingsRes, providersRes] = await Promise.all([
+          fetch('/api/settings', { cache: 'no-store' }),
+          fetch('/api/providers', { cache: 'no-store' }),
+        ]);
+        if (!settingsRes.ok) throw new Error('Failed to load settings');
+        settings = await settingsRes.json();
+        providersData = providersRes.ok ? await providersRes.json() : null;
+      }
+
       setAccess({
-        config,
-        isAdmin: Boolean(me.openDev) || me.user?.role === 'admin',
+        config: {
+          oidcEnabled: Boolean(me.oidcEnabled),
+          fields: {
+            ...UI_CONFIG_SECTIONS,
+            modelProviders: providersData?.types ?? [],
+          },
+          values: {
+            preferences: settings?.values?.preferences ?? {},
+            personalization: settings?.values?.personalization ?? {},
+            search: settings?.values?.search ?? {},
+            modelProviders: providersData?.providers ?? [],
+          },
+        },
+        isAdmin,
         localEnabled: Boolean(capabilities?.localEnabled),
         currentUserId: me.user?.id || me.user?.username,
       });

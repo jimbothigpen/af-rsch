@@ -4,6 +4,7 @@ All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
 
+- Settings: `/api/config` GET/POST -> core `/api/settings` GET/PATCH with API key and session auth (`UI_ENABLED=false` supported); `/api/config` removed (404), `/api/config/setup-complete` kept.
 - Providers: app-owned handlers and `modelProviders` storage -> core provider routes and encrypted `models.providers` store; API keys work with UI disabled, existing providers migrate once.
 
 ## Releases

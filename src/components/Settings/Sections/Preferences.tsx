@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   Button,
   FormField,
@@ -17,10 +17,12 @@ const SectionField = ({
   field,
   initialValue,
   dataAdd,
+  onSaveServer,
 }: {
   field: UIConfigField;
   initialValue: any;
   dataAdd: string;
+  onSaveServer: (key: string, newValue: any) => Promise<void>;
 }) => {
   const [value, setValue] = useState(initialValue);
   const [saving, setSaving] = useState(false);
@@ -38,18 +40,7 @@ const SectionField = ({
         if (field.key === 'theme') setTheme(newValue);
         window.dispatchEvent(new Event('client-config-changed'));
       } else {
-        const res = await fetch('/api/config', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            key: `${dataAdd}.${field.key}`,
-            value: newValue,
-          }),
-        });
-        if (!res.ok) {
-          console.error('Failed to save config:', await res.text());
-          throw new Error('Failed to save configuration');
-        }
+        await onSaveServer(field.key, newValue);
       }
     } catch (error) {
       console.error('Error saving config:', error);
@@ -133,7 +124,7 @@ const SectionField = ({
   }
 };
 
-/** The configured fields of one section, saved as `<dataAdd>.<key>`. */
+/** The configured fields of one section, saved as a document under `<dataAdd>`. */
 export const SectionFields = ({
   fields,
   values,
@@ -142,26 +133,45 @@ export const SectionFields = ({
   fields: UIConfigField[];
   values: Record<string, any>;
   dataAdd: string;
-}) => (
-  <div className="flex-1 space-y-6 overflow-y-auto px-6 py-6">
-    {fields.map((field) => (
-      <section
-        key={field.key}
-        className="rounded-xl border border-light-200 bg-light-primary/80 p-4 lg:p-6 dark:border-dark-200 dark:bg-dark-primary/80"
-      >
-        <SectionField
-          field={field}
-          initialValue={
-            (field.scope === 'client'
-              ? localStorage.getItem(field.key)
-              : values[field.key]) ?? field.default
-          }
-          dataAdd={dataAdd}
-        />
-      </section>
-    ))}
-  </div>
-);
+}) => {
+  const sectionValues = useRef<Record<string, any>>({ ...values });
+
+  const saveServerField = async (key: string, newValue: any) => {
+    const nextValues = { ...sectionValues.current, [key]: newValue };
+    const res = await fetch('/api/settings', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ [dataAdd]: nextValues }),
+    });
+    if (!res.ok) {
+      console.error('Failed to save config:', await res.text());
+      throw new Error('Failed to save configuration');
+    }
+    sectionValues.current = nextValues;
+  };
+
+  return (
+    <div className="flex-1 space-y-6 overflow-y-auto px-6 py-6">
+      {fields.map((field) => (
+        <section
+          key={field.key}
+          className="rounded-xl border border-light-200 bg-light-primary/80 p-4 lg:p-6 dark:border-dark-200 dark:bg-dark-primary/80"
+        >
+          <SectionField
+            field={field}
+            initialValue={
+              (field.scope === 'client'
+                ? localStorage.getItem(field.key)
+                : values[field.key]) ?? field.default
+            }
+            dataAdd={dataAdd}
+            onSaveServer={saveServerField}
+          />
+        </section>
+      ))}
+    </div>
+  );
+};
 
 const Preferences = (props: {
   fields: UIConfigField[];
