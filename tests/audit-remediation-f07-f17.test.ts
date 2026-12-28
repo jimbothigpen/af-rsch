@@ -506,15 +506,15 @@ test('F10 & F11: OIDC login sets httpOnly SameSite=Lax state cookie, callback en
   assert.equal(provisioned?.role, 'user');
 });
 
-test('F12: OIDC_SESSION_TTL_SECONDS defaults to 3600 and falls back to AUTH_SESSION_TTL_SECONDS', () => {
+test('F12: OIDC_SESSION_TTL_SECONDS defaults to 3600 and falls back to AUTH_SESSION_MAX_AGE_SECONDS', () => {
   const prevOidc = process.env.OIDC_SESSION_TTL_SECONDS;
-  const prevAuth = process.env.AUTH_SESSION_TTL_SECONDS;
+  const prevAuth = process.env.AUTH_SESSION_MAX_AGE_SECONDS;
   try {
     delete process.env.OIDC_SESSION_TTL_SECONDS;
-    delete process.env.AUTH_SESSION_TTL_SECONDS;
+    delete process.env.AUTH_SESSION_MAX_AGE_SECONDS;
     assert.equal(getOidcConfig().sessionTtlSeconds, 3600);
 
-    process.env.AUTH_SESSION_TTL_SECONDS = '7200';
+    process.env.AUTH_SESSION_MAX_AGE_SECONDS = '7200';
     assert.equal(getOidcConfig().sessionTtlSeconds, 7200);
 
     process.env.OIDC_SESSION_TTL_SECONDS = '1800';
@@ -522,8 +522,8 @@ test('F12: OIDC_SESSION_TTL_SECONDS defaults to 3600 and falls back to AUTH_SESS
   } finally {
     if (prevOidc === undefined) delete process.env.OIDC_SESSION_TTL_SECONDS;
     else process.env.OIDC_SESSION_TTL_SECONDS = prevOidc;
-    if (prevAuth === undefined) delete process.env.AUTH_SESSION_TTL_SECONDS;
-    else process.env.AUTH_SESSION_TTL_SECONDS = prevAuth;
+    if (prevAuth === undefined) delete process.env.AUTH_SESSION_MAX_AGE_SECONDS;
+    else process.env.AUTH_SESSION_MAX_AGE_SECONDS = prevAuth;
   }
 });
 

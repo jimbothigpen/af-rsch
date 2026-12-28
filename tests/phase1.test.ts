@@ -192,7 +192,7 @@ test('bootstrap config seeds from env, redacts secrets, and preserves secrets on
   process.env.APP_ENCRYPTION_KEY = BOOTSTRAP_TEST_KEY;
   process.env.DATA_DIR = tmpDir;
   process.env.DB_BACKEND = 'sqlite';
-  process.env.DATABASE_PASSWORD = 'pg-secret-password';
+  process.env.DB_PASSWORD = 'pg-secret-password';
 
   try {
     const cfg = getBootstrapConfig(true);
@@ -223,9 +223,57 @@ test('bootstrap config seeds from env, redacts secrets, and preserves secrets on
     if (prevDataDir === undefined) delete process.env.DATA_DIR;
     else process.env.DATA_DIR = prevDataDir;
     delete process.env.DB_BACKEND;
-    delete process.env.DATABASE_PASSWORD;
+    delete process.env.DB_PASSWORD;
     if (prevKey === undefined) delete process.env.APP_ENCRYPTION_KEY;
     else process.env.APP_ENCRYPTION_KEY = prevKey;
+    getBootstrapConfig(true);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('bootstrap config reads core DB_* names (DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD, DB_SSL, DB_POOL_MAX)', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-db-env-test-'));
+  const keys = [
+    'DATA_DIR',
+    'DB_BACKEND',
+    'DATABASE_URL',
+    'DB_HOST',
+    'DB_PORT',
+    'DB_NAME',
+    'DB_USER',
+    'DB_PASSWORD',
+    'DB_SSL',
+    'DB_POOL_MAX',
+  ];
+  const saved: Record<string, string | undefined> = {};
+  for (const k of keys) saved[k] = process.env[k];
+
+  process.env.DATA_DIR = tmpDir;
+  delete process.env.DB_BACKEND;
+  delete process.env.DATABASE_URL;
+  process.env.DB_HOST = 'pg.core.internal';
+  process.env.DB_PORT = '5433';
+  process.env.DB_NAME = 'core_db';
+  process.env.DB_USER = 'core_user';
+  process.env.DB_PASSWORD = 'core_password';
+  process.env.DB_SSL = 'verify-full';
+  process.env.DB_POOL_MAX = '25';
+
+  try {
+    const cfg = getBootstrapConfig(true);
+    assert.equal(cfg.dbBackend, 'postgres');
+    assert.equal(cfg.postgres.host, 'pg.core.internal');
+    assert.equal(cfg.postgres.port, 5433);
+    assert.equal(cfg.postgres.database, 'core_db');
+    assert.equal(cfg.postgres.user, 'core_user');
+    assert.equal(cfg.postgres.password, 'core_password');
+    assert.equal(cfg.postgres.sslMode, 'verify-full');
+    assert.equal(cfg.postgres.poolMax, 25);
+  } finally {
+    for (const k of keys) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
     getBootstrapConfig(true);
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
@@ -544,7 +592,7 @@ async function postgresSettings(): Promise<SettingsDb> {
   const client = new Client({ connectionString: url.href });
   await client.connect();
   return {
-    env: { DATA_DIR: dir, DB_BACKEND: 'postgres', DATABASE_URL: url.href, DATABASE_SSL_MODE: 'disable' },
+    env: { DATA_DIR: dir, DB_BACKEND: 'postgres', DATABASE_URL: url.href, DB_SSL: 'disable' },
     rows: async () => (await client.query('SELECT key, value::text AS value FROM app_config')).rows,
     exec: (sql) => client.query(sql),
     query: async (sql) => (await client.query(sql)).rows,
@@ -935,7 +983,6 @@ test('DB_SSL and DB_SSL_CA_FILE set the TLS options, a stored verify-ca still ve
     const check = async (vars: Record<string, string>, expected: unknown) => {
       delete process.env.DB_SSL;
       delete process.env.DB_SSL_CA_FILE;
-      delete process.env.DATABASE_SSL_MODE;
       Object.assign(process.env, vars);
       getBootstrapConfig(true);
       const { options, forTest } = await pool();
@@ -958,8 +1005,6 @@ test('DB_SSL and DB_SSL_CA_FILE set the TLS options, a stored verify-ca still ve
     await check({ DB_SSL: 'require' }, { rejectUnauthorized: false });
     await check({ DB_SSL: 'require', DB_SSL_CA_FILE: ca }, { rejectUnauthorized: true, ca: 'test-ca' });
     await check({ DB_SSL: 'verify-full', DB_SSL_CA_FILE: ca }, { rejectUnauthorized: true, ca: 'test-ca' });
-    await check({ DATABASE_SSL_MODE: 'verify-ca' }, { rejectUnauthorized: true });
-    await check({ DATABASE_SSL_MODE: 'disable', DB_SSL: 'verify-full' }, { rejectUnauthorized: true });
 
     process.env.DB_SSL = 'sometimes';
     await assert.rejects(dbClient.connectDb(), /DB_SSL/);

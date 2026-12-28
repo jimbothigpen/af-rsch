@@ -36,9 +36,7 @@ test('fe9ce28a: /api/health reports the real app version and image/git revision'
   const { GET } = await import('../src/app/api/health/route');
 
   const prevVersion = process.env.SERVICE_VERSION;
-  const prevRevision = process.env.APP_REVISION;
-  const prevGitSha = process.env.GIT_SHA;
-  const prevCommitSha = process.env.COMMIT_SHA;
+  const prevGitCommit = process.env.GIT_COMMIT;
 
   const readBody = async () => {
     const res = await GET();
@@ -48,22 +46,13 @@ test('fe9ce28a: /api/health reports the real app version and image/git revision'
 
   try {
     process.env.SERVICE_VERSION = '9.9.9';
-    process.env.APP_REVISION = 'rev-abcd1234';
+    process.env.GIT_COMMIT = 'rev-abcd1234';
     let body = await readBody();
     assert.equal(body.version, '9.9.9');
     assert.equal(body.revision, 'rev-abcd1234');
+    assert.equal(body.commit, 'rev-abcd1234');
 
-    delete process.env.APP_REVISION;
-    process.env.GIT_SHA = 'deadbeef';
-    body = await readBody();
-    assert.equal(body.revision, 'deadbeef');
-
-    delete process.env.GIT_SHA;
-    process.env.COMMIT_SHA = 'c0ffee';
-    body = await readBody();
-    assert.equal(body.revision, 'c0ffee');
-
-    delete process.env.COMMIT_SHA;
+    delete process.env.GIT_COMMIT;
     delete process.env.SERVICE_VERSION;
 
     const pkg = (await import('../package.json')) as { version: string };
@@ -76,12 +65,8 @@ test('fe9ce28a: /api/health reports the real app version and image/git revision'
   } finally {
     if (prevVersion === undefined) delete process.env.SERVICE_VERSION;
     else process.env.SERVICE_VERSION = prevVersion;
-    if (prevRevision === undefined) delete process.env.APP_REVISION;
-    else process.env.APP_REVISION = prevRevision;
-    if (prevGitSha === undefined) delete process.env.GIT_SHA;
-    else process.env.GIT_SHA = prevGitSha;
-    if (prevCommitSha === undefined) delete process.env.COMMIT_SHA;
-    else process.env.COMMIT_SHA = prevCommitSha;
+    if (prevGitCommit === undefined) delete process.env.GIT_COMMIT;
+    else process.env.GIT_COMMIT = prevGitCommit;
   }
 });
 

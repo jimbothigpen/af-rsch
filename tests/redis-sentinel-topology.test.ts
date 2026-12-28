@@ -64,7 +64,7 @@ function expectTopologyRefusal(fn: () => unknown): void {
     (err: Error) =>
       err.name === 'HaTopologyError' &&
       err.message ===
-        'REDIS_BACKEND=sentinel requires REDIS_SENTINELS (or legacy REDIS_SENTINEL_HOSTS); refusing to start without sentinel hosts.',
+        'REDIS_BACKEND=sentinel requires REDIS_SENTINELS; refusing to start without sentinel hosts.',
   );
 }
 
