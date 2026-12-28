@@ -687,7 +687,6 @@ function createToolTestContext(overrides?: Partial<OrchestratorToolContext>): {
     emitOrUpdatePlanBlock: () => {},
     persistJob: async () => {},
     waitForPlanApproval: async () => true,
-    getCleanText: () => '',
     setSynthesisOutline: () => {},
     setFinished: () => {},
     ...overrides,
