@@ -3,6 +3,7 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- `14d1157a`: chore(verify): old verify script and master-triggered CI/docker-build -> new af-verify.json, af-verify --strict-adapters --strict-ui, standard ci.yml, and main-triggered docker-build.yaml
 - `3c6a69cd`: Server logs in `src/app/api/` routes: `console.*` -> `src/lib/logger.ts` structured JSON logger (`errorKind`/`errorCode` only, no driver text or request content); added `tests/no-console.test.ts` guard.
 - `05f4a667`: Server logs in src/lib/ (audit, auth, cache, config, db, session, uploads): console.* -> src/lib/logger.ts structured JSON logger (errorKind/errorCode only, no driver text or request content).
 - `rsch-934`: Server logs in `src/lib/` (audit, auth, cache, config, db, session, uploads): `console.*` -> `src/lib/logger.ts` structured JSON logger (`errorKind`/`errorCode` only, no driver text or request content).
