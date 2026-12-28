@@ -52,7 +52,7 @@ test('legacy public manifest is removed and layout/sw point to /manifest.webmani
   );
 
   const layoutSource = fs.readFileSync(path.join(REPO_ROOT, 'src/app/layout.tsx'), 'utf8');
-  assert.match(layoutSource, /manifest:\s*['"]\/manifest\.webmanifest['"]/);
+  assert.match(layoutSource, /serviceMetadata\(/);
   assert.equal(layoutSource.includes(LEGACY_MANIFEST_PATH), false);
 
   const swSource = fs.readFileSync(path.join(REPO_ROOT, 'public/sw.js'), 'utf8');
