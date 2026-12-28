@@ -1,5 +1,6 @@
 import z from 'zod';
 import { ResearchAction } from '../../types';
+import { errorFields, logger } from '@/lib/logger';
 import { Chunk, ReadingResearchBlock } from '@/lib/types';
 import Scraper from '@/lib/scraper';
 import { resolveRoleLLM } from '@/lib/models/roles';
@@ -174,9 +175,9 @@ const scrapeURLAction: ResearchAction<typeof schema> = {
                 }),
               );
             } catch (err) {
-              console.log(
-                'Error during extraction, falling back to raw content',
-                err,
+              logger.warn(
+                'extraction failed; falling back to raw content',
+                errorFields(err),
               );
               accumulatedContent = chunks[0];
             }

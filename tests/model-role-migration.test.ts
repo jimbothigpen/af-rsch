@@ -232,3 +232,109 @@ for (const backend of ['sqlite', 'postgres'] as const) {
     }
   });
 }
+
+test('model-roles API with API key and UI_ENABLED=false: read, change, test, and old routes 404', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-model-roles-api-'));
+  const http = await import('node:http');
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({
+      id: 'chatcmpl-test',
+      object: 'chat.completion',
+      created: 1,
+      model: 'qwen-test',
+      choices: [{ index: 0, message: { role: 'assistant', content: 'OK' }, finish_reason: 'stop' }],
+    }));
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = (server.address() as net.AddressInfo).port;
+  try {
+    const out = await child(
+      {
+        DATA_DIR: dir,
+        DB_BACKEND: 'sqlite',
+        AUTH_MODE: 'local',
+        UI_ENABLED: 'false',
+        OPENAI_BASE_URL: `http://127.0.0.1:${port}/v1`,
+        OPENAI_API_KEY: 'test-key',
+      },
+      `
+      import assert from 'node:assert/strict';
+      import fs from 'node:fs';
+      import path from 'node:path';
+
+      assert.equal(fs.existsSync(path.join(process.cwd(), 'src/app/api/admin/roles/route.ts')), false);
+      assert.equal(fs.existsSync(path.join(process.cwd(), 'src/app/api/admin/roles/test/route.ts')), false);
+
+      const m = await import(${JSON.stringify(path.join(process.cwd(), 'src/lib/db/migrate.ts'))});
+      await m.default.runMigrations();
+      const c = (await import(${JSON.stringify(path.join(process.cwd(), 'src/lib/config/index.ts'))})).default.default;
+      await c.hydrateFromDatabase();
+
+      const { createApiKey } = await import(${JSON.stringify(path.join(process.cwd(), 'src/lib/auth/apiKeys.ts'))});
+      const adminActor = { userId: null, subject: 'admin', keyId: null, scopes: ['*'], groups: [], role: 'admin', oidcEnabled: false, tenantId: 'default' };
+      const adminKey = await createApiKey({ name: 'admin-test', scopes: ['admin'] }, adminActor);
+      const searchKey = await createApiKey({ name: 'search-test', scopes: ['search'] }, adminActor);
+
+      const { GET, PUT } = await import(${JSON.stringify(path.join(process.cwd(), 'src/app/api/model-roles/route.ts'))});
+      const { POST: TEST_POST } = await import(${JSON.stringify(path.join(process.cwd(), 'src/app/api/model-roles/test/route.ts'))});
+
+      const unauth = await GET(new Request('http://localhost:3000/api/model-roles'));
+      assert.equal(unauth.status, 401);
+
+      const forbidden = await GET(new Request('http://localhost:3000/api/model-roles', {
+        headers: { authorization: 'Bearer ' + searchKey.token },
+      }));
+      assert.equal(forbidden.status, 403);
+
+      const readRes = await GET(new Request('http://localhost:3000/api/model-roles', {
+        headers: { authorization: 'Bearer ' + adminKey.token },
+      }));
+      assert.equal(readRes.status, 200);
+      const readBody = await readRes.json();
+      assert.ok(Array.isArray(readBody.definitions));
+      assert.ok(readBody.definitions.some((d) => d.key === 'agent'));
+      assert.ok(readBody.definitions.some((d) => d.key === 'writerQuality'));
+
+      const putRes = await PUT(new Request('http://localhost:3000/api/model-roles', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          authorization: 'Bearer ' + adminKey.token,
+        },
+        body: JSON.stringify({
+          roles: {
+            writerQuality: { enabled: true, targets: [{ modelKey: 'qwen-test' }], failOpen: true },
+          },
+        }),
+      }));
+      assert.equal(putRes.status, 200);
+      const putBody = await putRes.json();
+      assert.deepEqual(putBody.roles.writerQuality.targets, [{ modelKey: 'qwen-test' }]);
+      assert.equal(putBody.roles.writerQuality.source, 'saved');
+
+      const { getModelRolesConfig } = await import(${JSON.stringify(path.join(process.cwd(), 'src/lib/models/roles.ts'))});
+      assert.deepEqual(getModelRolesConfig().writerQuality.targets, [{ modelKey: 'qwen-test' }]);
+
+      const testRes = await TEST_POST(new Request('http://localhost:3000/api/model-roles/test', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          authorization: 'Bearer ' + adminKey.token,
+        },
+        body: JSON.stringify({ role: 'writerQuality' }),
+      }));
+      assert.equal(testRes.status, 200);
+      const testBody = await testRes.json();
+      assert.equal(testBody.ok, true);
+      assert.equal(typeof testBody.latencyMs, 'number');
+
+      console.log(JSON.stringify({ ok: true }));
+      `,
+    );
+    assert.equal(out.ok, true);
+  } finally {
+    server.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

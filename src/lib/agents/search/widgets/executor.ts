@@ -1,3 +1,4 @@
+import { errorFields, logger } from '@/lib/logger';
 import { Widget, WidgetInput, WidgetOutput } from '../types';
 
 class WidgetExecutor {
@@ -24,7 +25,10 @@ class WidgetExecutor {
             }
           }
         } catch (e) {
-          console.log(`Error executing widget ${widget.type}:`, e);
+          logger.warn('widget execution failed', {
+            widgetType: widget.type,
+            ...errorFields(e),
+          });
         }
       }),
     );

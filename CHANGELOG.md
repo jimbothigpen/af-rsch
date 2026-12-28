@@ -22,6 +22,22 @@ Rerank latency of the `0.3.2-412abbb` code, measured live 2026-12-24 with `/api/
 | 8 | 29.7 s | 47.1 s | 7 of 8 reranked. The eighth returned `busy` at 47.1 s. |
 
 ## [Unreleased]
+- Breaking: `AF_RSCH_ROLE_WRITER_FAST` -> `AF_RSCH_ROLE_WRITER_SPEED`, `AF_RSCH_ROLE_AUDIO` -> `AF_RSCH_ROLE_AUDIO_UNDERSTANDING`. Core's standard roles take core's default when their model cannot be reached: `agent`, `utility`, `embedding`, `ocr`, `stt`, `tts` and `pii_guard` refuse (before: carried on without it); `reranker` and `decision` carry on. Saved choices keep their value.
+- `8fd1f1e9`: /settings is a sectioned page with sign-in and local users, API keys and audit log; API keys lose hard delete, the rate-limit field and the show-all switch.
+- `7cf60c2d`: Web app manifest unified in src/app/manifest.ts via @agent-fabric/core/icons createManifest: /manifest.json (public/manifest.json) -> /manifest.webmanifest, and service worker cache af-rsch-pwa-v1 -> af-rsch-pwa-v2 in public/sw.js.
+- `rsch-932`: Web app manifest unified in `src/app/manifest.ts` via `@agent-fabric/core/icons` `createManifest`: `/manifest.json` (`public/manifest.json`) -> `/manifest.webmanifest`, and service worker cache `af-rsch-pwa-v1` -> `af-rsch-pwa-v2` in `public/sw.js`.
+- `38b01ed5`: Theme provider and toggle moved from src/components/theme/* (theme storage key) -> @agent-fabric/core/ui ThemeProvider and ThemeToggleButton (af-theme storage key, with one-time migration of saved light/dark/system values).
+- `rsch-913`: `/settings` is a page with sections (`?section=`) built on core: sign-in with local users, API keys and the audit log. API keys lose hard delete, the rate-limit field (60/min) and the "show all users" switch (admins see all keys); audit filters cover the newest 500 entries. The settings dialog shows the same sign-in and API key parts; its Local Users entry is gone.
+- `2bebb1ea`: /api/user/preferences: POST -> PATCH, personalization moves inside preferences, only declared keys returned or accepted, open-dev 200 -> 403, failed save 500 -> 503, local users' saves now stored.
+- `rsch-923`: `/api/user/preferences` is core's handler: `POST` -> `PATCH` (`null` removes a key), reply `{preferences, personalization}` -> `{preferences}` with `personalization` inside, any key -> core's keys plus `personalization` and `mcpDefaultServerIds` (other saved keys stay stored but are not returned), no user (open-dev) 200 -> 403, failed save 500 `failed_to_save_preferences` -> 503 `service_unavailable`, local users' saves dropped -> stored.
+- `rsch-503`: Theme provider and toggle moved from `src/components/theme/*` (`theme` storage key) -> `@agent-fabric/core/ui` `ThemeProvider` and `ThemeToggleButton` (`af-theme` storage key, with one-time migration of saved `light`/`dark`/`system` values).
+- `2febd4c6`: /api/tts and /api/stt without a model in their role: 503 -> 409 no_model_for_role.
+- `rsch-601`: Research agents and actions now log structured JSON lines through `src/lib/logger.ts` (`@agent-fabric/core` `createLogger`) with error kind and code only (`console.*` -> `logger.*`).
+- `15b55c9e`: Deep research subagents now execute on @agent-fabric/core's createAgentRunner with signal-aware tool cancellation and wall-clock timeout handling while preserving live board progress.
+- `rsch-919`: `/api/tts` and `/api/stt` without a model in their role: 503 `tts_unavailable` / `stt_unavailable` -> 409 `no_model_for_role`. A chosen model that fails still answers 503.
+- `270ed523`: Model roles API moved from /api/admin/roles (GET, POST) and /api/admin/roles/test to /api/model-roles (GET, PUT) and /api/model-roles/test on core handlers.
+- `419a4fb7`: Deep research orchestrator now runs on @agent-fabric/core's createAgentRunner with enforced wall-clock timeouts and beforeStep steering/cancellation.
+- `a2bdf6fe` (`rsch-904`): No change for users or operators: the tools of a research subagent moved from the coordinator into `src/lib/agents/deep/subagentTools.ts`.
 - `f74fa26c`: Extracted the research orchestrator's tool definitions and handlers into src/lib/agents/deep/orchestratorTools.ts with no behaviour change.
 - `ad0df5e9`: No change for users or operators: core's agent runner can now use af-rsch models through toCoreChatModel, which nothing calls yet.
 - `6b0d188d`: Route PostgreSQL library lexical search through core searchFullText and fullTextMigrations while preserving pg_trgm similar-spelling fallback.

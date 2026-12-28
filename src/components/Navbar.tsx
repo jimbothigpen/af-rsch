@@ -13,7 +13,7 @@ import jsPDF from 'jspdf';
 import Link from 'next/link';
 import { useChat, Section } from '@/lib/hooks/useChat';
 import { SourceBlock } from '@/lib/types';
-import ThemeToggleButton from './theme/ThemeToggleButton';
+import { ThemeToggleButton } from '@agent-fabric/core/ui';
 import SettingsButtonMobile from './Settings/SettingsButtonMobile';
 
 const downloadFile = (filename: string, content: string, type: string) => {

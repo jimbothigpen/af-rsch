@@ -1,5 +1,4 @@
 import { Dialog, DialogPanel } from '@headlessui/react';
-import { LocalUsersPanel } from '@agent-fabric/core/ui';
 import {
   ArrowLeft,
   BrainCog,
@@ -13,7 +12,6 @@ import {
   Shield,
   Sliders,
   ToggleRight,
-  Users,
 } from 'lucide-react';
 import Preferences from './Sections/Preferences';
 import { motion } from 'framer-motion';
@@ -26,8 +24,7 @@ import ModelRoles from './Sections/ModelRoles';
 import SearchSection from './Sections/Search';
 import Scraping from './Sections/Scraping';
 import Infrastructure from './Sections/Infrastructure';
-import Authentication from './Sections/Authentication';
-import ApiKeys from './Sections/ApiKeys';
+import { ApiKeysPart, SignInPart } from './RschSettings';
 import ExternalMcp from './Sections/ExternalMcp';
 import Select from '@/components/ui/Select';
 import Personalization from './Sections/Personalization';
@@ -56,7 +53,7 @@ const sections = [
     name: 'API Keys & MCP',
     description: 'Create scoped API keys and connect external MCP clients.',
     icon: KeyRound,
-    component: ApiKeys,
+    component: null,
     dataAdd: 'apiKeys',
     adminOnly: false,
   },
@@ -72,7 +69,8 @@ const sections = [
   {
     key: 'modelRoles',
     name: 'Model Roles',
-    description: 'Assign specialist models and ordered fallback chains per pipeline role.',
+    description:
+      'Assign specialist models and ordered fallback chains per pipeline role.',
     icon: GitBranch,
     component: ModelRoles,
     dataAdd: 'modelRoles',
@@ -117,21 +115,11 @@ const sections = [
   {
     key: 'authentication',
     name: 'Authentication',
-    description: 'Configure OIDC single sign-on and role-based access control.',
+    description: 'Configure single sign-on and manage local user accounts.',
     icon: Shield,
-    component: Authentication,
+    component: null,
     dataAdd: 'authentication',
     adminOnly: true,
-  },
-  {
-    key: 'localUsers',
-    name: 'Local Users',
-    description: 'Manage local user accounts, roles, and passwords.',
-    icon: Users,
-    component: null,
-    dataAdd: 'localUsers',
-    adminOnly: true,
-    requiresLocalAuth: true,
   },
 ];
 
@@ -157,13 +145,8 @@ const SettingsDialogue = ({
       ? meRole === 'admin'
       : !config?.oidcEnabled || config?.role === 'admin';
   const visibleSections = useMemo(
-    () =>
-      sections.filter(
-        (s) =>
-          (!s.adminOnly || isAdmin) &&
-          (!s.requiresLocalAuth || localEnabled),
-      ),
-    [isAdmin, localEnabled],
+    () => sections.filter((s) => !s.adminOnly || isAdmin),
+    [isAdmin],
   );
 
   useEffect(() => {
@@ -303,8 +286,7 @@ const SettingsDialogue = ({
                     className="!text-xs lg:!text-sm"
                   />
                 </div>
-                {(selectedSection.component ||
-                  selectedSection.key === 'localUsers') && (
+                {selectedSection && (
                   <div className="flex flex-1 flex-col overflow-hidden">
                     <div className="border-b border-light-200/60 px-6 pb-6 lg:pt-6 dark:border-dark-200/60 flex-shrink-0">
                       <div className="flex flex-col">
@@ -317,15 +299,18 @@ const SettingsDialogue = ({
                       </div>
                     </div>
                     <div className="flex-1 overflow-y-auto">
-                      {selectedSection.key === 'localUsers' ? (
+                      {selectedSection.key === 'authentication' ? (
                         <div className="p-6">
-                          <LocalUsersPanel
-                            localEnabled={localEnabled}
+                          <SignInPart
+                            oidcEnabled={Boolean(config.oidcEnabled)}
                             isAdmin={isAdmin}
-                            canChangeOwnPassword
+                            localEnabled={localEnabled}
                             currentUserId={currentUserId}
-                            baseUrl="/api/auth/local-users"
                           />
+                        </div>
+                      ) : selectedSection.key === 'apiKeys' ? (
+                        <div className="p-6">
+                          <ApiKeysPart isAdmin={isAdmin} />
                         </div>
                       ) : (
                         selectedSection.component && (

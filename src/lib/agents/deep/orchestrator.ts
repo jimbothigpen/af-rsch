@@ -1,11 +1,10 @@
 import crypto from 'crypto';
+import { errorFields, logger } from '@/lib/logger';
 import type SessionManager from '@/lib/session';
 import type {
-  Message,
   ResearchPlanBlockData,
   UIBlock,
 } from '@/lib/types';
-import type { ToolCall } from '@/lib/models/types';
 import dbRepo from '@/lib/db/repository';
 import formatChatHistoryAsString, { stripThinkingBlocks } from '@/lib/utils/formatHistory';
 import { buildNativeMcpTools } from '@/lib/mcp/client';
@@ -14,11 +13,12 @@ import { SourceRegistry } from './sourceRegistry';
 import { JobScratchpad } from './scratchpad';
 import { SubagentCoordinator } from './subagentCoordinator';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
+import { createAgentRunner } from '@agent-fabric/core/agent';
+import { toCoreChatModel } from '@/lib/models/coreChatModel';
 import { registerActiveJob, unregisterActiveJob } from './jobControl';
 import { publishJobEvent } from './jobEvents';
 import {
   buildOrchestratorTools,
-  ORCHESTRATOR_TOOL_HANDLERS,
   type OrchestratorToolContext,
 } from './orchestratorTools';
 import {
@@ -93,10 +93,10 @@ export class DeepResearchOrchestrator {
           completedAt: patch?.completedAt,
         })
         .catch((err) => {
-          console.warn(
-            `[DeepResearchOrchestrator] Failed to update job ${jobId}:`,
-            err instanceof Error ? err.message : err,
-          );
+          logger.warn('failed to update research job', {
+            jobId,
+            ...errorFields(err),
+          });
         });
     };
 
@@ -208,10 +208,10 @@ export class DeepResearchOrchestrator {
           updatedAt: nowIso,
         })
         .catch((err) => {
-          console.warn(
-            `[DeepResearchOrchestrator] Failed to create job ${jobId}:`,
-            err instanceof Error ? err.message : err,
-          );
+          logger.warn('failed to create research job', {
+            jobId,
+            ...errorFields(err),
+          });
         });
     }
 
@@ -285,7 +285,6 @@ export class DeepResearchOrchestrator {
     };
 
     try {
-      const tools = buildOrchestratorTools(profile);
       const today = new Date().toISOString().slice(0, 10);
       const enabledSourcesStr = input.sources.join(', ') || 'web';
       const mcpHint =
@@ -325,112 +324,95 @@ export class DeepResearchOrchestrator {
         ? `${historyBlock}User follow-up:\n${input.query}\n\nSelf-contained research goal:\n${input.standaloneQuery || input.query}`
         : `Research request:\n${input.standaloneQuery || input.query}`;
 
-      const messages: Message[] = [
-        { role: 'system', content: systemPrompt },
-        {
-          role: 'user',
-          content: userRequestContent,
-        },
-      ];
-
       let finished = false;
-      const startTime = Date.now();
+      let lastAssistantText = '';
 
-      for (let turn = 0; turn < profile.maxOrchestratorTurns; turn++) {
-        if (cancelled) break;
-        if (Date.now() - startTime > effectiveTotalDurationMs) break;
+      const toolContext: OrchestratorToolContext = {
+        jobId,
+        session,
+        coordinator,
+        sourceRegistry,
+        scratchpad,
+        getStatus: () => status,
+        setStatus: (next) => {
+          status = next;
+        },
+        getPlan: () => currentPlan,
+        setPlan: (next) => {
+          currentPlan = next;
+        },
+        emitOrUpdatePlanBlock,
+        persistJob,
+        waitForPlanApproval,
+        getCleanText: () => lastAssistantText,
+        setSynthesisOutline: (outline) => {
+          synthesisOutline = outline;
+        },
+        setFinished: (next) => {
+          finished = next;
+        },
+      };
 
-        // Inject any live steering messages from the user
-        if (steeringQueue.length > 0) {
-          const notes = steeringQueue.splice(0, steeringQueue.length);
-          messages.push({
-            role: 'user',
-            content: `[User steering update]:\n${notes.join('\n')}`,
-          });
-        }
+      const tools = buildOrchestratorTools(profile, toolContext);
+      const coreModel = toCoreChatModel(input.plannerLlm);
+      const runnerTimeoutMs = Number.isFinite(effectiveTotalDurationMs)
+        ? effectiveTotalDurationMs
+        : 2_147_483_647;
 
-        const resp = await input.plannerLlm.generateText({
-          messages,
-          tools,
-          options: { temperature: 0.2 },
-        });
+      const runner = createAgentRunner({
+        modelRole: 'planner',
+        tenantId,
+        resolveModel: () => coreModel,
+        systemPrompt,
+        tools,
+        maxSteps: profile.maxOrchestratorTurns,
+        timeoutMs: runnerTimeoutMs,
+        temperature: 0.2,
+      });
 
-        if (cancelled) break;
-
-        const cleanText = stripThinkingBlocks(resp.content || '').trim();
-        const toolCalls: ToolCall[] = resp.toolCalls || [];
-
-        messages.push({
-          role: 'assistant',
-          content: cleanText,
-          ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
-        });
-
-        if (toolCalls.length === 0) {
-          if (coordinator.getTotalSpawned() > 0) {
-            finished = true;
-            if (!synthesisOutline && cleanText) {
-              synthesisOutline = cleanText;
+      const runResult = await runner.run(userRequestContent, {
+        control: {
+          beforeStep: () => {
+            if (cancelled) {
+              return { stop: true, reason: 'cancelled' };
             }
-          }
-          break;
-        }
-
-        const toolContext: OrchestratorToolContext = {
-          jobId,
-          session,
-          coordinator,
-          sourceRegistry,
-          scratchpad,
-          getStatus: () => status,
-          setStatus: (next) => {
-            status = next;
+            if (finished) {
+              return { stop: true, reason: 'finished' };
+            }
+            if (steeringQueue.length > 0) {
+              const notes = steeringQueue.splice(0, steeringQueue.length);
+              return {
+                addMessages: [
+                  {
+                    role: 'user',
+                    content: `[User steering update]:\n${notes.join('\n')}`,
+                  },
+                ],
+              };
+            }
+            return 'continue';
           },
-          getPlan: () => currentPlan,
-          setPlan: (next) => {
-            currentPlan = next;
-          },
-          emitOrUpdatePlanBlock,
-          persistJob,
-          waitForPlanApproval,
-          getCleanText: () => cleanText,
-          setSynthesisOutline: (outline) => {
-            synthesisOutline = outline;
-          },
-          setFinished: (next) => {
-            finished = next;
-          },
-        };
+        },
+      });
 
-        for (const tc of toolCalls) {
-          if (cancelled) break;
+      const timedOut = runResult.finishReason === 'timeout';
+      if (runResult.finishReason === 'error') {
+        throw new Error(runResult.audit.error || 'Orchestrator agent failed');
+      }
 
-          const handler = ORCHESTRATOR_TOOL_HANDLERS[tc.name];
-          if (!handler) {
-            messages.push({
-              role: 'tool',
-              id: tc.id,
-              name: tc.name,
-              content: JSON.stringify({ error: `Unknown tool: ${tc.name}` }),
-            });
-            continue;
-          }
-
-          const result = await handler(tc.arguments, toolContext);
-          messages.push({
-            role: 'tool',
-            id: tc.id,
-            name: tc.name,
-            content: result.content,
-          });
-          if (result.breakLoop) break;
-        }
-
-        if (finished) break;
+      lastAssistantText = stripThinkingBlocks(runResult.text || '').trim();
+      if (
+        !cancelled &&
+        !finished &&
+        coordinator.getTotalSpawned() > 0 &&
+        !synthesisOutline &&
+        lastAssistantText
+      ) {
+        synthesisOutline = lastAssistantText;
       }
 
       // Guardrail 1: If planner never spawned a single subagent and wasn't cancelled, run a clean fallback subagent
-      if (!cancelled && coordinator.getTotalSpawned() === 0) {
+      if (!cancelled && !timedOut && coordinator.getTotalSpawned() === 0) {
         const hasKbOrMcp =
           input.sources.includes('research_kb') ||
           input.sources.includes('mcp') ||
@@ -466,7 +448,7 @@ export class DeepResearchOrchestrator {
       }
 
       // Guardrail 2: Wait for any still-running subagents before verification/synthesis
-      if (!cancelled && coordinator.getActiveCount() > 0) {
+      if (!cancelled && !timedOut && coordinator.getActiveCount() > 0) {
         await coordinator.wait({
           mode: 'all',
           timeoutMs: effectiveSubagentTimeoutMs,
@@ -479,6 +461,7 @@ export class DeepResearchOrchestrator {
         .some((s) => s.specialist === 'fact_verifier');
       if (
         !cancelled &&
+        !timedOut &&
         profile.effort === 'deep' &&
         profile.runVerifier &&
         !alreadyVerified &&

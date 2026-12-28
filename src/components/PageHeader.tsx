@@ -2,7 +2,7 @@
 
 import React from 'react';
 import type { LucideIcon } from 'lucide-react';
-import ThemeToggleButton from '@/components/theme/ThemeToggleButton';
+import { ThemeToggleButton } from '@agent-fabric/core/ui';
 import SettingsButtonMobile from '@/components/Settings/SettingsButtonMobile';
 
 interface PageHeaderProps {

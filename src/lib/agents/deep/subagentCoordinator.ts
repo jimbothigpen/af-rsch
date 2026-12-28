@@ -1,15 +1,16 @@
 import crypto from 'crypto';
-import z from 'zod';
+import { createAgentRunner } from '@agent-fabric/core/agent';
+import { errorFields, logger } from '@/lib/logger';
 import type BaseLLM from '@/lib/models/base/llm';
 import type BaseEmbedding from '@/lib/models/base/embedding';
+import { toCoreChatModel } from '@/lib/models/coreChatModel';
 import type SessionManager from '@/lib/session';
 import type {
   Chunk,
-  Message,
   SubagentBoardItem,
   UIBlock,
 } from '@/lib/types';
-import type { Tool, ToolCall } from '@/lib/models/types';
+import type { Tool } from '@/lib/models/types';
 import type {
   ClassifierOutput,
   SearchSources,
@@ -20,11 +21,11 @@ import ActionRegistry from '@/lib/agents/search/researcher/actions/registry';
 // Ensure all search actions are registered on import
 import '@/lib/agents/search/researcher/actions';
 import dbRepo from '@/lib/db/repository';
-import Scraper from '@/lib/scraper';
 import { stripThinkingBlocks } from '@/lib/utils/formatHistory';
 import { publishJobEvent } from './jobEvents';
 import { SourceRegistry } from './sourceRegistry';
 import { JobScratchpad } from './scratchpad';
+import { buildSubagentTools } from './subagentTools';
 import type {
   EffortMode,
   SubagentSpec,
@@ -107,23 +108,6 @@ const SPECIALIST_SYSTEM_PROMPTS: Record<SubagentSpecialist, string> = {
   fact_verifier:
     'You are a Fact Verifier subagent. Read existing scratchpad notes via list_notes/read_note, verify key factual claims or resolve contradictions using targeted web_search/scrape_url, and write a concise verification report via write_note flagging confirmed facts and any discrepancies with [N] citations. Then call done.',
 };
-
-const writeNoteToolSchema = z.object({
-  key: z.string().describe('Short slug key for this note (e.g. benchmarks, pricing, verification).'),
-  content: z.string().describe('Distilled markdown findings with [N] source citations.'),
-});
-
-const readNoteToolSchema = z.object({
-  key: z.string().describe('Scratchpad note key to read.'),
-});
-
-const listNotesToolSchema = z.object({});
-
-const doneToolSchema = z.object({
-  summary: z
-    .string()
-    .describe('Concise 2-5 sentence executive summary of what you found with [N] citations.'),
-});
 
 function isTerminalStatus(status: SubagentStatus): boolean {
   return status === 'completed' || status === 'failed' || status === 'cancelled';
@@ -481,10 +465,11 @@ export class SubagentCoordinator {
         error: state.error ?? null,
       })
       .catch((err) => {
-        console.warn(
-          `[SubagentCoordinator] Failed to persist subagent ${state.id}:`,
-          err instanceof Error ? err.message : err,
-        );
+        logger.warn('failed to persist subagent state', {
+          jobId: state.jobId,
+          subagentId: state.id,
+          ...errorFields(err),
+        });
       });
   }
 
@@ -561,8 +546,9 @@ export class SubagentCoordinator {
         this.peakConcurrent = this.currentRunning;
       }
 
-      // Enforce hard per-subagent wall-clock deadline so no churning subagent stalls synthesis
-      if (this.opts.defaultTimeoutMs > 0) {
+      // Enforce hard per-subagent wall-clock deadline for override runners;
+      // core's createAgentRunner enforces timeoutMs directly.
+      if (this.opts.subagentRunnerOverride && this.opts.defaultTimeoutMs > 0) {
         wallClockTimer = setTimeout(() => {
           if (!controller.signal.aborted) {
             timedOutWallClock = true;
@@ -600,7 +586,11 @@ export class SubagentCoordinator {
         state.scratchpadKey = key;
         state.summary = res.summary;
       } else {
-        await this.executeLeafLoop(state, spec, controller.signal);
+        const outcome = await this.executeLeafLoop(state, spec, controller.signal);
+        if (outcome === 'timeout') {
+          timedOutWallClock = true;
+          throw new Error('Reached wall-clock time limit');
+        }
       }
 
       if (
@@ -619,6 +609,7 @@ export class SubagentCoordinator {
         state.finishedAt = new Date().toISOString();
       } else if (
         controller.signal.aborted ||
+        timedOutWallClock ||
         (state.status as SubagentStatus) === 'cancelled'
       ) {
         state.status = 'cancelled';
@@ -689,7 +680,7 @@ export class SubagentCoordinator {
     state: SubagentState,
     spec: SubagentSpec,
     signal: AbortSignal,
-  ): Promise<void> {
+  ): Promise<'done' | 'timeout'> {
     const llm =
       state.specialist === 'fact_verifier'
         ? this.opts.verifierLlm
@@ -752,334 +743,99 @@ export class SubagentCoordinator {
       }
     }
 
-    const tools: Tool[] = [
-      ...actionTools,
-      {
-        name: 'write_note',
-        description:
-          'Save your distilled research findings to the shared job scratchpad with [N] citations.',
-        schema: writeNoteToolSchema,
-      },
-      ...(state.specialist === 'fact_verifier'
-        ? [
-            {
-              name: 'list_notes',
-              description: 'List existing scratchpad notes written by other subagents.',
-              schema: listNotesToolSchema,
-            },
-            {
-              name: 'read_note',
-              description: 'Read a scratchpad note by key to inspect claims to verify.',
-              schema: readNoteToolSchema,
-            },
-          ]
-        : []),
-      {
-        name: 'done',
-        description: 'Finish this subagent task and return your concise summary.',
-        schema: doneToolSchema,
-      },
-    ];
-
     const virtualSession = this.createVirtualSession(state);
     const virtualBlockId = `virtual_${state.id}`;
     const today = new Date().toISOString().slice(0, 10);
-
-    const messages: Message[] = [
-      {
-        role: 'system',
-        content: `${SPECIALIST_SYSTEM_PROMPTS[state.specialist]}\nCurrent date: ${today}. You have at most ${state.maxSteps} tool steps. Be focused, concise, and avoid redundant queries.`,
-      },
-      {
-        role: 'user',
-        content: `Assigned Research Goal:\n${state.goal}`,
-      },
-    ];
+    const systemPrompt = `${SPECIALIST_SYSTEM_PROMPTS[state.specialist]}\nCurrent date: ${today}. You have at most ${state.maxSteps} tool steps. Be focused, concise, and avoid redundant queries.`;
 
     let wroteNoteKey: string | undefined;
     let finalSummary = '';
+    let finished = false;
     const collectedSnippets: string[] = [];
 
-    for (let step = 0; step < state.maxSteps; step++) {
-      if (signal.aborted) {
-        throw new Error('Cancelled');
-      }
-
-      state.stepsUsed = step + 1;
-      state.currentActivity = `Step ${step + 1}/${state.maxSteps}: Thinking`;
-      this.persistState(state);
-      this.emitBoardUpdate();
-
-      const resp = await llm.generateText({
-        messages,
-        tools,
-        options: { temperature: 0.2 },
-      });
-
-      if (signal.aborted) {
-        throw new Error('Cancelled');
-      }
-
-      const cleanContent = stripThinkingBlocks(resp.content || '').trim();
-      const toolCalls: ToolCall[] = resp.toolCalls || [];
-
-      messages.push({
-        role: 'assistant',
-        content: cleanContent,
-        ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
-      });
-
-      if (toolCalls.length === 0) {
-        if (cleanContent) {
-          finalSummary = cleanContent;
+    const tools = buildSubagentTools({
+      state,
+      scratchpad: this.opts.scratchpad,
+      sourceRegistry: this.opts.sourceRegistry,
+      collectedSnippets,
+      emitBoardUpdate: () => this.emitBoardUpdate(),
+      actionConfig: {
+        llm,
+        embedding: this.opts.embedding,
+        session: virtualSession,
+        ragActor: this.opts.ragActor,
+        ragCollection: this.opts.ragCollection,
+        researchBlockId: virtualBlockId,
+        fileIds: this.opts.fileIds,
+        mode: actionMode,
+        domains: this.opts.domains,
+      },
+      actionTools,
+      nativeMcp: this.opts.nativeMcp,
+      getRunState: () => ({ finalSummary, wroteNoteKey }),
+      onWriteNote: (key, summary) => {
+        wroteNoteKey = key;
+        if (summary && !finalSummary) {
+          finalSummary = summary;
         }
-        break;
-      }
+      },
+      onDone: (summary) => {
+        finalSummary = summary;
+        finished = true;
+      },
+    });
 
-      let finished = false;
-      for (const tc of toolCalls) {
-        if (signal.aborted) throw new Error('Cancelled');
+    const coreModel = toCoreChatModel(llm);
+    const runner = createAgentRunner({
+      modelRole: state.specialist === 'fact_verifier' ? 'verifier' : 'subagent',
+      resolveModel: () => coreModel,
+      systemPrompt,
+      tools,
+      maxSteps: state.maxSteps,
+      timeoutMs:
+        this.opts.defaultTimeoutMs > 0
+          ? this.opts.defaultTimeoutMs
+          : 2_147_483_647,
+      temperature: 0.2,
+    });
 
-        if (tc.name === 'done') {
-          const parsed = doneToolSchema.safeParse(tc.arguments || {});
-          finalSummary =
-            (parsed.success ? parsed.data.summary : cleanContent) ||
-            finalSummary ||
-            'Research subagent completed.';
-          messages.push({
-            role: 'tool',
-            id: tc.id,
-            name: tc.name,
-            content: JSON.stringify({ ok: true }),
-          });
-          finished = true;
-          continue;
-        }
-
-        if (tc.name === 'write_note') {
-          const parsed = writeNoteToolSchema.safeParse(tc.arguments || {});
-          const noteKey = parsed.success
-            ? `${state.id}-${parsed.data.key}`
-            : `subagent-${state.id}`;
-          const noteContent = parsed.success
-            ? parsed.data.content
-            : String(tc.arguments?.content || cleanContent || '');
-          const saved = await this.opts.scratchpad.writeNote(
-            noteKey,
-            noteContent,
-            state.id,
-            'note',
-          );
-          wroteNoteKey = saved.key;
-          if (!finalSummary) {
-            finalSummary = noteContent.slice(0, 600);
+    const runResult = await runner.run(`Assigned Research Goal:\n${state.goal}`, {
+      signal,
+      control: {
+        beforeStep: (runState) => {
+          if (finished) {
+            return { stop: true, reason: 'done' };
           }
-          // Keep live summary updated so partial findings survive if wall-clock timeout hits
-          state.scratchpadKey = saved.key;
-          state.summary = noteContent.slice(0, 1200);
-          messages.push({
-            role: 'tool',
-            id: tc.id,
-            name: tc.name,
-            content: JSON.stringify({ ok: true, key: saved.key }),
-          });
-          continue;
-        }
-
-        if (tc.name === 'list_notes') {
-          messages.push({
-            role: 'tool',
-            id: tc.id,
-            name: tc.name,
-            content: JSON.stringify(this.opts.scratchpad.listNotes()),
-          });
-          continue;
-        }
-
-        if (tc.name === 'read_note') {
-          const parsed = readNoteToolSchema.safeParse(tc.arguments || {});
-          const entry = parsed.success
-            ? await this.opts.scratchpad.readNote(parsed.data.key)
-            : null;
-          messages.push({
-            role: 'tool',
-            id: tc.id,
-            name: tc.name,
-            content: entry
-              ? entry.content.slice(0, 8000)
-              : JSON.stringify({ error: 'Note not found' }),
-          });
-          continue;
-        }
-
-        if (tc.name === 'scrape_url') {
-          // Direct zero-LLM scrape via Scraper (Crawl4AI/Fetch) to avoid extractor LLM fan-out storms
-          const rawUrls = Array.isArray(tc.arguments?.urls)
-            ? tc.arguments.urls
-            : typeof tc.arguments?.url === 'string'
-              ? [tc.arguments.url]
-              : [];
-          const urls = rawUrls
-            .filter((u: any) => typeof u === 'string' && /^https?:\/\//i.test(u.trim()))
-            .slice(0, 3);
-          state.currentActivity = `Reading ${urls.length} page${urls.length === 1 ? '' : 's'}`;
+          state.stepsUsed = runState.step + 1;
+          state.currentActivity = `Step ${runState.step + 1}/${state.maxSteps}: Thinking`;
+          this.persistState(state);
           this.emitBoardUpdate();
-
-          const scrapedLines: string[] = [];
-          await Promise.all(
-            urls.map(async (url: string) => {
-              try {
-                const scraped = await Scraper.scrape(url);
-                const text = (scraped.content || '').trim();
-                if (!text) return;
-                const excerpt = text.slice(0, 4500);
-                const cid = this.opts.sourceRegistry.register({
-                  content: excerpt,
-                  metadata: {
-                    title: scraped.title || url,
-                    url,
-                  },
-                });
-                state.pagesRead += 1;
-                const line = `[${cid}] ${scraped.title || url} (${url}):\n${excerpt}`;
-                scrapedLines.push(line);
-                if (collectedSnippets.length < 12) {
-                  collectedSnippets.push(`[${cid}] ${scraped.title || url}: ${excerpt.slice(0, 400)}`);
-                }
-              } catch (scrapeErr: any) {
-                scrapedLines.push(
-                  `Failed to scrape ${url}: ${scrapeErr instanceof Error ? scrapeErr.message : String(scrapeErr)}`,
-                );
-              }
-            }),
-          );
-          if (collectedSnippets.length > 0 && !wroteNoteKey) {
-            state.summary = `Partial findings (${collectedSnippets.length} sources):\n${collectedSnippets.slice(0, 5).join('\n')}`.slice(0, 1200);
+          return 'continue';
+        },
+        afterStep: () => {
+          if (finished) {
+            return { stop: true, reason: 'done' };
           }
-          messages.push({
-            role: 'tool',
-            id: tc.id,
-            name: tc.name,
-            content:
-              scrapedLines.length > 0
-                ? scrapedLines.join('\n\n---\n\n').slice(0, 12_000)
-                : 'No content could be scraped from the provided URLs.',
-          });
-          continue;
-        }
+          return 'continue';
+        },
+      },
+    });
 
-        // Native external MCP tool execution
-        if (this.opts.nativeMcp?.hasTool(tc.name)) {
-          try {
-            state.currentActivity = `Calling ${tc.name}`;
-            this.emitBoardUpdate();
-            const res = await this.opts.nativeMcp.executeTool(
-              tc.name,
-              tc.arguments || {},
-            );
-            const citedIds: number[] = [];
-            for (const chunk of res.chunks) {
-              const cid = this.opts.sourceRegistry.register(chunk);
-              citedIds.push(cid);
-              const title = chunk.metadata?.title || `MCP ${cid}`;
-              const excerpt = (chunk.content || '')
-                .replace(/\s+/g, ' ')
-                .slice(0, 900);
-              const line = `[${cid}] ${title}: ${excerpt}`;
-              if (collectedSnippets.length < 12) {
-                collectedSnippets.push(line);
-              }
-            }
-            if (collectedSnippets.length > 0 && !wroteNoteKey) {
-              state.summary = `Partial findings (${collectedSnippets.length} sources):\n${collectedSnippets.slice(0, 5).join('\n')}`.slice(0, 1200);
-            }
-            const prefix =
-              citedIds.length > 0
-                ? `[Citation ${citedIds.map((id) => `[${id}]`).join(', ')}]\n`
-                : '';
-            messages.push({
-              role: 'tool',
-              id: tc.id,
-              name: tc.name,
-              content: `${prefix}${res.content}`.slice(0, 10_000),
-            });
-          } catch (mcpErr: any) {
-            messages.push({
-              role: 'tool',
-              id: tc.id,
-              name: tc.name,
-              content: `MCP tool ${tc.name} failed: ${mcpErr?.message || String(mcpErr)}`,
-            });
-          }
-          continue;
-        }
+    if (runResult.finishReason === 'aborted') {
+      throw new Error('Cancelled');
+    }
+    if (runResult.finishReason === 'timeout') {
+      return 'timeout';
+    }
+    if (runResult.finishReason === 'error') {
+      throw new Error(runResult.audit.error || 'Subagent execution failed');
+    }
 
-        // Delegate to ActionRegistry search/KB/MCP action
-        try {
-          state.currentActivity = `Running ${tc.name}`;
-          this.emitBoardUpdate();
-
-          const out = await ActionRegistry.execute(tc.name, tc.arguments || {}, {
-            llm,
-            embedding: this.opts.embedding,
-            session: virtualSession,
-            ragActor: this.opts.ragActor,
-            ragCollection: this.opts.ragCollection,
-            researchBlockId: virtualBlockId,
-            fileIds: this.opts.fileIds,
-            mode: actionMode,
-            domains: this.opts.domains,
-          });
-
-          if (out.type === 'search_results') {
-            const formatted: string[] = [];
-            for (const chunk of out.results || []) {
-              const cid = this.opts.sourceRegistry.register(chunk);
-              const title = chunk.metadata?.title || chunk.metadata?.url || `Source ${cid}`;
-              const url = chunk.metadata?.url || '';
-              const excerpt = (chunk.content || '').replace(/\s+/g, ' ').slice(0, 900);
-              const line = `[${cid}] ${title}${url ? ` (${url})` : ''}: ${excerpt}`;
-              formatted.push(line);
-              if (collectedSnippets.length < 12) {
-                collectedSnippets.push(line);
-              }
-            }
-            if (collectedSnippets.length > 0 && !wroteNoteKey) {
-              state.summary = `Partial findings (${collectedSnippets.length} sources):\n${collectedSnippets.slice(0, 5).join('\n')}`.slice(0, 1200);
-            }
-            if (tc.name === 'scrape_url') {
-              state.pagesRead += (out.results || []).length;
-            }
-            messages.push({
-              role: 'tool',
-              id: tc.id,
-              name: tc.name,
-              content:
-                formatted.length > 0
-                  ? formatted.join('\n\n').slice(0, 10_000)
-                  : 'No results found.',
-            });
-          } else {
-            messages.push({
-              role: 'tool',
-              id: tc.id,
-              name: tc.name,
-              content: JSON.stringify(out),
-            });
-          }
-        } catch (toolErr: any) {
-          messages.push({
-            role: 'tool',
-            id: tc.id,
-            name: tc.name,
-            content: JSON.stringify({
-              error: toolErr instanceof Error ? toolErr.message : String(toolErr),
-            }),
-          });
-        }
+    if (!finalSummary && runResult.text) {
+      const cleanContent = stripThinkingBlocks(runResult.text).trim();
+      if (cleanContent) {
+        finalSummary = cleanContent;
       }
-
-      if (finished) break;
     }
 
     if (!finalSummary) {
@@ -1101,5 +857,6 @@ export class SubagentCoordinator {
 
     state.scratchpadKey = wroteNoteKey;
     state.summary = finalSummary.slice(0, 1200);
+    return 'done';
   }
 }

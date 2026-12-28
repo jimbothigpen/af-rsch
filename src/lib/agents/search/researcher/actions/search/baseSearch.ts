@@ -1,5 +1,6 @@
 import BaseEmbedding from '@/lib/models/base/embedding';
 import BaseLLM from '@/lib/models/base/llm';
+import { errorFields, logger } from '@/lib/logger';
 import { searchWeb, type SearxngSearchOptions } from '@/lib/search/providers';
 import SessionManager from '@/lib/session';
 import { Chunk, ResearchBlock, SearchResultsResearchBlock } from '@/lib/types';
@@ -403,7 +404,7 @@ export const executeSearch = async (input: {
         try {
           const scrapedData = await Scraper.scrape(result.metadata.url).catch(
             (err) => {
-              console.log('Error scraping data from', result.metadata.url, err);
+              logger.warn('failed to scrape URL', errorFields(err));
             },
           );
 
@@ -440,7 +441,10 @@ export const executeSearch = async (input: {
 
                 accumulatedContent += extractorOutput.extracted_facts + '\n';
               } catch (err) {
-                console.log('Error extracting information from chunk', err);
+                logger.warn(
+                  'failed to extract information from chunk',
+                  errorFields(err),
+                );
               }
             }),
           );
@@ -450,10 +454,9 @@ export const executeSearch = async (input: {
             content: accumulatedContent,
           });
         } catch (err) {
-          console.log(
-            'Error scraping or extracting information from',
-            result.metadata.url,
-            err,
+          logger.warn(
+            'failed to scrape or extract information',
+            errorFields(err),
           );
         }
       }),

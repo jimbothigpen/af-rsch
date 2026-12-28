@@ -8,6 +8,8 @@ import {
   type OpenApiDocumentOptions,
   type OpenApiRoute,
 } from '@agent-fabric/core/ops';
+import { buildPreferencesOpenApiRoutes } from '@agent-fabric/core/auth';
+import { buildModelRoleOpenApiRoutes } from '@agent-fabric/models';
 import { z } from 'zod';
 import { resolvePublicBaseUrl } from './auth/config';
 
@@ -212,6 +214,14 @@ const agUiRunRequestSchema = z.object({
 type Security = NonNullable<OpenApiRoute['security']>;
 
 const SESSION: Security = [{ cookieAuth: [] }];
+
+/** The preference keys of this service, beside core's. */
+export const preferencesSchema = z.object({
+  /** Free-form, as saved: `systemInstructions` and the like. */
+  personalization: z.record(z.string(), z.unknown()),
+  /** Personal on/off choice per global optional MCP server. */
+  mcpDefaultServerIds: z.record(z.string(), z.boolean()),
+});
 const keyOrSession = (...scopes: string[]): Security => [
   { cookieAuth: [] },
   { bearerAuth: scopes },
@@ -244,6 +254,22 @@ interface Entry {
   returns: string;
   /** Error statuses beyond the 401/403 that follow from `security`. */
   errors?: number[];
+}
+
+/** Core's preference entries, with error replies on core's error schema. */
+function preferencesOpenApiRoutes(): OpenApiRoute[] {
+  return buildPreferencesOpenApiRoutes({
+    schema: preferencesSchema,
+    security: [...SESSION],
+  }).map((entry) => ({
+    ...entry,
+    responses: Object.fromEntries(
+      Object.entries(entry.responses ?? {}).map(([status, reply]) => [
+        status,
+        Number(status) < 400 ? reply : { ...reply, schema: coreErrorSchema },
+      ]),
+    ),
+  }));
 }
 
 /** One hand-written entry. Path parameters come from the `{name}` parts. */
@@ -405,25 +431,15 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
     summary: 'Transcribe audio',
     security: keyOrSession('search'),
     returns: 'Transcript.',
-    errors: [400, 500, 503],
+    errors: [400, 409, 500, 503],
   }),
   route('post', '/api/tts', 'search', {
     summary: 'Synthesize speech',
     security: keyOrSession('search'),
     returns: 'Audio.',
-    errors: [400, 500, 503],
+    errors: [400, 409, 500, 503],
   }),
-  route('get', '/api/user/preferences', 'search', {
-    summary: 'Get user preferences',
-    security: SESSION,
-    returns: 'Preferences.',
-  }),
-  route('post', '/api/user/preferences', 'search', {
-    summary: 'Save user preferences',
-    security: SESSION,
-    returns: 'Saved.',
-    errors: [500],
-  }),
+  ...preferencesOpenApiRoutes(),
 
   // Deep Research Jobs
   route('get', '/api/jobs/{id}', 'jobs', {
@@ -804,22 +820,7 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
     returns: 'Test result.',
     errors: [404, 500],
   }),
-  route('get', '/api/admin/roles', 'admin', {
-    summary: 'Get model role assignments',
-    security: SESSION,
-    returns: 'Role assignments.',
-  }),
-  route('post', '/api/admin/roles', 'admin', {
-    summary: 'Save model role assignments',
-    security: SESSION,
-    returns: 'Saved.',
-    errors: [500],
-  }),
-  route('post', '/api/admin/roles/test', 'admin', {
-    summary: 'Test a model role',
-    security: SESSION,
-    returns: 'Test result.',
-  }),
+  ...buildModelRoleOpenApiRoutes(),
   route('get', '/api/admin/scraping', 'admin', {
     summary: 'Get scraping settings',
     security: SESSION,
@@ -881,6 +882,7 @@ function getOpenApiOptions(): OpenApiDocumentOptions {
       { name: 'ag-ui', description: 'AG-UI streaming agent endpoints.' },
       { name: 'auth', description: 'Session, local/OIDC auth, and API key management.' },
       { name: 'admin', description: 'Administration, configuration, outbound MCP servers, and audit logs.' },
+      { name: 'model-roles', description: 'Model role definitions, assignments, and connection tests.' },
       { name: 'Operations', description: 'Liveness and readiness probes.' },
       { name: 'Discovery', description: 'Runtime flags, scopes, MCP tools and config schema.' },
       { name: 'MCP', description: 'MCP endpoint and its protected resource metadata.' },

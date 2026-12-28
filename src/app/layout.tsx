@@ -2,8 +2,8 @@ export const dynamic = 'force-dynamic';
 
 import type { Metadata, Viewport } from 'next';
 import { Montserrat } from 'next/font/google';
-import { headers } from 'next/headers';
-import { SuiteShell, ThemeProvider, type NavItem } from '@agent-fabric/core/ui';
+import { ThemeProvider, type NavItem } from '@agent-fabric/core/ui';
+import RschShell from '@/components/RschShell';
 import { createManifest } from '@agent-fabric/core/icons';
 import { resolveVersion } from '@agent-fabric/core/ops';
 import './globals.css';
@@ -31,14 +31,6 @@ const NAV: readonly NavItem[] = [
   { id: 'research', label: 'Research', href: '/research' },
 ];
 
-function activeIdFor(pathname: string): string {
-  if (pathname.startsWith('/search')) return 'search';
-  if (pathname.startsWith('/library')) return 'library';
-  if (pathname.startsWith('/research')) return 'research';
-  if (pathname.startsWith('/settings')) return 'settings';
-  return 'home';
-}
-
 const suiteManifest = createManifest('af-rsch', {
   name: 'af-rsch - Agent Fabric Research',
   shortName: 'af-rsch',
@@ -47,7 +39,7 @@ const suiteManifest = createManifest('af-rsch', {
 export const metadata: Metadata = {
   title: String(suiteManifest.name || 'af-rsch - Agent Fabric Research'),
   description: 'af-rsch is an AI-powered research and answering engine.',
-  manifest: '/manifest.json',
+  manifest: '/manifest.webmanifest',
   appleWebApp: {
     capable: true,
     statusBarStyle: 'black-translucent',
@@ -76,8 +68,6 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   await configManager.hydrateFromDatabase();
-  const headerList = await headers();
-  const pathname = headerList.get('x-pathname') ?? '/';
   const auth = await getAuthContext();
   const setupComplete = configManager.isSetupComplete();
   const configSections = configManager.getUIConfigSections();
@@ -86,7 +76,10 @@ export default async function RootLayout({
   const suiteUser =
     auth.authenticated && auth.user
       ? {
-          label: auth.user.name || auth.user.email || auth.user.username,
+          id: auth.user.id,
+          name: auth.user.name,
+          email: auth.user.email,
+          username: auth.user.username,
           role: auth.user.role,
         }
       : null;
@@ -98,25 +91,30 @@ export default async function RootLayout({
       suppressHydrationWarning
     >
       <body className={cn('h-full font-sans antialiased', montserrat.className)}>
+        <script
+          id="af-theme-migration"
+          dangerouslySetInnerHTML={{
+            __html: `(function(){try{if(!localStorage.getItem('af-theme')){var t=localStorage.getItem('theme');if(t==='light'||t==='dark'||t==='system'){localStorage.setItem('af-theme',t);localStorage.removeItem('theme');}}}catch(e){}})();`,
+          }}
+        />
         <PwaRegistrar />
         <ThemeProvider darkMode="class" defaultMode="dark">
           {needsLogin ? (
             <LoginScreen />
           ) : setupComplete ? (
             <ChatProvider>
-              <SuiteShell
+              <RschShell
                 service={{
                   slug: 'af-rsch',
                   name: 'af-rsch',
                   version: resolveVersion().version,
                 }}
                 nav={NAV}
-                activeId={activeIdFor(pathname)}
                 settingsHref="/settings"
                 user={suiteUser}
               >
                 <div className="max-w-screen-lg lg:mx-auto mx-4">{children}</div>
-              </SuiteShell>
+              </RschShell>
               <Toaster
                 toastOptions={{
                   unstyled: true,

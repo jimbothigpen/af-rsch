@@ -1,4 +1,5 @@
 import { ResearcherOutput, SearchAgentInput } from './types';
+import { errorFields, logger } from '@/lib/logger';
 import SessionManager from '@/lib/session';
 import { triggerAgenticDigestAsync } from './digest';
 import { classify } from './classifier';
@@ -164,7 +165,7 @@ class APISearchAgent {
               followUp: input.followUp,
               llm: utilityLlm,
             }).catch((err) => {
-              console.error(`Error executing widgets: ${err}`);
+              logger.error('widget execution failed', errorFields(err));
               return [];
             }),
         );
@@ -346,7 +347,7 @@ class APISearchAgent {
           });
         }
       } catch (err: any) {
-        console.error('APISearchAgent error:', err);
+        logger.error('APISearchAgent failed', errorFields(err));
         session.emit('error', {
           data: err?.message || 'Search failed',
         });

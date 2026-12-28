@@ -18,7 +18,7 @@ process.env.REDIS_ENABLED = 'false';
 process.env.S3_ENABLED = 'false';
 
 import configManager from '../src/lib/config';
-import { closeDbConnections, getSqliteDb } from '../src/lib/db/client';
+import { closeDbConnections, getCoreDbClient, getSqliteDb } from '../src/lib/db/client';
 import { resetMigrationsState, runMigrations } from '../src/lib/db/migrate';
 import dbRepo from '../src/lib/db/repository';
 import { createApiKey } from '../src/lib/auth/apiKeys';
@@ -204,26 +204,30 @@ test('api/admin/mcp-servers/test: POST unknown id returns apiError 404 not_found
   await assertApiError(res, 404, 'not_found');
 });
 
-test('api/admin/roles: POST save failure returns apiError 500 failed_to_save_model_roles', async (t) => {
+test('api/model-roles: PUT save failure returns apiError 503 service_unavailable', async (t) => {
   t.mock.method(configManager, 'updateConfig', async () => {
     throw new Error('EACCES: driver text');
   });
-  const { POST } = await import('../src/app/api/admin/roles/route');
-  const res = await POST(
-    jsonReq('http://localhost:3000/api/admin/roles', {
-      roles: { writerQuality: { targets: [] } },
+  const { PUT } = await import('../src/app/api/model-roles/route');
+  const res = await PUT(
+    new Request('http://localhost:3000/api/model-roles', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        roles: { writerQuality: { targets: [] } },
+      }),
     }),
   );
-  const body = await assertApiError(res, 500, 'failed_to_save_model_roles');
+  const body = await assertApiError(res, 503, 'service_unavailable');
   assert.equal(String(body.message).includes('EACCES'), false);
 });
 
-test('api/admin/roles/test: POST unauthenticated returns apiError 401 unauthorized', async () => {
+test('api/model-roles/test: POST unauthenticated returns apiError 401 unauthorized', async () => {
   const prevAuth = process.env.AUTH_MODE;
   delete process.env.AUTH_MODE;
   try {
-    const { POST } = await import('../src/app/api/admin/roles/test/route');
-    const res = await POST(jsonReq('http://localhost:3000/api/admin/roles/test', { role: 'chat' }));
+    const { POST } = await import('../src/app/api/model-roles/test/route');
+    const res = await POST(jsonReq('http://localhost:3000/api/model-roles/test', { role: 'agent' }));
     await assertApiError(res, 401, 'unauthorized');
   } finally {
     if (prevAuth === undefined) delete process.env.AUTH_MODE;
@@ -251,7 +255,7 @@ test('api/admin/scraping/test: POST blocked URL returns apiError 400 blocked_add
   await assertApiError(res, 400, 'blocked_address');
 });
 
-test('api/user/preferences: POST db failure returns apiError 500 failed_to_save_preferences', async (t) => {
+test('api/user/preferences: PATCH db failure returns apiError 503 service_unavailable', async (t) => {
   const store = await getLocalUserStore();
   assert.ok(store);
   const user = await store.createUser({
@@ -267,22 +271,29 @@ test('api/user/preferences: POST db failure returns apiError 500 failed_to_save_
     authMethod: 'local',
   });
   const cookie = `${SESSION_COOKIE_NAME}=${encodeURIComponent(sessionToken)}`;
-  t.mock.method(dbRepo, 'updateUserSettings', async () => {
-    throw new Error('SQLITE_CORRUPT: driver text');
+  const client = getCoreDbClient();
+  assert.ok(client.backend === 'sqlite');
+  const db = client.sqlite;
+  const prepare = db.prepare.bind(db);
+  t.mock.method(db, 'prepare', (sql: string) => {
+    if (sql.startsWith('UPDATE local_users SET preferences')) {
+      throw new Error('SQLITE_CORRUPT: driver text');
+    }
+    return prepare(sql);
   });
   const prevAuth = process.env.AUTH_MODE;
   delete process.env.AUTH_MODE;
   try {
-    const { POST } = await import('../src/app/api/user/preferences/route');
-    const res = await POST(
+    const { PATCH } = await import('../src/app/api/user/preferences/route');
+    const res = await PATCH(
       jsonReq(
         'http://localhost:3000/api/user/preferences',
-        { preferences: { theme: 'dark' } },
-        'POST',
+        { theme: 'dark' },
+        'PATCH',
         { cookie, origin: 'http://localhost:3000' },
       ),
     );
-    const body = await assertApiError(res, 500, 'failed_to_save_preferences');
+    const body = await assertApiError(res, 503, 'service_unavailable');
     assert.equal(String(body.message).includes('SQLITE_CORRUPT'), false);
   } finally {
     if (prevAuth === undefined) delete process.env.AUTH_MODE;
