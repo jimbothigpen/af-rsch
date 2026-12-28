@@ -45,6 +45,7 @@ import {
   hashApiKey,
 } from '../src/lib/auth/apiKeys';
 import { getLocalUserStore } from '../src/lib/auth/local';
+import { hashPassword } from '@agent-fabric/core/auth';
 import {
   getLocalUsersHandlers,
   getSessionManager,
@@ -219,7 +220,7 @@ test('F15: getLocalUsersHandlers wires auditStore to logAuditEvent for create, r
   await ensureDb();
 
   process.env.LOCAL_ADMIN_USERNAME = 'audit-admin';
-  process.env.LOCAL_ADMIN_PASSWORD = 'very-strong-admin-password-123';
+  process.env.LOCAL_ADMIN_PASSWORD_HASH = await hashPassword('very-strong-admin-password-123');
   try {
     const handlers = await getLocalUsersHandlers();
     assert.ok(handlers, 'expected local users handlers');
@@ -294,7 +295,7 @@ test('F15: getLocalUsersHandlers wires auditStore to logAuditEvent for create, r
     );
   } finally {
     delete process.env.LOCAL_ADMIN_USERNAME;
-    delete process.env.LOCAL_ADMIN_PASSWORD;
+    delete process.env.LOCAL_ADMIN_PASSWORD_HASH;
   }
 });
 

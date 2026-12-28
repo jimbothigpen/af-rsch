@@ -26,19 +26,20 @@ export const register = async () => {
       console.error('Failed to hydrate runtime config from database:', error);
     }
 
-    try {
-      const { assertProductionSecrets } = await import('./lib/config/secrets');
-      assertProductionSecrets();
-    } catch (error) {
-      console.error('Secret configuration is invalid:', error);
-      throw error;
-    }
-
+    // Before the secret check, so a clear LOCAL_ADMIN_PASSWORD gets its own message.
     try {
       const { assertAuthConfigured } = await import('./lib/auth/config');
       await assertAuthConfigured(process.env.HOSTNAME);
     } catch (error) {
       console.error('Authentication configuration is invalid:', error);
+      throw error;
+    }
+
+    try {
+      const { assertProductionSecrets } = await import('./lib/config/secrets');
+      assertProductionSecrets();
+    } catch (error) {
+      console.error('Secret configuration is invalid:', error);
       throw error;
     }
 
