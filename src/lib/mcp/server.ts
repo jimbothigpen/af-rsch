@@ -55,12 +55,6 @@ rsch_rag_create_collection: ['rag:write'],
 /** Every MCP tool name starts with `<prefix>_`; enforced by the core handler. */
 export const MCP_TOOL_PREFIX = 'rsch';
 
-/** Maps a former (unprefixed) tool name to its current name. */
-export function currentMcpToolName(name: string): string {
-const prefixed = `${MCP_TOOL_PREFIX}_${name}`;
-return Object.hasOwn(MCP_TOOL_SCOPES, prefixed) ? prefixed : name;
-}
-
 export type McpBaseContext = {
 actor: RagActor;
 authMethod?: string;
@@ -195,7 +189,6 @@ const toolFactories: Record<string, ToolFactory> = {
 rsch_research_search: (base) =>
 defineTool({
 name: 'rsch_research_search',
-formerNames: ['research_search'],
 description:
 'Answer a question from the web with citations. For our stored documents use rsch_rag_search.',
 annotations: { readOnlyHint: true },
@@ -288,7 +281,6 @@ domains: args.domains,
 rsch_web_fetch: (base) =>
 defineTool({
 name: 'rsch_web_fetch',
-formerNames: ['web_fetch'],
 description: 'Read 1-3 web pages (URLs) as Markdown; saves no document.',
 annotations: { readOnlyHint: false },
 scopes: ['scrape'],
@@ -370,7 +362,6 @@ return { results };
 rsch_rag_search: (base) =>
 defineTool({
 name: 'rsch_rag_search',
-formerNames: ['rag_search'],
 description: 'Search our stored documents (Research KB).',
 annotations: { readOnlyHint: true },
 scopes: ['rag:read'],
@@ -406,7 +397,6 @@ actor,
 rsch_rag_store: (base) =>
 defineTool({
 name: 'rsch_rag_store',
-formerNames: ['rag_store'],
 description: 'Store Markdown text as a document in the Research KB.',
 annotations: { readOnlyHint: false },
 scopes: ['rag:write'],
@@ -478,7 +468,6 @@ throw err;
 rsch_rag_ingest_url: (base) =>
 defineTool({
 name: 'rsch_rag_ingest_url',
-formerNames: ['rag_ingest_url'],
 description: 'Crawl a URL and store it as a document in the Research KB.',
 annotations: { readOnlyHint: false },
 scopes: ['rag:write', 'scrape'],
@@ -545,7 +534,6 @@ throw err;
 rsch_rag_list_collections: (base) =>
 defineTool({
 name: 'rsch_rag_list_collections',
-formerNames: ['rag_list_collections'],
 description: 'List the document collections of the Research KB.',
 annotations: { readOnlyHint: true },
 scopes: ['rag:read'],
@@ -568,7 +556,6 @@ documentCount: c.documentCount ?? 0,
 rsch_rag_get_document: (base) =>
 defineTool({
 name: 'rsch_rag_get_document',
-formerNames: ['rag_get_document'],
 description: 'Read one stored document by ID.',
 annotations: { readOnlyHint: true },
 scopes: ['rag:read'],
@@ -629,7 +616,6 @@ updatedAt: res.document.updatedAt,
 rsch_rag_delete_document: (base) =>
 defineTool({
 name: 'rsch_rag_delete_document',
-formerNames: ['rag_delete_document'],
 description: 'Delete one stored document by ID.',
 annotations: { readOnlyHint: false, destructiveHint: true },
 scopes: ['rag:write'],
@@ -665,7 +651,6 @@ throw err;
 rsch_rag_create_collection: (base) =>
 defineTool({
 name: 'rsch_rag_create_collection',
-formerNames: ['rag_create_collection'],
 description:
 'Create a document collection in the Research KB: private (default), group (allowedGroups) or shared.',
 annotations: { readOnlyHint: false },
@@ -729,7 +714,6 @@ throw err;
 rsch_research_start: (base) =>
 defineTool({
 name: 'rsch_research_start',
-formerNames: ['research_start'],
 description: 'Start a long research job; returns its jobId at once.',
 annotations: { readOnlyHint: false },
 scopes: ['search'],
@@ -799,7 +783,6 @@ return started;
 rsch_research_status: (base) =>
 defineTool({
 name: 'rsch_research_status',
-formerNames: ['research_status'],
 description: 'Show the progress of a research job (jobId).',
 annotations: { readOnlyHint: true },
 scopes: ['search'],
@@ -852,7 +835,6 @@ error: snap.error ?? undefined,
 rsch_research_result: (base) =>
 defineTool({
 name: 'rsch_research_result',
-formerNames: ['research_result'],
 description: 'Get the report and citations of a finished research job (jobId).',
 annotations: { readOnlyHint: true },
 scopes: ['search'],
@@ -960,7 +942,6 @@ citations: compactCitations(snap.sources),
 rsch_research_cancel: (base) =>
 defineTool({
 name: 'rsch_research_cancel',
-formerNames: ['research_cancel'],
 description: 'Stop a running research job (jobId).',
 annotations: { readOnlyHint: false },
 scopes: ['search'],
@@ -1000,7 +981,6 @@ return { jobId: args.jobId, cancelled: res.ok };
 rsch_web_search: (base) =>
 defineTool({
 name: 'rsch_web_search',
-formerNames: ['web_search'],
 description:
 'Search the web; returns ranked links. For a written answer use rsch_research_search.',
 annotations: { readOnlyHint: true },
