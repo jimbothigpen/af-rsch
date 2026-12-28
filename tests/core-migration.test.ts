@@ -188,7 +188,7 @@ test('canonical af-keys scopes expand for local, central, MCP, AG-UI, and A2A au
       return originalFetch(input, init);
     }
     const { token } = JSON.parse(init.body);
-    const scope = token.slice('af_live_canonical_'.length);
+    const scope = token.slice('af_live_canonical_'.length).replaceAll('_', ':');
     return new Response(JSON.stringify({ active: true, scopes: [scope] }), {
       headers: { 'content-type': 'application/json' },
     });
@@ -197,7 +197,7 @@ test('canonical af-keys scopes expand for local, central, MCP, AG-UI, and A2A au
     for (const [canonical, required] of canonicalScopes) {
       const auth = await authenticateApiKey(
         new Request('http://localhost/api/mcp', {
-          headers: { authorization: `Bearer af_live_canonical_${canonical}` },
+          headers: { authorization: `Bearer af_live_canonical_${canonical.replaceAll(':', '_')}` },
         }),
         [...required],
       );

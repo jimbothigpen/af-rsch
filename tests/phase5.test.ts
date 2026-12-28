@@ -244,6 +244,17 @@ test('API keys: a key of a deactivated local user is refused, also under another
   });
 });
 
+test('API keys: a stored row never makes a malformed af_live_ token a local key', async () => {
+  const { authenticateApiKey } = await import('../src/lib/auth/apiKeys');
+  await insertKeyRow('af_live_not:central');
+  await withAfKeys('malformed', activeAnswer(), async (questions) => {
+    const res = await authenticateApiKey(keyRequest('af_live_not:central'));
+    assert.equal(res.ok, false);
+    if (!res.ok) assert.equal(res.status, 401);
+    assert.equal(questions(), 0);
+  });
+});
+
 test('API keys: af-keys away answers 503 with Retry-After, not 401', async () => {
   const { authenticateApiKey } = await import('../src/lib/auth/apiKeys');
   const away = () => new Response('down', { status: 503, headers: { 'Retry-After': '7' } });
