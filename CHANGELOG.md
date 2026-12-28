@@ -22,22 +22,15 @@ Rerank latency of the `0.3.2-412abbb` code, measured live 2026-12-24 with `/api/
 | 8 | 29.7 s | 47.1 s | 7 of 8 reranked. The eighth returned `busy` at 47.1 s. |
 
 ## [Unreleased]
-- `885917f3`: rsch-982: MCP servers: own table -> core's mcp_client_servers and mcp_client_server_choices; old non-UUID server ids stop resolving.
-- `2e7b8608`: Library and research pages use core's SearchField with URL q parameter (custom search bar on /research and unsearchable chat list on /library -> @agent-fabric/core/ui SearchField).
 - `rsch-982`: MCP servers: own `mcp_client_servers` table -> core's `mcp_client_servers` and `mcp_client_server_choices` (old table kept as `mcp_client_servers_before_core`). Non-UUID server ids -> UUIDs, rewritten in saved chats and choices; the old ids stop resolving. Per-user defaults `preferences.mcpDefaultServerIds` -> the choices table. Timeouts that an old SQLite database had stored as dates are restored.
-- `39d6207c`: Cancelling a deep research stops the planner at once, and time spent waiting for plan approval no longer counts for the research time limit.
 - `rsch-903`: Library and research pages use core's `SearchField` with URL `q` parameter (custom search bar on `/research` and unsearchable chat list on `/library` -> `@agent-fabric/core/ui` `SearchField`).
 - `rsch-933`: Page headers on `/research`, `/search`, and `/library` moved from `src/components/PageHeader.tsx` -> `@agent-fabric/core/ui` `PageHeader` (title, description, and actions preserved; per-page header icon and mobile theme/settings links removed).
 - `rsch-947`: Cancelling a deep research now stops the planner at once (no further tool calls), and the time a person takes to approve the plan no longer counts for the research time limit.
-- `7d797776`: rsch-931: own loading, empty and error states -> core RequestState and EmptyState.
 - `rsch-931`: Own spinners and plain loading, empty and error texts on the chat, search, library, research and settings pages -> core RequestState and EmptyState; a failed search, library or research load now shows an error on the page (search: instead of a notice; library, research: instead of nothing).
-- `6e65600a`: Settings open as the page /settings; the settings dialog over other pages and its buttons are gone.
 - `rsch-502`: Custom chat dialog, native collection confirmation, and immediate document deletion -> core ConfirmDialog naming each chat, collection, or document before deletion.
 - `rsch-916`: Settings open as the page `/settings`; the settings dialog over other pages and its buttons are gone.
 - `rsch-915`: Settings Infrastructure uses core's form parts with tied labels, and a password or key left untouched is no longer sent on save or connection test; setting names and addresses are unchanged.
 - `54311921`: Guard NDJSON stream send() against closed-controller throws and A2A terminal snapshot lookups against DB errors.
-- `4e351162`: Settings Search, Scraping, Preferences and Personalization use core's form parts with tied labels; setting names and addresses are unchanged.
-- `9bf285a4`: Server startup (src/instrumentation.ts) and src/lib/ modules (mcp/*, models/*, rag/*, scraper*, search/webLookup) now log structured JSON lines via src/lib/logger.ts with error kind and code only (console.* -> logger.*).
 - `rsch-914`: Settings Search, Scraping, Preferences and Personalization use core's form parts; every field has a tied label, descriptions now sit below their fields, and the secret reveal button reads Show/Hide. Setting names and addresses are unchanged.
 - Breaking: `AF_RSCH_ROLE_WRITER_FAST` -> `AF_RSCH_ROLE_WRITER_SPEED`, `AF_RSCH_ROLE_AUDIO` -> `AF_RSCH_ROLE_AUDIO_UNDERSTANDING`. Core's standard roles take core's default when their model cannot be reached: `agent`, `utility`, `embedding`, `ocr`, `stt`, `tts` and `pii_guard` refuse (before: carried on without it); `reranker` and `decision` carry on. Saved choices keep their value.
 - `rsch-935`: Server startup (`src/instrumentation.ts`) and `src/lib/` modules (`mcp/*`, `models/*`, `rag/*`, `scraper*`, `search/webLookup`) now log structured JSON lines via `src/lib/logger.ts` with error kind and code only (`console.*` -> `logger.*`).
