@@ -10,7 +10,7 @@ function jsonSchemaPropToZod(prop: any): z.ZodTypeAny {
       ? prop.oneOf
       : null;
   if (unionBranches && unionBranches.length > 0) {
-    const nonNull = unionBranches.filter((b: any) => b?.type !== 'null');
+    const nonNull = unionBranches;
     if (nonNull.length === 1) {
       let inner = jsonSchemaPropToZod(nonNull[0]);
       if (typeof prop.description === 'string' && prop.description.trim()) {
@@ -24,7 +24,8 @@ function jsonSchemaPropToZod(prop: any): z.ZodTypeAny {
           b?.type === 'number' ||
           b?.type === 'integer' ||
           typeof b?.const === 'number' ||
-          (Array.isArray(b?.enum) && b.enum.every((v: any) => typeof v === 'number')),
+          (Array.isArray(b?.enum) &&
+            b.enum.every((v: any) => typeof v === 'number')),
       );
       if (allNumeric) {
         let num = z.number();
@@ -62,6 +63,9 @@ function jsonSchemaPropToZod(prop: any): z.ZodTypeAny {
       ? prop.type.find((t: any) => t !== 'null') || prop.type[0]
       : prop.type;
     switch (rawType) {
+      case 'null':
+        schema = z.null();
+        break;
       case 'string':
         schema = z.string();
         break;
@@ -86,6 +90,9 @@ function jsonSchemaPropToZod(prop: any): z.ZodTypeAny {
     }
   }
 
+  if (Array.isArray(prop.type) && prop.type.includes('null')) {
+    schema = schema.nullable();
+  }
   if (typeof prop.description === 'string' && prop.description.trim()) {
     schema = schema.describe(prop.description.trim());
   }

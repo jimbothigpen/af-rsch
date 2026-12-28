@@ -145,13 +145,21 @@ test('Phase 6: PipelineTraceCollector records stages, PII, reranker, and exports
     });
 
     const summary = await runWithPipelineTrace(collector, async () => {
-      await collector.runStage('classify', { model: 'decision-local' }, async () => {
-        getActivePipelineTrace()?.recordPiiRedaction(['EMAIL', 'IP_ADDRESS']);
-      });
-      await collector.runStage('research', { model: 'medium-local' }, async () => {
-        getActivePipelineTrace()?.recordRerank(true);
-        getActivePipelineTrace()?.recordScraperBackend('crawl4ai');
-      });
+      await collector.runStage(
+        'classify',
+        { model: 'decision-local' },
+        async () => {
+          getActivePipelineTrace()?.recordPiiRedaction(['EMAIL', 'IP_ADDRESS']);
+        },
+      );
+      await collector.runStage(
+        'research',
+        { model: 'medium-local' },
+        async () => {
+          getActivePipelineTrace()?.recordRerank(true);
+          getActivePipelineTrace()?.recordScraperBackend('crawl4ai');
+        },
+      );
       return collector.finish({ sourceCount: 4, outputTokensApprox: 120 });
     });
 
@@ -182,13 +190,21 @@ test('Phase 6: External MCP client CRUD, encryption, group ACL, live query, and 
     req.on('data', (c) => (body += c));
     req.on('end', () => {
       const rpc = JSON.parse(body || '{}');
+      if (rpc.method === 'notifications/initialized') {
+        res.writeHead(204).end();
+        return;
+      }
       res.writeHead(200, { 'Content-Type': 'application/json' });
       if (rpc.method === 'initialize') {
         res.end(
           JSON.stringify({
             jsonrpc: '2.0',
             id: rpc.id,
-            result: { protocolVersion: '2025-03-26', serverInfo: { name: 'mock-wiki' } },
+            result: {
+              protocolVersion: '2025-03-26',
+              capabilities: {},
+              serverInfo: { name: 'mock-wiki', version: '1' },
+            },
           }),
         );
         return;
@@ -270,7 +286,7 @@ test('Phase 6: External MCP client CRUD, encryption, group ACL, live query, and 
     });
 
     const probe = await testExternalMcpServer(goodSrv);
-    assert.equal(probe.ok, true);
+    assert.equal(probe.ok, true, probe.error);
     assert.equal(probe.tools?.[0]?.name, 'wiki_search');
 
     const engUser = {
@@ -288,7 +304,9 @@ test('Phase 6: External MCP client CRUD, encryption, group ACL, live query, and 
 
     const resEng = await queryExternalMcpServers('patroni setup', engUser);
     assert.equal(resEng.chunks.length, 1);
-    assert.ok(resEng.chunks[0].content.includes('Wiki match for: patroni setup'));
+    assert.ok(
+      resEng.chunks[0].content.includes('Wiki match for: patroni setup'),
+    );
     assert.equal(resEng.errors.length, 1);
     assert.equal(resEng.errors[0].server, 'dead-mcp');
 
@@ -307,50 +325,94 @@ test('Phase 6: External MCP client CRUD, encryption, group ACL, live query, and 
 });
 
 test('Phase 6: native MCP preserves false, null, empty values and tool names', async () => {
-const values = { flag: false, nullable: null, empty: '', nested: [false, null, ''] };
-let received: unknown;
-const mockMcp = http.createServer((req, res) => {
-let body = '';
-req.on('data', (chunk) => (body += chunk));
-req.on('end', () => {
-const rpc = JSON.parse(body || '{}');
-if (rpc.method === 'notifications/initialized') {
-res.writeHead(204).end();
-return;
-}
-let result: unknown = {};
-if (rpc.method === 'initialize') {
-result = { protocolVersion: '2025-03-26', capabilities: {}, serverInfo: { name: 'values', version: '1' } };
-} else if (rpc.method === 'tools/list') {
-result = { tools: [{ name: 'read_values', inputSchema: { type: 'object', properties: {
-flag: { type: 'boolean' }, nullable: { type: ['string', 'null'] }, empty: { type: 'string' }, nested: { type: 'array', items: {} },
-} } }] };
-} else if (rpc.method === 'tools/call') {
-received = rpc.params.arguments;
-result = { content: [{ type: 'text', text: JSON.stringify(values) }] };
-}
-res.writeHead(200, { 'Content-Type': 'application/json' });
-res.end(JSON.stringify({ jsonrpc: '2.0', id: rpc.id, result }));
-});
-});
-await new Promise<void>((resolve) => mockMcp.listen(0, '127.0.0.1', resolve));
-const { port } = mockMcp.address() as { port: number };
-const { createMcpClientServer, buildNativeMcpTools, deleteMcpClientServer } = await import('../src/lib/mcp/client');
-const server = await createMcpClientServer({ name: 'Value Server', url: `http://127.0.0.1:${port}/mcp` });
-try {
-const toolset = await buildNativeMcpTools({ userId: 'values-user', groups: [], role: 'user', oidcEnabled: false }, [server.id]);
-assert.deepEqual(toolset.tools.map((tool) => tool.name), ['mcp__value_server__read_values']);
-assert.deepEqual(toolset.tools[0].schema.parse(values), values);
-const result = await toolset.executeTool('mcp__value_server__read_values', values);
-assert.deepEqual(received, values);
-assert.deepEqual(JSON.parse(result.content), values);
-assert.equal(result.serverName, 'Value Server');
-assert.equal(result.remoteToolName, 'read_values');
-} finally {
-await deleteMcpClientServer(server.id);
-mockMcp.closeAllConnections();
-await new Promise<void>((resolve) => mockMcp.close(() => resolve()));
-}
+  const values = {
+    flag: false,
+    nullable: null,
+    empty: '',
+    nested: [false, null, ''],
+  };
+  let received: unknown;
+  const mockMcp = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (chunk) => (body += chunk));
+    req.on('end', () => {
+      const rpc = JSON.parse(body || '{}');
+      if (rpc.method === 'notifications/initialized') {
+        res.writeHead(204).end();
+        return;
+      }
+      let result: unknown = {};
+      if (rpc.method === 'initialize') {
+        result = {
+          protocolVersion: '2025-03-26',
+          capabilities: {},
+          serverInfo: { name: 'values', version: '1' },
+        };
+      } else if (rpc.method === 'tools/list') {
+        result = {
+          tools: [
+            {
+              name: 'read_values',
+              inputSchema: {
+                type: 'object',
+                properties: {
+                  flag: { type: 'boolean' },
+                  nullable: { type: ['string', 'null'] },
+                  empty: { type: 'string' },
+                  nested: { type: 'array', items: {} },
+                },
+              },
+            },
+          ],
+        };
+      } else if (rpc.method === 'tools/call') {
+        received = rpc.params.arguments;
+        result = { content: [{ type: 'text', text: JSON.stringify(values) }] };
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ jsonrpc: '2.0', id: rpc.id, result }));
+    });
+  });
+  await new Promise<void>((resolve) => mockMcp.listen(0, '127.0.0.1', resolve));
+  const { port } = mockMcp.address() as { port: number };
+  const { createMcpClientServer, buildNativeMcpTools, deleteMcpClientServer } =
+    await import('../src/lib/mcp/client');
+  const server = await createMcpClientServer({
+    name: 'Value Server',
+    url: `http://127.0.0.1:${port}/mcp`,
+  });
+  try {
+    const toolset = await buildNativeMcpTools(
+      { userId: 'values-user', groups: [], role: 'user', oidcEnabled: false },
+      [server.id],
+    );
+    assert.deepEqual(
+      toolset.tools.map((tool) => tool.name),
+      ['mcp__value_server__read_values'],
+    );
+    const { jsonSchemaToZodObject } =
+      await import('../src/lib/mcp/schemaToZod');
+    assert.deepEqual(
+      jsonSchemaToZodObject({
+        properties: {
+          value: { anyOf: [{ type: 'boolean' }, { type: 'null' }] },
+        },
+      }).parse({ value: null }),
+      { value: null },
+    );
+    const result = await toolset.executeTool(
+      'mcp__value_server__read_values',
+      values,
+    );
+    assert.deepEqual(received, values);
+    assert.deepEqual(JSON.parse(result.content), values);
+    assert.equal(result.serverName, 'Value Server');
+    assert.equal(result.remoteToolName, 'read_values');
+  } finally {
+    await deleteMcpClientServer(server.id);
+    mockMcp.closeAllConnections();
+    await new Promise<void>((resolve) => mockMcp.close(() => resolve()));
+  }
 });
 
 test('Phase 6: System-1 /v1/systemone classifier parses noul probabilities and falls back on 404', async (t) => {
