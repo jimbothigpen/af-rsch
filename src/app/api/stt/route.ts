@@ -1,7 +1,9 @@
+import { NoModelForRoleError } from '@agent-fabric/core/agent';
 import { apiError } from '@agent-fabric/core/ops';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
 import { enforceCsrf } from '@/lib/auth/session';
+import { getModelRolesConfig } from '@/lib/models/roles';
 import { transcribeAudio } from '@/lib/models/specialists';
 import {
   checkUploadedFilesSize,
@@ -27,6 +29,16 @@ export const POST = async (req: NextRequest) => {
     }
     const sizeRejection = checkUploadedFilesSize([file]);
     if (sizeRejection) return sizeRejection;
+
+    // Core transcribes with `stt`, then `audioUnderstanding`.
+    const { stt, audioUnderstanding } = getModelRolesConfig();
+    const chosen = [stt, audioUnderstanding].some(
+      (slot) => slot.enabled && slot.targets.length > 0,
+    );
+    if (!chosen) {
+      const none = new NoModelForRoleError('stt');
+      return apiError(none.status, none.code, none.message);
+    }
 
     const buffer = Buffer.from(await file.arrayBuffer());
     const result = await transcribeAudio(
