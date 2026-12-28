@@ -42,7 +42,7 @@ export async function DELETE(
           ? 'oidc_session'
           : 'local',
       resource: '/api/rag/documents/[id]',
-      action: 'delete',
+      action: 'rag_document.delete',
       summary: `${outcome === 'success' ? 'Deleted' : 'Failed to delete'} document "${id}"`,
       outcome,
     });

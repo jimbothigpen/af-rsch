@@ -47,7 +47,7 @@ export const POST = async (req: NextRequest) => {
       actor: auth.user,
       authMethod: auth.oidcEnabled ? 'oidc_session' : 'local',
       resource: '/api/admin/auth',
-      action: 'update',
+      action: 'auth_config.update',
       summary: 'Updated OIDC authentication configuration',
       outcome: 'success',
     });
@@ -64,7 +64,7 @@ export const POST = async (req: NextRequest) => {
       actor: auth.user,
       authMethod: auth.oidcEnabled ? 'oidc_session' : 'local',
       resource: '/api/admin/auth',
-      action: 'update',
+      action: 'auth_config.update',
       summary: 'Failed to update OIDC authentication configuration',
       outcome: 'failure',
     });

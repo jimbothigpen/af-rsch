@@ -100,7 +100,7 @@ export async function POST(req: Request) {
         },
         actor,
       );
-      audit('create', `Ingested file "${file.name}"`, 'success');
+      audit('rag_document.create', `Ingested file "${file.name}"`, 'success');
       return json(result, 201);
     }
 
@@ -125,7 +125,7 @@ export async function POST(req: Request) {
         },
         actor,
       );
-      audit('create', `Ingested URL ${body?.url}`, 'success');
+      audit('rag_document.create', `Ingested URL ${body?.url}`, 'success');
       return json(result, 201);
     }
 
@@ -143,7 +143,7 @@ export async function POST(req: Request) {
         actor,
       );
       audit(
-        'create',
+        'rag_document.create',
         `Ingested report "${body?.title || 'untitled'}"`,
         'success',
       );
@@ -162,10 +162,10 @@ export async function POST(req: Request) {
       },
       actor,
     );
-    audit('create', `Stored note "${body?.title || 'untitled'}"`, 'success');
+    audit('rag_document.create', `Stored note "${body?.title || 'untitled'}"`, 'success');
     return json(result, 201);
   } catch (err: unknown) {
-    audit('create', 'Failed to ingest document', 'failure');
+    audit('rag_document.create', 'Failed to ingest document', 'failure');
     if (isPublicError(err)) {
       return publicError(err);
     }

@@ -56,7 +56,7 @@ export async function POST(req: Request) {
           ? 'oidc_session'
           : 'local',
       resource: '/api/rag/collections',
-      action: 'create',
+      action: 'rag_collection.create',
       summary: `Created collection "${collection.name}"`,
       outcome: 'success',
     });
@@ -70,7 +70,7 @@ export async function POST(req: Request) {
           ? 'oidc_session'
           : 'local',
       resource: '/api/rag/collections',
-      action: 'create',
+      action: 'rag_collection.create',
       summary: 'Failed to create collection',
       outcome: 'failure',
     });

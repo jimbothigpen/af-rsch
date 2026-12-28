@@ -23,7 +23,7 @@ export const POST = async (req: NextRequest) => {
           ? 'oidc_session'
           : 'local',
       resource: '/api/config/setup-complete',
-      action: 'update',
+      action: 'setup.update',
       summary: 'Marked setup as complete',
       outcome: 'success',
       tenantId: auth.user?.tenantId,

@@ -9,6 +9,7 @@ type ProtectedResourceMetadataOptions,
 type SkillDefinition,
 } from '@agent-fabric/core/mcp';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
+import { auditContract } from '@agent-fabric/core/contract';
 import { apiError, resolveVersion } from '@agent-fabric/core/ops';
 import {
 authenticateApiKey,
@@ -221,7 +222,7 @@ void writeAuditLog({
 actor: event.subject ?? null,
 authMethod: event.authMethod ?? null,
 resourceType: `mcp:${event.tool}`,
-action: event.ok ? 'call' : 'error',
+action: auditContract.mcpToolAction,
 summary: `MCP tool ${event.tool} ${event.ok ? 'succeeded' : 'failed'}`,
 detail: {
 tool: event.tool,

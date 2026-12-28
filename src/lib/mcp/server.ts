@@ -496,7 +496,7 @@ boundedIndexing: true,
 actor,
 );
 audit(
-'create',
+'rag_document.create',
 '/api/rag/documents',
 `Stored "${args.title}"`,
 'success',
@@ -512,7 +512,7 @@ updatedAt: res.document.updatedAt,
 };
 } catch (err) {
 audit(
-'create',
+'rag_document.create',
 '/api/rag/documents',
 `Failed to store "${args.title}"`,
 'failure',
@@ -561,7 +561,7 @@ refreshIntervalHours: args.refreshIntervalHours ?? null,
 actor,
 );
 audit(
-'create',
+'rag_document.create',
 '/api/rag/documents',
 `Ingested "${args.url}"`,
 'success',
@@ -578,7 +578,7 @@ nextCrawlAt: res.document.nextCrawlAt,
 };
 } catch (err) {
 audit(
-'create',
+'rag_document.create',
 '/api/rag/documents',
 `Failed to ingest "${args.url}"`,
 'failure',
@@ -695,7 +695,7 @@ const audit = auditFor(base, actor);
 try {
 await deleteAccessibleDocument(args.id, actor);
 audit(
-'delete',
+'rag_document.delete',
 '/api/rag/documents/[id]',
 `Deleted "${args.id}"`,
 'success',
@@ -703,7 +703,7 @@ audit(
 return { ok: true, id: args.id };
 } catch (err) {
 audit(
-'delete',
+'rag_document.delete',
 '/api/rag/documents/[id]',
 `Failed to delete "${args.id}"`,
 'failure',
@@ -751,7 +751,7 @@ allowedGroups: args.allowedGroups,
 actor,
 );
 audit(
-'create',
+'rag_collection.create',
 '/api/rag/collections',
 `Created collection "${collection.name}"`,
 'success',
@@ -766,7 +766,7 @@ documentCount: collection.documentCount ?? 0,
 };
 } catch (err) {
 audit(
-'create',
+'rag_collection.create',
 '/api/rag/collections',
 `Failed to create collection "${args.name}"`,
 'failure',
@@ -836,7 +836,7 @@ ragActor: actor,
 userId: getActorOwnerSubject(actor),
 });
 audit(
-'create',
+'research_job.create',
 '/api/deep/research',
 `Started deep research job "${started.jobId}"`,
 'success',
@@ -1034,7 +1034,7 @@ action: 'cancel',
 reason: args.reason || 'Cancelled via MCP rsch_research_cancel',
 });
 audit(
-'cancel',
+'research_job.revoke',
 '/api/deep/research',
 `Cancelled deep research job "${args.jobId}"`,
 res.ok ? 'success' : 'failure',
