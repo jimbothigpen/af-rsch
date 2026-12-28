@@ -30,6 +30,11 @@ const PROPOSED = 'http://proposed.test:4000';
 let adminKey = '';
 let viewerKey = '';
 let modelCalls = 0;
+/** A setting the model reads before it answers, and all it was sent. */
+let readKey = '';
+let modelSaw = '';
+/** What the next proposal changes. */
+let diff = { key: 'search', after: JSON.stringify({ searxngURL: PROPOSED }) };
 
 function request(url: string, key: string, body?: unknown, method = 'POST') {
   return new Request(`${BASE}${url}`, {
@@ -81,19 +86,24 @@ const model = http.createServer((req, res) => {
   req.on('data', (chunk) => (text += chunk));
   req.on('end', () => {
     modelCalls++;
+    modelSaw += text;
     const answered = JSON.parse(text).messages.some(
       (m: { role: string }) => m.role === 'tool',
     );
+    const read = {
+      id: 'call-0',
+      type: 'function',
+      function: {
+        name: 'read_setting',
+        arguments: JSON.stringify({ key: readKey }),
+      },
+    };
     const call = {
       id: 'call-1',
       type: 'function',
       function: {
         name: 'propose_config_diff',
-        arguments: JSON.stringify({
-          diffs: [
-            { key: 'search', after: JSON.stringify({ searxngURL: PROPOSED }) },
-          ],
-        }),
+        arguments: JSON.stringify({ diffs: [diff] }),
       },
     };
     res.setHeader('content-type', 'application/json');
@@ -109,7 +119,7 @@ const model = http.createServer((req, res) => {
             finish_reason: answered ? 'stop' : 'tool_calls',
             message: answered
               ? { role: 'assistant', content: 'Proposed.' }
-              : { role: 'assistant', content: null, tool_calls: [call] },
+              : { role: 'assistant', content: null, tool_calls: [readKey ? read : call] },
           },
         ],
       }),
@@ -240,6 +250,69 @@ test('an assistant turned off in /api/agents stays off until turned on', async (
   assert.equal(await enabled(), true);
   assert.equal(configManager.getConfig('agent'), undefined);
   assert.equal(configManager.getConfig('extra'), undefined);
+});
+
+test('no secret of a saved document reaches the model', async () => {
+  const { default: configManager } = await import('../src/lib/config');
+  await configManager.updateConfig('webhooks', {
+    url: 'http://hooks.test',
+    signingSecret: 'hidden-signing-secret',
+  });
+  readKey = 'extra';
+  modelSaw = '';
+  const res = await chat(adminKey);
+  assert.equal(res.status, 200);
+  await res.text();
+  readKey = '';
+  assert.ok(modelSaw.includes('hooks.test'), 'the model read the setting');
+  assert.ok(!modelSaw.includes('hidden-signing-secret'));
+});
+
+test('apply keeps a secret the model saw only masked', async () => {
+  const { default: configManager } = await import('../src/lib/config');
+  diff = {
+    key: 'extra',
+    after: JSON.stringify({
+      webhooks: { url: 'http://new.test', signingSecret: '********' },
+    }),
+  };
+  const res = await decide('apply', await propose(), adminKey);
+  assert.equal(res.status, 200, await res.clone().text());
+  await configManager.hydrateFromDatabase(true);
+  assert.equal(configManager.getConfig('webhooks.url'), 'http://new.test');
+  const { getCoreDbClient } = await import('../src/lib/db/client');
+  const { createDbConfigStore } = await import('@agent-fabric/core/config');
+  const rows = await createDbConfigStore(getCoreDbClient()).loadAll();
+  const stored = rows.find((row) => row.key === 'extra')!.value;
+  assert.ok(!stored.includes('hidden-signing-secret'), 'encrypted at rest');
+  assert.ok(!stored.includes('********'), 'the mask was not saved');
+  assert.equal(
+    configManager.getConfig('webhooks.signingSecret'),
+    'hidden-signing-secret',
+  );
+});
+
+test('PATCH /api/settings keeps a masked secret too', async () => {
+  const { PATCH } = await import('../src/app/api/settings/route');
+  const res = await PATCH(
+    request(
+      '/api/settings',
+      adminKey,
+      {
+        extra: {
+          webhooks: { url: 'http://patched.test', signingSecret: '********' },
+        },
+      },
+      'PATCH',
+    ),
+  );
+  assert.equal(res.status, 200, await res.clone().text());
+  const { default: configManager } = await import('../src/lib/config');
+  await configManager.hydrateFromDatabase(true);
+  assert.equal(
+    configManager.getConfig('webhooks.signingSecret'),
+    'hidden-signing-secret',
+  );
 });
 
 test('the chat reports a missing model for the agent role', async () => {
