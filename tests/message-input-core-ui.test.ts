@@ -17,11 +17,11 @@ const files = [
   'MessageInputActions/VoiceInput',
 ];
 
-test('chat input controls use core UI, except hidden upload fields', () => {
+test('chat input controls use core UI', () => {
   for (const file of files) {
     const source = readFileSync(`src/components/${file}.tsx`, 'utf8');
     assert.match(source, /from ['"]@agent-fabric\/core\/ui['"]/);
-    assert.doesNotMatch(source, /<button\b|<textarea\b|<select\b/);
+    assert.doesNotMatch(source, /<button\b|<textarea\b|<select\b|<input\b/);
   }
 });
 
@@ -207,7 +207,27 @@ for (const file of ['Attach', 'AttachSmall'])
       async (document, chat, render) => {
         localStorage.setItem('embeddingModelProviderId', 'provider');
         localStorage.setItem('embeddingModelKey', 'embedding');
-        const input = document.querySelector('input[type="file"]')!;
+        const attachButton = document.querySelector(
+          'button[aria-label="Attach files"]',
+        ) as HTMLButtonElement;
+        const input = document.querySelector(
+          'input[type="file"]',
+        ) as HTMLInputElement;
+        assert.ok(attachButton);
+        assert.ok(input);
+        assert.equal(
+          attachButton.contains(input),
+          false,
+          'hidden file input must be rendered beside the button',
+        );
+        let opened = 0;
+        const originalClick = input.click;
+        input.click = () => {
+          opened += 1;
+        };
+        await act(async () => attachButton.click());
+        assert.equal(opened, 1);
+        input.click = originalClick;
         Object.defineProperty(input, 'files', {
           value: [new File(['note'], 'note.txt')],
         });
@@ -223,6 +243,27 @@ for (const file of ['Attach', 'AttachSmall'])
             ) as HTMLElement
           ).click(),
         );
+        const add = [...document.querySelectorAll('button')].find((button) =>
+          button.textContent?.includes('Add'),
+        )!;
+        const popoverInput = document.querySelector(
+          'input[type="file"]',
+        ) as HTMLInputElement;
+        assert.ok(add);
+        assert.ok(popoverInput);
+        assert.equal(
+          add.contains(popoverInput),
+          false,
+          'popover file input must be rendered beside the Add button',
+        );
+        let popoverOpened = 0;
+        const originalPopoverClick = popoverInput.click;
+        popoverInput.click = () => {
+          popoverOpened += 1;
+        };
+        await act(async () => add.click());
+        assert.equal(popoverOpened, 1);
+        popoverInput.click = originalPopoverClick;
         const clear = [...document.querySelectorAll('button')].find((button) =>
           button.textContent?.includes('Clear'),
         )!;
