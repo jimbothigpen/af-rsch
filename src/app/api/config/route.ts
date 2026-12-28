@@ -1,3 +1,4 @@
+import { apiError } from '@agent-fabric/core/ops';
 import configManager from '@/lib/config';
 import ModelRegistry from '@/lib/models/registry';
 import { NextRequest, NextResponse } from 'next/server';
@@ -49,10 +50,7 @@ export const GET = async (req: NextRequest) => {
     });
   } catch (err) {
     console.error('Error in getting config: ', err);
-    return Response.json(
-      { message: 'An error has occurred.' },
-      { status: 500 },
-    );
+    return apiError(500, 'internal_error', 'An error has occurred.');
   }
 };
 
@@ -70,14 +68,7 @@ export const POST = async (req: NextRequest) => {
     const body = parsed.data;
 
     if (!body.key || body.value === undefined) {
-      return Response.json(
-        {
-          message: 'Key and value are required.',
-        },
-        {
-          status: 400,
-        },
-      );
+      return apiError(400, 'invalid_request', 'Key and value are required.');
     }
 
     await configManager.updateConfig(body.key, body.value);
@@ -106,9 +97,6 @@ export const POST = async (req: NextRequest) => {
     );
   } catch (err) {
     console.error('Error in getting config: ', err);
-    return Response.json(
-      { message: 'An error has occurred.' },
-      { status: 500 },
-    );
+    return apiError(500, 'internal_error', 'An error has occurred.');
   }
 };

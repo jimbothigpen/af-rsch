@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { apiError } from '@agent-fabric/core/ops';
 import { requireAdmin, enforceCsrf } from '@/lib/auth/session';
 import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 import { createOidcClient } from '@agent-fabric/core/auth';
@@ -29,10 +30,7 @@ export const POST = async (req: NextRequest) => {
   try {
     const body = parsed.data;
     if (!body.issuer) {
-      return NextResponse.json(
-        { ok: false, error: 'Issuer URL is required.' },
-        { status: 400 },
-      );
+      return apiError(400, 'invalid_request', 'Issuer URL is required.');
     }
 
     // Discovery only: the client id and return address are never sent.

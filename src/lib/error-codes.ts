@@ -58,4 +58,20 @@ export const errorCodes = defineErrorCodes({
     status: 500,
     meaning: 'Text-to-speech failed',
   },
+  audit_logs_unavailable: {
+    status: 500,
+    meaning: 'Audit logs are unavailable',
+  },
+  failed_to_save_oidc_config: {
+    status: 500,
+    meaning: 'Failed to save OIDC configuration',
+  },
+  failed_to_save_model_roles: {
+    status: 500,
+    meaning: 'Failed to save model role configuration',
+  },
+  failed_to_save_preferences: {
+    status: 500,
+    meaning: 'Failed to save user preferences',
+  },
 });

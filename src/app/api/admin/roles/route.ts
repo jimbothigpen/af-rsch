@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { apiError } from '@agent-fabric/core/ops';
 import { requireAdmin, enforceCsrf } from '@/lib/auth/session';
 import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 import { logAuditEvent } from '@/lib/audit/logger';
@@ -65,9 +66,10 @@ export const POST = async (req: NextRequest) => {
       outcome: 'failure',
     });
     console.error('Error saving model roles:', err);
-    return NextResponse.json(
-      { error: 'failed_to_save_model_roles' },
-      { status: 500 },
+    return apiError(
+      500,
+      'failed_to_save_model_roles',
+      'Failed to save model role configuration',
     );
   }
 };

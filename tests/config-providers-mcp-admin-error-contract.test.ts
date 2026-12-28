@@ -18,13 +18,13 @@ process.env.REDIS_ENABLED = 'false';
 process.env.S3_ENABLED = 'false';
 
 import configManager from '../src/lib/config';
-import { closeDbConnections } from '../src/lib/db/client';
+import { closeDbConnections, getSqliteDb } from '../src/lib/db/client';
 import { resetMigrationsState, runMigrations } from '../src/lib/db/migrate';
 import dbRepo from '../src/lib/db/repository';
 import { createApiKey } from '../src/lib/auth/apiKeys';
 import { SYSTEM_ADMIN_ACTOR } from '../src/lib/rag/service';
 import { getLocalUserStore } from '../src/lib/auth/local';
-import { createAuthSession, SESSION_COOKIE_NAME } from '../src/lib/auth/session';
+import { getSessionManager, SESSION_COOKIE_NAME } from '../src/lib/auth/session';
 
 async function assertApiError(
   res: Response,
@@ -134,22 +134,17 @@ test('api/mcp-servers/test: POST invalid URL returns apiError 400 invalid_reques
 });
 
 test('api/admin/audit-logs: GET db failure returns apiError 500 audit_logs_unavailable', async () => {
-  const prevBackend = process.env.DB_BACKEND;
-  const prevUrl = process.env.DATABASE_URL;
-  await closeDbConnections();
-  process.env.DB_BACKEND = 'postgres';
-  process.env.DATABASE_URL = 'postgres://invalid:invalid@127.0.0.1:1/nonexistent';
+  const db = getSqliteDb() as unknown as {
+    $client: { exec: (sql: string) => void };
+  };
+  db.$client.exec('ALTER TABLE audit_logs RENAME TO audit_logs_bak');
   try {
     const { GET } = await import('../src/app/api/admin/audit-logs/route');
     const res = await GET(new NextRequest('http://localhost:3000/api/admin/audit-logs'));
     const body = await assertApiError(res, 500, 'audit_logs_unavailable');
-    assert.equal(String(body.message).includes('127.0.0.1'), false);
+    assert.equal(String(body.message).includes('no such table'), false);
   } finally {
-    await closeDbConnections();
-    if (prevBackend === undefined) delete process.env.DB_BACKEND;
-    else process.env.DB_BACKEND = prevBackend;
-    if (prevUrl === undefined) delete process.env.DATABASE_URL;
-    else process.env.DATABASE_URL = prevUrl;
+    db.$client.exec('ALTER TABLE audit_logs_bak RENAME TO audit_logs');
   }
 });
 
@@ -216,7 +211,7 @@ test('api/admin/roles: POST save failure returns apiError 500 failed_to_save_mod
   const { POST } = await import('../src/app/api/admin/roles/route');
   const res = await POST(
     jsonReq('http://localhost:3000/api/admin/roles', {
-      roles: { chat: { targets: [] } },
+      roles: { writerQuality: { targets: [] } },
     }),
   );
   const body = await assertApiError(res, 500, 'failed_to_save_model_roles');
@@ -264,7 +259,13 @@ test('api/user/preferences: POST db failure returns apiError 500 failed_to_save_
     passwordHash: 'unused-hash',
     role: 'user',
   });
-  const { token: sessionToken } = await createAuthSession(user);
+  const { token: sessionToken } = await getSessionManager(process.env, 3600).create({
+    sub: user.id,
+    role: 'user',
+    roles: ['user'],
+    tenantId: 'default',
+    authMethod: 'local',
+  });
   const cookie = `${SESSION_COOKIE_NAME}=${encodeURIComponent(sessionToken)}`;
   t.mock.method(dbRepo, 'updateUserSettings', async () => {
     throw new Error('SQLITE_CORRUPT: driver text');

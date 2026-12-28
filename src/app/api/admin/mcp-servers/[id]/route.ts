@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
+import { apiError } from '@agent-fabric/core/ops';
 import { requireAdmin, enforceCsrf } from '@/lib/auth/session';
 import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 import { logAuditEvent } from '@/lib/audit/logger';
@@ -50,10 +51,7 @@ export async function PATCH(
       outcome: 'failure',
       tenantId: normalizeTenantId(auth.user?.tenantId),
     });
-    return NextResponse.json(
-      { error: err?.message || 'Failed to update MCP server' },
-      { status: 400 },
-    );
+    return apiError(400, 'invalid_request', 'Failed to update MCP server');
   }
 }
 
@@ -90,9 +88,6 @@ export async function DELETE(
       outcome: 'failure',
       tenantId: normalizeTenantId(auth.user?.tenantId),
     });
-    return NextResponse.json(
-      { error: err?.message || 'Failed to delete MCP server' },
-      { status: 400 },
-    );
+    return apiError(400, 'invalid_request', 'Failed to delete MCP server');
   }
 }
