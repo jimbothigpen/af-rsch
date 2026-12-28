@@ -22,6 +22,7 @@ Rerank latency of the `0.3.2-412abbb` code, measured live 2026-12-24 with `/api/
 | 8 | 29.7 s | 47.1 s | 7 of 8 reranked. The eighth returned `busy` at 47.1 s. |
 
 ## [Unreleased]
+- `rsch-913`: `/settings` is a page with sections (`?section=`) built on core: sign-in with local users, API keys and the audit log. API keys lose hard delete, the rate-limit field (60/min) and the "show all users" switch (admins see all keys); audit filters cover the newest 500 entries. The settings dialog shows the same sign-in and API key parts; its Local Users entry is gone.
 - `2bebb1ea`: /api/user/preferences: POST -> PATCH, personalization moves inside preferences, only declared keys returned or accepted, open-dev 200 -> 403, failed save 500 -> 503, local users' saves now stored.
 - `rsch-923`: `/api/user/preferences` is core's handler: `POST` -> `PATCH` (`null` removes a key), reply `{preferences, personalization}` -> `{preferences}` with `personalization` inside, any key -> core's keys plus `personalization` and `mcpDefaultServerIds` (other saved keys stay stored but are not returned), no user (open-dev) 200 -> 403, failed save 500 `failed_to_save_preferences` -> 503 `service_unavailable`, local users' saves dropped -> stored.
 - `2febd4c6`: /api/tts and /api/stt without a model in their role: 503 -> 409 no_model_for_role.
