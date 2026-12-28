@@ -4,6 +4,7 @@ All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
 - Settings assistant: none -> core's assistant at `/assistant` (menu `Assistant`), `/api/assistant/*` and `/api/agents`, admin only, by API key or session; a proposed change is saved only on Apply. It uses the `agent` model role. `/api/settings` gains `agent.builtin.settings` and `agent.decisions.retentionDays`. The research chat is unchanged.
+- Settings writes: a masked secret field the schema does not name, sent back through `PATCH /api/settings`, was saved as `********` -> the stored secret is kept.
 - `49c9e808`: Settings: `/api/config` GET/POST -> core `/api/settings` GET/PATCH with API key and session auth (`UI_ENABLED=false` supported); `/api/config` removed (404), `/api/config/setup-complete` kept.
 - `ac2c166c`: Settings and setup: app-owned Models and Model Roles sections -> core Providers (?section=providers) and Models (?section=models, model roles) panels; the per-browser chat/embedding model selects are gone.
 

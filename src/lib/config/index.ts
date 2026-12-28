@@ -105,9 +105,28 @@ function secretPathsOf(value: unknown, prefix = ''): string[] {
   });
 }
 
+/**
+ * Encrypts every secret-named field of a document, whoever writes it. Core's
+ * settings routes and assistant declare no paths of their own, and core keeps a
+ * masked value only at a declared path: any other would be saved as the mask.
+ */
+class SettingsStore extends CoreConfigManager {
+  override setDocument(
+    ...[key, doc, options]: Parameters<CoreConfigManager['setDocument']>
+  ) {
+    return super.setDocument(key, doc, {
+      ...options,
+      secretPaths: [
+        ...SETTINGS_SCHEMA.getSecretPaths(key),
+        ...secretPathsOf(doc),
+      ],
+    });
+  }
+}
+
 function openStore() {
   const store = createDbConfigStore(getCoreDbClient());
-  const settings = new CoreConfigManager({
+  const settings = new SettingsStore({
     schema: SETTINGS_SCHEMA,
     store,
     // INFRA_CONFIG_LOCKED locks the infrastructure file, not these settings.
@@ -248,12 +267,7 @@ class ConfigManager {
     const { settings } = openStore();
     for (const [key, doc] of changed) {
       assertNoBaoRefs(doc);
-      await settings.setDocument(key, doc, {
-        secretPaths: [
-          ...SETTINGS_SCHEMA.getSecretPaths(key),
-          ...secretPathsOf(doc),
-        ],
-      });
+      await settings.setDocument(key, doc);
       this.stored.set(key, JSON.stringify(doc));
     }
   }
@@ -306,18 +320,9 @@ class ConfigManager {
     });
     this.initializeFromEnv();
     if (!providerDocument) {
-      await settings.setDocument(
-        'models.providers',
-        {
-          providers: this.currentConfig.modelProviders,
-        },
-        {
-          secretPaths: [
-            'providers.config.apiKey',
-            ...secretPathsOf({ providers: this.currentConfig.modelProviders }),
-          ],
-        },
-      );
+      await settings.setDocument('models.providers', {
+        providers: this.currentConfig.modelProviders,
+      });
     }
     if (oldProviders) await settings.delete('modelProviders');
     this.providerSettings = settings;
