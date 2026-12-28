@@ -3,6 +3,7 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- `8bb35c4d`: Research page, Save to Research KB modal, ResearchPlanCard, and SubagentBoard now use core @agent-fabric/core/ui Button, Input, Select, Textarea, and Dialog components instead of raw HTML controls and custom modals.
 - `baaab238`: Custom root HTML/SuiteShell/Tailwind/CSS framing -> @agent-fabric/core ServiceDocument, ServiceShell, serviceMetadata, serviceViewport, serviceTailwindConfig, and core icon generator
 - `179eb5f6` (`rsch-937`): Lint: 64 reports of the template's TypeScript rules in `src/` -> fixed and guarded by `tests/lint-template-rules.test.ts` (`eslint.config.mjs` does not enable the preset yet).
 - `14d1157a` (`rsch-602`): Verify: old verify script -> `af-verify.json` and `npm run verify` (`af-verify --strict-adapters --strict-ui`). `.github/workflows/docker-build.yaml` (images to Docker Hub) -> removed.

@@ -1,7 +1,18 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { ConfirmDialog, EmptyState, PageHeader, RequestState, SearchField } from '@agent-fabric/core/ui';
+import {
+  Button,
+  ConfirmDialog,
+  Dialog,
+  EmptyState,
+  Input,
+  PageHeader,
+  RequestState,
+  SearchField,
+  Select,
+  Textarea,
+} from '@agent-fabric/core/ui';
 import {
   FileText,
   Globe,
@@ -53,9 +64,6 @@ type SearchHit = {
   content: string;
   score: number;
 };
-
-const inputCls =
-  'w-full rounded-lg border border-light-200 dark:border-dark-200 bg-light-primary dark:bg-dark-primary px-3 py-2 text-xs text-af-dark-primary dark:text-af-light-primary placeholder:text-af-dark-primary/40 dark:placeholder:text-af-light-primary/40 focus:outline-none focus:border-af-accent-500';
 
 export default function ResearchLibraryPage() {
   const [collections, setCollections] = useState<Collection[]>([]);
@@ -381,56 +389,60 @@ export default function ResearchLibraryPage() {
         title="Research Knowledge Base"
         description="Archive reports, crawl URLs with freshness schedules, upload docs, and search them directly from af-rsch or MCP agents."
         actions={
-          <button
+          <Button
             type="button"
+            variant="primary"
+            size="sm"
             onClick={() => setShowNewCol(!showNewCol)}
-            className="px-3.5 py-2 rounded-lg text-xs bg-af-accent-500 text-af-light-primary font-medium flex items-center gap-1.5 hover:opacity-90 transition"
           >
             <Plus size={14} />
             New Collection
-          </button>
+          </Button>
         }
       />
 
       {showNewCol && (
         <div className="rounded-xl border border-light-200 dark:border-dark-200 bg-light-secondary/60 dark:bg-dark-secondary/60 p-4 grid grid-cols-1 md:grid-cols-4 gap-3">
-          <input
-            className={inputCls}
+          <Input
+            aria-label="Collection name"
             placeholder="Collection name"
             value={newColName}
             onChange={(e) => setNewColName(e.target.value)}
           />
-          <input
-            className={inputCls}
+          <Input
+            aria-label="Collection description"
             placeholder="Description (optional)"
             value={newColDesc}
             onChange={(e) => setNewColDesc(e.target.value)}
           />
-          <select
-            className={inputCls}
+          <Select
+            aria-label="Collection visibility"
             value={newColVis}
             onChange={(e) => setNewColVis(e.target.value as any)}
-          >
-            <option value="private">Private (owner only)</option>
-            <option value="group">Group (OIDC groups)</option>
-            <option value="shared">Shared (all users)</option>
-          </select>
-          <div className="flex gap-2">
+            options={[
+              { value: 'private', label: 'Private (owner only)' },
+              { value: 'group', label: 'Group (OIDC groups)' },
+              { value: 'shared', label: 'Shared (all users)' },
+            ]}
+          />
+          <div className="flex gap-2 items-start">
             {newColVis === 'group' && (
-              <input
-                className={inputCls}
+              <Input
+                aria-label="Allowed groups"
                 placeholder="groups (comma-sep)"
                 value={newColGroups}
                 onChange={(e) => setNewColGroups(e.target.value)}
               />
             )}
-            <button
+            <Button
               type="button"
+              variant="primary"
+              size="sm"
               onClick={handleCreateCollection}
-              className="shrink-0 px-3 py-1.5 rounded-lg text-xs bg-af-accent-500 text-af-light-primary font-medium"
+              className="shrink-0"
             >
               Create
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -438,17 +450,15 @@ export default function ResearchLibraryPage() {
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
         {/* Collections sidebar */}
         <aside className="space-y-2">
-          <button
+          <Button
             type="button"
+            variant={selectedCollection === '' ? 'primary' : 'secondary'}
+            size="sm"
             onClick={() => setSelectedCollection('')}
-            className={`w-full text-left px-3 py-2 rounded-lg text-xs transition flex items-center justify-between ${
-              selectedCollection === ''
-                ? 'bg-af-accent-500/15 text-af-accent-600 dark:text-af-accent-500 font-medium'
-                : 'hover:bg-light-200 dark:hover:bg-dark-200 text-af-dark-primary/75 dark:text-af-light-primary/75'
-            }`}
+            className="w-full justify-between"
           >
             <span>All Collections</span>
-          </button>
+          </Button>
           {collections.map((col) => (
             <div
               key={col.id}
@@ -465,17 +475,20 @@ export default function ResearchLibraryPage() {
                   {col.visibility} &middot; {col.documentCount ?? 0} docs
                 </div>
               </div>
-              <button
+              <Button
                 type="button"
+                variant="danger"
+                size="sm"
                 onClick={(e) => {
                   e.stopPropagation();
                   setPendingDeletion({ kind: 'collection', item: col });
                 }}
-                className="opacity-0 group-hover:opacity-100 p-1 text-af-status-error hover:bg-af-status-error/10 rounded"
+                className="opacity-0 group-hover:opacity-100 p-1"
                 title="Delete collection"
+                aria-label="Delete collection"
               >
                 <Trash2 size={12} />
-              </button>
+              </Button>
             </div>
           ))}
         </aside>
@@ -486,57 +499,56 @@ export default function ResearchLibraryPage() {
           <div className="rounded-xl border border-light-200 dark:border-dark-200 bg-light-secondary/40 dark:bg-dark-secondary/40 p-4 space-y-3">
             <div className="flex items-center gap-2 border-b border-light-200 dark:border-dark-200 pb-2">
               {(['url', 'file', 'note'] as const).map((tab) => (
-                <button
+                <Button
                   key={tab}
                   type="button"
+                  variant={ingestTab === tab ? 'primary' : 'secondary'}
+                  size="sm"
                   onClick={() => setIngestTab(tab)}
-                  className={`px-3 py-1 rounded-md text-xs font-medium transition ${
-                    ingestTab === tab
-                      ? 'bg-af-accent-500 text-af-light-primary'
-                      : 'text-af-dark-primary/60 dark:text-af-light-primary/60 hover:bg-light-200 dark:hover:bg-dark-200'
-                  }`}
                 >
                   {tab === 'url'
                     ? 'Crawl URL'
                     : tab === 'file'
                       ? 'Upload File'
                       : 'Write Note'}
-                </button>
+                </Button>
               ))}
             </div>
 
             {ingestTab === 'url' && (
               <div className="grid grid-cols-1 md:grid-cols-4 gap-2">
-                <input
-                  className={`${inputCls} md:col-span-2`}
+                <Input
+                  wrapperClassName="md:col-span-2"
+                  aria-label="Page URL"
                   placeholder="https://docs.example.com/guide"
                   value={urlInput}
                   onChange={(e) => setUrlInput(e.target.value)}
                 />
-                <input
-                  className={inputCls}
+                <Input
+                  aria-label="URL tags"
                   placeholder="Tags (comma-sep)"
                   value={urlTags}
                   onChange={(e) => setUrlTags(e.target.value)}
                 />
-                <div className="flex gap-2">
-                  <input
-                    className={inputCls}
+                <div className="flex gap-2 items-start">
+                  <Input
+                    aria-label="Refresh interval in hours"
                     type="number"
                     min={0}
                     placeholder="Refresh hrs"
                     value={urlRefreshHours}
                     onChange={(e) => setUrlRefreshHours(e.target.value)}
                   />
-                  <button
+                  <Button
                     type="button"
-                    disabled={ingesting}
+                    variant="primary"
+                    size="sm"
+                    busy={ingesting}
                     onClick={handleIngestUrl}
-                    className="shrink-0 px-3 py-1.5 rounded-lg text-xs bg-af-accent-500 text-af-light-primary font-medium disabled:opacity-70 flex items-center gap-1"
+                    className="shrink-0"
                   >
-                    {ingesting && <Loader2 size={12} className="animate-spin" />}
                     Index
-                  </button>
+                  </Button>
                 </div>
               </div>
             )}
@@ -549,9 +561,10 @@ export default function ResearchLibraryPage() {
                     ? 'Indexing file(s)...'
                     : 'Click to upload Markdown, TXT, PDF, DOCX, images (OCR), or audio (STT)'}
                 </span>
-                <input
+                <Input
                   type="file"
                   multiple
+                  wrapperClassName="hidden"
                   className="hidden"
                   accept=".md,.txt,.pdf,.docx,image/*,audio/*"
                   onChange={(e) => handleFileUpload(e.target.files)}
@@ -562,36 +575,36 @@ export default function ResearchLibraryPage() {
             {ingestTab === 'note' && (
               <div className="space-y-2">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                  <input
-                    className={inputCls}
+                  <Input
+                    aria-label="Note title"
                     placeholder="Note title"
                     value={noteTitle}
                     onChange={(e) => setNoteTitle(e.target.value)}
                   />
-                  <input
-                    className={inputCls}
+                  <Input
+                    aria-label="Note tags"
                     placeholder="Tags (comma-separated)"
                     value={noteTags}
                     onChange={(e) => setNoteTags(e.target.value)}
                   />
                 </div>
-                <textarea
+                <Textarea
                   rows={4}
-                  className={inputCls}
+                  aria-label="Note markdown content"
                   placeholder="# Markdown content..."
                   value={noteMarkdown}
                   onChange={(e) => setNoteMarkdown(e.target.value)}
                 />
                 <div className="flex justify-end">
-                  <button
+                  <Button
                     type="button"
-                    disabled={ingesting}
+                    variant="primary"
+                    size="sm"
+                    busy={ingesting}
                     onClick={handleIngestNote}
-                    className="px-4 py-1.5 rounded-lg text-xs bg-af-accent-500 text-af-light-primary font-medium disabled:opacity-70 flex items-center gap-1.5"
                   >
-                    {ingesting && <Loader2 size={12} className="animate-spin" />}
                     Save Note
-                  </button>
+                  </Button>
                 </div>
               </div>
             )}
@@ -706,12 +719,15 @@ export default function ResearchLibraryPage() {
 
                   <div className="flex items-center gap-1 shrink-0">
                     {doc.kind === 'url' && (
-                      <button
+                      <Button
                         type="button"
+                        variant="secondary"
+                        size="sm"
                         disabled={recrawlingId === doc.id}
                         onClick={() => handleRecrawl(doc.id)}
                         title="Re-crawl URL now"
-                        className="p-1.5 rounded-lg hover:bg-light-200 dark:hover:bg-dark-200 text-af-dark-primary/70 dark:text-af-light-primary/70"
+                        aria-label="Re-crawl URL now"
+                        className="p-1.5"
                       >
                         <RefreshCw
                           size={13}
@@ -719,16 +735,19 @@ export default function ResearchLibraryPage() {
                             recrawlingId === doc.id ? 'animate-spin' : ''
                           }
                         />
-                      </button>
+                      </Button>
                     )}
-                    <button
+                    <Button
                       type="button"
+                      variant="danger"
+                      size="sm"
                       onClick={() => setPendingDeletion({ kind: 'document', item: doc })}
                       title="Delete document"
-                      className="p-1.5 rounded-lg hover:bg-af-status-error/10 text-af-status-error"
+                      aria-label="Delete document"
+                      className="p-1.5"
                     >
                       <Trash2 size={13} />
-                    </button>
+                    </Button>
                   </div>
                 </div>
               ))
@@ -738,9 +757,14 @@ export default function ResearchLibraryPage() {
       </div>
 
       {/* Document Viewer Modal */}
-      {viewingDoc && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-af-dark-primary/50 p-4">
-          <div className="w-full max-w-3xl max-h-screen flex flex-col rounded-xl border border-light-200 dark:border-dark-200 bg-light-primary dark:bg-dark-primary shadow-xl">
+      <Dialog
+        open={viewingDoc !== null}
+        onClose={() => setViewingDoc(null)}
+        ariaLabel={viewingDoc?.title || 'Document viewer'}
+        className="max-w-3xl max-h-screen flex flex-col p-0"
+      >
+        {viewingDoc && (
+          <>
             <div className="flex items-center justify-between px-5 py-3.5 border-b border-light-200 dark:border-dark-200">
               <div className="min-w-0">
                 <h3 className="text-sm font-medium text-af-dark-primary dark:text-af-light-primary truncate">
@@ -757,13 +781,17 @@ export default function ResearchLibraryPage() {
                   </a>
                 )}
               </div>
-              <button
+              <Button
                 type="button"
+                variant="secondary"
+                size="sm"
                 onClick={() => setViewingDoc(null)}
-                className="p-1.5 rounded-lg hover:bg-light-200 dark:hover:bg-dark-200"
+                aria-label="Close document viewer"
+                title="Close"
+                className="p-1.5"
               >
                 <X size={16} />
-              </button>
+              </Button>
             </div>
             <div className="flex-1 overflow-y-auto p-5 space-y-4">
               <pre className="text-xs whitespace-pre-wrap font-sans text-af-dark-primary/85 dark:text-af-light-primary/85 leading-relaxed">
@@ -788,9 +816,9 @@ export default function ResearchLibraryPage() {
                 </div>
               )}
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </Dialog>
     </div>
   );
 }
