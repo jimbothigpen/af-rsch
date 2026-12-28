@@ -242,7 +242,9 @@ const onSetup = (
   );
 
 const providersPanel = (document: Document) =>
-  document.querySelector('[data-panel="providers"]');
+  [...document.querySelectorAll('h2')].find(
+    (heading) => heading.textContent === 'Model providers',
+  ) ?? null;
 const modelRolesPanel = (document: Document) =>
   document.querySelector('[data-component="model-roles-panel"]');
 const button = (document: Document, text: string) =>
@@ -316,9 +318,7 @@ test('a viewer sees neither providers nor model roles', async () => {
     await onSettingsPage('user', section, async (document, calls) => {
       assert.equal(providersPanel(document), null);
       assert.equal(modelRolesPanel(document), null);
-      assert.ok(
-        !calls.some((call) => /providers|model-roles/.test(call.url)),
-      );
+      assert.ok(!calls.some((call) => /providers|model-roles/.test(call.url)));
     });
   }
 });

@@ -4,6 +4,7 @@ All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
 
+- Settings and setup: app-owned `Models` and `Model Roles` sections -> core `Providers` (`?section=providers`) and `Models` (`?section=models`, model roles) panels; the per-browser chat/embedding model selects are gone.
 - Providers: app-owned handlers and `modelProviders` storage -> core provider routes and encrypted `models.providers` store; API keys work with UI disabled, existing providers migrate once.
 
 ## Releases
