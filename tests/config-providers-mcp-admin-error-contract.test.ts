@@ -87,12 +87,110 @@ test('error-codes: service-specific codes for admin and preferences are defined'
   assert.equal(errorCodes.failed_to_save_preferences.status, 500);
 });
 
-test('api/config: POST missing key/value returns apiError 400 invalid_request', async () => {
-  const { POST } = await import('../src/app/api/config/route');
-  const res = await POST(
-    jsonReq('http://localhost:3000/api/config', { key: 'x' }),
-  );
-  await assertApiError(res, 400, 'invalid_request');
+test('api/config: route is deleted so /api/config answers 404', async () => {
+  const routePath = path.join(process.cwd(), 'src/app/api/config/route.ts');
+  assert.equal(fs.existsSync(routePath), false);
+});
+
+test('api/settings: API key with UI_ENABLED=false reads all, changes one, refuses wrong value, and hides secrets', async () => {
+  const previous = { auth: process.env.AUTH_MODE, ui: process.env.UI_ENABLED };
+  delete process.env.AUTH_MODE;
+  process.env.UI_ENABLED = 'false';
+  try {
+    await configManager.hydrateFromDatabase(true);
+    await configManager.updateConfig('scraping.crawl4aiApiToken', 'super-secret-crawl-token');
+
+    const { token: adminToken } = await createApiKey(
+      { name: 'settings-admin', scopes: ['admin'] },
+      SYSTEM_ADMIN_ACTOR,
+    );
+    const { token: readerToken } = await createApiKey(
+      { name: 'settings-reader', scopes: ['search'] },
+      SYSTEM_ADMIN_ACTOR,
+    );
+    const adminHeaders = { authorization: `Bearer ${adminToken}` };
+    const readerHeaders = { authorization: `Bearer ${readerToken}` };
+
+    const settingsRoute = await import('../src/app/api/settings/route');
+
+    await assertApiError(
+      await settingsRoute.GET(new NextRequest('http://localhost:3000/api/settings')),
+      401,
+      'unauthorized',
+    );
+    await assertApiError(
+      await settingsRoute.GET(
+        new NextRequest('http://localhost:3000/api/settings', { headers: readerHeaders }),
+      ),
+      403,
+      'forbidden',
+    );
+
+    const readRes = await settingsRoute.GET(
+      new NextRequest('http://localhost:3000/api/settings', { headers: adminHeaders }),
+    );
+    assert.equal(readRes.status, 200);
+    const snapshot = (await readRes.json()) as {
+      fields: Array<{ key: string }>;
+      values: Record<string, any>;
+      sources: Record<string, string>;
+    };
+    assert.ok(Array.isArray(snapshot.fields));
+    assert.ok(snapshot.fields.some((f) => f.key === 'search'));
+    assert.equal(snapshot.values.scraping?.crawl4aiApiToken, '********');
+    assert.equal(JSON.stringify(snapshot).includes('super-secret-crawl-token'), false);
+
+    const patchRes = await settingsRoute.PATCH(
+      jsonReq(
+        'http://localhost:3000/api/settings',
+        { search: { searxngURL: 'http://searx.local:8080' } },
+        'PATCH',
+        adminHeaders,
+      ),
+    );
+    assert.equal(patchRes.status, 200, await patchRes.clone().text());
+    const updated = (await patchRes.json()) as { values: Record<string, any> };
+    assert.equal(updated.values.search?.searxngURL, 'http://searx.local:8080');
+    assert.equal(configManager.getConfig('search.searxngURL'), 'http://searx.local:8080');
+
+    const badType = await settingsRoute.PATCH(
+      jsonReq(
+        'http://localhost:3000/api/settings',
+        { search: 'not-an-object' },
+        'PATCH',
+        adminHeaders,
+      ),
+    );
+    await assertApiError(badType, 400, 'validation_error');
+
+    const unknownKey = await settingsRoute.PATCH(
+      jsonReq(
+        'http://localhost:3000/api/settings',
+        { unknownSettingKey: {} },
+        'PATCH',
+        adminHeaders,
+      ),
+    );
+    await assertApiError(unknownKey, 400, 'unknown_setting');
+
+    const secretPatch = await settingsRoute.PATCH(
+      jsonReq(
+        'http://localhost:3000/api/settings',
+        { scraping: { crawl4aiApiToken: 'new-crawl-secret' } },
+        'PATCH',
+        adminHeaders,
+      ),
+    );
+    assert.equal(secretPatch.status, 200);
+    const secretBody = await secretPatch.json();
+    assert.equal(secretBody.values.scraping?.crawl4aiApiToken, '********');
+    assert.equal(JSON.stringify(secretBody).includes('new-crawl-secret'), false);
+  } finally {
+    if (previous.auth === undefined) delete process.env.AUTH_MODE;
+    else process.env.AUTH_MODE = previous.auth;
+    if (previous.ui === undefined) delete process.env.UI_ENABLED;
+    else process.env.UI_ENABLED = previous.ui;
+  }
 });
 
 test('api/config/setup-complete: POST failure returns apiError 500 internal_error', async (t) => {
