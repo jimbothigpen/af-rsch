@@ -37,8 +37,10 @@ ENV NODE_ENV=production \
     HOSTNAME=0.0.0.0 \
     DATA_DIR=/data
 
+ARG BUILD_VERSION=
 ARG GIT_COMMIT=
-ENV APP_REVISION=$GIT_COMMIT
+ENV BUILD_VERSION=$BUILD_VERSION \
+    GIT_COMMIT=$GIT_COMMIT
 
 COPY --from=builder /app/public ./public
 COPY --from=builder /app/.next/static ./.next/static
