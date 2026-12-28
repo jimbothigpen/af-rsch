@@ -685,8 +685,8 @@ test('Phase 9: A2UI v0.8 declarative surfaces over AG-UI and A2A (plans, subagen
     (a) => a.artifactId === 'job_a2ui_1-a2ui-surfaces',
   );
   assert.ok(a2uiArtifact);
-  assert.ok(a2uiArtifact!.parts[0]);
-  assert.equal(a2uiArtifact!.parts[0].mimeType, A2UI_MIME_TYPE);
+  assert.ok(a2uiArtifact?.parts[0]);
+  assert.equal(a2uiArtifact.parts[0].mimeType, A2UI_MIME_TYPE);
 
   // 5. AG-UI bridge emits CUSTOM a2ui.messages when enableA2UI is true
   const aguiEvents: BaseEvent[] = [];
