@@ -9,6 +9,7 @@ import {
   checkUploadedFilesSize,
   parseMultipartWithLimit,
 } from '@/lib/utils/uploadLimits';
+import { errorFields, logger } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
 
@@ -57,7 +58,7 @@ export const POST = async (req: NextRequest) => {
 
     return NextResponse.json(result, { status: 200 });
   } catch (err) {
-    console.error('STT endpoint error:', err);
+    logger.error('STT endpoint error', errorFields(err));
     return apiError(500, 'stt_failed', 'Speech-to-text failed');
   }
 };

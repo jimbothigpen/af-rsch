@@ -17,6 +17,7 @@ import {
 } from '@/lib/utils/stream';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
 import { apiError } from '@agent-fabric/core/ops';
+import { errorFields, logger } from '@/lib/logger';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -117,7 +118,7 @@ const ensureChatExists = async (input: {
     });
     await dbRepo.updateChatSources(input.id, input.sources, input.mcpServerIds);
   } catch (err) {
-    console.error('Failed to check/save chat:', err);
+    logger.error('Failed to check/save chat', errorFields(err));
   }
 };
 
@@ -269,7 +270,10 @@ export const POST = async (req: Request) => {
       },
     );
   } catch (err) {
-    console.error('An error occurred while processing chat request:', err);
+    logger.error(
+      'An error occurred while processing chat request',
+      errorFields(err),
+    );
     return apiError(
       500,
       'internal_error',

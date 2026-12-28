@@ -3,6 +3,7 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- `3c6a69cd`: Server logs in `src/app/api/` routes: `console.*` -> `src/lib/logger.ts` structured JSON logger (`errorKind`/`errorCode` only, no driver text or request content); added `tests/no-console.test.ts` guard.
 - `05f4a667`: Server logs in src/lib/ (audit, auth, cache, config, db, session, uploads): console.* -> src/lib/logger.ts structured JSON logger (errorKind/errorCode only, no driver text or request content).
 - `rsch-934`: Server logs in `src/lib/` (audit, auth, cache, config, db, session, uploads): `console.*` -> `src/lib/logger.ts` structured JSON logger (`errorKind`/`errorCode` only, no driver text or request content).
 - `49c9e808`: Settings: `/api/config` GET/POST -> core `/api/settings` GET/PATCH with API key and session auth (`UI_ENABLED=false` supported); `/api/config` removed (404), `/api/config/setup-complete` kept.

@@ -3,6 +3,7 @@ import configManager from '@/lib/config';
 import { NextRequest } from 'next/server';
 import { requireAdmin, enforceCsrf } from '@/lib/auth/session';
 import { logAuditEvent } from '@/lib/audit/logger';
+import { errorFields, logger } from '@/lib/logger';
 
 export const POST = async (req: NextRequest) => {
   const csrf = enforceCsrf(req);
@@ -37,7 +38,7 @@ export const POST = async (req: NextRequest) => {
       },
     );
   } catch (err) {
-    console.error('Error marking setup as complete: ', err);
+    logger.error('Error marking setup as complete', errorFields(err));
     return apiError(500, 'internal_error', 'An error has occurred.');
   }
 };
