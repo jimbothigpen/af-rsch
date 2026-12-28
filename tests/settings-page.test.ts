@@ -122,6 +122,7 @@ async function onSettingsPage(
   Object.assign(globalThis, {
     window: dom.window,
     document: dom.window.document,
+    Event: dom.window.Event,
     localStorage: dom.window.localStorage,
     IS_REACT_ACT_ENVIRONMENT: true,
   });

@@ -5,6 +5,7 @@ import {
   ApiKeysApiError,
   ApiKeysPanel,
   AuthenticationSection,
+  mcpServersApi,
   RequestState,
   SettingsPage,
   standardSettingsSections,
@@ -23,7 +24,6 @@ import {
 } from 'lucide-react';
 import { Switch } from '@headlessui/react';
 import { toast } from 'sonner';
-import ExternalMcp from './Sections/ExternalMcp';
 import Infrastructure from './Sections/Infrastructure';
 import ModelRoles from './Sections/ModelRoles';
 import Models from './Sections/Models/Section';
@@ -538,7 +538,6 @@ function buildSections({
     own('model-roles', 'Model Roles', ModelRoles, 'modelRoles', true),
     own('search', 'Search', Search, 'search', true),
     own('scraping', 'Scraping / Crawl4AI', Scraping, 'scraping', true),
-    own('external-mcp', 'External MCP', ExternalMcp, 'externalMcp'),
     own(
       'infrastructure',
       'Infrastructure',
@@ -558,6 +557,14 @@ function buildSections({
     standardSettingsSections({
       authentication: signIn,
       apiKeys: { canManageAll: isAdmin },
+      mcpServers: {
+        api: mcpServersApi(),
+        isAdmin,
+        // The chat's server list listens for this.
+        onChanged: () => {
+          window.dispatchEvent(new Event('af-rsch:mcp-servers-changed'));
+        },
+      },
       audit: { api: rschAuditApi },
       own: ownSections,
     })
