@@ -3,6 +3,7 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- `rsch-961`: test folder `tests/` -> `test/` (`vitest.config.ts` runs `test/**/*.test.ts`), as in all services.
 - `fb63a277` (`rsch-941`): Remaining tests (`phase0`–end, `answer-blocks`, `app-shell`): `node:test` -> `vitest`; `npm test`: `vitest run && tsx --test` -> `vitest run` only (no `node:test` imports remain).
 - `858d4c0b` (`rsch-905`): Vitest setup (`vitest.config.ts`) and tests `audit-*` to `openapi-routes`: `node:test` -> `vitest`; `npm test`: `tsx --test` -> `vitest run` then `tsx --test` for remaining files.
 - `91722c5b` (`rsch-940`): `tsconfig.json` `noUncheckedIndexedAccess`: off -> on; all tests pass typecheck (`205` reports -> `0`).
