@@ -1,1 +1,16 @@
-{}
+{
+  "ui": {
+    "exceptions": [
+      {
+        "file": "src/components/MessageInputActions/Attach.tsx",
+        "reason": "Hidden native <input type=\"file\"> opens the OS file picker from a core Button; the file input must stay out of the layout and be triggered imperatively.",
+        "approvedBy": "wrk-af-rsch-2 2026-12-28, filed to pm-af-rsch"
+      },
+      {
+        "file": "src/components/MessageInputActions/AttachSmall.tsx",
+        "reason": "Hidden native <input type=\"file\"> opens the OS file picker from a core Button; the file input must stay out of the layout and be triggered imperatively.",
+        "approvedBy": "wrk-af-rsch-2 2026-12-28, filed to pm-af-rsch"
+      }
+    ]
+  }
+}
