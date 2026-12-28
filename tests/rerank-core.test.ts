@@ -28,11 +28,11 @@ function configure(t: TestContext, count: number) {
 
 test("every target is asked through core's RerankerClient with queue, budget and total", async (t) => {
   configure(t, 2);
-  process.env.RERANK_BUDGET_MS = '3000';
-  process.env.RERANK_TOTAL_MS = '7000';
+  process.env.AF_RSCH_RERANK_BUDGET_MS = '3000';
+  process.env.AF_RSCH_RERANK_TOTAL_MS = '7000';
   t.after(() => {
-    delete process.env.RERANK_BUDGET_MS;
-    delete process.env.RERANK_TOTAL_MS;
+    delete process.env.AF_RSCH_RERANK_BUDGET_MS;
+    delete process.env.AF_RSCH_RERANK_TOTAL_MS;
   });
   mockSafeFetchTransport(t, () => Response.json({ results: [{ index: 1, relevance_score: 1 }] }));
   const seen: any[] = [];

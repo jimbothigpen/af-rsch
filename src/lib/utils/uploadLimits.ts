@@ -86,7 +86,7 @@ export function validateUploadFileType(file: {
 }
 
 export function getMaxUploadBytes(): number {
-  const configured = getEnvInt('MAX_UPLOAD_BYTES', DEFAULT_MAX_UPLOAD_BYTES);
+  const configured = getEnvInt('AF_RSCH_MAX_UPLOAD_BYTES', DEFAULT_MAX_UPLOAD_BYTES);
   if (configured === undefined || !Number.isFinite(configured) || configured <= 0) {
     return DEFAULT_MAX_UPLOAD_BYTES;
   }

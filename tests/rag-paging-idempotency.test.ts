@@ -8,7 +8,7 @@ import path from 'node:path';
 process.env.DB_BACKEND = 'sqlite';
 process.env.REDIS_ENABLED = 'false';
 process.env.S3_ENABLED = 'false';
-process.env.RAG_INDEX_TIMEOUT_MS = '1';
+process.env.AF_RSCH_RAG_INDEX_TIMEOUT_MS = '1';
 
 const adminActor = {
   userId: 'test-admin',

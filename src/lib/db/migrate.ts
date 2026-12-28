@@ -1641,7 +1641,7 @@ function convertOwnUserSessions(tx: TransactionClient): unknown {
 async function dropExpiredRagIdempotencyKeys(client: DbClient): Promise<void> {
   const ttlSeconds = Math.max(
     1,
-    getEnvInt('RAG_IDEMPOTENCY_TTL_SECONDS', 86_400) ?? 86_400,
+    getEnvInt('AF_RSCH_RAG_IDEMPOTENCY_TTL_SECONDS', 86_400) ?? 86_400,
   );
   const cutoffMs = Date.now() - ttlSeconds * 1000;
   const cutoffDate = new Date(cutoffMs);

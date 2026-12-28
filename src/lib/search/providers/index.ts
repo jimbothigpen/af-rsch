@@ -19,7 +19,7 @@ const searxngProvider = createSearxngProvider();
 const braveProvider = createBraveProvider();
 
 export function getConfiguredProviderId(): SearchProviderId | 'auto' {
-  const raw = (getEnvOrFile('SEARCH_PROVIDER', '') || '').trim().toLowerCase();
+  const raw = (getEnvOrFile('AF_RSCH_SEARCH_PROVIDER', '') || '').trim().toLowerCase();
   if (raw === 'searxng' || raw === 'brave') return raw;
   return 'auto';
 }
@@ -27,7 +27,7 @@ export function getConfiguredProviderId(): SearchProviderId | 'auto' {
 /**
  * Resolves the active search provider.
  *
- * `SEARCH_PROVIDER=auto` (default) prefers a configured SearXNG instance, then
+ * `AF_RSCH_SEARCH_PROVIDER=auto` (default) prefers a configured SearXNG instance, then
  * a Brave API key, so SearXNG is optional but still wins when present.
  * Explicit `searxng`/`brave` selections fail loudly when their config is
  * missing instead of silently switching providers.
@@ -38,7 +38,7 @@ export function resolveSearchProvider(): SearchProvider {
   if (requested === 'searxng') {
     if (!getSearxngURL()) {
       throw new Error(
-        'SEARCH_PROVIDER=searxng but SEARXNG_API_URL is not configured',
+        'AF_RSCH_SEARCH_PROVIDER=searxng but AF_RSCH_SEARXNG_API_URL is not configured',
       );
     }
     return searxngProvider;
@@ -47,7 +47,7 @@ export function resolveSearchProvider(): SearchProvider {
   if (requested === 'brave') {
     if (!getBraveSearchApiKey()) {
       throw new Error(
-        'SEARCH_PROVIDER=brave but BRAVE_SEARCH_API_KEY is not configured',
+        'AF_RSCH_SEARCH_PROVIDER=brave but AF_RSCH_BRAVE_SEARCH_API_KEY is not configured',
       );
     }
     return braveProvider;
@@ -57,7 +57,7 @@ export function resolveSearchProvider(): SearchProvider {
   if (getBraveSearchApiKey()) return braveProvider;
 
   throw new Error(
-    'No search provider configured: set SEARXNG_API_URL (self-hosted) or BRAVE_SEARCH_API_KEY (hosted API)',
+    'No search provider configured: set AF_RSCH_SEARXNG_API_URL (self-hosted) or AF_RSCH_BRAVE_SEARCH_API_KEY (hosted API)',
   );
 }
 
@@ -83,7 +83,7 @@ export async function searchWeb(
     !opts?.skipPiiScrub &&
     (activeTrace
       ? activeTrace.piiScrubEnabled
-      : getEnvBool('PII_GUARD_DEFAULT_ON', false));
+      : getEnvBool('AF_RSCH_PII_GUARD_DEFAULT_ON', false));
 
   if (shouldScrubPii) {
     const scrub = await scrubPii(query);

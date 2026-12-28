@@ -15,7 +15,7 @@ const RESET_KEYS = [
   'AUTH_MODE',
   'HOSTNAME',
   'SEARXNG_URL',
-  'SEARXNG_API_URL',
+  'AF_RSCH_SEARXNG_API_URL',
   'SERVICE_VERSION',
   'NEXT_RUNTIME',
 ];
@@ -85,7 +85,7 @@ test('register() rejects with HaTopologyError for two replicas with empty sentin
 
 test('GET /api/ready answers 200 with status degraded when an optional dependency is down', () =>
   withEnvAsync(
-    { DB_BACKEND: 'sqlite', SEARXNG_API_URL: 'http://127.0.0.1:1' },
+    { DB_BACKEND: 'sqlite', AF_RSCH_SEARXNG_API_URL: 'http://127.0.0.1:1' },
     async () => {
       const { closeDbConnections } = await import('../src/lib/db/client');
       const { resetMigrationsState, runMigrations } = await import(

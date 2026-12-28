@@ -8,7 +8,7 @@ process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-rerank-cal
 process.env.DB_BACKEND = 'sqlite';
 process.env.REDIS_ENABLED = 'false';
 process.env.S3_ENABLED = 'false';
-delete process.env.RERANK_MAX_DOCS;
+delete process.env.AF_RSCH_RERANK_MAX_DOCS;
 
 import configManager from '../src/lib/config';
 import { rerankItems } from '../src/lib/models/reranker';
@@ -196,8 +196,8 @@ test('page excerpts prefer scored chunks over unscored ones', async (t) => {
 });
 
 test('page excerpts fill free places with unscored chunks in page order, score 0', async (t) => {
-  process.env.RERANK_MAX_DOCS = '4';
-  t.after(() => delete process.env.RERANK_MAX_DOCS);
+  process.env.AF_RSCH_RERANK_MAX_DOCS = '4';
+  t.after(() => delete process.env.AF_RSCH_RERANK_MAX_DOCS);
   configure(t);
 
   const { excerpts } = await extractExcerpts(PAGE, 'section');

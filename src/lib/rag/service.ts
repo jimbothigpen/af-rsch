@@ -188,7 +188,7 @@ async function deleteBlobFailOpen(key: string | null | undefined): Promise<void>
 
 /** Upper bound (ms) on the embedding/indexing phase of a `rsch_rag_store` upsert. */
 export function getRagIndexTimeoutMs(): number {
-  return Math.max(1, getEnvInt('RAG_INDEX_TIMEOUT_MS', 15_000) ?? 15_000);
+  return Math.max(1, getEnvInt('AF_RSCH_RAG_INDEX_TIMEOUT_MS', 15_000) ?? 15_000);
 }
 
 /**
@@ -922,7 +922,7 @@ export async function ingestFile(
 }
 
 function getRagIdempotencyTtlSeconds(): number {
-  return Math.max(1, getEnvInt('RAG_IDEMPOTENCY_TTL_SECONDS', 86_400) ?? 86_400);
+  return Math.max(1, getEnvInt('AF_RSCH_RAG_IDEMPOTENCY_TTL_SECONDS', 86_400) ?? 86_400);
 }
 
 function computeNoteIdempotencyFingerprint(payload: {

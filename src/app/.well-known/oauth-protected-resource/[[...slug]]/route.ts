@@ -20,7 +20,6 @@ function buildHandler() {
   const authorizationServer = resolveOAuthAuthorizationServer();
   const publicBase = (
     getEnvOrFile('PUBLIC_URL', '') ||
-    getEnvOrFile('AF_RSCH_PUBLIC_URL', '') ||
     ''
   ).replace(/\/+$/, '');
   return createProtectedResourceMetadataHandler({

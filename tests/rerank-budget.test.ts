@@ -88,7 +88,7 @@ function budgets(t: TestContext) {
 
 test('two targets that never answer return within the budget with the original order', async (t) => {
   configure(t, { timeoutMs: 5000 });
-  setEnv(t, { RERANK_BUDGET_MS: '300' });
+  setEnv(t, { AF_RSCH_RERANK_BUDGET_MS: '300' });
   mockSafeFetchTransport(t, hang);
 
   const started = Date.now();
@@ -100,7 +100,7 @@ test('two targets that never answer return within the budget with the original o
 
 test('each attempt gets the smaller of the per-target cap and the budget, from its own start', async (t) => {
   configure(t, { timeoutMs: 200 });
-  setEnv(t, { RERANK_BUDGET_MS: '300' });
+  setEnv(t, { AF_RSCH_RERANK_BUDGET_MS: '300' });
   const calls = mockSafeFetchTransport(t, hang);
   const limits = budgets(t);
   t.mock.method(console, 'warn', () => {});
@@ -114,7 +114,7 @@ test('each attempt gets the smaller of the per-target cap and the budget, from i
 
 test('failed targets open the breaker: no request and no warning on the next call', async (t) => {
   configure(t, { timeoutMs: 50 });
-  setEnv(t, { RERANK_BUDGET_MS: '500' });
+  setEnv(t, { AF_RSCH_RERANK_BUDGET_MS: '500' });
   const calls = mockSafeFetchTransport(t, hang);
   const warn = t.mock.method(console, 'warn', () => {});
 
@@ -157,7 +157,7 @@ test('a disabled reranker reports no_targets', async (t) => {
 
 test('document and character limits come from settings', async (t) => {
   configure(t, { targets: 1 });
-  setEnv(t, { RERANK_MAX_DOCS: '4', RERANK_MAX_DOC_CHARS: '3' });
+  setEnv(t, { AF_RSCH_RERANK_MAX_DOCS: '4', AF_RSCH_RERANK_MAX_DOC_CHARS: '3' });
   const calls = mockSafeFetchTransport(t, () =>
     Response.json({ results: [{ index: 1, score: 1 }] }),
   );
@@ -173,7 +173,7 @@ const searchFn = async () => ({
 
 test('web search says why no rerank happened', async (t) => {
   configure(t, { timeoutMs: 5000 });
-  setEnv(t, { RERANK_BUDGET_MS: '200' });
+  setEnv(t, { AF_RSCH_RERANK_BUDGET_MS: '200' });
   mockSafeFetchTransport(t, hang);
   t.mock.method(console, 'warn', () => {});
 
@@ -186,7 +186,7 @@ test('web search says why no rerank happened', async (t) => {
 
 test('a document limit below the result limit does not shorten web search results', async (t) => {
   configure(t, { targets: 1 });
-  setEnv(t, { RERANK_MAX_DOCS: '4' });
+  setEnv(t, { AF_RSCH_RERANK_MAX_DOCS: '4' });
   mockSafeFetchTransport(t, () =>
     Response.json({ results: [3, 2, 1, 0].map((index) => ({ index, score: index })) }),
   );

@@ -14,11 +14,11 @@ process.env.S3_ENABLED = 'false';
 process.env.SEED_DEFAULTS = 'false';
 
 const ENV_KEYS = [
-  'SEARCH_PROVIDER',
-  'SEARXNG_API_URL',
-  'BRAVE_SEARCH_API_KEY',
-  'BRAVE_SEARCH_API_URL',
-  'PII_GUARD_DEFAULT_ON',
+  'AF_RSCH_SEARCH_PROVIDER',
+  'AF_RSCH_SEARXNG_API_URL',
+  'AF_RSCH_BRAVE_SEARCH_API_KEY',
+  'AF_RSCH_BRAVE_SEARCH_API_URL',
+  'AF_RSCH_PII_GUARD_DEFAULT_ON',
 ] as const;
 
 type SavedEnv = Record<string, string | undefined>;
@@ -62,7 +62,7 @@ test('search providers: auto prefers SearXNG, falls back to Brave, then errors',
       restore();
     }
 
-    process.env.BRAVE_SEARCH_API_KEY = 'brave-key';
+    process.env.AF_RSCH_BRAVE_SEARCH_API_KEY = 'brave-key';
     assert.equal(resolveSearchProvider().id, 'brave');
 
     clearEnv();
@@ -83,13 +83,13 @@ test('search providers: explicit selection fails loudly when unconfigured', asyn
   const saved = saveEnv();
   try {
     clearEnv();
-    process.env.SEARCH_PROVIDER = 'brave';
-    assert.throws(() => resolveSearchProvider(), /BRAVE_SEARCH_API_KEY is not configured/);
+    process.env.AF_RSCH_SEARCH_PROVIDER = 'brave';
+    assert.throws(() => resolveSearchProvider(), /AF_RSCH_BRAVE_SEARCH_API_KEY is not configured/);
 
-    process.env.SEARCH_PROVIDER = 'searxng';
+    process.env.AF_RSCH_SEARCH_PROVIDER = 'searxng';
     const restore = setSearxng('');
     try {
-      assert.throws(() => resolveSearchProvider(), /SEARXNG_API_URL is not configured/);
+      assert.throws(() => resolveSearchProvider(), /AF_RSCH_SEARXNG_API_URL is not configured/);
     } finally {
       restore();
     }
@@ -101,8 +101,8 @@ test('search providers: explicit selection fails loudly when unconfigured', asyn
 test('brave provider: sends auth header and maps web results', async (t) => {
   const saved = saveEnv();
   clearEnv();
-  process.env.BRAVE_SEARCH_API_KEY = 'brave-key';
-  process.env.BRAVE_SEARCH_API_URL = 'https://brave.test/res/v1/web/search';
+  process.env.AF_RSCH_BRAVE_SEARCH_API_KEY = 'brave-key';
+  process.env.AF_RSCH_BRAVE_SEARCH_API_URL = 'https://brave.test/res/v1/web/search';
 
   const calls: { url: URL; headers: Record<string, string> }[] = [];
   mockSafeFetchTransport(t, (req) => {
@@ -153,7 +153,7 @@ test('brave provider: sends auth header and maps web results', async (t) => {
 test('brave provider: surfaces HTTP errors', async (t) => {
   const saved = saveEnv();
   clearEnv();
-  process.env.BRAVE_SEARCH_API_KEY = 'brave-key';
+  process.env.AF_RSCH_BRAVE_SEARCH_API_KEY = 'brave-key';
   mockSafeFetchTransport(t, () =>
     new Response('nope', { status: 429, statusText: 'Too Many Requests' }),
   );
@@ -208,8 +208,8 @@ test('searxng provider: builds query params and passes results through', async (
 test('searchWeb: dispatches to the configured provider', async (t) => {
   const saved = saveEnv();
   clearEnv();
-  process.env.SEARCH_PROVIDER = 'brave';
-  process.env.BRAVE_SEARCH_API_KEY = 'brave-key';
+  process.env.AF_RSCH_SEARCH_PROVIDER = 'brave';
+  process.env.AF_RSCH_BRAVE_SEARCH_API_KEY = 'brave-key';
   const calls: URL[] = [];
   mockSafeFetchTransport(t, (req) => {
     calls.push(new URL(req.url));

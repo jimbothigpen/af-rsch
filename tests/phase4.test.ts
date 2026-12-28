@@ -15,26 +15,26 @@ process.env.SCRAPER_ALLOW_INTERNAL_URLS = 'true';
 
 test('Phase 4: fetch is the built-in default scraper backend', async () => {
   const { getEnvScrapingDefaults } = await import('../src/lib/scraper/config');
-  const savedBackend = process.env.SCRAPER_BACKEND;
-  const savedUrl = process.env.CRAWL4AI_URL;
+  const savedBackend = process.env.AF_RSCH_SCRAPER_BACKEND;
+  const savedUrl = process.env.AF_RSCH_CRAWL4AI_URL;
   try {
-    delete process.env.SCRAPER_BACKEND;
-    delete process.env.CRAWL4AI_URL;
+    delete process.env.AF_RSCH_SCRAPER_BACKEND;
+    delete process.env.AF_RSCH_CRAWL4AI_URL;
     assert.equal(getEnvScrapingDefaults().backend, 'fetch');
 
-    process.env.CRAWL4AI_URL = 'https://crawl4ai.example.com';
+    process.env.AF_RSCH_CRAWL4AI_URL = 'https://crawl4ai.example.com';
     assert.equal(getEnvScrapingDefaults().backend, 'crawl4ai');
 
-    process.env.SCRAPER_BACKEND = 'playwright';
+    process.env.AF_RSCH_SCRAPER_BACKEND = 'playwright';
     assert.equal(getEnvScrapingDefaults().backend, 'playwright');
 
-    process.env.SCRAPER_BACKEND = 'fetch';
+    process.env.AF_RSCH_SCRAPER_BACKEND = 'fetch';
     assert.equal(getEnvScrapingDefaults().backend, 'fetch');
   } finally {
-    if (savedBackend === undefined) delete process.env.SCRAPER_BACKEND;
-    else process.env.SCRAPER_BACKEND = savedBackend;
-    if (savedUrl === undefined) delete process.env.CRAWL4AI_URL;
-    else process.env.CRAWL4AI_URL = savedUrl;
+    if (savedBackend === undefined) delete process.env.AF_RSCH_SCRAPER_BACKEND;
+    else process.env.AF_RSCH_SCRAPER_BACKEND = savedBackend;
+    if (savedUrl === undefined) delete process.env.AF_RSCH_CRAWL4AI_URL;
+    else process.env.AF_RSCH_CRAWL4AI_URL = savedUrl;
   }
 });
 

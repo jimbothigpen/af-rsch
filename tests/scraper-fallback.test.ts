@@ -67,7 +67,7 @@ for (const installed of [false, true]) {
     for (let i = 0; i < 2; i++) {
       const scraped = await Scraper.scrapeRich(url, { bypassCache: true });
       assert.equal(scraped.backend, installed ? 'playwright' : 'fetch');
-      assert.equal(scraped.metadata.fallbackReason, 'crawl4ai: CRAWL4AI_URL not configured');
+      assert.equal(scraped.metadata.fallbackReason, 'crawl4ai: AF_RSCH_CRAWL4AI_URL not configured');
     }
     assert.equal(isPlaywrightAvailable(), installed);
     assert.equal(findExecutable.mock.callCount(), 1);
