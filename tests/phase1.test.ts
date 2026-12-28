@@ -789,9 +789,10 @@ for (const [backend, open, skip] of [
         assert.deepEqual(await db.query('PRAGMA schema_version'), version);
       } else {
         // Only core's own ledger may run DDL; an extension that is absent is tried again.
+        // The removal of the old `tsv` column runs again too and finds nothing.
         const ran = ((await db.query('SELECT query FROM ddl_log')) as { query: string }[])
           .map((r) => r.query)
-          .filter((q) => !/ran_migrations|CREATE EXTENSION IF NOT EXISTS vector/.test(q));
+          .filter((q) => !/ran_migrations|CREATE EXTENSION IF NOT EXISTS vector|DROP INDEX IF EXISTS idx_research_chunks_tsv|DROP COLUMN IF EXISTS tsv/.test(q));
         assert.deepEqual(ran, []);
         await db.exec('DROP EVENT TRIGGER log_ddl');
       }

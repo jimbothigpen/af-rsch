@@ -16,7 +16,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json .npmrc ./
 ENV npm_config_onnxruntime_node_install_cuda=skip
-RUN --mount=type=secret,id=npmrc,target=/root/.npmrc npm ci --no-audit --no-fund
+RUN --mount=type=secret,id=npmrc,target=/root/.npmrc npm ci --include=dev --no-audit --no-fund
 
 # --- build ---------------------------------------------------------------
 FROM deps AS build
@@ -36,9 +36,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl chromium \
     && rm -rf /var/lib/apt/lists/*
 
-ENV PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium \
+ENV AF_RSCH_PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium \
     PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 \
-    SEARXNG_API_URL=http://localhost:8080
+    AF_RSCH_SEARXNG_API_URL=http://localhost:8080
 
 RUN useradd --shell /bin/bash --system \
     --home-dir "/usr/local/searxng" \
