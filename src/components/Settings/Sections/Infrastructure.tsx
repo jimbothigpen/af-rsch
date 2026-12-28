@@ -11,9 +11,14 @@ import {
   Server,
   XCircle,
 } from 'lucide-react';
-import { Switch } from '@headlessui/react';
+import {
+  Button,
+  FormField,
+  Input,
+  Select,
+  Switch,
+} from '@agent-fabric/core/ui';
 import { toast } from 'sonner';
-import Select from '@/components/ui/Select';
 
 type InfraResponse = {
   config: {
@@ -81,16 +86,7 @@ type InfraResponse = {
   };
 };
 
-const inputCls =
-  'w-full rounded-lg border border-light-200 dark:border-dark-200 bg-light-primary dark:bg-dark-primary px-3 py-2 !text-xs text-af-dark-primary/80 dark:text-af-light-primary/80 placeholder:text-af-dark-primary/40 dark:placeholder:text-af-light-primary/40 focus-visible:outline-none focus-visible:border-light-300 dark:focus-visible:border-dark-300 disabled:cursor-not-allowed disabled:opacity-60';
-
-const StatusBadge = ({
-  ok,
-  label,
-}: {
-  ok: boolean;
-  label: string;
-}) => (
+const StatusBadge = ({ ok, label }: { ok: boolean; label: string }) => (
   <span
     className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${
       ok
@@ -144,13 +140,17 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
       });
       const json = await res.json();
       if (!res.ok) {
-        throw new Error(json.message || 'Failed to save infrastructure settings');
+        throw new Error(
+          json.message || 'Failed to save infrastructure settings',
+        );
       }
       setData((prev) => (prev ? { ...prev, config: json.config } : prev));
       setRestartNeeded(Boolean(json.restartRequired));
       toast.success(json.message || 'Infrastructure configuration saved.');
     } catch (err: any) {
-      toast.error(err?.message || 'Failed to save infrastructure configuration.');
+      toast.error(
+        err?.message || 'Failed to save infrastructure configuration.',
+      );
     } finally {
       setSaving(false);
     }
@@ -233,8 +233,8 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
                 Database Backend
               </h4>
               <p className="text-xs text-af-dark-primary/50 dark:text-af-light-primary/50">
-                Default SQLite for single-node installs, or PostgreSQL (Patroni +
-                pgvector) for clustered multi-replica deployments.
+                Default SQLite for single-node installs, or PostgreSQL (Patroni
+                + pgvector) for clustered multi-replica deployments.
               </p>
             </div>
           </div>
@@ -244,33 +244,33 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
           />
         </div>
 
-        <Select
-          value={data.config.dbBackend}
-          disabled={locked}
-          onChange={(e) =>
-            setData({
-              ...data,
-              config: {
-                ...data.config,
-                dbBackend: e.target.value as 'sqlite' | 'postgres',
-              },
-            })
-          }
-          options={[
-            { label: 'SQLite (Default Local)', value: 'sqlite' },
-            { label: 'PostgreSQL (Patroni / pgvector)', value: 'postgres' },
-          ]}
-          className="!text-xs"
-        />
+        <FormField label="Database Backend" htmlFor="infrastructure-dbBackend">
+          <Select
+            id="infrastructure-dbBackend"
+            value={data.config.dbBackend}
+            disabled={locked}
+            onChange={(e) =>
+              setData({
+                ...data,
+                config: {
+                  ...data.config,
+                  dbBackend: e.target.value as 'sqlite' | 'postgres',
+                },
+              })
+            }
+            options={[
+              { label: 'SQLite (Default Local)', value: 'sqlite' },
+              { label: 'PostgreSQL (Patroni / pgvector)', value: 'postgres' },
+            ]}
+          />
+        </FormField>
 
         {data.config.dbBackend === 'postgres' && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
             <div>
-              <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-                Host (HAProxy / Primary VIP)
-              </label>
-              <input
-                className={inputCls}
+              <Input
+                id="infrastructure-postgres-host"
+                label="Host (HAProxy / Primary VIP)"
                 disabled={locked}
                 value={data.config.postgres.host}
                 placeholder="postgres.example.com"
@@ -279,18 +279,19 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
                     ...data,
                     config: {
                       ...data.config,
-                      postgres: { ...data.config.postgres, host: e.target.value },
+                      postgres: {
+                        ...data.config.postgres,
+                        host: e.target.value,
+                      },
                     },
                   })
                 }
               />
             </div>
             <div>
-              <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-                Port
-              </label>
-              <input
-                className={inputCls}
+              <Input
+                id="infrastructure-postgres-port"
+                label="Port"
                 disabled={locked}
                 type="number"
                 value={data.config.postgres.port}
@@ -309,11 +310,9 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
               />
             </div>
             <div>
-              <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-                Database Name
-              </label>
-              <input
-                className={inputCls}
+              <Input
+                id="infrastructure-postgres-database"
+                label="Database Name"
                 disabled={locked}
                 value={data.config.postgres.database}
                 onChange={(e) =>
@@ -331,11 +330,9 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
               />
             </div>
             <div>
-              <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-                Username
-              </label>
-              <input
-                className={inputCls}
+              <Input
+                id="infrastructure-postgres-user"
+                label="Username"
                 disabled={locked}
                 value={data.config.postgres.user}
                 onChange={(e) =>
@@ -343,18 +340,19 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
                     ...data,
                     config: {
                       ...data.config,
-                      postgres: { ...data.config.postgres, user: e.target.value },
+                      postgres: {
+                        ...data.config.postgres,
+                        user: e.target.value,
+                      },
                     },
                   })
                 }
               />
             </div>
             <div>
-              <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-                Password
-              </label>
-              <input
-                className={inputCls}
+              <Input
+                id="infrastructure-postgres-password"
+                label="Password"
                 disabled={locked}
                 type="password"
                 autoComplete="off"
@@ -374,10 +372,9 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
               />
             </div>
             <div>
-              <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-                SSL Mode
-              </label>
               <Select
+                id="infrastructure-postgres-sslMode"
+                label="SSL Mode"
                 value={data.config.postgres.sslMode}
                 disabled={locked}
                 onChange={(e) =>
@@ -398,21 +395,21 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
                   { label: 'verify-ca', value: 'verify-ca' },
                   { label: 'verify-full', value: 'verify-full' },
                 ]}
-                className="!text-xs"
               />
             </div>
             <div className="md:col-span-2 flex justify-end">
-              <button
+              <Button
                 type="button"
                 disabled={testing === 'postgres'}
                 onClick={() => handleTest('postgres')}
-                className="px-3 py-1.5 rounded-lg text-xs border border-light-200 dark:border-dark-200 hover:bg-light-200 dark:hover:bg-dark-200 transition flex items-center gap-1.5"
+                variant="secondary"
+                size="sm"
               >
                 {testing === 'postgres' && (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 )}
                 Test PostgreSQL Connection
-              </button>
+              </Button>
             </div>
           </div>
         )}
@@ -428,8 +425,9 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
                 Redis / Session &amp; Cache Backend
               </h4>
               <p className="text-xs text-af-dark-primary/50 dark:text-af-light-primary/50">
-                Optional Redis Sentinel or standalone Redis for multi-replica SSE
-                reconnects, OIDC sessions, caching, and rate limits (fails open).
+                Optional Redis Sentinel or standalone Redis for multi-replica
+                SSE reconnects, OIDC sessions, caching, and rate limits (fails
+                open).
               </p>
             </div>
           </div>
@@ -439,39 +437,42 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
           />
         </div>
 
-        <Select
-          value={data.config.redis.backend}
-          disabled={locked}
-          onChange={(e) =>
-            setData({
-              ...data,
-              config: {
-                ...data.config,
-                redis: {
-                  ...data.config.redis,
-                  backend: e.target.value as 'memory' | 'standalone' | 'sentinel',
+        <FormField label="Redis Backend" htmlFor="infrastructure-redis-backend">
+          <Select
+            id="infrastructure-redis-backend"
+            value={data.config.redis.backend}
+            disabled={locked}
+            onChange={(e) =>
+              setData({
+                ...data,
+                config: {
+                  ...data.config,
+                  redis: {
+                    ...data.config.redis,
+                    backend: e.target.value as
+                      | 'memory'
+                      | 'standalone'
+                      | 'sentinel',
+                  },
                 },
-              },
-            })
-          }
-          options={[
-            { label: 'In-Memory (Default Single-Node)', value: 'memory' },
-            { label: 'Redis Sentinel Cluster', value: 'sentinel' },
-            { label: 'Redis Standalone', value: 'standalone' },
-          ]}
-          className="!text-xs"
-        />
+              })
+            }
+            options={[
+              { label: 'In-Memory (Default Single-Node)', value: 'memory' },
+              { label: 'Redis Sentinel Cluster', value: 'sentinel' },
+              { label: 'Redis Standalone', value: 'standalone' },
+            ]}
+          />
+        </FormField>
 
         {data.config.redis.backend !== 'memory' && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
             {data.config.redis.backend === 'sentinel' ? (
               <>
                 <div className="md:col-span-2">
-                  <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-                    Sentinel Hosts (comma-separated host:port)
-                  </label>
-                  <input
-                    className={inputCls}
+                  <Input
+                    id="infrastructure-redis-sentinelHosts"
+                    label="Sentinel Hosts (comma-separated host:port)"
                     disabled={locked}
                     value={data.config.redis.sentinelHosts}
                     placeholder="redis0.example.com:26379,redis1.example.com:26379,redis2.example.com:26379"
@@ -490,11 +491,9 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-                    Sentinel Master Name
-                  </label>
-                  <input
-                    className={inputCls}
+                  <Input
+                    id="infrastructure-redis-sentinelMaster"
+                    label="Sentinel Master Name"
                     disabled={locked}
                     value={data.config.redis.sentinelMaster}
                     placeholder="mymaster"
@@ -513,11 +512,9 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-                    Sentinel Username
-                  </label>
-                  <input
-                    className={inputCls}
+                  <Input
+                    id="infrastructure-redis-sentinelUsername"
+                    label="Sentinel Username"
                     disabled={locked}
                     value={data.config.redis.sentinelUsername}
                     placeholder="sentinel-user"
@@ -536,11 +533,9 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-                    Sentinel Password
-                  </label>
-                  <input
-                    className={inputCls}
+                  <Input
+                    id="infrastructure-redis-sentinelPassword"
+                    label="Sentinel Password"
                     disabled={locked}
                     type="password"
                     autoComplete="off"
@@ -562,11 +557,9 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
               </>
             ) : (
               <div className="md:col-span-2">
-                <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-                  Redis URL
-                </label>
-                <input
-                  className={inputCls}
+                <Input
+                  id="infrastructure-redis-url"
+                  label="Redis URL"
                   disabled={locked}
                   value={data.config.redis.url}
                   placeholder="redis://localhost:6379/0"
@@ -584,11 +577,9 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
             )}
 
             <div>
-              <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-                Redis ACL Username
-              </label>
-              <input
-                className={inputCls}
+              <Input
+                id="infrastructure-redis-username"
+                label="Redis ACL Username"
                 disabled={locked}
                 value={data.config.redis.username}
                 placeholder="af-rsch"
@@ -604,11 +595,9 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
               />
             </div>
             <div>
-              <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-                Redis Password
-              </label>
-              <input
-                className={inputCls}
+              <Input
+                id="infrastructure-redis-password"
+                label="Redis Password"
                 disabled={locked}
                 type="password"
                 autoComplete="off"
@@ -625,11 +614,9 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
               />
             </div>
             <div>
-              <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-                Key Prefix
-              </label>
-              <input
-                className={inputCls}
+              <Input
+                id="infrastructure-redis-keyPrefix"
+                label="Key Prefix"
                 disabled={locked}
                 value={data.config.redis.keyPrefix}
                 placeholder="af_rsch:"
@@ -638,24 +625,28 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
                     ...data,
                     config: {
                       ...data.config,
-                      redis: { ...data.config.redis, keyPrefix: e.target.value },
+                      redis: {
+                        ...data.config.redis,
+                        keyPrefix: e.target.value,
+                      },
                     },
                   })
                 }
               />
             </div>
             <div className="md:col-span-2 flex justify-end">
-              <button
+              <Button
                 type="button"
                 disabled={testing === 'redis'}
                 onClick={() => handleTest('redis')}
-                className="px-3 py-1.5 rounded-lg text-xs border border-light-200 dark:border-dark-200 hover:bg-light-200 dark:hover:bg-dark-200 transition flex items-center gap-1.5"
+                variant="secondary"
+                size="sm"
               >
                 {testing === 'redis' && (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 )}
                 Test Redis Connection
-              </button>
+              </Button>
             </div>
           </div>
         )}
@@ -671,8 +662,8 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
                 S3 / Ceph RGW Object Storage
               </h4>
               <p className="text-xs text-af-dark-primary/50 dark:text-af-light-primary/50">
-                Optional S3-compatible bucket for raw uploaded files and archived
-                research snapshots (fails open on archival errors).
+                Optional S3-compatible bucket for raw uploaded files and
+                archived research snapshots (fails open on archival errors).
               </p>
             </div>
           </div>
@@ -681,33 +672,31 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
               ok={data.status.storage.ok}
               label={`${data.status.storage.backend}`}
             />
-            <Switch
-              checked={data.config.s3.enabled}
-              disabled={locked}
-              onChange={(enabled) =>
-                setData({
-                  ...data,
-                  config: {
-                    ...data.config,
-                    s3: { ...data.config.s3, enabled },
-                  },
-                })
-              }
-              className="group relative flex h-6 w-12 shrink-0 cursor-pointer rounded-full bg-light-200 dark:bg-af-light-primary/10 p-1 transition-colors disabled:opacity-60 data-[checked]:bg-af-accent-500"
-            >
-              <span className="pointer-events-none inline-block size-4 translate-x-0 rounded-full bg-af-light-primary shadow-lg transition group-data-[checked]:translate-x-6" />
-            </Switch>
+            <FormField label="Enable S3" htmlFor="infrastructure-s3-enabled">
+              <Switch
+                id="infrastructure-s3-enabled"
+                checked={data.config.s3.enabled}
+                disabled={locked}
+                onCheckedChange={(enabled) =>
+                  setData({
+                    ...data,
+                    config: {
+                      ...data.config,
+                      s3: { ...data.config.s3, enabled },
+                    },
+                  })
+                }
+              />
+            </FormField>
           </div>
         </div>
 
         {data.config.s3.enabled && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
             <div>
-              <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-                Endpoint URL
-              </label>
-              <input
-                className={inputCls}
+              <Input
+                id="infrastructure-s3-endpoint"
+                label="Endpoint URL"
                 disabled={locked}
                 value={data.config.s3.endpoint}
                 placeholder="https://s3.example.com"
@@ -723,11 +712,9 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
               />
             </div>
             <div>
-              <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-                Bucket
-              </label>
-              <input
-                className={inputCls}
+              <Input
+                id="infrastructure-s3-bucket"
+                label="Bucket"
                 disabled={locked}
                 value={data.config.s3.bucket}
                 placeholder="af-rsch"
@@ -743,11 +730,9 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
               />
             </div>
             <div>
-              <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-                Access Key
-              </label>
-              <input
-                className={inputCls}
+              <Input
+                id="infrastructure-s3-accessKey"
+                label="Access Key"
                 disabled={locked}
                 type="password"
                 autoComplete="off"
@@ -764,11 +749,9 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
               />
             </div>
             <div>
-              <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-                Secret Key
-              </label>
-              <input
-                className={inputCls}
+              <Input
+                id="infrastructure-s3-secretKey"
+                label="Secret Key"
                 disabled={locked}
                 type="password"
                 autoComplete="off"
@@ -785,42 +768,39 @@ const Infrastructure = (_props: { fields?: any; values?: any }) => {
               />
             </div>
             <div className="md:col-span-2 flex justify-end">
-              <button
+              <Button
                 type="button"
                 disabled={testing === 's3'}
                 onClick={() => handleTest('s3')}
-                className="px-3 py-1.5 rounded-lg text-xs border border-light-200 dark:border-dark-200 hover:bg-light-200 dark:hover:bg-dark-200 transition flex items-center gap-1.5"
+                variant="secondary"
+                size="sm"
               >
                 {testing === 's3' && (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 )}
                 Test S3 Bucket
-              </button>
+              </Button>
             </div>
           </div>
         )}
       </section>
 
       <div className="flex items-center justify-between pt-2">
-        <button
-          type="button"
-          onClick={loadInfra}
-          className="px-3 py-2 rounded-lg text-xs border border-light-200 dark:border-dark-200 hover:bg-light-200 dark:hover:bg-dark-200 transition flex items-center gap-1.5"
-        >
+        <Button type="button" onClick={loadInfra} variant="secondary" size="sm">
           <RefreshCw className="h-3.5 w-3.5" />
           Refresh Status
-        </button>
+        </Button>
 
         {!locked && (
-          <button
+          <Button
             type="button"
             disabled={saving}
             onClick={handleSave}
-            className="px-4 py-2 rounded-lg text-xs bg-af-accent-500 text-af-light-primary font-medium disabled:opacity-70 hover:opacity-90 active:scale-95 transition flex items-center gap-1.5"
+            size="sm"
           >
             {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             Save Infrastructure Settings
-          </button>
+          </Button>
         )}
       </div>
     </div>

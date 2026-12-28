@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Loader2, Shield } from 'lucide-react';
-import { Switch } from '@headlessui/react';
+import { Button, FormField, Input, Switch } from '@agent-fabric/core/ui';
 import { toast } from 'sonner';
 
 type OidcForm = {
@@ -19,9 +19,6 @@ type OidcForm = {
   sessionTtlSeconds: number;
 };
 
-const inputCls =
-  'w-full rounded-lg border border-light-200 dark:border-dark-200 bg-light-primary dark:bg-dark-primary px-3 py-2 !text-xs text-af-dark-primary/80 dark:text-af-light-primary/80 placeholder:text-af-dark-primary/40 dark:placeholder:text-af-light-primary/40 focus-visible:outline-none focus-visible:border-light-300 dark:focus-visible:border-dark-300 disabled:cursor-not-allowed disabled:opacity-60';
-
 const Authentication = (_props: { fields?: any; values?: any }) => {
   const [oidc, setOidc] = useState<OidcForm | null>(null);
   const [loading, setLoading] = useState(true);
@@ -30,7 +27,9 @@ const Authentication = (_props: { fields?: any; values?: any }) => {
 
   useEffect(() => {
     fetch('/api/admin/auth')
-      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('Forbidden'))))
+      .then((res) =>
+        res.ok ? res.json() : Promise.reject(new Error('Forbidden')),
+      )
       .then((data) => setOidc(data.oidc))
       .catch(() => toast.error('Failed to load OIDC settings.'))
       .finally(() => setLoading(false));
@@ -70,7 +69,9 @@ const Authentication = (_props: { fields?: any; values?: any }) => {
       });
       const json = await res.json();
       if (json.ok) {
-        toast.success(`OIDC discovery OK (${json.latencyMs}ms): ${json.issuer}`);
+        toast.success(
+          `OIDC discovery OK (${json.latencyMs}ms): ${json.issuer}`,
+        );
       } else {
         toast.error(`OIDC discovery failed: ${json.error}`);
       }
@@ -106,44 +107,38 @@ const Authentication = (_props: { fields?: any; values?: any }) => {
               </p>
             </div>
           </div>
-          <Switch
-            checked={oidc.enabled}
-            onChange={(enabled) => setOidc({ ...oidc, enabled })}
-            className="group relative flex h-6 w-12 shrink-0 cursor-pointer rounded-full bg-light-200 dark:bg-af-light-primary/10 p-1 transition-colors data-[checked]:bg-af-accent-500"
-          >
-            <span className="pointer-events-none inline-block size-4 translate-x-0 rounded-full bg-af-light-primary shadow-lg transition group-data-[checked]:translate-x-6" />
-          </Switch>
+          <FormField label="Enable OIDC" htmlFor="authentication-enabled">
+            <Switch
+              id="authentication-enabled"
+              checked={oidc.enabled}
+              onCheckedChange={(enabled) => setOidc({ ...oidc, enabled })}
+            />
+          </FormField>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
           <div className="md:col-span-2">
-            <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-              OIDC Issuer URL
-            </label>
-            <input
-              className={inputCls}
+            <Input
+              id="authentication-issuer"
+              label="OIDC Issuer URL"
               value={oidc.issuer}
               placeholder="https://auth.example.com"
               onChange={(e) => setOidc({ ...oidc, issuer: e.target.value })}
             />
           </div>
           <div>
-            <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-              Client ID
-            </label>
-            <input
-              className={inputCls}
+            <Input
+              id="authentication-clientId"
+              label="Client ID"
               value={oidc.clientId}
               placeholder="af-rsch"
               onChange={(e) => setOidc({ ...oidc, clientId: e.target.value })}
             />
           </div>
           <div>
-            <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-              Client Secret
-            </label>
-            <input
-              className={inputCls}
+            <Input
+              id="authentication-clientSecret"
+              label="Client Secret"
               type="password"
               autoComplete="off"
               value={oidc.clientSecret}
@@ -153,33 +148,27 @@ const Authentication = (_props: { fields?: any; values?: any }) => {
             />
           </div>
           <div>
-            <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-              Public App URL (Callback Base)
-            </label>
-            <input
-              className={inputCls}
+            <Input
+              id="authentication-publicUrl"
+              label="Public App URL (Callback Base)"
               value={oidc.publicUrl}
               placeholder="https://search.example.com"
               onChange={(e) => setOidc({ ...oidc, publicUrl: e.target.value })}
             />
           </div>
           <div>
-            <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-              Scopes
-            </label>
-            <input
-              className={inputCls}
+            <Input
+              id="authentication-scopes"
+              label="Scopes"
               value={oidc.scopes}
               placeholder="openid profile groups email offline_access"
               onChange={(e) => setOidc({ ...oidc, scopes: e.target.value })}
             />
           </div>
           <div>
-            <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-              Groups Claim
-            </label>
-            <input
-              className={inputCls}
+            <Input
+              id="authentication-groupsClaim"
+              label="Groups Claim"
               value={oidc.groupsClaim}
               placeholder="groups"
               onChange={(e) =>
@@ -188,11 +177,9 @@ const Authentication = (_props: { fields?: any; values?: any }) => {
             />
           </div>
           <div>
-            <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-              Role Mapping (group:role, comma-separated)
-            </label>
-            <input
-              className={inputCls}
+            <Input
+              id="authentication-roleMapping"
+              label="Role Mapping (group:role, comma-separated)"
               value={oidc.roleMapping}
               placeholder="admins:admin"
               onChange={(e) =>
@@ -201,12 +188,9 @@ const Authentication = (_props: { fields?: any; values?: any }) => {
             />
           </div>
           <div className="md:col-span-2">
-            <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-              Allowed Groups (optional, comma-separated; empty = any
-              authenticated user)
-            </label>
-            <input
-              className={inputCls}
+            <Input
+              id="authentication-allowedGroups"
+              label="Allowed Groups (optional, comma-separated; empty = any authenticated user)"
               value={oidc.allowedGroups}
               placeholder="users,admins"
               onChange={(e) =>
@@ -217,25 +201,26 @@ const Authentication = (_props: { fields?: any; values?: any }) => {
         </div>
 
         <div className="flex items-center justify-between pt-2">
-          <button
+          <Button
             type="button"
             disabled={testing}
             onClick={handleTestDiscovery}
-            className="px-3 py-1.5 rounded-lg text-xs border border-light-200 dark:border-dark-200 hover:bg-light-200 dark:hover:bg-dark-200 transition flex items-center gap-1.5"
+            variant="secondary"
+            size="sm"
           >
             {testing && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             Test OIDC Discovery
-          </button>
+          </Button>
 
-          <button
+          <Button
             type="button"
             disabled={saving}
             onClick={handleSave}
-            className="px-4 py-2 rounded-lg text-xs bg-af-accent-500 text-af-light-primary font-medium disabled:opacity-70 hover:opacity-90 active:scale-95 transition flex items-center gap-1.5"
+            size="sm"
           >
             {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             Save Authentication Settings
-          </button>
+          </Button>
         </div>
       </section>
     </div>

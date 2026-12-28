@@ -2,7 +2,13 @@
 
 import { useEffect, useState } from 'react';
 import { Globe, Loader2 } from 'lucide-react';
-import { Switch } from '@headlessui/react';
+import {
+  Button,
+  FormField,
+  Input,
+  Select,
+  Switch,
+} from '@agent-fabric/core/ui';
 import { toast } from 'sonner';
 
 type ScrapingForm = {
@@ -14,9 +20,6 @@ type ScrapingForm = {
   cacheTtlSeconds: number;
   failOpenFallback: boolean;
 };
-
-const inputCls =
-  'w-full rounded-lg border border-light-200 dark:border-dark-200 bg-light-primary dark:bg-dark-primary px-3 py-2 !text-xs text-af-dark-primary/80 dark:text-af-light-primary/80 placeholder:text-af-dark-primary/40 dark:placeholder:text-af-light-primary/40 focus-visible:outline-none focus-visible:border-light-300 dark:focus-visible:border-dark-300 disabled:cursor-not-allowed disabled:opacity-60';
 
 const Scraping = (_props: { fields?: any; values?: any }) => {
   const [cfg, setCfg] = useState<ScrapingForm | null>(null);
@@ -120,12 +123,9 @@ const Scraping = (_props: { fields?: any; values?: any }) => {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-          <div>
-            <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-              Primary Scraper Backend
-            </label>
-            <select
-              className={inputCls}
+          <FormField label="Primary Scraper Backend" htmlFor="scraping-backend">
+            <Select
+              id="scraping-backend"
               value={cfg.backend}
               onChange={(e) =>
                 setCfg({
@@ -133,19 +133,20 @@ const Scraping = (_props: { fields?: any; values?: any }) => {
                   backend: e.target.value as ScrapingForm['backend'],
                 })
               }
-            >
-              <option value="crawl4ai">Crawl4AI (external service)</option>
-              <option value="playwright">Playwright (local Chromium)</option>
-              <option value="fetch">HTTP Fetch + Readability (minimal)</option>
-            </select>
-          </div>
+              options={[
+                { value: 'crawl4ai', label: 'Crawl4AI (external service)' },
+                { value: 'playwright', label: 'Playwright (local Chromium)' },
+                { value: 'fetch', label: 'HTTP Fetch + Readability (minimal)' },
+              ]}
+            />
+          </FormField>
 
-          <div>
-            <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-              Crawl4AI Markdown Mode
-            </label>
-            <select
-              className={inputCls}
+          <FormField
+            label="Crawl4AI Markdown Mode"
+            htmlFor="scraping-markdownMode"
+          >
+            <Select
+              id="scraping-markdownMode"
               value={cfg.markdownMode}
               onChange={(e) =>
                 setCfg({
@@ -153,18 +154,17 @@ const Scraping = (_props: { fields?: any; values?: any }) => {
                   markdownMode: e.target.value as ScrapingForm['markdownMode'],
                 })
               }
-            >
-              <option value="fit">fit_markdown (pruned main content)</option>
-              <option value="raw">raw_markdown (full page)</option>
-            </select>
-          </div>
+              options={[
+                { value: 'fit', label: 'fit_markdown (pruned main content)' },
+                { value: 'raw', label: 'raw_markdown (full page)' },
+              ]}
+            />
+          </FormField>
 
           <div className="md:col-span-2">
-            <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-              Crawl4AI Base URL
-            </label>
-            <input
-              className={inputCls}
+            <Input
+              id="scraping-crawl4aiUrl"
+              label="Crawl4AI Base URL"
               value={cfg.crawl4aiUrl}
               placeholder="https://crawl4ai.example.com"
               onChange={(e) => setCfg({ ...cfg, crawl4aiUrl: e.target.value })}
@@ -172,11 +172,9 @@ const Scraping = (_props: { fields?: any; values?: any }) => {
           </div>
 
           <div className="md:col-span-2">
-            <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-              Crawl4AI API Token (optional Bearer token)
-            </label>
-            <input
-              className={inputCls}
+            <Input
+              id="scraping-crawl4aiApiToken"
+              label="Crawl4AI API Token (optional Bearer token)"
               type="password"
               autoComplete="off"
               value={cfg.crawl4aiApiToken}
@@ -187,11 +185,9 @@ const Scraping = (_props: { fields?: any; values?: any }) => {
           </div>
 
           <div>
-            <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-              Request Timeout (ms)
-            </label>
-            <input
-              className={inputCls}
+            <Input
+              id="scraping-timeoutMs"
+              label="Request Timeout (ms)"
               type="number"
               min={3000}
               max={120000}
@@ -206,11 +202,9 @@ const Scraping = (_props: { fields?: any; values?: any }) => {
           </div>
 
           <div>
-            <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-              Redis Scrape Cache TTL (seconds, 0 disables)
-            </label>
-            <input
-              className={inputCls}
+            <Input
+              id="scraping-cacheTtlSeconds"
+              label="Redis Scrape Cache TTL (seconds, 0 disables)"
               type="number"
               min={0}
               max={86400}
@@ -225,58 +219,53 @@ const Scraping = (_props: { fields?: any; values?: any }) => {
           </div>
         </div>
 
-        <div className="flex items-center justify-between pt-1">
-          <div>
-            <div className="text-xs font-medium text-af-dark-primary/80 dark:text-af-light-primary/80">
-              Fail-open fallback chain
-            </div>
-            <div className="text-xs text-af-dark-primary/50 dark:text-af-light-primary/50">
-              Fall back to local Playwright or HTTP Fetch if Crawl4AI is
-              unreachable.
-            </div>
-          </div>
+        <FormField
+          label="Fail-open fallback chain"
+          htmlFor="scraping-failOpenFallback"
+          hint="Fall back to local Playwright or HTTP Fetch if Crawl4AI is unreachable."
+        >
           <Switch
+            id="scraping-failOpenFallback"
             checked={cfg.failOpenFallback}
-            onChange={(failOpenFallback) =>
+            onCheckedChange={(failOpenFallback) =>
               setCfg({ ...cfg, failOpenFallback })
             }
-            className="group relative flex h-6 w-12 shrink-0 cursor-pointer rounded-full bg-light-200 dark:bg-af-light-primary/10 p-1 transition-colors data-[checked]:bg-af-accent-500"
-          >
-            <span className="pointer-events-none inline-block size-4 translate-x-0 rounded-full bg-af-light-primary shadow-lg transition group-data-[checked]:translate-x-6" />
-          </Switch>
-        </div>
+          />
+        </FormField>
 
         <div className="border-t border-light-200 dark:border-dark-200 pt-4 space-y-2">
-          <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60">
-            Test Scrape URL
-          </label>
-          <div className="flex flex-col sm:flex-row gap-2">
-            <input
-              className={inputCls}
-              value={testUrl}
-              placeholder="https://example.com"
-              onChange={(e) => setTestUrl(e.target.value)}
-            />
-            <button
-              type="button"
-              disabled={testing}
-              onClick={() => handleTest(testUrl)}
-              className="shrink-0 px-3 py-1.5 rounded-lg text-xs border border-light-200 dark:border-dark-200 hover:bg-light-200 dark:hover:bg-dark-200 transition flex items-center justify-center gap-1.5"
-            >
-              {testing && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              Test URL
-            </button>
-            {cfg.backend === 'crawl4ai' && (
-              <button
+          <FormField label="Test Scrape URL" htmlFor="scraping-testUrl">
+            <div className="flex flex-col sm:flex-row gap-2">
+              <Input
+                id="scraping-testUrl"
+                wrapperClassName="flex-1"
+                value={testUrl}
+                placeholder="https://example.com"
+                onChange={(e) => setTestUrl(e.target.value)}
+              />
+              <Button
                 type="button"
-                disabled={testing || !cfg.crawl4aiUrl}
-                onClick={() => handleTest('')}
-                className="shrink-0 px-3 py-1.5 rounded-lg text-xs border border-light-200 dark:border-dark-200 hover:bg-light-200 dark:hover:bg-dark-200 transition"
+                disabled={testing}
+                onClick={() => handleTest(testUrl)}
+                variant="secondary"
+                size="sm"
               >
-                Health Check
-              </button>
-            )}
-          </div>
+                {testing && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                Test URL
+              </Button>
+              {cfg.backend === 'crawl4ai' && (
+                <Button
+                  type="button"
+                  disabled={testing || !cfg.crawl4aiUrl}
+                  onClick={() => handleTest('')}
+                  variant="secondary"
+                  size="sm"
+                >
+                  Health Check
+                </Button>
+              )}
+            </div>
+          </FormField>
           {testOutput && (
             <pre className="text-xs p-3 rounded-lg bg-light-secondary dark:bg-dark-secondary border border-light-200 dark:border-dark-200 overflow-x-auto whitespace-pre-wrap max-h-48 text-af-dark-primary/80 dark:text-af-light-primary/80">
               {testOutput}
@@ -285,15 +274,15 @@ const Scraping = (_props: { fields?: any; values?: any }) => {
         </div>
 
         <div className="flex justify-end pt-2">
-          <button
+          <Button
             type="button"
             disabled={saving}
             onClick={handleSave}
-            className="px-4 py-2 rounded-lg text-xs bg-af-accent-500 text-af-light-primary font-medium disabled:opacity-70 hover:opacity-90 active:scale-95 transition flex items-center gap-1.5"
+            size="sm"
           >
             {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             Save Scraping Settings
-          </button>
+          </Button>
         </div>
       </section>
     </div>

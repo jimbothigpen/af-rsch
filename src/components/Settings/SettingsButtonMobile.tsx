@@ -1,21 +1,10 @@
+import Link from 'next/link';
 import { Settings } from 'lucide-react';
-import { useState } from 'react';
-import SettingsDialogue from './SettingsDialogue';
-import { AnimatePresence } from 'framer-motion';
 
-const SettingsButtonMobile = () => {
-  const [isOpen, setIsOpen] = useState<boolean>(false);
-
-  return (
-    <>
-      <button className="lg:hidden" onClick={() => setIsOpen(true)}>
-        <Settings size={18} />
-      </button>
-      <AnimatePresence>
-        {isOpen && <SettingsDialogue isOpen={isOpen} setIsOpen={setIsOpen} />}
-      </AnimatePresence>
-    </>
-  );
-};
+const SettingsButtonMobile = () => (
+<Link href="/settings" aria-label="Settings" className="lg:hidden">
+<Settings size={18} />
+</Link>
+);
 
 export default SettingsButtonMobile;

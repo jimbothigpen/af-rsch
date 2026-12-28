@@ -34,9 +34,10 @@ const config = { fields: { preferences: [], personalization: [], search: [], scr
 const viewer = settingsSections(config, { authenticated: true, user: { role: 'viewer', id: 'viewer' } }, { localEnabled: true });
 const admin = settingsSections(config, { authenticated: true, user: { role: 'admin', id: 'admin' } }, { localEnabled: true });
 const ids = (sections: {id: string}[]) => sections.map(section => section.id);
-assert.ok(ids(viewer).includes('authentication'));
-assert.ok(ids(viewer).includes('apiKeys'));
-for (const id of ['providers', 'modelRoles', 'search', 'scraping', 'infrastructure', 'audit']) {
+assert.ok(ids(viewer).includes('auth'));
+assert.ok(ids(viewer).includes('api-keys'));
+assert.ok(ids(viewer).includes('mcp-servers'));
+for (const id of ['providers', 'models', 'search', 'scraping', 'infrastructure', 'audit']) {
 assert.ok(ids(admin).includes(id), `admin missing ${id}`);
 assert.ok(!ids(viewer).includes(id), `viewer sees ${id}`);
 }

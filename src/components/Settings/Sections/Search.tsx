@@ -1,3 +1,5 @@
+'use client';
+
 import { UIConfigField } from '@/lib/config/types';
 import SettingsField from '../SettingsField';
 
