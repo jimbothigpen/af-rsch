@@ -190,12 +190,16 @@ test('mcp server: all 13 tools declare expected annotations, scopes, and strict 
   }
 });
 
-test('audit logger: structured JSON via console.info without secrets', async () => {
+test('audit logger: structured JSON via logger without secrets', async () => {
   const lines: string[] = [];
-  const original = console.info;
-  console.info = (...args: unknown[]) => {
-    lines.push(String(args[0]));
-  };
+  const originalWrite = process.stdout.write.bind(process.stdout);
+  process.stdout.write = ((chunk: unknown) => {
+    const text = typeof chunk === 'string' ? chunk : String(chunk);
+    for (const part of text.split('\n')) {
+      if (part.trim().length > 0) lines.push(part);
+    }
+    return true;
+  }) as typeof process.stdout.write;
   try {
     logAuditEvent({
       actor: { id: 'user-1', username: 'alice', role: 'admin' },
@@ -222,7 +226,7 @@ test('audit logger: structured JSON via console.info without secrets', async () 
       outcome: 'success',
     });
   } finally {
-    console.info = original;
+    process.stdout.write = originalWrite;
   }
 
   assert.equal(lines.length, 3);

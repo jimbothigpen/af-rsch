@@ -9,6 +9,7 @@ import {
 import { decryptString, encryptString } from './secrets';
 import { getEnvBool, getEnvInt, getEnvOrFile } from './env';
 import { mergeRedactedConfig, redactConfigObject } from './secrets';
+import { errorFields, logger } from '../logger';
 
 export type DbBackendType = 'sqlite' | 'postgres';
 export type RedisBackendType = 'memory' | 'standalone' | 'sentinel';
@@ -94,7 +95,7 @@ export function resetRedisEnvWarningsForTests(): void {
 function warnOnce(message: string): void {
   if (warned.has(message)) return;
   warned.add(message);
-  console.warn(message);
+  logger.warn(message);
 }
 
 /**
@@ -358,11 +359,11 @@ function readBootstrapFile(): Partial<BootstrapConfig> | undefined {
   try {
     saved = JSON.parse(fs.readFileSync(filePath, 'utf8'));
   } catch (err) {
-    // The parser's message can quote the file, so log its name only.
-    console.error(
-      `Failed to parse bootstrap config at ${filePath}, using env seeds:`,
-      (err as Error).name,
-    );
+    // The parser's message can quote the file, so log kind/code only.
+    logger.error('Failed to parse bootstrap config, using env seeds', {
+      filePath,
+      ...errorFields(err),
+    });
     return undefined;
   }
   encryptOldFile(filePath, saved);

@@ -12,6 +12,7 @@ import {
   getSqliteDb,
   getSqliteInstance,
 } from './client';
+import { errorFields, logger } from '../logger';
 import {
   chats,
   DBFile,
@@ -1324,9 +1325,9 @@ export const dbRepo = {
         score: Number(row.score),
       }));
     } catch (err) {
-      console.warn(
-        'pgvector upload search failed, falling back to in-memory similarity:',
-        err instanceof Error ? err.message : err,
+      logger.warn(
+        'pgvector upload search failed, falling back to in-memory similarity',
+        errorFields(err),
       );
       return null;
     }

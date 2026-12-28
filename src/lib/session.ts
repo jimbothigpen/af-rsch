@@ -8,6 +8,7 @@ import {
   publishChannel,
   subscribeChannel,
 } from './cache';
+import { errorFields, logger } from './logger';
 
 const sessions =
   (global as any)._sessionManagerSessions || new Map<string, SessionManager>();
@@ -91,10 +92,10 @@ class SessionManager {
         return new SessionManager(id, true, owner);
       }
     } catch (err) {
-      console.warn(
-        `SessionManager.getSessionAsync Redis fail-open for "${id}":`,
-        err instanceof Error ? err.message : err,
-      );
+      logger.warn('SessionManager.getSessionAsync Redis fail-open', {
+        sessionId: id,
+        ...errorFields(err),
+      });
     }
 
     return undefined;
@@ -159,10 +160,10 @@ class SessionManager {
           .expire(key, SESSION_TTL_SECONDS)
           .exec()
           .catch((err) => {
-            console.warn(
-              `SessionManager Redis replay write fail-open (${this.id}):`,
-              err instanceof Error ? err.message : err,
-            );
+            logger.warn('SessionManager Redis replay write fail-open', {
+              sessionId: this.id,
+              ...errorFields(err),
+            });
           });
         publishChannel(SessionManager.pubsubChannel(this.id), envelope).catch(
           () => undefined,
@@ -277,10 +278,10 @@ class SessionManager {
           bufferedLive.length = 0;
         })
         .catch((err) => {
-          console.warn(
-            `SessionManager remote replay fail-open (${this.id}):`,
-            err instanceof Error ? err.message : err,
-          );
+          logger.warn('SessionManager remote replay fail-open', {
+            sessionId: this.id,
+            ...errorFields(err),
+          });
           replayed = true;
         });
     } else {
