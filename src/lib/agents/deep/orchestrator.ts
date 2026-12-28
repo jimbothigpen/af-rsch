@@ -30,6 +30,33 @@ import {
   type SubagentSpecialist,
 } from './types';
 
+const MAX_TIMER_MS = 2_147_483_647;
+
+/** Calls `onExpire` once `limitMs` of unpaused time has passed. Starts paused. */
+function createPausableTimeLimit(limitMs: number, onExpire: () => void) {
+  let leftMs = Math.min(limitMs, MAX_TIMER_MS);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let startedAt = 0;
+  let isExpired = false;
+  return {
+    resume() {
+      if (timer || isExpired || !Number.isFinite(limitMs)) return;
+      startedAt = Date.now();
+      timer = setTimeout(() => {
+        isExpired = true;
+        onExpire();
+      }, leftMs);
+    },
+    pause() {
+      if (!timer) return;
+      clearTimeout(timer);
+      timer = undefined;
+      leftMs = Math.max(0, leftMs - (Date.now() - startedAt));
+    },
+    expired: () => isExpired,
+  };
+}
+
 /**
  * Unified, effort-driven Lead Research Orchestrator powering Balanced, Quality, and Deep modes.
  * Coordinates non-blocking async subagents, shared SourceRegistry, JobScratchpad, optional
@@ -67,6 +94,11 @@ export class DeepResearchOrchestrator {
     let synthesisOutline: string | undefined;
     let cancelled = false;
     let approvalResolved = false;
+    // Aborts the planner run on cancel or when the time limit is reached.
+    const runAbort = new AbortController();
+    const timeLimit = createPausableTimeLimit(effectiveTotalDurationMs, () =>
+      runAbort.abort(new Error('timeout')),
+    );
     const steeringQueue: string[] = [];
 
     let approvalResolver:
@@ -223,6 +255,7 @@ export class DeepResearchOrchestrator {
       cancelJob: (reason) => {
         cancelled = true;
         status = 'cancelled';
+        runAbort.abort(new Error('cancelled'));
         coordinator.cancelAll(reason || 'Cancelled by user');
         if (approvalResolver) {
           const r = approvalResolver;
@@ -256,9 +289,14 @@ export class DeepResearchOrchestrator {
       if (approvalResolved || !input.reviewPlanFirst || !profile.allowApprovalGate) {
         return true;
       }
+      if (cancelled) return false;
+      // A person's decision time does not count for the research time limit.
+      timeLimit.pause();
       status = 'awaiting_approval';
       emitOrUpdatePlanBlock(true);
       await persistJob({ status: 'awaiting_approval' });
+      // Cancelled while saving: nothing is left to resolve the decision.
+      if (cancelled) return false;
 
       const decision = await new Promise<{
         approved: boolean;
@@ -278,6 +316,7 @@ export class DeepResearchOrchestrator {
       if (decision.editedPlan && decision.editedPlan.steps?.length > 0) {
         currentPlan = decision.editedPlan;
       }
+      timeLimit.resume();
       status = 'running';
       emitOrUpdatePlanBlock(false);
       await persistJob({ status: 'running' });
@@ -325,7 +364,6 @@ export class DeepResearchOrchestrator {
         : `Research request:\n${input.standaloneQuery || input.query}`;
 
       let finished = false;
-      let lastAssistantText = '';
 
       const toolContext: OrchestratorToolContext = {
         jobId,
@@ -344,7 +382,6 @@ export class DeepResearchOrchestrator {
         emitOrUpdatePlanBlock,
         persistJob,
         waitForPlanApproval,
-        getCleanText: () => lastAssistantText,
         setSynthesisOutline: (outline) => {
           synthesisOutline = outline;
         },
@@ -355,9 +392,6 @@ export class DeepResearchOrchestrator {
 
       const tools = buildOrchestratorTools(profile, toolContext);
       const coreModel = toCoreChatModel(input.plannerLlm);
-      const runnerTimeoutMs = Number.isFinite(effectiveTotalDurationMs)
-        ? effectiveTotalDurationMs
-        : 2_147_483_647;
 
       const runner = createAgentRunner({
         modelRole: 'planner',
@@ -366,11 +400,14 @@ export class DeepResearchOrchestrator {
         systemPrompt,
         tools,
         maxSteps: profile.maxOrchestratorTurns,
-        timeoutMs: runnerTimeoutMs,
+        // The time limit is kept by `timeLimit`, which can pause; core's cannot.
+        timeoutMs: MAX_TIMER_MS,
         temperature: 0.2,
       });
 
+      timeLimit.resume();
       const runResult = await runner.run(userRequestContent, {
+        signal: runAbort.signal,
         control: {
           beforeStep: () => {
             if (cancelled) {
@@ -395,12 +432,13 @@ export class DeepResearchOrchestrator {
         },
       });
 
-      const timedOut = runResult.finishReason === 'timeout';
+      timeLimit.pause();
+      const timedOut = timeLimit.expired();
       if (runResult.finishReason === 'error') {
         throw new Error(runResult.audit.error || 'Orchestrator agent failed');
       }
 
-      lastAssistantText = stripThinkingBlocks(runResult.text || '').trim();
+      const lastAssistantText = stripThinkingBlocks(runResult.text || '').trim();
       if (
         !cancelled &&
         !finished &&
@@ -554,6 +592,7 @@ export class DeepResearchOrchestrator {
       });
       throw err;
     } finally {
+      timeLimit.pause();
       coordinator.cancelAll('Timed out — moved to synthesis');
       unregisterActiveJob(jobId);
     }
