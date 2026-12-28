@@ -1,9 +1,8 @@
 'use client';
 
 import DeleteChat from '@/components/DeleteChat';
-import { PageHeader } from '@agent-fabric/core/ui';
+import { EmptyState, PageHeader, RequestState, SearchField } from '@agent-fabric/core/ui';
 import { formatTimeDifference } from '@/lib/utils';
-import { EmptyState, RequestState } from '@agent-fabric/core/ui';
 import { BookOpenText, ClockIcon, FileText, Globe2Icon } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
@@ -18,8 +17,19 @@ export interface Chat {
 
 const Page = () => {
   const [chats, setChats] = useState<Chat[]>([]);
+  const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const term = searchQuery.trim().toLowerCase();
+  const filteredChats = term
+    ? chats.filter(
+        (chat) =>
+          chat.title.toLowerCase().includes(term) ||
+          chat.sources.some((s) => s.toLowerCase().includes(term)) ||
+          chat.files.some((f) => f.name.toLowerCase().includes(term)),
+      )
+    : chats;
 
   useEffect(() => {
     const fetchChats = async () => {
@@ -57,10 +67,17 @@ const Page = () => {
           !error && (
             <span className="inline-flex items-center gap-1.5 rounded-full border border-light-200 dark:border-dark-200 bg-light-secondary/60 dark:bg-dark-secondary/60 px-3 py-1 text-xs font-medium text-af-dark-primary/70 dark:text-af-light-primary/70">
               <BookOpenText size={13} className="text-af-accent-500" />
-              {`${chats.length} ${chats.length === 1 ? 'chat' : 'chats'}`}
+              {`${filteredChats.length} ${filteredChats.length === 1 ? 'chat' : 'chats'}`}
             </span>
           )
         }
+      />
+
+      <SearchField
+        label="Search chats"
+        placeholder="Search chats..."
+        onSearch={(value) => setSearchQuery(value)}
+        resultCount={term ? filteredChats.length : undefined}
       />
 
       {loading || error ? (
@@ -81,10 +98,12 @@ const Page = () => {
             </p>
           }
         />
+      ) : filteredChats.length === 0 ? (
+        <EmptyState icon={<BookOpenText />} title="No matching chats." />
       ) : (
         <div>
           <div className="rounded-xl border border-light-200 dark:border-dark-200 overflow-hidden bg-light-primary dark:bg-dark-primary">
-            {chats.map((chat, index) => {
+            {filteredChats.map((chat, index) => {
               const sourcesLabel =
                 chat.sources.length === 0
                   ? null
@@ -102,7 +121,7 @@ const Page = () => {
                   key={chat.id}
                   className={
                     'group flex flex-col gap-2 p-4 hover:bg-light-secondary dark:hover:bg-dark-secondary transition-colors duration-200 ' +
-                    (index !== chats.length - 1
+                    (index !== filteredChats.length - 1
                       ? 'border-b border-light-200 dark:border-dark-200'
                       : '')
                   }

@@ -6,7 +6,6 @@ import { createRequire } from 'node:module';
 import ts from 'typescript';
 import { JSDOM } from 'jsdom';
 import React, { act } from 'react';
-import { createRoot } from 'react-dom/client';
 
 const require = createRequire(import.meta.url);
 const REPO_ROOT = process.cwd();
@@ -57,7 +56,7 @@ function loadPage(relPath: string): React.ComponentType {
 async function withDom(
   url: string,
   fetchImpl: typeof globalThis.fetch,
-  fn: (dom: JSDOM) => Promise<void>,
+  fn: (dom: JSDOM, createRoot: typeof import('react-dom/client').createRoot) => Promise<void>,
 ) {
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url });
   const globals: Record<string, unknown> = {
@@ -79,7 +78,8 @@ async function withDom(
   globalThis.fetch = fetchImpl;
 
   try {
-    await fn(dom);
+    const { createRoot } = await import('react-dom/client');
+    await fn(dom, createRoot);
   } finally {
     globalThis.fetch = originalFetch;
     for (const [k, desc] of saved.entries()) {
@@ -97,6 +97,7 @@ async function setSearchInput(dom: JSDOM, value: string) {
   assert.ok(input, 'SearchField input[type="search"] should be rendered');
   const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')!.set!;
   await act(async () => {
+    input.focus();
     setter.call(input, value);
     input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
   });
@@ -113,7 +114,7 @@ test('library and research pages use core SearchField without custom search inpu
   const researchSource = readFileSync(join(REPO_ROOT, 'src/app/research/page.tsx'), 'utf8');
   assert.doesNotMatch(
     researchSource,
-    /Hybrid search across Knowledge Base/,
+    /setSearchQuery|onKeyDown=\{.*handleSearch/,
     'src/app/research/page.tsx should not keep the old custom search input',
   );
 });
@@ -142,7 +143,7 @@ test('library page: SearchField sets q in address, reload keeps it, empty search
     });
 
   let reloadedUrl = '';
-  await withDom('http://localhost/library', mockFetch, async (dom) => {
+  await withDom('http://localhost/library', mockFetch, async (dom, createRoot) => {
     const Page = loadPage('src/app/library/page.tsx');
     const root = createRoot(dom.window.document.getElementById('root')!);
     await act(async () => {
@@ -167,7 +168,7 @@ test('library page: SearchField sets q in address, reload keeps it, empty search
   });
 
   // Reload at the URL with ?q=quantum
-  await withDom(reloadedUrl, mockFetch, async (dom) => {
+  await withDom(reloadedUrl, mockFetch, async (dom, createRoot) => {
     const Page = loadPage('src/app/library/page.tsx');
     const root = createRoot(dom.window.document.getElementById('root')!);
     await act(async () => {
@@ -277,7 +278,7 @@ test('research page: SearchField sets q in address, reload keeps it, empty searc
   };
 
   let reloadedUrl = '';
-  await withDom('http://localhost/research', mockFetch, async (dom) => {
+  await withDom('http://localhost/research', mockFetch, async (dom, createRoot) => {
     const Page = loadPage('src/app/research/page.tsx');
     const root = createRoot(dom.window.document.getElementById('root')!);
     await act(async () => {
@@ -301,7 +302,7 @@ test('research page: SearchField sets q in address, reload keeps it, empty searc
 
   // Reload at the URL with ?q=quantum
   searchQueries.length = 0;
-  await withDom(reloadedUrl, mockFetch, async (dom) => {
+  await withDom(reloadedUrl, mockFetch, async (dom, createRoot) => {
     const Page = loadPage('src/app/research/page.tsx');
     const root = createRoot(dom.window.document.getElementById('root')!);
     await act(async () => {

@@ -1,14 +1,13 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { ConfirmDialog, EmptyState, PageHeader, RequestState } from '@agent-fabric/core/ui';
+import { ConfirmDialog, EmptyState, PageHeader, RequestState, SearchField } from '@agent-fabric/core/ui';
 import {
   FileText,
   Globe,
   Loader2,
   Plus,
   RefreshCw,
-  Search,
   Trash2,
   Upload,
   X,
@@ -88,8 +87,6 @@ export default function ResearchLibraryPage() {
   const [noteTags, setNoteTags] = useState('');
 
   // Search KB
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searching, setSearching] = useState(false);
   const [searchHits, setSearchHits] = useState<SearchHit[] | null>(null);
 
   // Active document drawer
@@ -277,29 +274,30 @@ export default function ResearchLibraryPage() {
     }
   };
 
-  const handleSearch = async () => {
-    if (!searchQuery.trim()) {
+  const handleSearch = async (query: string, signal: AbortSignal) => {
+    if (!query.trim()) {
       setSearchHits(null);
       return;
     }
-    setSearching(true);
     try {
       const res = await fetch('/api/rag/search', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal,
         body: JSON.stringify({
-          query: searchQuery,
+          query,
           collectionId: selectedCollection || undefined,
           topK: 10,
         }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Search failed');
-      setSearchHits(json.hits || []);
+      if (!signal.aborted) {
+        setSearchHits(json.hits || []);
+      }
     } catch (err: any) {
+      if (signal.aborted || err?.name === 'AbortError') return;
       toast.error(err?.message || 'Search failed.');
-    } finally {
-      setSearching(false);
     }
   };
 
@@ -600,40 +598,12 @@ export default function ResearchLibraryPage() {
           </div>
 
           {/* Hybrid Search Bar */}
-          <div className="flex gap-2">
-            <input
-              className={inputCls}
-              placeholder="Hybrid search across Knowledge Base (vector + lexical + rerank)..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
-            />
-            <button
-              type="button"
-              disabled={searching}
-              onClick={handleSearch}
-              className="shrink-0 px-3.5 py-2 rounded-lg text-xs border border-light-200 dark:border-dark-200 hover:bg-light-200 dark:hover:bg-dark-200 flex items-center gap-1.5"
-            >
-              {searching ? (
-                <Loader2 size={13} className="animate-spin" />
-              ) : (
-                <Search size={13} />
-              )}
-              Search
-            </button>
-            {searchHits !== null && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchHits(null);
-                  setSearchQuery('');
-                }}
-                className="shrink-0 px-2.5 py-2 rounded-lg text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 hover:bg-light-200 dark:hover:bg-dark-200"
-              >
-                Clear
-              </button>
-            )}
-          </div>
+          <SearchField
+            label="Search Knowledge Base"
+            placeholder="Hybrid search across Knowledge Base (vector + lexical + rerank)..."
+            onSearch={handleSearch}
+            resultCount={searchHits !== null ? searchHits.length : undefined}
+          />
 
           {/* Search Hits */}
           {searchHits !== null && (
