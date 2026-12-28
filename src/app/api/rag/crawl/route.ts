@@ -1,5 +1,5 @@
 import { enforceCsrf } from '@/lib/auth/session';
-import { NextResponse } from 'next/server';
+import { apiError, isPublicError, json, publicError } from '@agent-fabric/core/ops';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
 import { logAuditEvent } from '@/lib/audit/logger';
 import { ingestUrl } from '@/lib/rag/service';
@@ -38,7 +38,7 @@ export async function POST(req: Request) {
     const url = typeof body?.url === 'string' ? body.url.trim() : '';
     if (!url) {
       audit('crawl', 'Rejected crawl request (missing url)', 'failure');
-      return NextResponse.json({ error: 'url is required' }, { status: 400 });
+      return apiError(400, 'invalid_request', 'url is required');
     }
     const result = await ingestUrl(
       {
@@ -50,12 +50,12 @@ export async function POST(req: Request) {
       auth.actor,
     );
     audit('crawl', `Crawled ${url}`, 'success');
-    return NextResponse.json(result, { status: 201 });
-  } catch (err: any) {
+    return json(result, 201);
+  } catch (err: unknown) {
     audit('crawl', 'Failed to crawl URL', 'failure');
-    return NextResponse.json(
-      { error: err?.message || 'Failed to crawl URL' },
-      { status: 400 },
-    );
+    if (isPublicError(err)) {
+      return publicError(err);
+    }
+    return publicError(err, { logMessage: 'Failed to crawl URL' });
   }
 }

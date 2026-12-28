@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { apiError, json, publicError } from '@agent-fabric/core/ops';
 import ModelRegistry from '@/lib/models/registry';
 import UploadManager from '@/lib/uploads/manager';
 import { enforceCsrf, requireAuth } from '@/lib/auth/session';
@@ -28,10 +28,7 @@ export async function POST(req: Request) {
     for (const file of files) {
       const rejection = validateUploadFileType(file);
       if (rejection) {
-        return NextResponse.json(
-          { error: 'unsupported_file_type', message: rejection.message },
-          { status: 415 },
-        );
+        return apiError(415, 'unsupported_file_type', rejection.message);
       }
     }
 
@@ -39,9 +36,10 @@ export async function POST(req: Request) {
     const embeddingModelProvider = formData.get('embedding_model_provider_id') as string;
 
     if (!embeddingModel || !embeddingModelProvider) {
-      return NextResponse.json(
-        { message: 'Missing embedding model or provider' },
-        { status: 400 },
+      return apiError(
+        400,
+        'invalid_request',
+        'Missing embedding model or provider',
       );
     }
 
@@ -72,14 +70,10 @@ export async function POST(req: Request) {
       tenantId: auth.user?.tenantId,
     });
 
-    return NextResponse.json({
+    return json({
       files: processedFiles,
     });
   } catch (error) {
-    console.error('Error uploading file:', error);
-    return NextResponse.json(
-      { message: 'An error has occurred.' },
-      { status: 500 },
-    );
+    return publicError(error, { logMessage: 'Error uploading file' });
   }
 }

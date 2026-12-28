@@ -12,6 +12,7 @@ import {
 } from '@/lib/search/executeSearch';
 import type { RerankReason } from '@/lib/models/reranker';
 import { fallbackAgenticDigest } from '@/lib/agents/search/digest';
+import { apiError, json, publicError } from '@agent-fabric/core/ops';
 import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 
 interface ChatRequestBody {
@@ -51,7 +52,7 @@ export const POST = async (req: Request) => {
     const body = parsed.data;
 
     if (!body.query || typeof body.query !== 'string') {
-      return Response.json({ error: 'query required' }, { status: 400 });
+      return apiError(400, 'invalid_request', 'query required');
     }
 
     if (
@@ -59,9 +60,10 @@ export const POST = async (req: Request) => {
       auth.apiKey &&
       !hasScopes(auth.apiKey.scopes, ['rag:write']).ok
     ) {
-      return Response.json(
-        { error: 'forbidden: requires "rag:write" scope for saveToCollection' },
-        { status: 403 },
+      return apiError(
+        403,
+        'forbidden',
+        'forbidden: requires "rag:write" scope for saveToCollection',
       );
     }
 
@@ -70,16 +72,18 @@ export const POST = async (req: Request) => {
       body.format !== 'brief' &&
       body.format !== 'full'
     ) {
-      return Response.json(
-        { error: "format must be 'brief' or 'full'" },
-        { status: 400 },
+      return apiError(
+        400,
+        'invalid_request',
+        "format must be 'brief' or 'full'",
       );
     }
 
     if (body.stream && body.format === 'brief') {
-      return Response.json(
-        { error: "format 'brief' is not supported with stream: true" },
-        { status: 400 },
+      return apiError(
+        400,
+        'invalid_request',
+        "format 'brief' is not supported with stream: true",
       );
     }
 
@@ -159,7 +163,7 @@ export const POST = async (req: Request) => {
         const respond = async (payloadStatus: number, body: any) => {
           if (responded) return;
           responded = true;
-          resolve(Response.json(body, { status: payloadStatus }));
+          resolve(json(body, payloadStatus));
         };
 
         session.subscribe(async (event: string, data: Record<string, any>) => {
@@ -223,7 +227,10 @@ export const POST = async (req: Request) => {
           }
 
           if (event === 'error') {
-            await respond(500, { error: data?.data || 'search failed' });
+            if (!responded) {
+              responded = true;
+              resolve(apiError(500, 'internal_error', 'Search failed'));
+            }
           }
         });
       });
@@ -322,11 +329,7 @@ export const POST = async (req: Request) => {
         Connection: 'keep-alive',
       },
     });
-  } catch (err: any) {
-    console.error(`Error in getting search results: ${err.message}`);
-    return Response.json(
-      { error: err?.message || 'search failed' },
-      { status: 500 },
-    );
+  } catch (err: unknown) {
+    return publicError(err, { logMessage: 'Error in getting search results' });
   }
 };

@@ -1,5 +1,5 @@
 import { enforceCsrf } from '@/lib/auth/session';
-import { NextResponse } from 'next/server';
+import { apiError, isPublicError, json, publicError } from '@agent-fabric/core/ops';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
 import { logAuditEvent } from '@/lib/audit/logger';
 import {
@@ -17,9 +17,9 @@ export async function GET(
   const { id } = await params;
   const result = await getAccessibleDocument(id, auth.actor);
   if (!result) {
-    return NextResponse.json({ error: 'Document not found' }, { status: 404 });
+    return apiError(404, 'not_found', 'Document not found');
   }
-  return NextResponse.json(result);
+  return json(result);
 }
 
 export async function DELETE(
@@ -49,15 +49,12 @@ export async function DELETE(
   try {
     await deleteAccessibleDocument(id, auth.actor);
     audit('success');
-    return NextResponse.json({ ok: true });
-  } catch (err: any) {
-    const msg = err?.message || 'Failed to delete document';
+    return json({ ok: true });
+  } catch (err: unknown) {
     audit('failure');
-    const status = msg.startsWith('Forbidden')
-      ? 403
-      : msg.includes('not found')
-        ? 404
-        : 400;
-    return NextResponse.json({ error: msg }, { status });
+    if (isPublicError(err)) {
+      return publicError(err);
+    }
+    return publicError(err, { logMessage: 'Failed to delete document' });
   }
 }

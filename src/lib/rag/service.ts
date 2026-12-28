@@ -12,6 +12,7 @@ import { extractTextWithOcr, transcribeAudio } from '../models/specialists';
 import Scraper from '../scraper';
 import { getBlobStorage } from '../storage';
 import { computeSimilarity } from '@agent-fabric/core/ai';
+import { PublicError } from '@agent-fabric/core/ops';
 import { validateScrapeUrl } from '../utils/urlSecurity';
 import type { ResearchCitation } from '../db/schema.sqlite';
 import { getEnvInt } from '../config/env';
@@ -273,10 +274,10 @@ export async function resolveCollectionForWrite(
     (await ragRepo.getCollectionById(key, tenantId)) ||
     (await ragRepo.getCollectionBySlug(key, tenantId));
   if (!col) {
-    throw new Error(`Collection not found: ${key}`);
+    throw new PublicError(404, 'not_found', `Collection not found: ${key}`);
   }
   if (!canWriteCollection(col, actor)) {
-    throw new Error('Forbidden: no write access to this collection');
+    throw new PublicError(403, 'forbidden', 'Forbidden: no write access to this collection');
   }
   return col;
 }
@@ -299,7 +300,7 @@ export async function createCollection(
   actor: RagActor,
 ): Promise<ResearchCollectionRecord> {
   const name = (input.name || '').trim();
-  if (!name) throw new Error('Collection name is required');
+  if (!name) throw new PublicError(400, 'invalid_request', 'Collection name is required');
 
   const tenantId = normalizeTenantId(actor.tenantId);
   let slug = slugifyCollectionName(input.slug || name);
@@ -352,9 +353,13 @@ export async function updateCollection(
   actor: RagActor,
 ): Promise<ResearchCollectionRecord> {
   const col = await ragRepo.getCollectionById(id, normalizeTenantId(actor.tenantId));
-  if (!col) throw new Error('Collection not found');
+  if (!col) throw new PublicError(404, 'not_found', 'Collection not found');
   if (!canManageCollection(col, actor)) {
-    throw new Error('Forbidden: only the owner or an admin can edit this collection');
+    throw new PublicError(
+      403,
+      'forbidden',
+      'Forbidden: only the owner or an admin can edit this collection',
+    );
   }
 
   const nextVisibility = patch.visibility ?? col.visibility;
@@ -382,9 +387,13 @@ export async function deleteCollection(
 ): Promise<void> {
   const tenantId = normalizeTenantId(actor.tenantId);
   const col = await ragRepo.getCollectionById(id, tenantId);
-  if (!col) throw new Error('Collection not found');
+  if (!col) throw new PublicError(404, 'not_found', 'Collection not found');
   if (!canManageCollection(col, actor)) {
-    throw new Error('Forbidden: only the owner or an admin can delete this collection');
+    throw new PublicError(
+      403,
+      'forbidden',
+      'Forbidden: only the owner or an admin can delete this collection',
+    );
   }
 
   const docs = await ragRepo.listDocumentsByCollectionIds([id], 5000, tenantId);
@@ -450,14 +459,14 @@ export async function deleteAccessibleDocument(
 ): Promise<void> {
   const tenantId = normalizeTenantId(actor.tenantId);
   const doc = await ragRepo.getDocumentById(id, tenantId);
-  if (!doc) throw new Error('Document not found');
+  if (!doc) throw new PublicError(404, 'not_found', 'Document not found');
   const col = await ragRepo.getCollectionById(doc.collectionId, tenantId);
-  if (!col) throw new Error('Collection not found');
+  if (!col) throw new PublicError(404, 'not_found', 'Collection not found');
 
   const isDocOwner =
     Boolean(doc.ownerUserId && actor.userId && doc.ownerUserId === actor.userId);
   if (!isDocOwner && !canManageCollection(col, actor)) {
-    throw new Error('Forbidden: cannot delete this document');
+    throw new PublicError(403, 'forbidden', 'Forbidden: cannot delete this document');
   }
 
   await ragRepo.deleteDocument(id);
@@ -523,7 +532,7 @@ export async function ingestReport(
   const col = await resolveCollectionForWrite(input.collectionId, actor);
   const title = (input.title || input.query || 'Saved Research Report').trim();
   const body = (input.markdown || '').trim();
-  if (!body) throw new Error('Report markdown content is required');
+  if (!body) throw new PublicError(400, 'invalid_request', 'Report markdown content is required');
 
   const citations = (input.citations || [])
     .filter((c) => c && typeof c.url === 'string')
@@ -614,7 +623,11 @@ export async function ingestUrl(
   const rawUrl = (input.url || '').trim();
   const check = await validateScrapeUrl(rawUrl);
   if (!check.allowed) {
-    throw new Error(check.reason || 'URL blocked by SSRF policy');
+    throw new PublicError(
+      400,
+      'invalid_request',
+      check.reason || 'URL blocked by SSRF policy',
+    );
   }
 
   const normalizedUrl = check.normalizedUrl || rawUrl;
@@ -624,13 +637,15 @@ export async function ingestUrl(
   });
 
   if (scraped.backend === 'blocked' || scraped.backend === 'error') {
-    throw new Error(
+    throw new PublicError(
+      400,
+      'crawl_failed',
       scraped.metadata.fallbackReason || scraped.markdown || 'Failed to crawl URL',
     );
   }
 
   const markdown = (scraped.markdown || scraped.text || '').trim();
-  if (!markdown) throw new Error('Scraped page contained no text');
+  if (!markdown) throw new PublicError(400, 'invalid_request', 'Scraped page contained no text');
 
   const contentHash = hashContent(markdown);
   const now = new Date();
@@ -723,13 +738,13 @@ export async function recrawlDocument(
 }> {
   const tenantId = normalizeTenantId(actor.tenantId);
   const existing = await ragRepo.getDocumentById(documentId, tenantId);
-  if (!existing) throw new Error('Document not found');
+  if (!existing) throw new PublicError(404, 'not_found', 'Document not found');
   const col = await ragRepo.getCollectionById(existing.collectionId, tenantId);
   if (!col || !canWriteCollection(col, actor)) {
-    throw new Error('Forbidden: cannot recrawl this document');
+    throw new PublicError(403, 'forbidden', 'Forbidden: cannot recrawl this document');
   }
   if (!existing.sourceUrl) {
-    throw new Error('Document has no source URL to recrawl');
+    throw new PublicError(400, 'invalid_request', 'Document has no source URL to recrawl');
   }
 
   const now = new Date();
@@ -819,7 +834,7 @@ async function extractTextFromFileBuffer(
     );
   }
 
-  throw new Error(`Unsupported file type: ${mimeType || ext}`);
+  throw new PublicError(400, 'unsupported_file_type', `Unsupported file type: ${mimeType || ext}`);
 }
 
 export async function ingestFile(
@@ -838,7 +853,7 @@ export async function ingestFile(
     await extractTextFromFileBuffer(input.buffer, input.fileName, input.mimeType)
   ).trim();
   if (!extracted) {
-    throw new Error(`No text could be extracted from "${input.fileName}"`);
+    throw new PublicError(400, 'invalid_request', `No text could be extracted from "${input.fileName}"`);
   }
 
   const contentHash = hashContent(extracted);
@@ -909,8 +924,8 @@ export async function upsertNote(
   const col = await resolveCollectionForWrite(input.collectionId, actor);
   const title = (input.title || '').trim();
   const markdown = (input.markdown || '').trim();
-  if (!title) throw new Error('Note title is required');
-  if (!markdown) throw new Error('Note markdown is required');
+  if (!title) throw new PublicError(400, 'invalid_request', 'Note title is required');
+  if (!markdown) throw new PublicError(400, 'invalid_request', 'Note markdown is required');
 
   const idempotencyKey = (input.idempotencyKey || '').trim() || null;
   let actorKey: string | null = null;
@@ -936,7 +951,7 @@ export async function upsertNote(
     if (existing && existing.collectionId !== col.id) {
       const existingCol = await ragRepo.getCollectionById(existing.collectionId, tenantId);
       if (!existingCol || !canWriteCollection(existingCol, actor)) {
-        throw new Error('Forbidden');
+        throw new PublicError(403, 'forbidden', 'Forbidden');
       }
     }
   } else if (canonicalUrl) {
