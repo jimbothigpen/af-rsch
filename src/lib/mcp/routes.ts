@@ -2,6 +2,7 @@
 
 import { normalizeTenantId } from '@agent-fabric/core/auth';
 import { createMcpServerHandlers, createMcpServerRegistry } from '@agent-fabric/core/mcp';
+import { apiError } from '@agent-fabric/core/ops';
 import { logAuditEvent } from '@/lib/audit/logger';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
 import { getOidcConfig } from '@/lib/auth/config';
@@ -9,8 +10,20 @@ import { SESSION_COOKIE_NAME } from '@/lib/auth/session';
 import { connectDb, getCoreDbClient } from '@/lib/db/client';
 import { errorFields, logger } from '@/lib/logger';
 
+/** Generic 503 response returned when the MCP server store cannot connect. */
+export function mcpServerUnavailable(): Response {
+  return apiError(503, 'service_unavailable', 'MCP server service unavailable', {
+    headers: { 'cache-control': 'no-store' },
+  });
+}
+
 export async function mcpServerHandlers() {
-  await connectDb();
+  try {
+    await connectDb();
+  } catch (error) {
+    logger.error('MCP server database connection failed', errorFields(error));
+    return null;
+  }
   return createMcpServerHandlers({
     store: createMcpServerRegistry(getCoreDbClient()),
     authorize: async (req) => {
