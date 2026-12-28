@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { Button } from '@agent-fabric/core/ui';
 import {
   BookMarked,
   Check,
@@ -10,7 +11,6 @@ import {
   Download,
   FileCode2,
   FileText,
-  Loader2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { ArtifactBlockData } from '@/lib/types';
@@ -97,12 +97,15 @@ export default function ArtifactCard({ data }: { data: ArtifactBlockData }) {
   return (
     <div className="rounded-xl border border-light-200 dark:border-dark-200 bg-light-secondary/40 dark:bg-dark-secondary/40 overflow-hidden my-3">
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-light-200 dark:border-dark-200">
-        <button
+        <Button
           type="button"
+          variant="secondary"
+          size="sm"
+          aria-expanded={expanded}
           onClick={() => setExpanded((v) => !v)}
-          className="flex items-center gap-2 text-left min-w-0 flex-1"
+          className="min-w-0 flex-1 justify-start text-left"
         >
-          <Icon className="w-4 h-4 text-af-status-success shrink-0" />
+          <Icon className="w-4 h-4 text-af-status-success shrink-0" aria-hidden="true" />
           <span className="text-sm font-semibold text-af-dark-primary dark:text-af-light-primary truncate">
             {data.title}
           </span>
@@ -110,46 +113,45 @@ export default function ArtifactCard({ data }: { data: ArtifactBlockData }) {
             {data.language || data.artifactType}
           </span>
           {expanded ? (
-            <ChevronUp className="w-4 h-4 text-af-dark-primary/40 dark:text-af-light-primary/40 ml-auto shrink-0" />
+            <ChevronUp className="w-4 h-4 ml-auto shrink-0" aria-hidden="true" />
           ) : (
-            <ChevronDown className="w-4 h-4 text-af-dark-primary/40 dark:text-af-light-primary/40 ml-auto shrink-0" />
+            <ChevronDown className="w-4 h-4 ml-auto shrink-0" aria-hidden="true" />
           )}
-        </button>
+        </Button>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          <button
+          <Button
             type="button"
+            variant="secondary"
+            size="sm"
             onClick={handleCopy}
-            className="px-2 py-1 rounded-md text-xs border border-light-200 dark:border-dark-200 text-af-dark-primary/70 dark:text-af-light-primary/70 hover:bg-light-200 dark:hover:bg-dark-200 transition flex items-center gap-1"
           >
             {copied ? (
-              <Check className="w-3 h-3 text-af-status-success" />
+              <Check className="w-3 h-3 text-af-status-success" aria-hidden="true" />
             ) : (
-              <Copy className="w-3 h-3" />
+              <Copy className="w-3 h-3" aria-hidden="true" />
             )}
             Copy
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
+            variant="secondary"
+            size="sm"
             onClick={handleDownload}
-            className="px-2 py-1 rounded-md text-xs border border-light-200 dark:border-dark-200 text-af-dark-primary/70 dark:text-af-light-primary/70 hover:bg-light-200 dark:hover:bg-dark-200 transition flex items-center gap-1"
           >
-            <Download className="w-3 h-3" />
+            <Download className="w-3 h-3" aria-hidden="true" />
             Download
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            disabled={savingKb}
+            variant="secondary"
+            size="sm"
+            busy={savingKb}
             onClick={handleSaveToKb}
-            className="px-2 py-1 rounded-md text-xs border border-light-200 dark:border-dark-200 text-af-dark-primary/70 dark:text-af-light-primary/70 hover:bg-light-200 dark:hover:bg-dark-200 transition flex items-center gap-1"
           >
-            {savingKb ? (
-              <Loader2 className="w-3 h-3 animate-spin" />
-            ) : (
-              <BookMarked className="w-3 h-3" />
-            )}
+            {!savingKb && <BookMarked className="w-3 h-3" aria-hidden="true" />}
             Save to KB
-          </button>
+          </Button>
         </div>
       </div>
 

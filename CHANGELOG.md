@@ -3,6 +3,7 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- `25627c65`: Answer blocks (ArtifactCard, ComparisonTableBlock, MermaidBlock, CodeBlock): raw HTML buttons/inputs/tables -> @agent-fabric/core/ui Button, Input, and DataTable parts
 - `2afee5ed`: Answer action buttons (Copy, CopyAgenticDigest, PipelineTrace, ReadAloud, Rewrite), ThinkBox toggle, and Related suggestion buttons now use @agent-fabric/core/ui Button with accessible labels and core styling instead of raw <button> elements.
 - `25909608`: Settings, setup, and PII toggle controls now use core UI parts (Button, Input, Switch, Textarea) instead of raw HTML elements, Headless UI Switch, and the local Select wrapper.
 - `5f521e7d`: Search page, media search triggers, sources, navbar export menu, chat delete button, and assistant steps now use @agent-fabric/core/ui controls instead of raw HTML buttons, inputs, and selects.

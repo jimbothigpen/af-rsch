@@ -10,7 +10,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { useTheme } from '@agent-fabric/core/ui';
+import { Button, useTheme } from '@agent-fabric/core/ui';
 import { toast } from 'sonner';
 import type { DiagramBlockData } from '@/lib/types';
 
@@ -106,61 +106,76 @@ export default function MermaidBlock({ data }: { data: DiagramBlockData }) {
         <div className="flex items-center gap-1.5">
           {!showSource && svg && (
             <>
-              <button
+              <Button
                 type="button"
+                variant="secondary"
+                size="sm"
                 onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.15).toFixed(2))))}
                 title="Zoom out"
-                className="p-1.5 rounded-md border border-light-200 dark:border-dark-200 text-af-dark-primary/70 dark:text-af-light-primary/70 hover:bg-light-200 dark:hover:bg-dark-200 transition"
+                aria-label="Zoom out"
+                className="p-1.5"
               >
-                <ZoomOut className="w-3.5 h-3.5" />
-              </button>
-              <button
+                <ZoomOut className="w-3.5 h-3.5" aria-hidden="true" />
+              </Button>
+              <Button
                 type="button"
+                variant="secondary"
+                size="sm"
                 onClick={() => setZoom(1)}
                 title="Reset zoom"
-                className="px-1.5 py-1 rounded-md text-xs font-mono text-af-dark-primary/60 dark:text-af-light-primary/60 hover:bg-light-200 dark:hover:bg-dark-200 transition"
+                aria-label="Reset zoom"
+                className="px-1.5 py-1 font-mono"
               >
                 {Math.round(zoom * 100)}%
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                variant="secondary"
+                size="sm"
                 onClick={() => setZoom((z) => Math.min(2.2, Number((z + 0.15).toFixed(2))))}
                 title="Zoom in"
-                className="p-1.5 rounded-md border border-light-200 dark:border-dark-200 text-af-dark-primary/70 dark:text-af-light-primary/70 hover:bg-light-200 dark:hover:bg-dark-200 transition"
+                aria-label="Zoom in"
+                className="p-1.5"
               >
-                <ZoomIn className="w-3.5 h-3.5" />
-              </button>
-              <button
+                <ZoomIn className="w-3.5 h-3.5" aria-hidden="true" />
+              </Button>
+              <Button
                 type="button"
+                variant="secondary"
+                size="sm"
                 onClick={handleDownloadSvg}
                 title="Download SVG"
-                className="p-1.5 rounded-md border border-light-200 dark:border-dark-200 text-af-dark-primary/70 dark:text-af-light-primary/70 hover:bg-light-200 dark:hover:bg-dark-200 transition"
+                aria-label="Download SVG"
+                className="p-1.5"
               >
-                <Download className="w-3.5 h-3.5" />
-              </button>
+                <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              </Button>
             </>
           )}
-          <button
+          <Button
             type="button"
+            variant="secondary"
+            size="sm"
             onClick={() => setShowSource((v) => !v)}
             title="Toggle Mermaid source"
-            className="px-2 py-1 rounded-md text-xs border border-light-200 dark:border-dark-200 text-af-dark-primary/70 dark:text-af-light-primary/70 hover:bg-light-200 dark:hover:bg-dark-200 transition flex items-center gap-1"
+            aria-pressed={showSource}
           >
-            <Code2 className="w-3 h-3" />
+            <Code2 className="w-3 h-3" aria-hidden="true" />
             {showSource ? 'Diagram' : 'Source'}
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
+            variant="secondary"
+            size="sm"
             onClick={handleCopy}
-            className="px-2 py-1 rounded-md text-xs border border-light-200 dark:border-dark-200 text-af-dark-primary/70 dark:text-af-light-primary/70 hover:bg-light-200 dark:hover:bg-dark-200 transition flex items-center gap-1"
           >
             {copied ? (
-              <Check className="w-3 h-3 text-af-status-success" />
+              <Check className="w-3 h-3 text-af-status-success" aria-hidden="true" />
             ) : (
-              <Copy className="w-3 h-3" />
+              <Copy className="w-3 h-3" aria-hidden="true" />
             )}
             Copy
-          </button>
+          </Button>
         </div>
       </div>
 

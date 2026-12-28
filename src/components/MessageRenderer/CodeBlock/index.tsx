@@ -2,7 +2,7 @@
 
 import { CheckIcon, CopyIcon } from '@phosphor-icons/react';
 import React, { useMemo, useState, useSyncExternalStore } from 'react';
-import { useTheme } from '@agent-fabric/core/ui';
+import { Button, useTheme } from '@agent-fabric/core/ui';
 import SyntaxHighlighter from 'react-syntax-highlighter';
 import darkTheme from './CodeBlockDarkTheme';
 import lightTheme from './CodeBlockLightTheme';
@@ -31,8 +31,13 @@ const CodeBlock = ({
 
   return (
     <div className="relative">
-      <button
-        className="absolute top-2 right-2 p-1"
+      <Button
+        type="button"
+        variant="secondary"
+        size="sm"
+        aria-label={copied ? 'Copied' : 'Copy code'}
+        title={copied ? 'Copied' : 'Copy code'}
+        className="absolute top-2 right-2 p-1.5"
         onClick={() => {
           navigator.clipboard.writeText(children as string);
           setCopied(true);
@@ -40,17 +45,11 @@ const CodeBlock = ({
         }}
       >
         {copied ? (
-          <CheckIcon
-            size={16}
-            className="absolute top-2 right-2 text-af-dark-primary/70 dark:text-af-light-primary/70"
-          />
+          <CheckIcon size={16} aria-hidden="true" />
         ) : (
-          <CopyIcon
-            size={16}
-            className="absolute top-2 right-2 transition duration-200 text-af-dark-primary/70 dark:text-af-light-primary/70 hover:text-af-dark-300/70 hover:dark:text-af-light-300/70"
-          />
+          <CopyIcon size={16} aria-hidden="true" />
         )}
-      </button>
+      </Button>
       <SyntaxHighlighterComponent
         language={language}
         style={syntaxTheme}
