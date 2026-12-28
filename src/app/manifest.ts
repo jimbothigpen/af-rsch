@@ -1,14 +1,16 @@
 import type { MetadataRoute } from 'next';
+import { createManifest } from '@agent-fabric/core/icons';
 
 export default function manifest(): MetadataRoute.Manifest {
-  return {
+  const base = createManifest('af-rsch', {
     name: 'af-rsch - Agent Fabric Research',
-    short_name: 'af-rsch',
+    shortName: 'af-rsch',
+    startUrl: '/',
+  }) as MetadataRoute.Manifest;
+
+  return {
+    ...base,
     description: 'af-rsch is an AI-powered research and answering engine.',
-    start_url: '/',
-    display: 'standalone',
-    background_color: '#0a0a0a',
-    theme_color: '#38bdf8',
     screenshots: [
       {
         src: '/screenshots/p1.png',

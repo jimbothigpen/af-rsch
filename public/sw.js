@@ -1,8 +1,8 @@
 // af-rsch lightweight PWA Service Worker
 // Network-first for navigation; never caches /api/* so SSE, AG-UI, A2A, MCP, and OIDC stay live.
-const CACHE_NAME = 'af-rsch-pwa-v1';
+const CACHE_NAME = 'af-rsch-pwa-v2';
 const STATIC_ASSETS = [
-  '/manifest.json',
+  '/manifest.webmanifest',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/icon-maskable-512.png',
