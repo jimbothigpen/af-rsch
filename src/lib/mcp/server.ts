@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
 import type { McpToolDefinition } from '@agent-fabric/core/mcp';
 import { PublicError } from '@agent-fabric/core/ops';
-import type { ApiKeyScope } from '@/lib/auth/apiKeys';
+import { hasScopes, type ApiKeyScope } from '@/lib/auth/apiKeys';
 import type { RagActor } from '@/lib/rag/types';
 import {
 createCollection,
@@ -35,29 +35,12 @@ generateAgenticDigest,
 } from '@/lib/agents/search/digest';
 import { extractExcerpts, MAX_LINKS, type Excerpt } from '@/lib/mcp/excerpts';
 
-export const MCP_TOOL_SCOPES: Record<string, ApiKeyScope[]> = {
-rsch_research_search: ['search'],
-rsch_web_search: ['search'],
-rsch_research_start: ['search'],
-rsch_research_status: ['search'],
-rsch_research_result: ['search'],
-rsch_research_cancel: ['search'],
-rsch_web_fetch: ['scrape'],
-rsch_rag_search: ['rag:read'],
-rsch_rag_store: ['rag:write'],
-rsch_rag_ingest_url: ['rag:write', 'scrape'],
-rsch_rag_list_collections: ['rag:read'],
-rsch_rag_get_document: ['rag:read'],
-rsch_rag_delete_document: ['rag:write'],
-rsch_rag_create_collection: ['rag:write'],
-};
-
 /** Every MCP tool name starts with `<prefix>_`; enforced by the core handler. */
 export const MCP_TOOL_PREFIX = 'rsch';
 
 export type McpBaseContext = {
-actor: RagActor;
-authMethod?: string;
+actor: RagActor | (() => RagActor);
+authMethod?: string | (() => string | undefined);
 };
 
 export type ScrapeToolResult = {
@@ -118,19 +101,26 @@ deepDigestInFlight.set(jobId, pending);
 return pending;
 }
 
+function resolveActor(base: McpBaseContext): RagActor {
+return typeof base.actor === 'function' ? base.actor() : base.actor;
+}
+
 function withTenant(
 base: McpBaseContext,
 context?: { tenantId?: string },
 ): RagActor {
+const actor = resolveActor(base);
 return {
-...base.actor,
-tenantId: normalizeTenantId(context?.tenantId ?? base.actor.tenantId),
+...actor,
+tenantId: normalizeTenantId(context?.tenantId ?? actor.tenantId),
 };
 }
 
 function auditFor(base: McpBaseContext, actor: RagActor) {
+const explicitAuthMethod =
+typeof base.authMethod === 'function' ? base.authMethod() : base.authMethod;
 const authMethod =
-base.authMethod ??
+explicitAuthMethod ??
 (actor.oidcEnabled ? 'oidc_session' : 'local');
 return (
 action: string,
@@ -249,6 +239,16 @@ domains: z
 .strict(),
 handler: async (args, context) => {
 const actor = withTenant(base, context);
+if (args.saveToCollection) {
+const callerScopes = context?.auth?.scopes ?? actor.scopes;
+if (callerScopes && !hasScopes(callerScopes, ['rag:write']).ok) {
+throw new PublicError(
+403,
+'forbidden',
+'Missing required scope(s): rag:write',
+);
+}
+}
 if (args.format === undefined && args.responseFormat !== undefined) {
 return await executeSearch({
 query: args.query,
@@ -1070,3 +1070,19 @@ throw asRefusal(err);
 };
 });
 }
+
+/** Authoritative per-tool scopes, derived once from each tool definition. */
+export const MCP_TOOL_SCOPES: Record<string, ApiKeyScope[]> = Object.fromEntries(
+Object.values(toolFactories).map((factory) => {
+const tool = factory({
+actor: {
+userId: 'capabilities',
+role: 'user',
+tenantId: 'default',
+groups: [],
+oidcEnabled: false,
+},
+});
+return [tool.name, [...(tool.scopes ?? [])] as ApiKeyScope[]];
+}),
+);

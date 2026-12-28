@@ -293,11 +293,15 @@ test('1377761a: rsch_rag_create_collection MCP tool enforces rag:write and per-c
   assert.equal(created.visibility, 'group');
   assert.deepEqual(created.allowedGroups, ['research']);
 
-  // Reader (no rag:write) is rejected at the scope gate.
+  // Reader (no rag:write) is rejected at the scope gate with a tool error.
   const deniedRes = await createCall(readerToken, { name: 'bundle1-denied' });
-  assert.equal(deniedRes.status, 403);
+  assert.equal(deniedRes.status, 200);
   const deniedBody: any = await deniedRes.json();
-  assert.match(String(deniedBody.error), /missing scope: rag:write/);
+  assert.equal(deniedBody.result?.isError, true);
+  assert.match(
+    String(deniedBody.result?.content?.[0]?.text ?? ''),
+    /Missing required scope\(s\):.*rag:write/,
+  );
 
   // REST parity: the same per-collection ACL logic gates reads/writes.
   const { listAccessibleCollections } = await import('../src/lib/rag/service');

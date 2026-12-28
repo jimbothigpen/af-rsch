@@ -348,7 +348,7 @@ test('MCP rename: rsch_ names are listed and work', async (t) => {
         id: 'job_rename',
         chatId: 'async_job_rename',
         messageId: 'msg_job_rename',
-        userId: `key:${full.apiKey.id}`,
+        userId: `key:${searchOnly.apiKey.id}`,
         status: 'completed',
         effort: 'deep',
         query: 'q',
