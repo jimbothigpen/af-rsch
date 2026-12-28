@@ -192,12 +192,11 @@ export const apiKeys = apiKeysExtendedSqlite;
 
 export const mcpClientServers = sqliteTable('mcp_client_servers', {
   id: text('id').primaryKey(),
-  externalId: text('external_id'),
   name: text('name').notNull(),
   url: text('url').notNull(),
   isEnabled: integer('is_enabled', { mode: 'boolean' }).notNull().default(true),
-  authHeaderName: text('auth_header_name').notNull().default('Authorization'),
-  authHeaderEnc: text('auth_header_enc'),
+  authHeaderName: text('auth_header_name').notNull().default(''),
+  encryptedAuthHeaderValue: text('encrypted_auth_header_value'),
   allowedTools: text('allowed_tools', { mode: 'json' })
     .$type<string[]>()
     .notNull()
@@ -206,14 +205,12 @@ export const mcpClientServers = sqliteTable('mcp_client_servers', {
     .$type<string[]>()
     .notNull()
     .default(sql`'[]'`),
-  timeoutMs: integer('timeout_ms').notNull().default(10000),
-  scope: text('scope').notNull().default('global_optional'),
-  ownerUserId: text('owner_user_id').references(() => users.id, {
-    onDelete: 'set null',
-  }),
+  timeoutMs: integer('timeout_ms').notNull().default(30000),
+  scope: text('scope').notNull().default('user'),
+  ownerSubject: text('owner_subject'),
   isDefaultEnabled: integer('is_default_enabled', { mode: 'boolean' })
     .notNull()
-    .default(false),
+    .default(true),
   createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
   updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
   tenantId: text('tenant_id').notNull().default('default'),

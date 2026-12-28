@@ -22,7 +22,9 @@ Rerank latency of the `0.3.2-412abbb` code, measured live 2026-12-24 with `/api/
 | 8 | 29.7 s | 47.1 s | 7 of 8 reranked. The eighth returned `busy` at 47.1 s. |
 
 ## [Unreleased]
+- `885917f3`: rsch-982: MCP servers: own table -> core's mcp_client_servers and mcp_client_server_choices; old non-UUID server ids stop resolving.
 - `2e7b8608`: Library and research pages use core's SearchField with URL q parameter (custom search bar on /research and unsearchable chat list on /library -> @agent-fabric/core/ui SearchField).
+- `rsch-982`: MCP servers: own `mcp_client_servers` table -> core's `mcp_client_servers` and `mcp_client_server_choices` (old table kept as `mcp_client_servers_before_core`). Non-UUID server ids -> UUIDs, rewritten in saved chats and choices; the old ids stop resolving. Per-user defaults `preferences.mcpDefaultServerIds` -> the choices table. Timeouts that an old SQLite database had stored as dates are restored.
 - `39d6207c`: Cancelling a deep research stops the planner at once, and time spent waiting for plan approval no longer counts for the research time limit.
 - `rsch-903`: Library and research pages use core's `SearchField` with URL `q` parameter (custom search bar on `/research` and unsearchable chat list on `/library` -> `@agent-fabric/core/ui` `SearchField`).
 - `rsch-933`: Page headers on `/research`, `/search`, and `/library` moved from `src/components/PageHeader.tsx` -> `@agent-fabric/core/ui` `PageHeader` (title, description, and actions preserved; per-page header icon and mobile theme/settings links removed).

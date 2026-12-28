@@ -31,11 +31,10 @@ const ORIGIN = 'http://localhost:3000';
 const URL_PREFS = `${ORIGIN}/api/user/preferences`;
 const ALICE = '11111111-1111-4111-8111-111111111111';
 const BOB = '22222222-2222-4222-8222-222222222222';
-const SERVER_ID = 'mcp-server-1';
 
 const OLD = {
   [ALICE]: {
-    preferences: { theme: 'dark', mcpDefaultServerIds: { [SERVER_ID]: false } },
+    preferences: { theme: 'dark' },
     personalization: { systemInstructions: 'be brief', extra: { tone: 'dry' } },
   },
   [BOB]: {
@@ -169,15 +168,7 @@ test('a change reaches the own preferences only and keeps their effect', async (
   assert.deepEqual(await read(cookies[BOB]), expected(BOB));
   // What the MCP routes and the rest of the service read.
   const user = await repo.findUserById(ALICE);
-  assert.deepEqual(user?.preferences.mcpDefaultServerIds, { [SERVER_ID]: false });
   assert.deepEqual(user?.personalization, personalization);
-});
-
-test('mcpDefaultServerIds is changed by its owner', async () => {
-  const res = await change(cookies[ALICE], { mcpDefaultServerIds: { [SERVER_ID]: true } });
-  assert.equal(res.status, 200);
-  const user = await repo.findUserById(ALICE);
-  assert.deepEqual(user?.preferences.mcpDefaultServerIds, { [SERVER_ID]: true });
 });
 
 test('no request names another user; anonymous and cross-site requests are refused', async () => {

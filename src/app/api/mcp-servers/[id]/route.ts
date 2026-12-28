@@ -4,13 +4,13 @@ import { enforceCsrf } from '@/lib/auth/session';
 import { NextResponse } from 'next/server';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
 import { logAuditEvent } from '@/lib/audit/logger';
-import { dbRepo } from '@/lib/db';
 import {
   deleteMcpClientServer,
   getMcpClientServerById,
   isMcpServerAccessibleToActor,
   normalizeMcpScope,
   redactMcpServer,
+  setMcpServerChoice,
   updateMcpClientServer,
 } from '@/lib/mcp/client';
 import { parseJsonBody } from '@/lib/utils/parseJsonBody';
@@ -58,21 +58,12 @@ export async function PATCH(
       isMcpServerAccessibleToActor(existing, auth.actor, false)
     ) {
       if (auth.actor.userId) {
-        const user = await dbRepo.findUserById(auth.actor.userId);
-        const prevMap =
-          user?.preferences?.mcpDefaultServerIds &&
-          typeof user.preferences.mcpDefaultServerIds === 'object'
-            ? {
-                ...(user.preferences.mcpDefaultServerIds as Record<
-                  string,
-                  boolean
-                >),
-              }
-            : {};
-        prevMap[id] = Boolean(body.userDefaultEnabled);
-        await dbRepo.updateUserSettings(auth.actor.userId, {
-          preferences: { mcpDefaultServerIds: prevMap },
-        });
+        await setMcpServerChoice(
+          existing.tenantId,
+          auth.actor.userId,
+          existing.id,
+          Boolean(body.userDefaultEnabled),
+        );
       } else if (admin) {
         await updateMcpClientServer(id, {
           defaultEnabled: Boolean(body.userDefaultEnabled),
