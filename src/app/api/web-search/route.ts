@@ -1,3 +1,4 @@
+import { apiError } from '@agent-fabric/core/ops';
 import { NextResponse } from 'next/server';
 import z from 'zod';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
@@ -31,24 +32,18 @@ export async function POST(req: Request) {
     const raw = parsedJson.data;
     const parsed = postBodySchema.safeParse(raw);
     if (!parsed.success) {
-      return NextResponse.json(
-        { error: 'Invalid web search parameters', issues: parsed.error.issues },
-        { status: 400 },
-      );
+      return apiError(400, 'invalid_request', 'Invalid web search parameters');
     }
     body = parsed.data;
   } catch {
-    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+    return apiError(400, 'invalid_json', 'Invalid JSON body');
   }
 
   try {
     const out = await runWebLookup(body);
     return NextResponse.json(out);
-  } catch (err: any) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Web search failed' },
-      { status: 502 },
-    );
+  } catch {
+    return apiError(502, 'web_search_failed', 'Web search failed');
   }
 }
 
@@ -59,7 +54,7 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   const query = (url.searchParams.get('q') || url.searchParams.get('query') || '').trim();
   if (!query) {
-    return NextResponse.json({ error: 'q query parameter is required' }, { status: 400 });
+    return apiError(400, 'invalid_request', 'q query parameter is required');
   }
 
   const limitRaw = Number.parseInt(url.searchParams.get('limit') || '10', 10);
@@ -95,10 +90,7 @@ export async function GET(req: Request) {
       piiScrub,
     });
     return NextResponse.json(out);
-  } catch (err: any) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Web search failed' },
-      { status: 502 },
-    );
+  } catch {
+    return apiError(502, 'web_search_failed', 'Web search failed');
   }
 }

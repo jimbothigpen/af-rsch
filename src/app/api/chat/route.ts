@@ -12,6 +12,7 @@ import { actorFromAuth } from '@/lib/rag/service';
 import UploadManager from '@/lib/uploads/manager';
 import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
+import { apiError } from '@agent-fabric/core/ops';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -132,21 +133,17 @@ export const POST = async (req: Request) => {
     const parseBody = safeValidateBody(reqBody);
 
     if (!parseBody.success) {
-      return Response.json(
-        { message: 'Invalid request body', error: parseBody.error },
-        { status: 400 },
-      );
+      return apiError(400, 'invalid_request', 'Invalid request body');
     }
 
     const body = parseBody.data as Body;
     const { message } = body;
 
     if (message.content === '') {
-      return Response.json(
-        {
-          message: 'Please provide a message to process',
-        },
-        { status: 400 },
+      return apiError(
+        400,
+        'invalid_request',
+        'Please provide a message to process',
       );
     }
 
@@ -158,10 +155,10 @@ export const POST = async (req: Request) => {
         if (!file) continue;
         const fileTenant = normalizeTenantId(file.tenantId);
         if (fileTenant !== actorTenant) {
-          return Response.json({ error: 'forbidden' }, { status: 403 });
+          return apiError(403, 'forbidden', 'Forbidden');
         }
         if (file.userId && !isAdmin && file.userId !== auth.user?.id) {
-          return Response.json({ error: 'forbidden' }, { status: 403 });
+          return apiError(403, 'forbidden', 'Forbidden');
         }
       }
     }
@@ -203,7 +200,7 @@ export const POST = async (req: Request) => {
         existingChat.userId &&
         existingChat.userId !== auth.user.id
       ) {
-        return Response.json({ error: 'forbidden' }, { status: 403 });
+        return apiError(403, 'forbidden', 'Forbidden');
       }
     }
 
@@ -352,9 +349,10 @@ export const POST = async (req: Request) => {
     });
   } catch (err) {
     console.error('An error occurred while processing chat request:', err);
-    return Response.json(
-      { message: 'An error occurred while processing chat request' },
-      { status: 500 },
+    return apiError(
+      500,
+      'internal_error',
+      'An error occurred while processing chat request',
     );
   }
 };

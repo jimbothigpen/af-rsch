@@ -1,6 +1,7 @@
 import SessionManager from '@/lib/session';
 import { enforceCsrf, requireAuth } from '@/lib/auth/session';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
+import { apiError } from '@agent-fabric/core/ops';
 
 export const POST = async (
   req: Request,
@@ -18,7 +19,7 @@ export const POST = async (
     const session = await SessionManager.getSessionAsync(id);
 
     if (!session) {
-      return Response.json({ message: 'Session not found' }, { status: 404 });
+      return apiError(404, 'not_found', 'Session not found');
     }
 
     const callerTenantId = normalizeTenantId(auth.user?.tenantId);
@@ -28,7 +29,7 @@ export const POST = async (
       session.ownerTenantId !== callerTenantId ||
       (!isAdmin && session.ownerUserId !== callerUserId)
     ) {
-      return Response.json({ message: 'Session not found' }, { status: 404 });
+      return apiError(404, 'not_found', 'Session not found');
     }
 
     const responseStream = new TransformStream();
@@ -103,9 +104,6 @@ export const POST = async (
     });
   } catch (err) {
     console.error('Error in reconnecting to session stream: ', err);
-    return Response.json(
-      { message: 'An error has occurred.' },
-      { status: 500 },
-    );
+    return apiError(500, 'internal_error', 'An error has occurred.');
   }
 };
