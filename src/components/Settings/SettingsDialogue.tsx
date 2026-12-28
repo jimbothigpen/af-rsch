@@ -2,7 +2,6 @@ import { Dialog, DialogPanel } from '@headlessui/react';
 import { LocalUsersPanel } from '@agent-fabric/core/ui';
 import {
   ArrowLeft,
-  Bot,
   BrainCog,
   ChevronLeft,
   Database,
@@ -32,7 +31,6 @@ import ApiKeys from './Sections/ApiKeys';
 import ExternalMcp from './Sections/ExternalMcp';
 import Select from '@/components/ui/Select';
 import Personalization from './Sections/Personalization';
-import ConfigAssistantSection from './ConfigAssistantSection';
 
 const sections = [
   {
@@ -134,15 +132,6 @@ const sections = [
     dataAdd: 'localUsers',
     adminOnly: true,
     requiresLocalAuth: true,
-  },
-  {
-    key: 'configAssistant',
-    name: 'Config Assistant',
-    description: 'Describe a settings change and confirm the exact diff before applying.',
-    icon: Bot,
-    component: ConfigAssistantSection,
-    dataAdd: 'configAssistant',
-    adminOnly: true,
   },
 ];
 
@@ -342,11 +331,7 @@ const SettingsDialogue = ({
                         selectedSection.component && (
                           <selectedSection.component
                             fields={config.fields[selectedSection.dataAdd]}
-                            values={
-                              selectedSection.key === 'configAssistant'
-                                ? config.values
-                                : config.values[selectedSection.dataAdd]
-                            }
+                            values={config.values[selectedSection.dataAdd]}
                           />
                         )
                       )}

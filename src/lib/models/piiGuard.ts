@@ -7,7 +7,7 @@ import { modelSlotRunner } from './roles';
 export type { PiiScrubResult };
 
 /**
- * Masks PII from outbound search queries using the configured `piiGuard` role.
+ * Masks PII from outbound search queries using the configured `pii_guard` role.
  * Fails open by default (`slot.failOpen !== false`) so an unavailable PII model
  * never blocks web searches unless fail-closed mode is configured.
  */

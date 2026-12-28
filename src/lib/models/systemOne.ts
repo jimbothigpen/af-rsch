@@ -1,3 +1,4 @@
+import { filterAvailableTargets } from '@agent-fabric/core/ai';
 import BaseLLM from './base/llm';
 import { SystemOneClient, SystemOneError } from '@agent-fabric/models';
 import type {
@@ -31,15 +32,12 @@ export const safeSystemOneFetch: FetchLike = (
   input: RequestInfo | URL,
   init?: RequestInit,
 ) =>
-  safeFetchService(
-    typeof input === 'string' ? input : input.toString(),
-    {
-      method: init?.method,
-      headers: init?.headers as Record<string, string> | undefined,
-      body: typeof init?.body === 'string' ? init.body : undefined,
-      signal: init?.signal ?? undefined,
-    },
-  );
+  safeFetchService(typeof input === 'string' ? input : input.toString(), {
+    method: init?.method,
+    headers: init?.headers as Record<string, string> | undefined,
+    body: typeof init?.body === 'string' ? init.body : undefined,
+    signal: init?.signal ?? undefined,
+  });
 
 const CLASSIFIER_SYSTEMONE_QUESTIONS: Record<string, SystemOneQuestion> = {
   skipSearch: {
@@ -182,7 +180,7 @@ export async function classifyWithSystemOne(input: {
   chatHistory: ChatTurnMessage[];
   rewriteLlm?: BaseLLM<any>;
 }): Promise<ClassifierOutput | null> {
-  const roleCfg = getModelRolesConfig().classifier;
+  const roleCfg = getModelRolesConfig().decision;
   if (!roleCfg || !roleCfg.enabled || !roleCfg.targets.length) {
     return null;
   }
@@ -193,16 +191,15 @@ export async function classifyWithSystemOne(input: {
       : '';
   const state = `${historyText}User query: ${input.query}`;
 
-  const healthy = roleCfg.targets.filter(
-    (t) => !isCircuitOpen(circuitKey('classifier', t)),
+  const healthy = filterAvailableTargets(roleCfg.targets, (t) =>
+    isCircuitOpen(circuitKey('decision', t)),
   );
-  const candidates = await prioritizeByLlamaSlotAvailability(
-    healthy.length > 0 ? healthy : roleCfg.targets,
-    (t) => resolveGatewayEndpoint(t, t.timeoutMs || 10_000),
+  const candidates = await prioritizeByLlamaSlotAvailability(healthy, (t) =>
+    resolveGatewayEndpoint(t, t.timeoutMs || 10_000),
   );
 
   for (const target of candidates) {
-    const key = circuitKey('classifier', target);
+    const key = circuitKey('decision', target);
 
     const endpoint = resolveGatewayEndpoint(target, target.timeoutMs || 10_000);
     if (!endpoint) continue;

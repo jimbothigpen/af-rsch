@@ -1,3 +1,7 @@
+import type {
+  ModelKind,
+  ConfigModelProvider as CoreModelProvider,
+} from '@agent-fabric/models';
 import path from 'node:path';
 import fs from 'fs';
 import {
@@ -342,10 +346,7 @@ class ConfigManager {
    * Applies `change` to a copy of the config and writes it. The copy in memory
    * is replaced only once the database holds it; a failed write rejects.
    */
-  private commit<T>(
-    topKey: string,
-    change: (draft: Config) => T,
-  ): Promise<T> {
+  private commit<T>(topKey: string, change: (draft: Config) => T): Promise<T> {
     return this.enqueue(async () => {
       // Never write over settings that have not been read.
       if (!this.loaded) await this.load();
@@ -536,11 +537,7 @@ class ConfigManager {
     });
   }
 
-  public addProviderModel(
-    providerId: string,
-    type: 'embedding' | 'chat',
-    model: any,
-  ) {
+  public addProviderModel(providerId: string, type: ModelKind, model: any) {
     return this.commit('modelProviders', (draft) => {
       const provider = this.findProvider(
         draft,
@@ -552,8 +549,12 @@ class ConfigManager {
 
       if (type === 'chat') {
         provider.chatModels.push(model);
-      } else {
+      } else if (type === 'embedding') {
         provider.embeddingModels.push(model);
+      } else {
+        const typed = provider as CoreModelProvider;
+        typed.models ??= {};
+        (typed.models[type] ??= []).push(model);
       }
 
       return model;
@@ -562,7 +563,7 @@ class ConfigManager {
 
   public removeProviderModel(
     providerId: string,
-    type: 'embedding' | 'chat',
+    type: ModelKind,
     modelKey: string,
   ) {
     return this.commit('modelProviders', (draft) => {
@@ -576,10 +577,17 @@ class ConfigManager {
         provider.chatModels = provider.chatModels.filter(
           (m) => m.key !== modelKey,
         );
-      } else {
+      } else if (type === 'embedding') {
         provider.embeddingModels = provider.embeddingModels.filter(
           (m) => m.key != modelKey,
         );
+      } else {
+        const typed = provider as CoreModelProvider;
+        if (typed.models?.[type]) {
+          typed.models[type] = typed.models[type].filter(
+            (m) => m.key !== modelKey,
+          );
+        }
       }
     });
   }

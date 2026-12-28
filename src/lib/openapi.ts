@@ -758,12 +758,6 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
     returns: 'Test result.',
     errors: [400],
   }),
-  route('post', '/api/admin/config-assistant', 'admin', {
-    summary: 'Ask the configuration assistant',
-    security: SESSION,
-    returns: 'Assistant reply.',
-    errors: [400, 503],
-  }),
   route('get', '/api/admin/infra', 'admin', {
     summary: 'Get infrastructure settings',
     security: SESSION,

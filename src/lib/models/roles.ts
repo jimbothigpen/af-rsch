@@ -1,3 +1,8 @@
+import {
+  defineModelRoles,
+  parseRoleTargets,
+  type StandardModelRoleKey,
+} from '@agent-fabric/core/ai';
 import configManager from '../config';
 import { getEnvOrFile } from '../config/env';
 import { getConfiguredModelProviders } from '../config/serverRegistry';
@@ -20,24 +25,18 @@ import BaseLLM from './base/llm';
 import ModelRegistry from './registry';
 import FallbackLLM from './fallbackLLM';
 
-export type ModelRoleName =
+export type OwnModelRoleName =
   | 'writerQuality'
   | 'writerBalanced'
   | 'writerSpeed'
   | 'researcher'
   | 'extractor'
-  | 'classifier'
-  | 'utility'
   | 'deepPlanner'
   | 'deepSubagent'
   | 'deepVerifier'
-  | 'embedding'
-  | 'reranker'
-  | 'ocr'
-  | 'stt'
-  | 'audioUnderstanding'
-  | 'tts'
-  | 'piiGuard';
+  | 'audioUnderstanding';
+
+export type ModelRoleName = StandardModelRoleKey | OwnModelRoleName;
 
 export type RoleCategory =
   | 'core'
@@ -66,13 +65,14 @@ export interface RoleDefinition {
   placeholder: string;
 }
 
-export const ROLE_DEFINITIONS: RoleDefinition[] = [
+const OWN_ROLE_DEFINITIONS: (RoleDefinition & { key: OwnModelRoleName })[] = [
   {
     key: 'writerQuality',
     name: 'Writer (Quality Mode)',
     category: 'core',
     env: 'AF_RSCH_ROLE_WRITER_QUALITY',
-    description: 'Primary synthesis model for Quality mode and complex reasoning.',
+    description:
+      'Primary synthesis model for Quality mode and complex reasoning.',
     defaultFailOpen: true,
     placeholder: 'large-local, medium-local',
   },
@@ -90,7 +90,8 @@ export const ROLE_DEFINITIONS: RoleDefinition[] = [
     name: 'Writer (Fast Mode)',
     category: 'core',
     env: 'AF_RSCH_ROLE_WRITER_SPEED',
-    description: 'Fast synthesis model for Fast mode (also accepts AF_RSCH_ROLE_WRITER_FAST).',
+    description:
+      'Fast synthesis model for Fast mode (also accepts AF_RSCH_ROLE_WRITER_FAST).',
     defaultFailOpen: true,
     placeholder: 'small-local, tiny-local',
   },
@@ -111,24 +112,6 @@ export const ROLE_DEFINITIONS: RoleDefinition[] = [
     description: 'Distills scraped web chunks in parallel.',
     defaultFailOpen: true,
     placeholder: 'small-local, tiny-local',
-  },
-  {
-    key: 'classifier',
-    name: 'Classifier & URL Picker (System-1)',
-    category: 'core',
-    env: 'AF_RSCH_ROLE_CLASSIFIER',
-    description: 'Structured intent classification and candidate URL selection.',
-    defaultFailOpen: true,
-    placeholder: 'decision-local, tiny-local',
-  },
-  {
-    key: 'utility',
-    name: 'Fast Utility Model',
-    category: 'core',
-    env: 'AF_RSCH_ROLE_UTILITY',
-    description: 'Follow-up suggestions, media search queries, and widget extraction.',
-    defaultFailOpen: true,
-    placeholder: 'tiny-local, small-local',
   },
   {
     key: 'deepPlanner',
@@ -161,42 +144,6 @@ export const ROLE_DEFINITIONS: RoleDefinition[] = [
     placeholder: 'medium-local, small-local',
   },
   {
-    key: 'embedding',
-    name: 'Embedding Model',
-    category: 'retrieval',
-    env: 'AF_RSCH_ROLE_EMBEDDING',
-    description: 'Default vector embedding model for web snippets and RAG.',
-    defaultFailOpen: true,
-    placeholder: 'embedding-local',
-  },
-  {
-    key: 'reranker',
-    name: 'Cross-Encoder Reranker',
-    category: 'retrieval',
-    env: 'AF_RSCH_ROLE_RERANKER',
-    description: 'Reranks retrieved web snippets, chunks, and documents via /v1/rerank.',
-    defaultFailOpen: true,
-    placeholder: 'reranker-local',
-  },
-  {
-    key: 'ocr',
-    name: 'OCR / Document Vision',
-    category: 'vision',
-    env: 'AF_RSCH_ROLE_OCR',
-    description: 'Extracts text from uploaded images and scanned PDFs.',
-    defaultFailOpen: true,
-    placeholder: 'ocr-local, medium-local',
-  },
-  {
-    key: 'stt',
-    name: 'Speech-to-Text (STT)',
-    category: 'audio',
-    env: 'AF_RSCH_ROLE_STT',
-    description: 'Voice search input and audio upload transcription via /v1/audio/transcriptions.',
-    defaultFailOpen: true,
-    placeholder: 'stt-local',
-  },
-  {
     key: 'audioUnderstanding',
     name: 'Audio Understanding / STT Fallback',
     category: 'audio',
@@ -205,90 +152,79 @@ export const ROLE_DEFINITIONS: RoleDefinition[] = [
     defaultFailOpen: true,
     placeholder: 'audio-local',
   },
-  {
-    key: 'tts',
-    name: 'Text-to-Speech (TTS)',
-    category: 'audio',
-    env: 'AF_RSCH_ROLE_TTS',
-    description: 'Server-side neural TTS via /v1/audio/speech (falls back to browser speech).',
-    defaultFailOpen: true,
-    placeholder: 'tts-local',
-  },
-  {
-    key: 'piiGuard',
-    name: 'PII Privacy Firewall',
-    category: 'privacy',
-    env: 'AF_RSCH_ROLE_PII_GUARD',
-    description: 'Masks PII from outbound web search queries before calling SearXNG (fails open by default).',
-    defaultFailOpen: true,
-    placeholder: 'pii-tracer-local',
-  },
 ];
 
-export function getModelRolesConfig(): ModelRolesConfig {
-  const saved = (configManager.getConfig('modelRoles', {}) || {}) as Partial<
-    Record<ModelRoleName, Partial<RoleSlotConfig>>
-  >;
+const roleCatalogue = defineModelRoles('rsch', {
+  own: OWN_ROLE_DEFINITIONS,
+  settings: {
+    get(key) {
+      const role = key.slice('ai.roles.'.length) as ModelRoleName;
+      const saved = configManager.getConfig('modelRoles', {}) as Partial<
+        Record<ModelRoleName, Partial<RoleSlotConfig>>
+      >;
+      const slot = saved?.[role];
+      const def = ROLE_DEFINITIONS.find((entry) => entry.key === role)!;
+      const raw =
+        getEnvOrFile(def.env) ??
+        (role === 'writerSpeed'
+          ? getEnvOrFile('AF_RSCH_ROLE_WRITER_FAST')
+          : undefined);
+      const targets = parseRoleTargets(raw);
+      return JSON.stringify({
+        enabled: slot?.enabled ?? targets.length > 0,
+        targets: slot?.targets?.length ? slot.targets : targets,
+        failOpen: slot?.failOpen ?? true,
+      });
+    },
+    async set(key, value) {
+      const role = key.slice('ai.roles.'.length);
+      const saved = configManager.getConfig('modelRoles', {}) || {};
+      await configManager.updateConfig('modelRoles', {
+        ...saved,
+        [role]: JSON.parse(value),
+      });
+    },
+  },
+});
 
-  const result = {} as ModelRolesConfig;
-
-  for (const def of ROLE_DEFINITIONS) {
-    const savedSlot = saved[def.key];
-    const envRaw =
-      getEnvOrFile(def.env) ??
-      (def.key === 'writerSpeed' ? getEnvOrFile('AF_RSCH_ROLE_WRITER_FAST') : undefined);
-    const envTargets = parseRoleTargetsEnv(envRaw);
-
-    const targets =
-      savedSlot?.targets && savedSlot.targets.length > 0
-        ? savedSlot.targets
-        : envTargets;
-
-    const enabled =
-      typeof savedSlot?.enabled === 'boolean'
-        ? savedSlot.enabled
-        : envTargets.length > 0;
-
-    const failOpen =
-      typeof savedSlot?.failOpen === 'boolean'
-        ? savedSlot.failOpen
-        : def.defaultFailOpen;
-
-    result[def.key] = {
-      enabled,
-      targets,
-      failOpen,
+export const ROLE_DEFINITIONS: RoleDefinition[] = roleCatalogue.definitions.map(
+  (entry) => {
+    const own = OWN_ROLE_DEFINITIONS.find((def) => def.key === entry.key);
+    return {
+      ...entry,
+      category:
+        own?.category ??
+        (
+          {
+            agent: 'core',
+            utility: 'core',
+            decision: 'core',
+            embedding: 'retrieval',
+            reranker: 'retrieval',
+            ocr: 'vision',
+            stt: 'audio',
+            tts: 'audio',
+            pii_guard: 'privacy',
+          } as const
+        )[entry.key as StandardModelRoleKey],
+      env: own?.env ?? roleCatalogue.envVar(entry.key),
+      defaultFailOpen: true,
+      placeholder: entry.placeholder ?? '',
     };
-  }
+  },
+);
 
-  return result;
+export function getModelRolesConfig(): ModelRolesConfig {
+  return roleCatalogue.getAllSlots();
 }
 
 export async function saveModelRolesConfig(
   incoming: Partial<Record<ModelRoleName, Partial<RoleSlotConfig>>>,
 ): Promise<ModelRolesConfig> {
-  const current = getModelRolesConfig();
-  const next = { ...current };
-
   for (const def of ROLE_DEFINITIONS) {
     const patch = incoming[def.key];
-    if (!patch) continue;
-    next[def.key] = {
-      enabled:
-        typeof patch.enabled === 'boolean'
-          ? patch.enabled
-          : current[def.key].enabled,
-      targets: Array.isArray(patch.targets)
-        ? patch.targets.filter((t) => t && t.modelKey?.trim())
-        : current[def.key].targets,
-      failOpen:
-        typeof patch.failOpen === 'boolean'
-          ? patch.failOpen
-          : current[def.key].failOpen,
-    };
+    if (patch) await roleCatalogue.saveSlot(def.key, patch);
   }
-
-  await configManager.updateConfig('modelRoles', next);
   return getModelRolesConfig();
 }
 
@@ -321,7 +257,10 @@ export const resolveGatewayEndpoint = createGatewayEndpointResolver({
 });
 
 export const modelSlotRunner = new ModelSlotRunner({
-  getRoleSlot: (role) => getModelRolesConfig()[role as ModelRoleName],
+  getRoleSlot: (role) =>
+    getModelRolesConfig()[
+      (role === 'piiGuard' ? 'pii_guard' : role) as ModelRoleName
+    ],
   resolveEndpoint: resolveGatewayEndpoint,
   circuitBreaker: sharedCircuitBreaker,
 });
@@ -330,7 +269,10 @@ export function isCircuitOpen(key: string): boolean {
   return sharedCircuitBreaker.isOpen(key);
 }
 
-export function recordTargetFailure(key: string, errOrCooldownMs?: unknown): number {
+export function recordTargetFailure(
+  key: string,
+  errOrCooldownMs?: unknown,
+): number {
   return sharedCircuitBreaker.recordFailure(key, errOrCooldownMs);
 }
 
@@ -345,7 +287,10 @@ export function recordTargetTimeout(key: string): number {
   timeoutsInRow.set(key, count);
   return sharedCircuitBreaker.recordFailure(
     key,
-    Math.min(FIRST_TIMEOUT_COOLDOWN_MS * 2 ** (count - 1), MAX_TIMEOUT_COOLDOWN_MS),
+    Math.min(
+      FIRST_TIMEOUT_COOLDOWN_MS * 2 ** (count - 1),
+      MAX_TIMEOUT_COOLDOWN_MS,
+    ),
   );
 }
 
@@ -371,9 +316,16 @@ export function prioritizeByLlamaSlotAvailability<T>(
   candidates: T[],
   getProbeInfo: (
     candidate: T,
-  ) => { baseURL: string; modelKey: string; headers?: Record<string, string> } | null,
+  ) => {
+    baseURL: string;
+    modelKey: string;
+    headers?: Record<string, string>;
+  } | null,
 ): Promise<T[]> {
-  return modelSlotRunner.prioritizeByLlamaSlotAvailability(candidates, getProbeInfo);
+  return modelSlotRunner.prioritizeByLlamaSlotAvailability(
+    candidates,
+    getProbeInfo,
+  );
 }
 
 export interface ResolveRoleLLMOptions {
@@ -422,7 +374,7 @@ export function computeRoleCallTimeoutMs(
       ? parsedWriterTimeout
       : 240_000;
 
-  if (role === 'classifier' || role === 'utility') return 25_000;
+  if (role === 'decision' || role === 'utility') return 25_000;
   if (role === 'extractor') return 45_000;
   if (role === 'researcher') return 60_000;
   if (
@@ -455,7 +407,11 @@ export function resolveRoleLLM(
   const candidates: {
     key: string;
     modelKey: string;
-    probeEndpoint?: { baseURL: string; modelKey: string; headers?: Record<string, string> };
+    probeEndpoint?: {
+      baseURL: string;
+      modelKey: string;
+      headers?: Record<string, string>;
+    };
     load: () => Promise<BaseLLM<any>>;
   }[] = [];
 
@@ -466,8 +422,12 @@ export function resolveRoleLLM(
     const matchedProvider = target.providerId
       ? configuredProviders.find((p) => p.id === target.providerId)
       : undefined;
-    const useNonOpenAiRegistry =
-      Boolean(target.providerId && registry && matchedProvider && matchedProvider.type !== 'openai');
+    const useNonOpenAiRegistry = Boolean(
+      target.providerId &&
+      registry &&
+      matchedProvider &&
+      matchedProvider.type !== 'openai',
+    );
 
     const effectiveTimeoutMs = computeRoleCallTimeoutMs(
       role,
@@ -493,9 +453,12 @@ export function resolveRoleLLM(
           return registry.loadChatModel(target.providerId, target.modelKey);
         }
         const endpoint =
-          resolvedEndpoint || resolveGatewayEndpoint(target, effectiveTimeoutMs);
+          resolvedEndpoint ||
+          resolveGatewayEndpoint(target, effectiveTimeoutMs);
         if (!endpoint) {
-          throw new Error(`No gateway endpoint configured for role "${role}" target "${target.modelKey}"`);
+          throw new Error(
+            `No gateway endpoint configured for role "${role}" target "${target.modelKey}"`,
+          );
         }
         const { Authorization: _auth, ...extraHeaders } = endpoint.headers;
         return new OpenAILLM({

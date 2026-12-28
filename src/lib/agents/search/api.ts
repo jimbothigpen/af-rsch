@@ -110,7 +110,7 @@ class APISearchAgent {
 
     await runWithPipelineTrace(trace, async () => {
       try {
-        const classifierLlm = resolveRoleLLM('classifier', input.config.llm);
+        const classifierLlm = resolveRoleLLM('decision', input.config.llm);
         const utilityLlm = resolveRoleLLM('utility', input.config.llm);
         const researcherLlm = resolveRoleLLM('researcher', input.config.llm);
 
@@ -118,7 +118,7 @@ class APISearchAgent {
 
         const classification = await trace.runStage(
           'classify',
-          { model: 'classifier' },
+          { model: 'decision' },
           () =>
             classify({
               chatHistory: cleanHistory,
