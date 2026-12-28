@@ -819,7 +819,7 @@ test('SQLite: the old ledger named ran_migrations is moved aside and its files a
   try {
     fs.cpSync(path.join(process.cwd(), 'drizzle'), path.join(db.env.DATA_DIR, 'drizzle'), { recursive: true });
     await migrateStart(db.env);
-    await db.exec(`DROP TABLE ran_migrations; ALTER TABLE drizzle_migrations RENAME TO ran_migrations`);
+    await db.exec(`DROP TABLE ran_migrations; DROP TABLE local_users; ALTER TABLE drizzle_migrations RENAME TO ran_migrations`);
     const at = Date.now() + 4000;
     await Promise.all([migrateStart(db.env, at), migrateStart(db.env, at)]);
     assert.ok((await ledger(db)).includes('af_rsch_schema_drizzle_0002'));
