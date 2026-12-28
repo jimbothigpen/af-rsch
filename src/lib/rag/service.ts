@@ -12,7 +12,8 @@ import { extractTextWithOcr, transcribeAudio } from '../models/specialists';
 import Scraper from '../scraper';
 import { getBlobStorage } from '../storage';
 import { computeSimilarity } from '@agent-fabric/core/ai';
-import { idempotent, PublicError } from '@agent-fabric/core/ops';
+import { withTransaction, type TransactionClient } from '@agent-fabric/core/db';
+import { idempotentInTransaction, PublicError } from '@agent-fabric/core/ops';
 import { validateScrapeUrl } from '../utils/urlSecurity';
 import type { ResearchCitation } from '../db/schema.sqlite';
 import { getEnvInt } from '../config/env';
@@ -195,7 +196,7 @@ export function getRagIndexTimeoutMs(): number {
  * chunks. Used as the fast, bounded-latency fallback when the embedding phase
  * would exceed the MCP client's timeout window.
  */
-async function persistDocumentRecordFast(
+async function prepareDocumentRecordFast(
   doc: ResearchDocumentRecord,
 ): Promise<ResearchDocumentRecord> {
   const mdKey = await archiveBlobFailOpen(
@@ -203,14 +204,12 @@ async function persistDocumentRecordFast(
     Buffer.from(doc.markdown, 'utf8'),
     'text/markdown; charset=utf-8',
   );
-  const finalDoc: ResearchDocumentRecord = {
+  return {
     ...doc,
     s3MarkdownKey: mdKey ?? doc.s3MarkdownKey,
     chunkCount: 0,
     updatedAt: new Date().toISOString(),
   };
-  await ragRepo.upsertDocument(finalDoc);
-  return finalDoc;
 }
 
 /** Detached, serialized background re-indexing queue (fail-open, idempotent). */
@@ -474,10 +473,26 @@ export async function deleteAccessibleDocument(
   await deleteBlobFailOpen(doc.s3MarkdownKey);
 }
 
+/** A computed write: the record it leaves, and the statements that store it. */
+interface PreparedWrite {
+  document: ResearchDocumentRecord;
+  write: (tx?: TransactionClient) => Promise<void>;
+}
+
 async function indexDocumentMarkdown(
   doc: ResearchDocumentRecord,
   overrideEmbedding?: BaseEmbedding<any>,
 ): Promise<ResearchDocumentRecord> {
+  const prepared = await prepareIndex(doc, overrideEmbedding);
+  await prepared.write();
+  return prepared.document;
+}
+
+/** Embeds and archives; nothing reaches the database until `write`. */
+async function prepareIndex(
+  doc: ResearchDocumentRecord,
+  overrideEmbedding?: BaseEmbedding<any>,
+): Promise<PreparedWrite> {
   const chunks = chunkMarkdown(doc.markdown);
   const { vectors, modelName } = await embedTextsForRag(
     chunks.map((c) =>
@@ -500,21 +515,25 @@ async function indexDocumentMarkdown(
     updatedAt: new Date().toISOString(),
   };
 
-  await ragRepo.upsertDocument(finalDoc);
-  await ragRepo.replaceDocumentChunks(
-    finalDoc.id,
-    finalDoc.collectionId,
-    chunks.map((c, idx) => ({
-      documentId: finalDoc.id,
-      collectionId: finalDoc.collectionId,
-      chunkIndex: c.chunkIndex,
-      headingPath: c.headingPath,
-      content: c.content,
-      embedding: vectors[idx] || [],
-    })),
-  );
-
-  return finalDoc;
+  return {
+    document: finalDoc,
+    write: async (tx) => {
+      await ragRepo.upsertDocument(finalDoc, tx);
+      await ragRepo.replaceDocumentChunks(
+        finalDoc.id,
+        finalDoc.collectionId,
+        chunks.map((c, idx) => ({
+          documentId: finalDoc.id,
+          collectionId: finalDoc.collectionId,
+          chunkIndex: c.chunkIndex,
+          headingPath: c.headingPath,
+          content: c.content,
+          embedding: vectors[idx] || [],
+        })),
+        tx,
+      );
+    },
+  };
 }
 
 export async function ingestReport(
@@ -950,11 +969,18 @@ export async function upsertNote(
   const contentHash = hashContent(markdown);
   const idempotencyKey = (input.idempotencyKey || '').trim() || null;
 
-  const executeUpsert = async (): Promise<{
+  type Result = {
     document: ResearchDocumentRecord;
     deduplicated: boolean;
     indexing: 'complete' | 'deferred';
-  }> => {
+  };
+  type Prepared = {
+    result: Result;
+    write?: PreparedWrite['write'];
+    afterCommit?: () => void;
+  };
+
+  const prepareUpsert = async (): Promise<Prepared> => {
     let existing: ResearchDocumentRecord | null = null;
     if (input.id) {
       existing = await ragRepo.getDocumentById(input.id, tenantId);
@@ -971,7 +997,7 @@ export async function upsertNote(
     if (!existing) {
       const dup = await ragRepo.findDocumentByContentHash(col.id, contentHash);
       if (dup) {
-        return { document: dup, deduplicated: true, indexing: 'complete' };
+        return { result: { document: dup, deduplicated: true, indexing: 'complete' } };
       }
     }
 
@@ -1009,11 +1035,16 @@ export async function upsertNote(
       updatedAt: now,
     };
 
+    const indexed = ({ document, write }: PreparedWrite): Prepared => ({
+      result: { document, deduplicated: Boolean(existing), indexing: 'complete' },
+      write,
+    });
+
     if (input.boundedIndexing) {
       const timeoutMs = getRagIndexTimeoutMs();
-      const indexing = indexDocumentMarkdown(doc);
+      const indexing = prepareIndex(doc);
       const result = await Promise.race([
-        indexing.then((d) => ({ timedOut: false as const, doc: d })),
+        indexing.then((p) => ({ timedOut: false as const, prepared: p })),
         new Promise<{ timedOut: true }>((resolve) => {
           const timer = setTimeout(() => resolve({ timedOut: true }), timeoutMs);
           if (typeof timer.unref === 'function') timer.unref();
@@ -1021,30 +1052,25 @@ export async function upsertNote(
         }),
       ]);
 
-      if (!result.timedOut) {
-        return {
-          document: result.doc,
-          deduplicated: Boolean(existing),
-          indexing: 'complete',
-        };
-      }
+      if (!result.timedOut) return indexed(result.prepared);
 
       // Bounded latency: persist the record now (fast) and defer slow embedding.
-      const persisted = await persistDocumentRecordFast(doc);
-      scheduleDeferredIndex(persisted);
-      return { document: persisted, deduplicated: Boolean(existing), indexing: 'deferred' };
+      const persisted = await prepareDocumentRecordFast(doc);
+      return {
+        result: { document: persisted, deduplicated: Boolean(existing), indexing: 'deferred' },
+        write: (tx) => ragRepo.upsertDocument(persisted, tx),
+        afterCommit: () => scheduleDeferredIndex(persisted),
+      };
     }
 
-    const docIndexed = await indexDocumentMarkdown(doc);
-    return {
-      document: docIndexed,
-      deduplicated: Boolean(existing),
-      indexing: 'complete',
-    };
+    return indexed(await prepareIndex(doc));
   };
 
   if (!idempotencyKey) {
-    return executeUpsert();
+    const prepared = await prepareUpsert();
+    await prepared.write?.();
+    prepared.afterCommit?.();
+    return prepared.result;
   }
 
   const identity = getActorOwnerSubject(actor);
@@ -1059,29 +1085,49 @@ export async function upsertNote(
     tags: input.tags !== undefined ? normalizeTags(input.tags) : null,
     summary: input.summary?.trim() || null,
   });
-  const store = await ragRepo.getIdempotencyStore();
-  let executed = false;
-  const result = await idempotent(
-    {
-      store,
-      key: scopedKey,
-      ttlSeconds: getRagIdempotencyTtlSeconds(),
-      fingerprint,
-    },
-    async () => {
-      executed = true;
+  const client = await ragRepo.getIdempotencyClient();
+  // Runs `fn` and records its reply in one transaction, once per key.
+  const once = (fn: (tx: TransactionClient) => Promise<Result>) =>
+    withTransaction(client, (tx) =>
+      idempotentInTransaction<Result>(
+        tx,
+        {
+          key: scopedKey,
+          fingerprint,
+          ttlSeconds: getRagIdempotencyTtlSeconds(),
+        },
+        () => fn(tx),
+      ),
+    );
+
+  // Ask for a stored reply first, so that a repeat does not embed again. The
+  // throw rolls the claim back; embedding then runs outside any transaction.
+  const unclaimed = new Error('unclaimed');
+  try {
+    const replay = await once(async () => {
+      // A key stored in the service's own table before core kept them.
       const prior = await ragRepo.findDocumentByIdempotencyKey(
         tenantId,
         actorKey,
         idempotencyKey,
       );
-      if (prior) {
-        return { document: prior, deduplicated: true, indexing: 'complete' as const };
-      }
-      return executeUpsert();
-    },
-  );
-  return executed ? result : { ...result, deduplicated: true };
+      if (!prior) throw unclaimed;
+      return { document: prior, deduplicated: true, indexing: 'complete' };
+    });
+    return { ...replay, deduplicated: true };
+  } catch (err) {
+    if (err !== unclaimed) throw err;
+  }
+  const prepared = await prepareUpsert();
+  let executed = false;
+  const result = await once(async (tx) => {
+    executed = true;
+    await prepared.write?.(tx);
+    return prepared.result;
+  });
+  if (!executed) return { ...result, deduplicated: true };
+  prepared.afterCommit?.();
+  return result;
 }
 
 function lexicalScoreInMemory(query: string, text: string): number {

@@ -1,8 +1,12 @@
 import crypto from 'node:crypto';
 import { and, asc, desc, eq, inArray, lte, or } from 'drizzle-orm';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
-import { idempotencyMigrations, runAdvisoryMigrations } from '@agent-fabric/core/db';
-import { createSqlIdempotencyStore } from '@agent-fabric/core/ops';
+import {
+  idempotencyMigrations,
+  runAdvisoryMigrations,
+  type DbClient,
+  type TransactionClient,
+} from '@agent-fabric/core/db';
 import {
   connectDb,
   getCoreDbClient,
@@ -32,10 +36,7 @@ import type {
   ResearchDocumentRecord,
 } from './types';
 
-const idempotencyStores = new WeakMap<
-  object,
-  Promise<ReturnType<typeof createSqlIdempotencyStore>>
->();
+const idempotencyTables = new WeakMap<object, Promise<void>>();
 
 function toIso(value: Date | string): string {
   return value instanceof Date ? value.toISOString() : String(value);
@@ -130,11 +131,20 @@ async function resolveCollectionInternalIds(
   return rows.map((r) => r.id);
 }
 
+/** The transaction's drizzle handle, else the given default. */
+function pgDbOf(
+  tx: TransactionClient | undefined,
+  fallback: () => ReturnType<typeof getPgDb>,
+): ReturnType<typeof getPgDb> {
+  return tx ? (tx.db as unknown as ReturnType<typeof getPgDb>) : fallback();
+}
+
 async function resolveDocumentInternalId(
   idOrExternalId: string,
+  tx?: TransactionClient,
 ): Promise<string> {
   if (getDbBackend() === 'postgres') {
-    const db = getPgReadDb();
+    const db = pgDbOf(tx, getPgReadDb);
     const rows = await db
       .select({ id: researchDocumentsPg.id })
       .from(researchDocumentsPg)
@@ -725,25 +735,32 @@ export const ragRepo = {
     }
   },
 
-  async getIdempotencyStore(): Promise<ReturnType<typeof createSqlIdempotencyStore>> {
+  /** The database for core's idempotency records, their table in place. */
+  async getIdempotencyClient(): Promise<DbClient> {
     await connectDb();
     const client = getCoreDbClient();
     const connection = client.backend === 'postgres' ? client.pool : client.sqlite;
-    let pending = idempotencyStores.get(connection);
+    let pending = idempotencyTables.get(connection);
     if (!pending) {
-      pending = (async () => {
-        await runAdvisoryMigrations(client, { migrations: idempotencyMigrations });
-        return createSqlIdempotencyStore(client);
-      })().catch((err) => {
-        idempotencyStores.delete(connection);
-        throw err;
-      });
-      idempotencyStores.set(connection, pending);
+      pending = runAdvisoryMigrations(client, {
+        migrations: idempotencyMigrations,
+      }).then(
+        () => undefined,
+        (err) => {
+          idempotencyTables.delete(connection);
+          throw err;
+        },
+      );
+      idempotencyTables.set(connection, pending);
     }
-    return pending;
+    await pending;
+    return client;
   },
 
-  async upsertDocument(doc: ResearchDocumentRecord): Promise<void> {
+  async upsertDocument(
+    doc: ResearchDocumentRecord,
+    tx?: TransactionClient,
+  ): Promise<void> {
     await connectDb();
     const internalColId = await resolveCollectionInternalId(doc.collectionId);
     const isUuid = isUuidString(doc.id);
@@ -753,7 +770,7 @@ export const ragRepo = {
     const updatedAt = toDbDate(doc.updatedAt);
 
     if (getDbBackend() === 'postgres') {
-      const db = getPgDb();
+      const db = pgDbOf(tx, getPgDb);
       const idCond = isUuid
         ? or(
             eq(researchDocumentsPg.id, doc.id),
@@ -873,17 +890,19 @@ export const ragRepo = {
     documentId: string,
     collectionId: string,
     chunks: ResearchChunkRecord[],
+    tx?: TransactionClient,
   ): Promise<void> {
     await connectDb();
-    const internalDocId = await resolveDocumentInternalId(documentId);
+    const internalDocId = await resolveDocumentInternalId(documentId, tx);
     const internalColId = await resolveCollectionInternalId(collectionId);
     const now = new Date();
 
     if (getDbBackend() === 'postgres') {
-      const pool = getPgPool();
-      const client = await pool.connect();
+      // A caller's transaction brings its own connection and commits itself.
+      const own = tx?.backend === 'postgres' ? undefined : await getPgPool().connect();
+      const client = tx?.backend === 'postgres' ? tx.client : own!;
       try {
-        await client.query('BEGIN');
+        if (own) await client.query('BEGIN');
         await client.query(
           'DELETE FROM research_chunks WHERE document_id = $1',
           [internalDocId],
@@ -911,12 +930,12 @@ export const ragRepo = {
             ],
           );
         }
-        await client.query('COMMIT');
+        if (own) await client.query('COMMIT');
       } catch (err) {
-        await client.query('ROLLBACK');
+        if (own) await client.query('ROLLBACK');
         throw err;
       } finally {
-        client.release();
+        own?.release();
       }
       return;
     }
