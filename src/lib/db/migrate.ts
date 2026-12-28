@@ -600,7 +600,14 @@ function sqliteSteps(): Migration[] {
           ? execSql(tx, 'ALTER TABLE messages ADD COLUMN agentic_digest TEXT;')
           : execSql(tx, 'ALTER TABLE messages ADD COLUMN agenticDigest TEXT;'),
     ),
-    columnStep('research_jobs', 'agenticDigest', 'ALTER TABLE research_jobs ADD COLUMN agenticDigest TEXT;'),
+    step(
+      'research_jobs_agenticdigest',
+      (tx) => hasAnyColumn(tx, 'research_jobs', ['agenticDigest', 'agentic_digest']),
+      (tx) =>
+        hasAnyColumn(tx, 'research_jobs', ['external_id'])
+          ? execSql(tx, 'ALTER TABLE research_jobs ADD COLUMN agentic_digest TEXT;')
+          : execSql(tx, 'ALTER TABLE research_jobs ADD COLUMN agenticDigest TEXT;'),
+    ),
     step(
       'chats_userid',
       (tx) => hasAnyColumn(tx, 'chats', ['userId', 'user_id']),
@@ -686,7 +693,8 @@ function sqliteSteps(): Migration[] {
       (tx) =>
         (hasRelation(tx, 'idx_chats_user_id') || hasRelation(tx, 'chats_user_id_idx')) &&
         hasRelation(tx, 'idx_upload_files_user_id') &&
-        hasRelation(tx, 'idx_research_job_artifacts_job_key'),
+        (hasRelation(tx, 'idx_research_job_artifacts_job_key') ||
+          hasRelation(tx, 'research_job_artifacts_job_id_key_key')),
       (tx) =>
         execSql(
           tx,
@@ -1191,7 +1199,7 @@ export async function migrateLegacyLocalAdminOwnership(
   const updates: ReadonlyArray<[string, string]> = [
     ['research_collections', 'ownerUserId'],
     ['research_documents', 'ownerUserId'],
-    ['research_jobs', 'userId'],
+    ['research_jobs', 'user_id'],
     ['upload_files', 'userId'],
   ];
   const targetUserExists = Boolean(
@@ -2282,6 +2290,553 @@ function migrateMessagesTableSqlite(tx: TransactionClient): void {
   `);
 }
 
+async function migrateResearchJobsTablePg(tx: TransactionClient): Promise<void> {
+  if (tx.backend !== 'postgres') return;
+  await tx.client.query(
+    'ALTER TABLE research_jobs ADD COLUMN IF NOT EXISTS external_id TEXT',
+  );
+
+  const { rows: idColRows } = await tx.client.query<{ udt_name: string }>(
+    `SELECT t.typname::text AS udt_name
+     FROM pg_attribute a
+     JOIN pg_type t ON t.oid = a.atttypid
+     WHERE a.attrelid = to_regclass('research_jobs') AND a.attname = 'id' AND NOT a.attisdropped`,
+  );
+  if (idColRows[0]?.udt_name !== 'uuid') {
+    const { rows: badIds } = await tx.client.query<{ id: string }>(
+      `SELECT id FROM research_jobs WHERE id !~ $1`,
+      [UUID_PG_REGEX],
+    );
+    if (badIds.length > 0) {
+      const { rows: fks } = await tx.client.query<{
+        tbl: string;
+        conname: string;
+        confdeltype: string;
+      }>(
+        `SELECT conrelid::regclass::text AS tbl, conname::text, confdeltype::text
+         FROM pg_constraint
+         WHERE contype = 'f'
+           AND confrelid = to_regclass('research_jobs')`,
+      );
+      for (const fk of fks) {
+        await tx.client.query(
+          `ALTER TABLE ${fk.tbl} DROP CONSTRAINT "${fk.conname}"`,
+        );
+      }
+      for (const row of badIds) {
+        const newId = crypto.randomUUID();
+        await tx.client.query(
+          `UPDATE research_jobs SET external_id = COALESCE(external_id, id), id = $1 WHERE id = $2`,
+          [newId, row.id],
+        );
+        await tx.client.query(
+          `UPDATE research_job_subagents SET job_id = $1 WHERE job_id::text = $2`,
+          [newId, row.id],
+        );
+        await tx.client.query(
+          `UPDATE research_job_artifacts SET job_id = $1 WHERE job_id::text = $2`,
+          [newId, row.id],
+        );
+      }
+      for (const fk of fks) {
+        const onDelete = fk.confdeltype === 'c' ? ' ON DELETE CASCADE' : '';
+        await tx.client.query(
+          `ALTER TABLE ${fk.tbl} ADD CONSTRAINT "${fk.conname}" FOREIGN KEY (job_id) REFERENCES research_jobs(id)${onDelete}`,
+        );
+      }
+    }
+  }
+
+  const { rows: colRows } = await tx.client.query<{ column_name: string }>(
+    `SELECT column_name FROM information_schema.columns
+     WHERE table_schema = current_schema() AND table_name = 'research_jobs'`,
+  );
+  const colNames = new Set(colRows.map((c) => c.column_name));
+
+  await normalizeColumns(tx, {
+    table: 'research_jobs',
+    columns: {
+      id: { to: 'uuid', default: 'gen_random_uuid()' },
+      created_at: { to: 'timestamptz' },
+      updated_at: { to: 'timestamptz' },
+      completed_at: { to: 'timestamptz' },
+      ...(colNames.has('config_json')
+        ? { config_json: { to: 'jsonb', rename: 'config' } }
+        : {}),
+      ...(colNames.has('plan_json')
+        ? { plan_json: { to: 'jsonb', rename: 'plan' } }
+        : {}),
+      ...(colNames.has('source_registry_json')
+        ? { source_registry_json: { to: 'jsonb', rename: 'source_registry' } }
+        : {}),
+    },
+  });
+
+  await tx.client.query(
+    `ALTER TABLE research_jobs ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default'`,
+  );
+
+  const { rows: checkRows } = await tx.client.query<{ check_clause: string }>(
+    `SELECT pg_get_constraintdef(c.oid) AS check_clause FROM pg_constraint c
+     WHERE c.conrelid = to_regclass('research_jobs') AND c.contype = 'c'`,
+  );
+  if (!checkRows.some((r) => /\bstatus\b/i.test(r.check_clause))) {
+    await tx.client.query(
+      `ALTER TABLE research_jobs ADD CONSTRAINT research_jobs_status_check CHECK (status IN ('queued', 'planning', 'awaiting_approval', 'running', 'verifying', 'synthesizing', 'completed', 'failed', 'cancelled'))`,
+    );
+  }
+
+  await tx.client.query('DROP INDEX IF EXISTS idx_research_jobs_chat');
+  await tx.client.query('DROP INDEX IF EXISTS idx_research_jobs_user');
+  await tx.client.query('DROP INDEX IF EXISTS idx_research_jobs_status');
+  await tx.client.query(
+    'CREATE INDEX IF NOT EXISTS research_jobs_chat_id_idx ON research_jobs(chat_id)',
+  );
+  await tx.client.query(
+    'CREATE INDEX IF NOT EXISTS research_jobs_user_id_idx ON research_jobs(user_id)',
+  );
+  await tx.client.query(
+    'CREATE INDEX IF NOT EXISTS research_jobs_status_idx ON research_jobs(status)',
+  );
+  await tx.client.query(
+    'CREATE UNIQUE INDEX IF NOT EXISTS research_jobs_external_id_key ON research_jobs(external_id)',
+  );
+}
+
+function migrateResearchJobsTableSqlite(tx: TransactionClient): void {
+  if (tx.backend !== 'sqlite') return;
+  const cols = tx.sqlite
+    .prepare('PRAGMA table_info(research_jobs)')
+    .all() as Array<{ name: string }>;
+  const colNames = new Set(cols.map((c) => c.name));
+  if (!colNames.has('external_id')) {
+    tx.sqlite.exec('ALTER TABLE research_jobs ADD COLUMN external_id TEXT');
+  }
+
+  const jobRows = tx.sqlite
+    .prepare('SELECT id FROM research_jobs')
+    .all() as Array<{ id: string }>;
+  const subJobCol = (
+    tx.sqlite
+      .prepare('PRAGMA table_info(research_job_subagents)')
+      .all() as Array<{ name: string }>
+  ).some((c) => c.name === 'job_id')
+    ? 'job_id'
+    : 'jobId';
+  const artJobCol = (
+    tx.sqlite
+      .prepare('PRAGMA table_info(research_job_artifacts)')
+      .all() as Array<{ name: string }>
+  ).some((c) => c.name === 'job_id')
+    ? 'job_id'
+    : 'jobId';
+
+  for (const row of jobRows) {
+    if (!UUID_RE.test(row.id)) {
+      const newId = crypto.randomUUID();
+      tx.sqlite
+        .prepare(
+          'UPDATE research_jobs SET external_id = COALESCE(external_id, id), id = ? WHERE id = ?',
+        )
+        .run(newId, row.id);
+      tx.sqlite
+        .prepare(`UPDATE research_job_subagents SET ${subJobCol} = ? WHERE ${subJobCol} = ?`)
+        .run(newId, row.id);
+      tx.sqlite
+        .prepare(`UPDATE research_job_artifacts SET ${artJobCol} = ? WHERE ${artJobCol} = ?`)
+        .run(newId, row.id);
+    }
+  }
+
+  const spec: Record<string, { to: 'timestamptz' | 'text'; rename?: string }> = {};
+  if (colNames.has('chatId')) spec.chatId = { to: 'text', rename: 'chat_id' };
+  if (colNames.has('messageId')) spec.messageId = { to: 'text', rename: 'message_id' };
+  if (colNames.has('userId')) spec.userId = { to: 'text', rename: 'user_id' };
+  if (colNames.has('configJson')) spec.configJson = { to: 'text', rename: 'config' };
+  if (colNames.has('planJson')) spec.planJson = { to: 'text', rename: 'plan' };
+  if (colNames.has('sourceRegistryJson')) spec.sourceRegistryJson = { to: 'text', rename: 'source_registry' };
+  if (colNames.has('agenticDigest')) spec.agenticDigest = { to: 'text', rename: 'agentic_digest' };
+  if (colNames.has('createdAt')) {
+    spec.createdAt = { to: 'timestamptz', rename: 'created_at' };
+  } else {
+    spec.created_at = { to: 'timestamptz' };
+  }
+  if (colNames.has('updatedAt')) {
+    spec.updatedAt = { to: 'timestamptz', rename: 'updated_at' };
+  } else {
+    spec.updated_at = { to: 'timestamptz' };
+  }
+  if (colNames.has('completedAt')) {
+    spec.completedAt = { to: 'timestamptz', rename: 'completed_at' };
+  } else if (colNames.has('completed_at')) {
+    spec.completed_at = { to: 'timestamptz' };
+  }
+  normalizeColumns(tx, { table: 'research_jobs', columns: spec });
+
+  const sqlRow = tx.sqlite
+    .prepare(
+      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'research_jobs'",
+    )
+    .get() as { sql?: string } | undefined;
+  const hasStatusCheck = /\bstatus\b[^,)]*CHECK\s*\(/i.test(sqlRow?.sql ?? '');
+  if (!hasStatusCheck) {
+    tx.sqlite.exec(`
+      CREATE TABLE _af_research_jobs_new (
+        id TEXT PRIMARY KEY,
+        external_id TEXT,
+        chat_id TEXT NOT NULL,
+        message_id TEXT NOT NULL,
+        user_id TEXT,
+        status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'planning', 'awaiting_approval', 'running', 'verifying', 'synthesizing', 'completed', 'failed', 'cancelled')),
+        effort TEXT NOT NULL DEFAULT 'deep',
+        query TEXT NOT NULL,
+        config TEXT NOT NULL DEFAULT '{}',
+        plan TEXT,
+        source_registry TEXT NOT NULL DEFAULT '[]',
+        agentic_digest TEXT,
+        error TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        completed_at INTEGER,
+        tenant_id TEXT NOT NULL DEFAULT 'default'
+      );
+      INSERT INTO _af_research_jobs_new (id, external_id, chat_id, message_id, user_id, status, effort, query, config, plan, source_registry, agentic_digest, error, created_at, updated_at, completed_at, tenant_id)
+      SELECT id, external_id, chat_id, message_id, user_id, status, effort, query, COALESCE(config, '{}'), plan, COALESCE(source_registry, '[]'), agentic_digest, error, created_at, updated_at, completed_at, COALESCE(tenant_id, 'default') FROM research_jobs;
+      DROP TABLE research_jobs;
+      ALTER TABLE _af_research_jobs_new RENAME TO research_jobs;
+    `);
+  }
+
+  tx.sqlite.exec(`
+    DROP INDEX IF EXISTS idx_research_jobs_chat;
+    DROP INDEX IF EXISTS idx_research_jobs_user;
+    DROP INDEX IF EXISTS idx_research_jobs_status;
+    CREATE INDEX IF NOT EXISTS research_jobs_chat_id_idx ON research_jobs(chat_id);
+    CREATE INDEX IF NOT EXISTS research_jobs_user_id_idx ON research_jobs(user_id);
+    CREATE INDEX IF NOT EXISTS research_jobs_status_idx ON research_jobs(status);
+    CREATE UNIQUE INDEX IF NOT EXISTS research_jobs_external_id_key ON research_jobs(external_id);
+  `);
+}
+
+async function migrateResearchJobSubagentsTablePg(
+  tx: TransactionClient,
+): Promise<void> {
+  if (tx.backend !== 'postgres') return;
+  await tx.client.query(
+    'ALTER TABLE research_job_subagents ADD COLUMN IF NOT EXISTS external_id TEXT',
+  );
+
+  const { rows: idColRows } = await tx.client.query<{ udt_name: string }>(
+    `SELECT t.typname::text AS udt_name
+     FROM pg_attribute a
+     JOIN pg_type t ON t.oid = a.atttypid
+     WHERE a.attrelid = to_regclass('research_job_subagents') AND a.attname = 'id' AND NOT a.attisdropped`,
+  );
+  if (idColRows[0]?.udt_name !== 'uuid') {
+    const { rows: badIds } = await tx.client.query<{ id: string }>(
+      `SELECT id FROM research_job_subagents WHERE id !~ $1`,
+      [UUID_PG_REGEX],
+    );
+    for (const row of badIds) {
+      await tx.client.query(
+        `UPDATE research_job_subagents SET external_id = COALESCE(external_id, id), id = $1 WHERE id = $2`,
+        [crypto.randomUUID(), row.id],
+      );
+    }
+  }
+
+  await normalizeColumns(tx, {
+    table: 'research_job_subagents',
+    columns: {
+      id: { to: 'uuid', default: 'gen_random_uuid()' },
+      job_id: { to: 'uuid' },
+      started_at: { to: 'timestamptz' },
+      finished_at: { to: 'timestamptz' },
+    },
+  });
+
+  await tx.client.query(
+    `ALTER TABLE research_job_subagents ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ`,
+  );
+  await tx.client.query(
+    `UPDATE research_job_subagents SET created_at = COALESCE(created_at, started_at, finished_at, now()) WHERE created_at IS NULL`,
+  );
+  await tx.client.query(
+    `ALTER TABLE research_job_subagents ALTER COLUMN created_at SET NOT NULL`,
+  );
+  await tx.client.query(
+    `ALTER TABLE research_job_subagents ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default'`,
+  );
+
+  const { rows: fkExists } = await tx.client.query(
+    `SELECT 1 FROM pg_constraint
+     WHERE contype = 'f' AND conrelid = to_regclass('research_job_subagents') AND confrelid = to_regclass('research_jobs')`,
+  );
+  if (fkExists.length === 0) {
+    await tx.client.query(
+      `ALTER TABLE research_job_subagents ADD CONSTRAINT research_job_subagents_job_id_fkey FOREIGN KEY (job_id) REFERENCES research_jobs(id) ON DELETE CASCADE`,
+    );
+  }
+
+  const { rows: checkRows } = await tx.client.query<{ check_clause: string }>(
+    `SELECT pg_get_constraintdef(c.oid) AS check_clause FROM pg_constraint c
+     WHERE c.conrelid = to_regclass('research_job_subagents') AND c.contype = 'c'`,
+  );
+  if (!checkRows.some((r) => /\bstatus\b/i.test(r.check_clause))) {
+    await tx.client.query(
+      `ALTER TABLE research_job_subagents ADD CONSTRAINT research_job_subagents_status_check CHECK (status IN ('queued', 'running', 'completed', 'failed', 'cancelled'))`,
+    );
+  }
+
+  await tx.client.query('DROP INDEX IF EXISTS idx_research_job_subagents_job');
+  await tx.client.query(
+    'CREATE INDEX IF NOT EXISTS research_job_subagents_job_id_idx ON research_job_subagents(job_id)',
+  );
+  await tx.client.query(
+    'CREATE UNIQUE INDEX IF NOT EXISTS research_job_subagents_external_id_key ON research_job_subagents(external_id)',
+  );
+}
+
+function migrateResearchJobSubagentsTableSqlite(tx: TransactionClient): void {
+  if (tx.backend !== 'sqlite') return;
+  const cols = tx.sqlite
+    .prepare('PRAGMA table_info(research_job_subagents)')
+    .all() as Array<{ name: string }>;
+  const colNames = new Set(cols.map((c) => c.name));
+  if (!colNames.has('external_id')) {
+    tx.sqlite.exec('ALTER TABLE research_job_subagents ADD COLUMN external_id TEXT');
+  }
+
+  const rows = tx.sqlite
+    .prepare('SELECT id FROM research_job_subagents')
+    .all() as Array<{ id: string }>;
+  for (const row of rows) {
+    if (!UUID_RE.test(row.id)) {
+      tx.sqlite
+        .prepare(
+          'UPDATE research_job_subagents SET external_id = COALESCE(external_id, id), id = ? WHERE id = ?',
+        )
+        .run(crypto.randomUUID(), row.id);
+    }
+  }
+
+  const spec: Record<string, { to: 'timestamptz' | 'text'; rename?: string }> = {};
+  if (colNames.has('jobId')) spec.jobId = { to: 'text', rename: 'job_id' };
+  if (colNames.has('modelRole')) spec.modelRole = { to: 'text', rename: 'model_role' };
+  if (colNames.has('stepsUsed')) spec.stepsUsed = { to: 'text', rename: 'steps_used' };
+  if (colNames.has('maxSteps')) spec.maxSteps = { to: 'text', rename: 'max_steps' };
+  if (colNames.has('scratchpadKey')) spec.scratchpadKey = { to: 'text', rename: 'scratchpad_key' };
+  if (colNames.has('startedAt')) {
+    spec.startedAt = { to: 'timestamptz', rename: 'started_at' };
+  } else if (colNames.has('started_at')) {
+    spec.started_at = { to: 'timestamptz' };
+  }
+  if (colNames.has('finishedAt')) {
+    spec.finishedAt = { to: 'timestamptz', rename: 'finished_at' };
+  } else if (colNames.has('finished_at')) {
+    spec.finished_at = { to: 'timestamptz' };
+  }
+  if (colNames.has('created_at')) {
+    spec.created_at = { to: 'timestamptz' };
+  }
+  normalizeColumns(tx, { table: 'research_job_subagents', columns: spec });
+
+  const afterCols = tx.sqlite
+    .prepare('PRAGMA table_info(research_job_subagents)')
+    .all() as Array<{ name: string }>;
+  const hasCreatedAt = afterCols.some((c) => c.name === 'created_at');
+  const hasTenant = afterCols.some((c) => c.name === 'tenant_id');
+  const sqlRow = tx.sqlite
+    .prepare(
+      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'research_job_subagents'",
+    )
+    .get() as { sql?: string } | undefined;
+  const hasStatusCheck = /\bstatus\b[^,)]*CHECK\s*\(/i.test(sqlRow?.sql ?? '');
+  const existingFks = tx.sqlite
+    .prepare('PRAGMA foreign_key_list(research_job_subagents)')
+    .all() as Array<{ from: string; table: string }>;
+  const hasJobFk = existingFks.some(
+    (fk) => fk.from === 'job_id' && fk.table === 'research_jobs',
+  );
+
+  if (!hasCreatedAt || !hasTenant || !hasStatusCheck || !hasJobFk) {
+    const createdExpr = hasCreatedAt
+      ? 'COALESCE(created_at, started_at, finished_at, CAST(unixepoch(\'now\') * 1000 AS INTEGER))'
+      : 'COALESCE(started_at, finished_at, CAST(unixepoch(\'now\') * 1000 AS INTEGER))';
+    const tenantExpr = hasTenant ? "COALESCE(tenant_id, 'default')" : "'default'";
+    tx.sqlite.exec(`
+      CREATE TABLE _af_research_job_subagents_new (
+        id TEXT PRIMARY KEY,
+        external_id TEXT,
+        job_id TEXT NOT NULL REFERENCES research_jobs(id) ON DELETE CASCADE,
+        specialist TEXT NOT NULL,
+        goal TEXT NOT NULL,
+        model_role TEXT NOT NULL DEFAULT 'deepSubagent',
+        status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'running', 'completed', 'failed', 'cancelled')),
+        steps_used INTEGER NOT NULL DEFAULT 0,
+        max_steps INTEGER NOT NULL DEFAULT 5,
+        summary TEXT,
+        scratchpad_key TEXT,
+        started_at INTEGER,
+        finished_at INTEGER,
+        error TEXT,
+        created_at INTEGER NOT NULL,
+        tenant_id TEXT NOT NULL DEFAULT 'default'
+      );
+      INSERT INTO _af_research_job_subagents_new (id, external_id, job_id, specialist, goal, model_role, status, steps_used, max_steps, summary, scratchpad_key, started_at, finished_at, error, created_at, tenant_id)
+      SELECT id, external_id, job_id, specialist, goal, model_role, status, steps_used, max_steps, summary, scratchpad_key, started_at, finished_at, error, ${createdExpr}, ${tenantExpr} FROM research_job_subagents;
+      DROP TABLE research_job_subagents;
+      ALTER TABLE _af_research_job_subagents_new RENAME TO research_job_subagents;
+    `);
+  }
+
+  tx.sqlite.exec(`
+    DROP INDEX IF EXISTS idx_research_job_subagents_job;
+    CREATE INDEX IF NOT EXISTS research_job_subagents_job_id_idx ON research_job_subagents(job_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS research_job_subagents_external_id_key ON research_job_subagents(external_id);
+  `);
+}
+
+async function migrateResearchJobArtifactsTablePg(
+  tx: TransactionClient,
+): Promise<void> {
+  if (tx.backend !== 'postgres') return;
+  await tx.client.query(
+    'ALTER TABLE research_job_artifacts ADD COLUMN IF NOT EXISTS external_id TEXT',
+  );
+
+  const { rows: idColRows } = await tx.client.query<{ udt_name: string }>(
+    `SELECT t.typname::text AS udt_name
+     FROM pg_attribute a
+     JOIN pg_type t ON t.oid = a.atttypid
+     WHERE a.attrelid = to_regclass('research_job_artifacts') AND a.attname = 'id' AND NOT a.attisdropped`,
+  );
+  if (idColRows[0]?.udt_name !== 'uuid') {
+    const { rows: badIds } = await tx.client.query<{ id: string }>(
+      `SELECT id FROM research_job_artifacts WHERE id !~ $1`,
+      [UUID_PG_REGEX],
+    );
+    for (const row of badIds) {
+      await tx.client.query(
+        `UPDATE research_job_artifacts SET external_id = COALESCE(external_id, id), id = $1 WHERE id = $2`,
+        [crypto.randomUUID(), row.id],
+      );
+    }
+  }
+
+  await normalizeColumns(tx, {
+    table: 'research_job_artifacts',
+    columns: {
+      id: { to: 'uuid', default: 'gen_random_uuid()' },
+      job_id: { to: 'uuid' },
+      created_at: { to: 'timestamptz' },
+    },
+  });
+
+  await tx.client.query(
+    `ALTER TABLE research_job_artifacts ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default'`,
+  );
+
+  const { rows: fkExists } = await tx.client.query(
+    `SELECT 1 FROM pg_constraint
+     WHERE contype = 'f' AND conrelid = to_regclass('research_job_artifacts') AND confrelid = to_regclass('research_jobs')`,
+  );
+  if (fkExists.length === 0) {
+    await tx.client.query(
+      `ALTER TABLE research_job_artifacts ADD CONSTRAINT research_job_artifacts_job_id_fkey FOREIGN KEY (job_id) REFERENCES research_jobs(id) ON DELETE CASCADE`,
+    );
+  }
+
+  await tx.client.query('DROP INDEX IF EXISTS idx_research_job_artifacts_job');
+  await tx.client.query('DROP INDEX IF EXISTS idx_research_job_artifacts_job_key');
+  await tx.client.query(
+    'CREATE INDEX IF NOT EXISTS research_job_artifacts_job_id_idx ON research_job_artifacts(job_id)',
+  );
+  await tx.client.query(
+    'CREATE UNIQUE INDEX IF NOT EXISTS research_job_artifacts_job_id_key_key ON research_job_artifacts(job_id, key)',
+  );
+  await tx.client.query(
+    'CREATE UNIQUE INDEX IF NOT EXISTS research_job_artifacts_external_id_key ON research_job_artifacts(external_id)',
+  );
+}
+
+function migrateResearchJobArtifactsTableSqlite(tx: TransactionClient): void {
+  if (tx.backend !== 'sqlite') return;
+  const cols = tx.sqlite
+    .prepare('PRAGMA table_info(research_job_artifacts)')
+    .all() as Array<{ name: string }>;
+  const colNames = new Set(cols.map((c) => c.name));
+  if (!colNames.has('external_id')) {
+    tx.sqlite.exec('ALTER TABLE research_job_artifacts ADD COLUMN external_id TEXT');
+  }
+
+  const rows = tx.sqlite
+    .prepare('SELECT id FROM research_job_artifacts')
+    .all() as Array<{ id: string }>;
+  for (const row of rows) {
+    if (!UUID_RE.test(row.id)) {
+      tx.sqlite
+        .prepare(
+          'UPDATE research_job_artifacts SET external_id = COALESCE(external_id, id), id = ? WHERE id = ?',
+        )
+        .run(crypto.randomUUID(), row.id);
+    }
+  }
+
+  const spec: Record<string, { to: 'timestamptz' | 'text'; rename?: string }> = {};
+  if (colNames.has('jobId')) spec.jobId = { to: 'text', rename: 'job_id' };
+  if (colNames.has('contentText')) spec.contentText = { to: 'text', rename: 'content_text' };
+  if (colNames.has('s3Key')) spec.s3Key = { to: 'text', rename: 's3_key' };
+  if (colNames.has('createdBy')) spec.createdBy = { to: 'text', rename: 'created_by' };
+  if (colNames.has('createdAt')) {
+    spec.createdAt = { to: 'timestamptz', rename: 'created_at' };
+  } else {
+    spec.created_at = { to: 'timestamptz' };
+  }
+  normalizeColumns(tx, { table: 'research_job_artifacts', columns: spec });
+
+  const afterCols = tx.sqlite
+    .prepare('PRAGMA table_info(research_job_artifacts)')
+    .all() as Array<{ name: string }>;
+  const hasTenant = afterCols.some((c) => c.name === 'tenant_id');
+  const existingFks = tx.sqlite
+    .prepare('PRAGMA foreign_key_list(research_job_artifacts)')
+    .all() as Array<{ from: string; table: string }>;
+  const hasJobFk = existingFks.some(
+    (fk) => fk.from === 'job_id' && fk.table === 'research_jobs',
+  );
+
+  if (!hasTenant || !hasJobFk) {
+    const tenantExpr = hasTenant ? "COALESCE(tenant_id, 'default')" : "'default'";
+    tx.sqlite.exec(`
+      CREATE TABLE _af_research_job_artifacts_new (
+        id TEXT PRIMARY KEY,
+        external_id TEXT,
+        job_id TEXT NOT NULL REFERENCES research_jobs(id) ON DELETE CASCADE,
+        key TEXT NOT NULL,
+        kind TEXT NOT NULL DEFAULT 'note',
+        content_text TEXT,
+        s3_key TEXT,
+        created_by TEXT NOT NULL DEFAULT 'orchestrator',
+        created_at INTEGER NOT NULL,
+        tenant_id TEXT NOT NULL DEFAULT 'default'
+      );
+      INSERT INTO _af_research_job_artifacts_new (id, external_id, job_id, key, kind, content_text, s3_key, created_by, created_at, tenant_id)
+      SELECT id, external_id, job_id, key, kind, content_text, s3_key, created_by, created_at, ${tenantExpr} FROM research_job_artifacts;
+      DROP TABLE research_job_artifacts;
+      ALTER TABLE _af_research_job_artifacts_new RENAME TO research_job_artifacts;
+    `);
+  }
+
+  tx.sqlite.exec(`
+    DROP INDEX IF EXISTS idx_research_job_artifacts_job;
+    DROP INDEX IF EXISTS idx_research_job_artifacts_job_key;
+    CREATE INDEX IF NOT EXISTS research_job_artifacts_job_id_idx ON research_job_artifacts(job_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS research_job_artifacts_job_id_key_key ON research_job_artifacts(job_id, key);
+    CREATE UNIQUE INDEX IF NOT EXISTS research_job_artifacts_external_id_key ON research_job_artifacts(external_id);
+  `);
+}
+
 /** Runs `steps` under one lock; an unavailable optional step is left out and stays open. */
 async function runSteps(client: DbClient, steps: Migration[]): Promise<void> {
   let migrations = steps;
@@ -2380,6 +2935,36 @@ export async function runMigrations(): Promise<void> {
             tx.backend === 'postgres'
               ? migrateMessagesTablePg(tx)
               : migrateMessagesTableSqlite(tx),
+        },
+        {
+          id: 'af_rsch_0010_research_jobs_rules',
+          pg: [],
+          sqlite: [],
+          sqliteForeignKeysOff: true,
+          run: (tx) =>
+            tx.backend === 'postgres'
+              ? migrateResearchJobsTablePg(tx)
+              : migrateResearchJobsTableSqlite(tx),
+        },
+        {
+          id: 'af_rsch_0011_research_job_subagents_rules',
+          pg: [],
+          sqlite: [],
+          sqliteForeignKeysOff: true,
+          run: (tx) =>
+            tx.backend === 'postgres'
+              ? migrateResearchJobSubagentsTablePg(tx)
+              : migrateResearchJobSubagentsTableSqlite(tx),
+        },
+        {
+          id: 'af_rsch_0012_research_job_artifacts_rules',
+          pg: [],
+          sqlite: [],
+          sqliteForeignKeysOff: true,
+          run: (tx) =>
+            tx.backend === 'postgres'
+              ? migrateResearchJobArtifactsTablePg(tx)
+              : migrateResearchJobArtifactsTableSqlite(tx),
         },
         createStep(
           'users_issuer_sub_idx',

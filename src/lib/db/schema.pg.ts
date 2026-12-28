@@ -212,19 +212,35 @@ export const mcpClientServersPg = pgTable('mcp_client_servers', {
 });
 
 export const researchJobsPg = pgTable('research_jobs', {
-  id: text('id').primaryKey(),
+  id: uuid('id').primaryKey().defaultRandom(),
+  externalId: text('external_id'),
   chatId: text('chat_id').notNull(),
   messageId: text('message_id').notNull(),
   userId: text('user_id'),
-  status: text('status').notNull().default('queued'),
+  status: text('status', {
+    enum: [
+      'queued',
+      'planning',
+      'awaiting_approval',
+      'running',
+      'verifying',
+      'synthesizing',
+      'completed',
+      'failed',
+      'cancelled',
+    ],
+  })
+    .$type<string>()
+    .notNull()
+    .default('queued'),
   effort: text('effort').notNull().default('deep'),
   query: text('query').notNull(),
-  configJson: jsonb('config_json')
+  configJson: jsonb('config')
     .$type<Record<string, any>>()
     .notNull()
     .default(sql`'{}'::jsonb`),
-  planJson: jsonb('plan_json').$type<Record<string, any> | null>(),
-  sourceRegistryJson: jsonb('source_registry_json')
+  planJson: jsonb('plan').$type<Record<string, any> | null>(),
+  sourceRegistryJson: jsonb('source_registry')
     .$type<Record<string, any>[]>()
     .notNull()
     .default(sql`'[]'::jsonb`),
@@ -239,12 +255,20 @@ export const researchJobsPg = pgTable('research_jobs', {
 export const localUsersPg = corePgTables.localUsers;
 
 export const researchJobSubagentsPg = pgTable('research_job_subagents', {
-  id: text('id').primaryKey(),
-  jobId: text('job_id').notNull(),
+  id: uuid('id').primaryKey().defaultRandom(),
+  externalId: text('external_id'),
+  jobId: uuid('job_id')
+    .notNull()
+    .references(() => researchJobsPg.id, { onDelete: 'cascade' }),
   specialist: text('specialist').notNull(),
   goal: text('goal').notNull(),
   modelRole: text('model_role').notNull().default('deepSubagent'),
-  status: text('status').notNull().default('queued'),
+  status: text('status', {
+    enum: ['queued', 'running', 'completed', 'failed', 'cancelled'],
+  })
+    .$type<string>()
+    .notNull()
+    .default('queued'),
   stepsUsed: integer('steps_used').notNull().default(0),
   maxSteps: integer('max_steps').notNull().default(5),
   summary: text('summary'),
@@ -252,15 +276,21 @@ export const researchJobSubagentsPg = pgTable('research_job_subagents', {
   startedAt: timestamp('started_at', { withTimezone: true }),
   finishedAt: timestamp('finished_at', { withTimezone: true }),
   error: text('error'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  tenantId: text('tenant_id').notNull().default('default'),
 });
 
 export const researchJobArtifactsPg = pgTable('research_job_artifacts', {
-  id: text('id').primaryKey(),
-  jobId: text('job_id').notNull(),
+  id: uuid('id').primaryKey().defaultRandom(),
+  externalId: text('external_id'),
+  jobId: uuid('job_id')
+    .notNull()
+    .references(() => researchJobsPg.id, { onDelete: 'cascade' }),
   key: text('key').notNull(),
   kind: text('kind').notNull().default('note'),
   contentText: text('content_text'),
   s3Key: text('s3_key'),
   createdBy: text('created_by').notNull().default('orchestrator'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  tenantId: text('tenant_id').notNull().default('default'),
 });
