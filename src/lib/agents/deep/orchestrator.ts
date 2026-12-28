@@ -1,13 +1,11 @@
 import crypto from 'crypto';
-import z from 'zod';
 import type SessionManager from '@/lib/session';
 import type {
   Message,
   ResearchPlanBlockData,
-  ResearchPlanStep,
   UIBlock,
 } from '@/lib/types';
-import type { Tool, ToolCall } from '@/lib/models/types';
+import type { ToolCall } from '@/lib/models/types';
 import dbRepo from '@/lib/db/repository';
 import formatChatHistoryAsString, { stripThinkingBlocks } from '@/lib/utils/formatHistory';
 import { buildNativeMcpTools } from '@/lib/mcp/client';
@@ -18,143 +16,19 @@ import { SubagentCoordinator } from './subagentCoordinator';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
 import { registerActiveJob, unregisterActiveJob } from './jobControl';
 import { publishJobEvent } from './jobEvents';
-import { richUIBlockSchema, validateRichUIBlock } from './uiSchemas';
+import {
+  buildOrchestratorTools,
+  ORCHESTRATOR_TOOL_HANDLERS,
+  type OrchestratorToolContext,
+} from './orchestratorTools';
 import {
   getEffortProfile,
   type DeepResearchOrchestratorInput,
   type DeepResearchResult,
-  type EffortProfile,
   type ResearchJobStatus,
   type ResearchPlan,
   type SubagentSpecialist,
 } from './types';
-
-const createPlanSchema = z.object({
-  title: z.string().describe('Short descriptive title for this research plan.'),
-  steps: z
-    .array(
-      z.object({
-        id: z.string().describe('Short step ID like s1, s2.'),
-        title: z.string().describe('Concise action title for this research step.'),
-        specialist: z
-          .enum(['web_researcher', 'academic_analyst', 'kb_and_mcp', 'fact_verifier'])
-          .optional(),
-        status: z
-          .enum(['pending', 'running', 'completed', 'skipped', 'failed'])
-          .optional(),
-        note: z.string().optional(),
-      }),
-    )
-    .min(1)
-    .max(10),
-});
-
-const spawnSubagentSchema = z.object({
-  specialist: z
-    .enum(['web_researcher', 'academic_analyst', 'kb_and_mcp', 'fact_verifier'])
-    .describe('Specialist toolset preset for this subagent.'),
-  goal: z
-    .string()
-    .describe('Specific, self-contained research question or verification task.'),
-  maxSteps: z.number().int().min(1).max(12).optional(),
-  planStepId: z.string().optional().describe('Optional plan step ID linked to this subagent.'),
-});
-
-const checkSubagentsSchema = z.object({});
-
-const waitSubagentsSchema = z.object({
-  ids: z.array(z.string()).optional().describe('Optional specific subagent IDs to await.'),
-  mode: z
-    .enum(['any', 'all'])
-    .default('all')
-    .describe('"any" returns as soon as the first finishes (reactive steering); "all" waits for all.'),
-  timeoutMs: z.number().int().min(500).max(180000).optional(),
-});
-
-const cancelSubagentSchema = z.object({
-  id: z.string().describe('Subagent ID to cancel.'),
-  reason: z.string().optional(),
-});
-
-const listScratchpadSchema = z.object({});
-
-const readScratchpadSchema = z.object({
-  key: z.string().describe('Scratchpad note key to read.'),
-});
-
-const writeScratchpadSchema = z.object({
-  key: z.string().describe('Scratchpad note key.'),
-  content: z.string().describe('Markdown content to save.'),
-});
-
-const finishResearchSchema = z.object({
-  synthesisOutline: z
-    .string()
-    .describe('Concise section outline and key takeaways for the final Writer.'),
-});
-
-function buildOrchestratorTools(profile: EffortProfile): Tool[] {
-  return [
-    {
-      name: 'create_plan',
-      description:
-        'Create or update the live research plan shown to the user. Call this first with 2-6 focused steps.',
-      schema: createPlanSchema,
-    },
-    {
-      name: 'spawn_subagent',
-      description: `Launch a specialist research subagent asynchronously (non-blocking). Returns subagentId immediately. Budget: up to ${profile.maxSubagents} subagents total, ${profile.maxConcurrency} running concurrently.`,
-      schema: spawnSubagentSchema,
-    },
-    {
-      name: 'check_subagents',
-      description: 'Non-blocking status check of all spawned subagents.',
-      schema: checkSubagentsSchema,
-    },
-    {
-      name: 'wait_subagents',
-      description:
-        'Wait for spawned subagents to finish ("any" for reactive steering when the first finishes, or "all").',
-      schema: waitSubagentsSchema,
-    },
-    {
-      name: 'cancel_subagent',
-      description: 'Cancel a slow or redundant running subagent.',
-      schema: cancelSubagentSchema,
-    },
-    {
-      name: 'list_scratchpad',
-      description: 'List notes saved by subagents in the shared job scratchpad.',
-      schema: listScratchpadSchema,
-    },
-    {
-      name: 'read_scratchpad',
-      description: 'Read a distilled subagent note from the scratchpad by key.',
-      schema: readScratchpadSchema,
-    },
-    {
-      name: 'write_scratchpad',
-      description: 'Save a synthesis note or gap analysis to the scratchpad.',
-      schema: writeScratchpadSchema,
-    },
-    {
-      name: 'render_ui_block',
-      description:
-        'Emit an interactive Generative UI block (comparison_table, chart, diagram, or artifact) directly into the answer stream when a visual meaningfully improves clarity.',
-      schema: z.object({
-        block: richUIBlockSchema.describe(
-          'Validated UI block object with kind: comparison_table | chart | diagram | artifact.',
-        ),
-      }),
-    },
-    {
-      name: 'finish_research',
-      description:
-        'Finish research orchestration and hand curated findings + [1..N] sources to the final Writer.',
-      schema: finishResearchSchema,
-    },
-  ];
-}
 
 /**
  * Unified, effort-driven Lead Research Orchestrator powering Balanced, Quality, and Deep modes.
@@ -502,241 +376,54 @@ export class DeepResearchOrchestrator {
           break;
         }
 
+        const toolContext: OrchestratorToolContext = {
+          jobId,
+          session,
+          coordinator,
+          sourceRegistry,
+          scratchpad,
+          getStatus: () => status,
+          setStatus: (next) => {
+            status = next;
+          },
+          getPlan: () => currentPlan,
+          setPlan: (next) => {
+            currentPlan = next;
+          },
+          emitOrUpdatePlanBlock,
+          persistJob,
+          waitForPlanApproval,
+          getCleanText: () => cleanText,
+          setSynthesisOutline: (outline) => {
+            synthesisOutline = outline;
+          },
+          setFinished: (next) => {
+            finished = next;
+          },
+        };
+
         for (const tc of toolCalls) {
           if (cancelled) break;
 
-          if (tc.name === 'create_plan') {
-            const parsed = createPlanSchema.safeParse(tc.arguments || {});
-            if (!parsed.success) {
-              messages.push({
-                role: 'tool',
-                id: tc.id,
-                name: tc.name,
-                content: JSON.stringify({ error: 'Invalid plan format' }),
-              });
-              continue;
-            }
-            const steps: ResearchPlanStep[] = parsed.data.steps.map((s, idx) => ({
-              id: s.id || `s${idx + 1}`,
-              title: s.title,
-              specialist: s.specialist,
-              status: s.status || 'pending',
-              note: s.note,
-            }));
-            currentPlan = { title: parsed.data.title, steps };
-            status = 'running';
-            emitOrUpdatePlanBlock(false);
-            await persistJob({ status: 'running', planJson: currentPlan });
-
-            // Optional interactive Plan Approval Gate (Deep mode + toggle on)
-            const approved = await waitForPlanApproval();
-            if (!approved) {
-              messages.push({
-                role: 'tool',
-                id: tc.id,
-                name: tc.name,
-                content: JSON.stringify({ approved: false, cancelled: true }),
-              });
-              break;
-            }
-
+          const handler = ORCHESTRATOR_TOOL_HANDLERS[tc.name];
+          if (!handler) {
             messages.push({
               role: 'tool',
               id: tc.id,
               name: tc.name,
-              content: JSON.stringify({
-                ok: true,
-                plan: currentPlan,
-              }),
+              content: JSON.stringify({ error: `Unknown tool: ${tc.name}` }),
             });
             continue;
           }
 
-          if (tc.name === 'spawn_subagent') {
-            const parsed = spawnSubagentSchema.safeParse(tc.arguments || {});
-            if (!parsed.success) {
-              messages.push({
-                role: 'tool',
-                id: tc.id,
-                name: tc.name,
-                content: JSON.stringify({ error: 'Invalid spawn_subagent arguments' }),
-              });
-              continue;
-            }
-            if (status === 'planning') {
-              status = 'running';
-              emitOrUpdatePlanBlock(false);
-            }
-            const res = coordinator.spawn({
-              specialist: parsed.data.specialist,
-              goal: parsed.data.goal,
-              maxSteps: parsed.data.maxSteps,
-              planStepId: parsed.data.planStepId,
-            });
-            messages.push({
-              role: 'tool',
-              id: tc.id,
-              name: tc.name,
-              content: JSON.stringify({
-                ...res,
-                activeCount: coordinator.getActiveCount(),
-                remainingBudget: coordinator.getRemainingBudget(),
-              }),
-            });
-            continue;
-          }
-
-          if (tc.name === 'check_subagents') {
-            messages.push({
-              role: 'tool',
-              id: tc.id,
-              name: tc.name,
-              content: JSON.stringify({
-                subagents: coordinator.check(),
-                remainingBudget: coordinator.getRemainingBudget(),
-                sourceCount: sourceRegistry.size(),
-              }),
-            });
-            continue;
-          }
-
-          if (tc.name === 'wait_subagents') {
-            const parsed = waitSubagentsSchema.safeParse(tc.arguments || {});
-            const waitRes = await coordinator.wait(
-              parsed.success ? parsed.data : { mode: 'all' },
-            );
-            messages.push({
-              role: 'tool',
-              id: tc.id,
-              name: tc.name,
-              content: JSON.stringify({
-                timedOut: waitRes.timedOut,
-                completedIds: waitRes.completedIds,
-                subagents: waitRes.subagents,
-                sourceCount: sourceRegistry.size(),
-              }),
-            });
-            continue;
-          }
-
-          if (tc.name === 'cancel_subagent') {
-            const parsed = cancelSubagentSchema.safeParse(tc.arguments || {});
-            const ok = parsed.success
-              ? coordinator.cancel(parsed.data.id, parsed.data.reason)
-              : false;
-            messages.push({
-              role: 'tool',
-              id: tc.id,
-              name: tc.name,
-              content: JSON.stringify({ cancelled: ok }),
-            });
-            continue;
-          }
-
-          if (tc.name === 'list_scratchpad') {
-            messages.push({
-              role: 'tool',
-              id: tc.id,
-              name: tc.name,
-              content: JSON.stringify(scratchpad.listNotes()),
-            });
-            continue;
-          }
-
-          if (tc.name === 'read_scratchpad') {
-            const parsed = readScratchpadSchema.safeParse(tc.arguments || {});
-            const entry = parsed.success
-              ? await scratchpad.readNote(parsed.data.key)
-              : null;
-            messages.push({
-              role: 'tool',
-              id: tc.id,
-              name: tc.name,
-              content: entry
-                ? entry.content.slice(0, 8000)
-                : JSON.stringify({ error: 'Scratchpad note not found' }),
-            });
-            continue;
-          }
-
-          if (tc.name === 'write_scratchpad') {
-            const parsed = writeScratchpadSchema.safeParse(tc.arguments || {});
-            if (parsed.success) {
-              const saved = await scratchpad.writeNote(
-                parsed.data.key,
-                parsed.data.content,
-                'orchestrator',
-                'draft',
-              );
-              messages.push({
-                role: 'tool',
-                id: tc.id,
-                name: tc.name,
-                content: JSON.stringify({ ok: true, key: saved.key }),
-              });
-            } else {
-              messages.push({
-                role: 'tool',
-                id: tc.id,
-                name: tc.name,
-                content: JSON.stringify({ error: 'Invalid write_scratchpad arguments' }),
-              });
-            }
-            continue;
-          }
-
-          if (tc.name === 'render_ui_block') {
-            const candidate =
-              tc.arguments && typeof tc.arguments === 'object' && 'block' in tc.arguments
-                ? tc.arguments.block
-                : tc.arguments;
-            const validated = validateRichUIBlock(candidate);
-            if (validated.ok) {
-              const uiBlock: UIBlock = {
-                id: `ui_${validated.data.kind}_${crypto.randomBytes(4).toString('hex')}`,
-                type: 'ui',
-                data: validated.data,
-              };
-              session.emitBlock(uiBlock);
-              publishJobEvent(jobId, 'ui_block', { block: uiBlock });
-              messages.push({
-                role: 'tool',
-                id: tc.id,
-                name: tc.name,
-                content: JSON.stringify({ ok: true, id: uiBlock.id, kind: validated.data.kind }),
-              });
-            } else {
-              messages.push({
-                role: 'tool',
-                id: tc.id,
-                name: tc.name,
-                content: JSON.stringify({ ok: false, error: validated.error }),
-              });
-            }
-            continue;
-          }
-
-          if (tc.name === 'finish_research') {
-            const parsed = finishResearchSchema.safeParse(tc.arguments || {});
-            synthesisOutline = parsed.success
-              ? parsed.data.synthesisOutline
-              : cleanText;
-            finished = true;
-            messages.push({
-              role: 'tool',
-              id: tc.id,
-              name: tc.name,
-              content: JSON.stringify({ ok: true }),
-            });
-            continue;
-          }
-
+          const result = await handler(tc.arguments, toolContext);
           messages.push({
             role: 'tool',
             id: tc.id,
             name: tc.name,
-            content: JSON.stringify({ error: `Unknown tool: ${tc.name}` }),
+            content: result.content,
           });
+          if (result.breakLoop) break;
         }
 
         if (finished) break;
