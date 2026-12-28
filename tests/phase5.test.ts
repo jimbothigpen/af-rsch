@@ -165,7 +165,7 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
 
   try {
     const { saveScrapingConfig } = await import('../src/lib/scraper/config');
-    saveScrapingConfig({
+    await saveScrapingConfig({
       backend: 'fetch',
       crawl4aiUrl: '',
       failOpenFallback: true,

@@ -11,7 +11,6 @@ import {
   getSqliteInstance,
 } from './client';
 import {
-  appConfig,
   chats,
   DBFile,
   messages,
@@ -24,7 +23,6 @@ import {
   userSessions,
 } from './schema.sqlite';
 import {
-  appConfigPg,
   chatsPg,
   messagesPg,
   researchJobArtifactsPg,
@@ -703,62 +701,6 @@ export const dbRepo = {
         ),
       )
       .execute();
-  },
-
-  async getAppConfig<T = Record<string, any>>(
-    key: string,
-  ): Promise<{ value: T; version: number; updatedAt: string } | null> {
-    if (getDbBackend() === 'postgres') {
-      const db = getPgDb();
-      const rows = await db
-        .select()
-        .from(appConfigPg)
-        .where(eq(appConfigPg.key, key))
-        .limit(1);
-      const r = rows[0];
-      return r
-        ? { value: r.value as T, version: r.version, updatedAt: r.updatedAt }
-        : null;
-    }
-
-    const db = getSqliteDb();
-    const rows = await db
-      .select()
-      .from(appConfig)
-      .where(eq(appConfig.key, key))
-      .limit(1);
-    const r = rows[0];
-    return r
-      ? { value: r.value as T, version: r.version, updatedAt: r.updatedAt }
-      : null;
-  },
-
-  async setAppConfig(
-    key: string,
-    value: Record<string, any>,
-    version = 1,
-  ): Promise<void> {
-    const now = new Date().toISOString();
-    if (getDbBackend() === 'postgres') {
-      const db = getPgDb();
-      await db
-        .insert(appConfigPg)
-        .values({ key, value, version, updatedAt: now })
-        .onConflictDoUpdate({
-          target: appConfigPg.key,
-          set: { value, version, updatedAt: now },
-        });
-      return;
-    }
-
-    const db = getSqliteDb();
-    await db
-      .insert(appConfig)
-      .values({ key, value, version, updatedAt: now })
-      .onConflictDoUpdate({
-        target: appConfig.key,
-        set: { value, version, updatedAt: now },
-      });
   },
 
   async createUploadFile(record: UploadFileRecord): Promise<void> {

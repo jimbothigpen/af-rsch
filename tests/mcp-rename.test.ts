@@ -62,8 +62,8 @@ test('MCP rename: rsch_ names are listed and work', async (t) => {
     const { POST } = await import('../src/app/api/mcp/route');
 
     const { default: configManager } = await import('../src/lib/config');
-    configManager.updateConfig('search.searxngURL', 'http://searxng.invalid');
-    saveScrapingConfig({
+    await configManager.updateConfig('search.searxngURL', 'http://searxng.invalid');
+    await saveScrapingConfig({
       backend: 'fetch',
       crawl4aiUrl: '',
       failOpenFallback: true,

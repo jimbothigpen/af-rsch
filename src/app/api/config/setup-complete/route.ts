@@ -11,7 +11,7 @@ export const POST = async (req: NextRequest) => {
   if (!auth.ok) return auth.response;
 
   try {
-    configManager.markSetupComplete();
+    await configManager.markSetupComplete();
 
     logAuditEvent({
       actor: auth.user?.id ?? null,

@@ -29,7 +29,7 @@ export async function POST(req: Request) {
 
   try {
     const body = parsed.data;
-    const saved = saveScrapingConfig(body || {});
+    const saved = await saveScrapingConfig(body || {});
     logAuditEvent({
       actor: auth.user,
       authMethod: auth.oidcEnabled ? 'oidc_session' : 'local',

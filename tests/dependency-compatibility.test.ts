@@ -75,7 +75,7 @@ test('no OpenBao configured means no bao resolver, not a startup error', async (
   const saved = process.env.OPENBAO_ADDR;
   delete process.env.OPENBAO_ADDR;
   try {
-    const { resolveDefaultBaoResolver } = await import('../src/lib/config/crypto');
+    const { resolveDefaultBaoResolver } = await import('../src/lib/config/secrets');
     assert.equal(resolveDefaultBaoResolver(), undefined);
   } finally {
     if (saved !== undefined) process.env.OPENBAO_ADDR = saved;

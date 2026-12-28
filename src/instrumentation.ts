@@ -25,7 +25,7 @@ export const register = async () => {
     }
 
     try {
-      const { assertProductionSecrets } = await import('./lib/config/crypto');
+      const { assertProductionSecrets } = await import('./lib/config/secrets');
       assertProductionSecrets();
     } catch (error) {
       console.error('Secret configuration is invalid:', error);

@@ -45,8 +45,10 @@ test('Phase 4: scraping config redaction & untouched-secret preservation', async
     getRedactedScrapingConfig,
   } = await import('../src/lib/scraper/config');
   const { REDACTED_SECRET } = await import('../src/lib/config/secrets');
+  // Saving a secret needs a key; the settings are stored encrypted.
+  process.env.APP_ENCRYPTION_KEY = 'phase4-settings-test-key-0123456789abcdef';
 
-  saveScrapingConfig({
+  await saveScrapingConfig({
     backend: 'crawl4ai',
     crawl4aiUrl: 'https://crawl4ai.example.com/',
     crawl4aiApiToken: 'super-secret-crawl-token',
@@ -61,7 +63,7 @@ test('Phase 4: scraping config redaction & untouched-secret preservation', async
   assert.equal(redacted.crawl4aiApiToken, REDACTED_SECRET);
 
   // Saving with REDACTED_SECRET must preserve the original token
-  saveScrapingConfig({
+  await saveScrapingConfig({
     ...redacted,
     markdownMode: 'raw',
   });
@@ -113,7 +115,7 @@ test('Phase 4: Crawl4AI scraper parses /md response and falls back fail-open to 
     // Now test fail-open fallback when Crawl4AI is pointed at a failing endpoint
     const { saveScrapingConfig } = await import('../src/lib/scraper/config');
     const { default: Scraper } = await import('../src/lib/scraper');
-    saveScrapingConfig({
+    await saveScrapingConfig({
       backend: 'crawl4ai',
       crawl4aiUrl: `${baseUrl}/broken`,
       crawl4aiApiToken: 'wrong-token',
@@ -354,7 +356,7 @@ test('Phase 4: scheduled URL recrawl skips re-embedding when content unchanged a
 
   try {
     const { saveScrapingConfig } = await import('../src/lib/scraper/config');
-    saveScrapingConfig({
+    await saveScrapingConfig({
       backend: 'fetch',
       crawl4aiUrl: '',
       failOpenFallback: true,
