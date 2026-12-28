@@ -105,5 +105,8 @@ test('security names only what the route accepts', () => {
 });
 
 test('GET /api/openapi.json serves the same document', async () => {
-  assert.deepEqual(await GET().json(), JSON.parse(JSON.stringify(openapiDocument())));
+  const served: any = await GET().json();
+  assert.deepEqual(served, JSON.parse(JSON.stringify(openapiDocument())));
+  const logout = served.paths['/api/auth/logout'].post.responses;
+  assert.deepEqual(logout['503']?.content['application/json'].schema, ERROR_REF);
 });
