@@ -82,7 +82,7 @@ export default function SubagentBoard({
       });
       if (!res.ok) {
         const j = await res.json().catch(() => ({}));
-        toast.error(j.error || 'Could not cancel subagent');
+        toast.error((j.message ?? j.error) || 'Could not cancel subagent');
       }
     } catch {
       toast.error('Network error cancelling subagent');
@@ -101,7 +101,7 @@ export default function SubagentBoard({
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok || !j.ok) {
-        toast.error(j.error || 'Could not retry subagent');
+        toast.error((j.message ?? j.error) || 'Could not retry subagent');
       } else {
         toast.success('Retrying subagent...');
       }
