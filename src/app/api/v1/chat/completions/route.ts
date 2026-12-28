@@ -1,5 +1,7 @@
 import crypto from 'node:crypto';
+import { createSseResponse } from '@agent-fabric/core/agent';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
+import { createSseChannel } from '@/lib/agui';
 import {
   resolveDefaultModels,
   resolveVirtualModel,
@@ -266,73 +268,61 @@ export async function POST(req: Request) {
     );
   }
 
-  const encoder = new TextEncoder();
-  const stream = new ReadableStream({
-    start(controller) {
-      let foundSources: any[] = [];
-      let sentRole = false;
+  const channel = createSseChannel();
+  let foundSources: any[] = [];
+  let sentRole = false;
 
-      const sendChunk = (
-        delta: Record<string, any>,
-        finishReason: string | null = null,
-      ) => {
-        const payload = {
-          id: completionId,
-          object: 'chat.completion.chunk',
-          created,
-          model: modelName,
-          choices: [{ index: 0, delta, finish_reason: finishReason }],
-        };
-        controller.enqueue(
-          encoder.encode(`data: ${JSON.stringify(payload)}\n\n`),
-        );
-      };
+  const sendChunk = (
+    delta: Record<string, any>,
+    finishReason: string | null = null,
+  ) => {
+    const payload = {
+      id: completionId,
+      object: 'chat.completion.chunk',
+      created,
+      model: modelName,
+      choices: [{ index: 0, delta, finish_reason: finishReason }],
+    };
+    channel.send({ data: JSON.stringify(payload) });
+  };
 
-      session.subscribe((event: string, data: Record<string, any>) => {
-        try {
-          if (event === 'data') {
-            if (data.type === 'searchResults') {
-              foundSources = data.data || [];
-            } else if (data.type === 'response' && data.data) {
-              if (!sentRole) {
-                sentRole = true;
-                sendChunk({ role: 'assistant', content: data.data });
-              } else {
-                sendChunk({ content: data.data });
-              }
-            }
-          } else if (event === 'end') {
-            const footer = formatCitationsFooter(foundSources);
-            if (footer) {
-              sendChunk({ content: footer });
-            }
-            sendChunk({}, 'stop');
-            controller.enqueue(encoder.encode('data: [DONE]\n\n'));
-            controller.close();
-          } else if (event === 'error') {
-            sendChunk(
-              { content: `\n[Error: ${data?.data || 'search failed'}]` },
-              'stop',
-            );
-            controller.enqueue(encoder.encode('data: [DONE]\n\n'));
-            controller.close();
+  session.subscribe((event: string, data: Record<string, any>) => {
+    try {
+      if (event === 'data') {
+        if (data.type === 'searchResults') {
+          foundSources = data.data || [];
+        } else if (data.type === 'response' && data.data) {
+          if (!sentRole) {
+            sentRole = true;
+            sendChunk({ role: 'assistant', content: data.data });
+          } else {
+            sendChunk({ content: data.data });
           }
-        } catch {
-          try {
-            controller.close();
-          } catch {}
         }
-      });
-
-      runSearch();
-    },
+      } else if (event === 'end') {
+        const footer = formatCitationsFooter(foundSources);
+        if (footer) {
+          sendChunk({ content: footer });
+        }
+        sendChunk({}, 'stop');
+        channel.send({ data: '[DONE]' });
+        channel.close();
+      } else if (event === 'error') {
+        sendChunk(
+          { content: `\n[Error: ${data?.data || 'search failed'}]` },
+          'stop',
+        );
+        channel.send({ data: '[DONE]' });
+        channel.close();
+      }
+    } catch {
+      try {
+        channel.close();
+      } catch {}
+    }
   });
 
-  return new Response(stream, {
-    headers: {
-      'Content-Type': 'text/event-stream; charset=utf-8',
-      'Cache-Control': 'no-cache, no-transform',
-      Connection: 'keep-alive',
-    },
-  });
+  runSearch();
+
+  return createSseResponse(channel.events, { signal: req.signal });
 }

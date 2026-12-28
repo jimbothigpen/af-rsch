@@ -463,6 +463,7 @@ test('Streams: a2a and job stream keep their event bytes, send keep-alives and e
       effort: 'deep',
       query: 'Quiet job',
       configJson: {},
+      sourceRegistryJson: [],
       createdAt: now,
       updatedAt: now,
     });

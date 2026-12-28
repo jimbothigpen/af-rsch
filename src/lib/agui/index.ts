@@ -14,6 +14,7 @@ import {
   type Tool as AgUiTool,
 } from '@ag-ui/core';
 import { EventEncoder } from '@ag-ui/encoder';
+import { createSseResponse, type SseEvent } from '@agent-fabric/core/agent';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
 import { NextResponse } from 'next/server';
 import SessionManager from '../session';
@@ -1273,12 +1274,75 @@ export class AgUiSessionBridge {
 }
 
 /**
+ * Push-fed event source for core's `createSseResponse`, shared by the streaming
+ * routes. `onLeave` runs when the client goes away (abort or body cancel), even
+ * during a quiet time.
+ */
+export function createSseChannel(onLeave?: () => void) {
+  let controller!: ReadableStreamDefaultController<SseEvent>;
+  let open = true;
+  const queue = new ReadableStream<SseEvent>({
+    start(c) {
+      controller = c;
+    },
+    cancel() {
+      open = false;
+      onLeave?.();
+    },
+  });
+  // The stream's own async iterator holds `return()` back until the next event
+  // arrives, so expose the reader: cancelling it takes effect at once.
+  const events: AsyncIterable<SseEvent> = {
+    [Symbol.asyncIterator]() {
+      const reader = queue.getReader();
+      return {
+        next: () => reader.read() as Promise<IteratorResult<SseEvent>>,
+        return: async () => {
+          await reader.cancel();
+          return { done: true as const, value: undefined };
+        },
+      };
+    },
+  };
+  return {
+    events,
+    send(event: SseEvent) {
+      if (open) controller.enqueue(event);
+    },
+    close() {
+      if (!open) return;
+      open = false;
+      controller.close();
+    },
+  };
+}
+
+/** A central-key 503/429 in the same body and Cache-Control as `/api/mcp`. */
+function authRefusal(
+  status: number,
+  message: string,
+  headers?: HeadersInit,
+): Response {
+  const merged = new Headers(headers);
+  merged.set('cache-control', 'no-store');
+  return NextResponse.json(
+    { error: status === 503 ? 'auth_unavailable' : 'rate_limited', message },
+    { status, headers: merged },
+  );
+}
+
+/**
  * Authenticates an AG-UI request using the same convention as `/api/a2a`:
  * API keys require `"agui"` or `"search"` scope; browser sessions pass via OIDC cookie.
  */
 export async function authorizeAgUiRequest(req: Request) {
   const auth = await requireApiKeyOrSession(req);
-  if (!auth.ok) return auth;
+  if (!auth.ok) {
+    const { status, headers } = auth.response;
+    if (status !== 503 && status !== 429) return auth;
+    const { message } = (await auth.response.json()) as { message: string };
+    return { ok: false as const, response: authRefusal(status, message, headers) };
+  }
 
   if (auth.apiKey) {
     const hasAgUi = hasScopes(auth.apiKey.scopes, ['agui']).ok;
@@ -1332,16 +1396,7 @@ export async function handleAgUiCapabilitiesGet(
     const check = await authenticateApiKey(req);
     if (!check.ok) {
       if (check.fromIntrospection && (check.status === 503 || check.status === 429)) {
-        return NextResponse.json(
-          {
-            error: check.status === 503 ? 'auth_unavailable' : 'rate_limited',
-            message: check.error,
-          },
-          {
-            status: check.status,
-            headers: { ...check.headers, 'cache-control': 'no-store' },
-          },
-        );
+        return authRefusal(check.status, check.error, check.headers);
       }
       return NextResponse.json(
         { error: check.error },
@@ -1434,60 +1489,31 @@ export async function handleAgUiRunPost(
   const encoder = new EventEncoder({
     accept: req.headers.get('accept') || 'text/event-stream',
   });
-  const textEncoder = new TextEncoder();
   const responseStream = new TransformStream();
   const writer = responseStream.writable.getWriter();
 
   let closed = false;
-  let keepaliveTimer: ReturnType<typeof setInterval> | null = null;
   let unsubscribeSession: (() => void) | null = null;
-
-  const writeRaw = (chunk: string) => {
-    if (closed) return;
-    writer.write(textEncoder.encode(chunk)).catch(() => {
-      closed = true;
-      if (keepaliveTimer) {
-        clearInterval(keepaliveTimer);
-        keepaliveTimer = null;
-      }
-    });
-  };
-
-  const emitEvent = (event: BaseEvent) => {
-    if (closed) return;
-    writeRaw(encoder.encodeSSE(event));
-  };
 
   const closeStream = () => {
     if (closed) return;
     closed = true;
-    if (keepaliveTimer) {
-      clearInterval(keepaliveTimer);
-      keepaliveTimer = null;
-    }
     if (unsubscribeSession) {
       try {
         unsubscribeSession();
       } catch {}
       unsubscribeSession = null;
     }
-    writer.close().catch(() => {});
+    channel.close();
   };
+  const channel = createSseChannel(closeStream);
 
-  keepaliveTimer = setInterval(() => {
-    writeRaw(': keepalive\n\n');
-  }, 15_000);
-  if (typeof (keepaliveTimer as any).unref === 'function') {
-    (keepaliveTimer as any).unref();
-  }
-
-  req.signal.addEventListener(
-    'abort',
-    () => {
-      closeStream();
-    },
-    { once: true },
-  );
+  const emitEvent = (event: BaseEvent) => {
+    if (closed) return;
+    // `encodeSSE` drops optional nulls and returns `data: <json>\n\n`; core
+    // adds that framing itself.
+    channel.send({ data: encoder.encodeSSE(event).slice('data: '.length, -2) });
+  };
 
   // Run execution asynchronously so the SSE Response starts streaming immediately
   void (async () => {
@@ -1899,12 +1925,8 @@ export async function handleAgUiRunPost(
     }
   })();
 
-  return new Response(responseStream.readable, {
-    headers: {
-      'Content-Type': encoder.getContentType(),
-      'Cache-Control': 'no-cache, no-transform',
-      Connection: 'keep-alive',
-      'X-Accel-Buffering': 'no',
-    },
+  return createSseResponse(channel.events, {
+    signal: req.signal,
+    headers: { 'Content-Type': encoder.getContentType() },
   });
 }

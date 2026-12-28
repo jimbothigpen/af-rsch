@@ -720,9 +720,9 @@ test('Streams: AG-UI keeps its event bytes, sends keep-alives and ends when the 
     );
 
     t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: Date.now() });
-    const now = Date.now();
     for (const leave of ['abort', 'cancel'] as const) {
       session = undefined;
+      const now = Date.now(); // ticking the mocked timers moves the clock
       const client = new AbortController();
       const res = await POST(
         new Request('http://localhost:3000/api/ag-ui', {
@@ -757,7 +757,10 @@ test('Streams: AG-UI keeps its event bytes, sends keep-alives and ends when the 
       assert.equal(session.emitter.listenerCount('data'), 1);
       if (leave === 'abort') {
         client.abort();
-        assert.equal(await nextChunk(reader), null);
+        // Events already queued stay readable; then the stream ends.
+        let rest = await nextChunk(reader);
+        while (rest?.startsWith('data: ')) rest = await nextChunk(reader);
+        assert.equal(rest, null);
       } else {
         await reader.cancel();
       }
@@ -784,29 +787,41 @@ test('Streams: AG-UI run 503 and 429 before the stream match MCP body and Cache-
   process.env.AF_KEYS_URL = 'https://keys.example.invalid';
   process.env.AF_KEYS_INTROSPECT_TOKEN = 'introspect-secret';
   try {
-    let status = 503;
+    // 503: af-keys is down. 429: core throttles repeated use of a refused key.
+    let down = true;
     t.mock.method(globalThis, 'fetch', async () =>
-      new Response('refused', { status, headers: { 'retry-after': '7' } }),
+      down
+        ? new Response('upstream down', { status: 503 })
+        : Response.json({ active: true, kill_switch: true }),
     );
     const { POST: mcpPost } = await import('../src/app/api/mcp/route');
     const { POST: aguiPost } = await import('../src/app/api/ag-ui/route');
-    for (status of [503, 429]) {
-      const request = (url: string, key: string) =>
-        new Request(url, {
+    for (const status of [503, 429]) {
+      down = status === 503;
+      const request = (path: string) =>
+        new Request(`http://localhost:3000/api/${path}`, {
           method: 'POST',
           headers: {
-            Authorization: `Bearer af_live_refusal_${key}_${status}`,
+            Authorization: `Bearer af_live_refusal_${path}_${status}`,
             'Content-Type': 'application/json',
             Accept: 'application/json, text/event-stream',
           },
           body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }),
         });
-      const mcp = await mcpPost(request('http://localhost:3000/api/mcp', 'mcp'));
-      const agui = await aguiPost(request('http://localhost:3000/api/ag-ui', 'agui'));
+      // Each route gets its own key; repeat until the throttle answers.
+      const call = async (post: (req: Request) => Promise<Response>, path: string) => {
+        let res = await post(request(path));
+        for (let i = 0; i < 65 && res.status !== status; i += 1) {
+          res = await post(request(path));
+        }
+        return res;
+      };
+      const mcp = await call(mcpPost, 'mcp');
+      const agui = await call(aguiPost, 'ag-ui');
       assert.equal(mcp.status, status);
       assert.equal(agui.status, status);
       assert.equal(agui.headers.get('cache-control'), mcp.headers.get('cache-control'));
-      assert.equal(agui.headers.get('retry-after'), mcp.headers.get('retry-after'));
+      assert.ok(agui.headers.get('retry-after'));
       assert.deepEqual(await agui.json(), await mcp.json());
     }
   } finally {

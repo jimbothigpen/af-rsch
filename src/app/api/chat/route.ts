@@ -333,7 +333,7 @@ export const POST = async (req: Request) => {
 
     return new Response(responseStream.readable, {
       headers: {
-        'Content-Type': 'text/event-stream',
+        'Content-Type': 'application/x-ndjson; charset=utf-8',
         Connection: 'keep-alive',
         'Cache-Control': 'no-cache, no-transform',
         'X-Accel-Buffering': 'no',
