@@ -1,9 +1,9 @@
 'use client';
 
 import EmptyChatMessageInput from './EmptyChatMessageInput';
-import SettingsButtonMobile from '@/components/Settings/SettingsButtonMobile';
+import Link from 'next/link';
 import { ThemeToggleButton } from '@agent-fabric/core/ui';
-import { Smartphone } from 'lucide-react';
+import { Settings, Smartphone } from 'lucide-react';
 
 const EmptyChat = () => {
   return (
@@ -19,7 +19,9 @@ const EmptyChat = () => {
           <span className="hidden sm:inline">Android APK</span>
         </a>
         <ThemeToggleButton />
-        <SettingsButtonMobile />
+        <Link href="/settings" aria-label="Settings" className="lg:hidden">
+          <Settings size={18} />
+        </Link>
       </div>
       <div className="flex flex-col items-center justify-center min-h-screen max-w-screen-sm mx-auto px-2 pb-24 lg:pb-6 space-y-4">
         <div className="flex flex-col items-center justify-center w-full space-y-8">

@@ -65,7 +65,6 @@ async function onSettingsPage(
   role: 'admin' | 'user',
   section: string,
   check: (document: Document, calls: Call[]) => Promise<void>,
-  view?: () => Promise<React.ReactElement>,
 ) {
   const dom = new JSDOM('<!doctype html><div id="root"></div>', {
     url: `http://localhost/settings?section=${section}`,
@@ -119,9 +118,8 @@ async function onSettingsPage(
   const { createRoot } = await import('react-dom/client');
   const { default: Page } = await import('../src/app/settings/page');
   const root = createRoot(dom.window.document.getElementById('root')!);
-  const element = view ? await view() : React.createElement(Page);
   try {
-    await act(async () => root.render(element));
+    await act(async () => root.render(React.createElement(Page)));
     await settle();
     await check(dom.window.document, calls);
   } finally {
@@ -214,39 +212,4 @@ test('a saved hidden value stays when the sign-in form is saved', async () => {
     assert.ok(posted, 'form was not saved');
     assert.equal(getOidcConfig().clientSecret, STORED_SECRET);
   });
-});
-
-test('the settings dialog shows the same sign-in part', async () => {
-  const dialog = async () => {
-    Object.assign(globalThis, {
-      HTMLElement: window.HTMLElement,
-      Element: window.Element,
-      Node: window.Node,
-      getComputedStyle: window.getComputedStyle,
-      requestAnimationFrame: (run: () => void) => setTimeout(run, 0),
-      cancelAnimationFrame: clearTimeout,
-    });
-    const { default: SettingsDialogue } =
-      await import('../src/components/Settings/SettingsDialogue');
-    return React.createElement(SettingsDialogue, {
-      isOpen: true,
-      setIsOpen: () => {},
-    });
-  };
-  await onSettingsPage(
-    'admin',
-    'auth',
-    async (document) => {
-      const button = (name: string) =>
-        [...document.querySelectorAll('button')].find(
-          (b) => b.textContent === name,
-        );
-      assert.equal(button('Local Users'), undefined);
-      await act(async () => button('Authentication')!.click());
-      await settle();
-      assert.match(document.body.textContent!, /Save Authentication Settings/);
-      assert.match(document.body.textContent!, /Local login enabled/);
-    },
-    dialog,
-  );
 });
