@@ -63,7 +63,8 @@ export const chatsPg = pgTable('chats', {
 });
 
 export const uploadFilesPg = pgTable('upload_files', {
-  id: text('id').primaryKey(),
+  id: uuid('id').primaryKey().defaultRandom(),
+  externalId: text('external_id'),
   userId: text('user_id'),
   name: text('name').notNull(),
   mimeType: text('mime_type').notNull().default('application/octet-stream'),
@@ -77,7 +78,9 @@ export const uploadFilesPg = pgTable('upload_files', {
 
 export const uploadChunksPg = pgTable('upload_chunks', {
   id: serial('id').primaryKey(),
-  fileId: text('file_id').notNull(),
+  fileId: uuid('file_id')
+    .notNull()
+    .references(() => uploadFilesPg.id, { onDelete: 'cascade' }),
   chunkIndex: integer('chunk_index').notNull(),
   content: text('content').notNull(),
   embeddingJson: jsonb('embedding_json').$type<number[]>().notNull(),
@@ -89,7 +92,8 @@ export const usersPg = usersExtendedPg;
 export const researchCollectionsPg = pgTable(
   'research_collections',
   {
-    id: text('id').primaryKey(),
+    id: uuid('id').primaryKey().defaultRandom(),
+    externalId: text('external_id'),
     slug: text('slug').notNull(),
     name: text('name').notNull(),
     description: text('description').notNull().default(''),
@@ -106,7 +110,7 @@ export const researchCollectionsPg = pgTable(
     tenantId: text('tenant_id').notNull().default('default'),
   },
   (table) => [
-    uniqueIndex('idx_research_collections_tenant_slug').on(
+    uniqueIndex('research_collections_tenant_id_slug_key').on(
       table.tenantId,
       table.slug,
     ),
@@ -114,8 +118,11 @@ export const researchCollectionsPg = pgTable(
 );
 
 export const researchDocumentsPg = pgTable('research_documents', {
-  id: text('id').primaryKey(),
-  collectionId: text('collection_id').notNull(),
+  id: uuid('id').primaryKey().defaultRandom(),
+  externalId: text('external_id'),
+  collectionId: uuid('collection_id')
+    .notNull()
+    .references(() => researchCollectionsPg.id, { onDelete: 'cascade' }),
   ownerUserId: text('owner_user_id'),
   kind: text('kind', { enum: ['report', 'url', 'file', 'note'] })
     .notNull()
@@ -156,24 +163,27 @@ export const researchDocumentsPg = pgTable('research_documents', {
 export const researchIdempotencyKeysPg = pgTable(
   'rag_idempotency_keys',
   {
+    id: uuid('id').primaryKey().defaultRandom(),
     tenantId: text('tenant_id').notNull().default('default'),
     actorKey: text('actor_key').notNull(),
     idempotencyKey: text('idempotency_key').notNull(),
-    documentId: text('document_id').notNull(),
-    createdAt: text('created_at').notNull(),
+    documentId: uuid('document_id')
+      .notNull()
+      .references(() => researchDocumentsPg.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
   },
   (table) => [
-    uniqueIndex('idx_rag_idempotency_keys_unique').on(
-      table.tenantId,
-      table.actorKey,
-      table.idempotencyKey,
-    ),
+    uniqueIndex(
+      'rag_idempotency_keys_tenant_id_actor_key_idempotency_key_key',
+    ).on(table.tenantId, table.actorKey, table.idempotencyKey),
   ],
 );
 
 export const researchChunksPg = pgTable('research_chunks', {
   id: serial('id').primaryKey(),
-  documentId: text('document_id').notNull(),
+  documentId: uuid('document_id')
+    .notNull()
+    .references(() => researchDocumentsPg.id, { onDelete: 'cascade' }),
   collectionId: text('collection_id').notNull(),
   chunkIndex: integer('chunk_index').notNull(),
   headingPath: text('heading_path').notNull().default(''),

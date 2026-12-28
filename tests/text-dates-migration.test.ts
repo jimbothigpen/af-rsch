@@ -557,10 +557,10 @@ const SEED_SQL_PG = `
 const TABLE_COLS_SQLITE: Record<string, string[]> = {
   chats: ['created_at'],
   messages: ['created_at'],
-  upload_files: ['createdAt'],
+  upload_files: ['created_at'],
   upload_chunks: ['createdAt'],
-  research_collections: ['createdAt', 'updatedAt'],
-  research_documents: ['lastCrawledAt', 'nextCrawlAt', 'createdAt', 'updatedAt'],
+  research_collections: ['created_at', 'updated_at'],
+  research_documents: ['last_crawled_at', 'next_crawl_at', 'created_at', 'updated_at'],
   research_chunks: ['createdAt'],
   mcp_client_servers: ['created_at', 'updated_at'],
   research_jobs: ['created_at', 'updated_at', 'completed_at'],

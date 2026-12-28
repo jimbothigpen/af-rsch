@@ -294,13 +294,14 @@ test('rsch_rag_store: recognises keys from legacy research_idempotency_keys with
 
     getSqliteInstance().exec(`
       CREATE TABLE IF NOT EXISTS rag_idempotency_keys (
+        id TEXT PRIMARY KEY,
         tenant_id TEXT NOT NULL DEFAULT 'default',
         actor_key TEXT NOT NULL,
         idempotency_key TEXT NOT NULL,
         document_id TEXT NOT NULL,
-        created_at TEXT NOT NULL
+        created_at INTEGER NOT NULL
       );
-      CREATE UNIQUE INDEX IF NOT EXISTS idx_rag_idempotency_keys_unique
+      CREATE UNIQUE INDEX IF NOT EXISTS rag_idempotency_keys_tenant_id_actor_key_idempotency_key_key
         ON rag_idempotency_keys(tenant_id, actor_key, idempotency_key);
     `);
 
@@ -316,11 +317,12 @@ test('rsch_rag_store: recognises keys from legacy research_idempotency_keys with
     const actorKey = getActorOwnerSubject(adminActor)!;
     const db = getSqliteDb();
     await db.insert(researchIdempotencyKeys).values({
+      id: '00000000-0000-4000-8000-000000000001',
       tenantId: 'default',
       actorKey,
       idempotencyKey: 'legacy-key-1',
       documentId: stored.document.id,
-      createdAt: new Date().toISOString(),
+      createdAt: new Date(),
     });
 
     // Core does not know the key yet, so it looks in the legacy table once.

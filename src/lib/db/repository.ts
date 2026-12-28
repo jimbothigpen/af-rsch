@@ -968,12 +968,24 @@ export const dbRepo = {
 
   async createUploadFile(record: UploadFileRecord): Promise<void> {
     await connectDb();
+    const isUuid = isUuidString(record.id);
+    const id = isUuid ? record.id : crypto.randomUUID();
+    const externalId = isUuid ? null : record.id;
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
+      const existing = externalId
+        ? await db
+            .select({ id: uploadFilesPg.id })
+            .from(uploadFilesPg)
+            .where(eq(uploadFilesPg.externalId, externalId))
+            .limit(1)
+        : [];
+      if (existing.length > 0) return;
       await db
         .insert(uploadFilesPg)
         .values({
-          id: record.id,
+          id,
+          externalId,
           userId: record.userId ?? null,
           name: record.name,
           mimeType: record.mimeType,
@@ -989,10 +1001,19 @@ export const dbRepo = {
     }
 
     const db = getSqliteDb();
+    const existing = externalId
+      ? await db
+          .select({ id: uploadFiles.id })
+          .from(uploadFiles)
+          .where(eq(uploadFiles.externalId, externalId))
+          .limit(1)
+      : [];
+    if (existing.length > 0) return;
     await db
       .insert(uploadFiles)
       .values({
-        id: record.id,
+        id,
+        externalId,
         userId: record.userId ?? null,
         name: record.name,
         mimeType: record.mimeType,
@@ -1013,37 +1034,74 @@ export const dbRepo = {
     await connectDb();
     if (getDbBackend() === 'postgres') {
       const db = getPgReadDb();
+      const idCond = isUuidString(id)
+        ? or(eq(uploadFilesPg.id, id), eq(uploadFilesPg.externalId, id))
+        : eq(uploadFilesPg.externalId, id);
       const whereClause = userId
-        ? and(eq(uploadFilesPg.id, id), eq(uploadFilesPg.userId, userId))
-        : eq(uploadFilesPg.id, id);
+        ? and(idCond, eq(uploadFilesPg.userId, userId))
+        : idCond;
       const rows = await db
         .select()
         .from(uploadFilesPg)
         .where(whereClause)
         .limit(1);
       const r = rows[0];
-      return r ? { ...r, createdAt: toIsoString(r.createdAt) } : null;
+      return r
+        ? {
+            ...r,
+            id: r.externalId ?? r.id,
+            createdAt: toIsoString(r.createdAt),
+          }
+        : null;
     }
 
     const db = getSqliteDb();
+    const idCond = isUuidString(id)
+      ? or(eq(uploadFiles.id, id), eq(uploadFiles.externalId, id))
+      : eq(uploadFiles.externalId, id);
     const whereClause = userId
-      ? and(eq(uploadFiles.id, id), eq(uploadFiles.userId, userId))
-      : eq(uploadFiles.id, id);
+      ? and(idCond, eq(uploadFiles.userId, userId))
+      : idCond;
     const rows = await db
       .select()
       .from(uploadFiles)
       .where(whereClause)
       .limit(1);
     const r = rows[0];
-    return r ? { ...r, createdAt: toIsoString(r.createdAt) } : null;
+    return r
+      ? {
+          ...r,
+          id: r.externalId ?? r.id,
+          createdAt: toIsoString(r.createdAt),
+        }
+      : null;
   },
 
   async insertUploadChunks(chunks: UploadChunkRecord[]): Promise<void> {
     await connectDb();
     if (chunks.length === 0) return;
     const now = new Date();
+    const uniqueIds = Array.from(new Set(chunks.map((c) => c.fileId)));
+    const fileIdMap = new Map<string, string>();
 
     if (getDbBackend() === 'postgres') {
+      const pgDb = getPgReadDb();
+      const uuidIds = uniqueIds.filter(isUuidString);
+      const rows = await pgDb
+        .select({ id: uploadFilesPg.id, externalId: uploadFilesPg.externalId })
+        .from(uploadFilesPg)
+        .where(
+          uuidIds.length > 0
+            ? or(
+                inArray(uploadFilesPg.id, uuidIds),
+                inArray(uploadFilesPg.externalId, uniqueIds),
+              )
+            : inArray(uploadFilesPg.externalId, uniqueIds),
+        );
+      for (const r of rows) {
+        fileIdMap.set(r.id, r.id);
+        if (r.externalId) fileIdMap.set(r.externalId, r.id);
+      }
       const pool = getPgPool();
       const client = await pool.connect();
       try {
@@ -1059,7 +1117,7 @@ export const dbRepo = {
             `INSERT INTO upload_chunks (file_id, chunk_index, content, embedding_json, embedding, created_at)
              VALUES ($1, $2, $3, $4::jsonb, $5::halfvec(${PGVECTOR_HALFVEC_DIMS}), $6)`,
             [
-              c.fileId,
+              fileIdMap.get(c.fileId) ?? c.fileId,
               c.chunkIndex,
               c.content,
               JSON.stringify(c.embedding),
@@ -1079,9 +1137,22 @@ export const dbRepo = {
     }
 
     const db = getSqliteDb();
+    const rows = await db
+      .select({ id: uploadFiles.id, externalId: uploadFiles.externalId })
+      .from(uploadFiles)
+      .where(
+        or(
+          inArray(uploadFiles.id, uniqueIds),
+          inArray(uploadFiles.externalId, uniqueIds),
+        ),
+      );
+    for (const r of rows) {
+      fileIdMap.set(r.id, r.id);
+      if (r.externalId) fileIdMap.set(r.externalId, r.id);
+    }
     for (const c of chunks) {
       await db.insert(uploadChunks).values({
-        fileId: c.fileId,
+        fileId: fileIdMap.get(c.fileId) ?? c.fileId,
         chunkIndex: c.chunkIndex,
         content: c.content,
         embedding: c.embedding,
@@ -1098,13 +1169,30 @@ export const dbRepo = {
 
     if (getDbBackend() === 'postgres') {
       const db = getPgReadDb();
+      const uuidIds = fileIds.filter(isUuidString);
+      const fileRows = await db
+        .select({ id: uploadFilesPg.id, externalId: uploadFilesPg.externalId })
+        .from(uploadFilesPg)
+        .where(
+          uuidIds.length > 0
+            ? or(
+                inArray(uploadFilesPg.id, uuidIds),
+                inArray(uploadFilesPg.externalId, fileIds),
+              )
+            : inArray(uploadFilesPg.externalId, fileIds),
+        );
+      const internalIds = fileRows.map((r) => r.id);
+      if (internalIds.length === 0) return [];
+      const publicByInternal = new Map(
+        fileRows.map((r) => [r.id, r.externalId ?? r.id]),
+      );
       const rows = await db
         .select()
         .from(uploadChunksPg)
-        .where(inArray(uploadChunksPg.fileId, fileIds))
+        .where(inArray(uploadChunksPg.fileId, internalIds))
         .orderBy(asc(uploadChunksPg.fileId), asc(uploadChunksPg.chunkIndex));
       return rows.map((r) => ({
-        fileId: r.fileId,
+        fileId: publicByInternal.get(r.fileId) ?? r.fileId,
         chunkIndex: r.chunkIndex,
         content: r.content,
         embedding: r.embeddingJson || [],
@@ -1112,13 +1200,27 @@ export const dbRepo = {
     }
 
     const db = getSqliteDb();
+    const fileRows = await db
+      .select({ id: uploadFiles.id, externalId: uploadFiles.externalId })
+      .from(uploadFiles)
+      .where(
+        or(
+          inArray(uploadFiles.id, fileIds),
+          inArray(uploadFiles.externalId, fileIds),
+        ),
+      );
+    const internalIds = fileRows.map((r) => r.id);
+    if (internalIds.length === 0) return [];
+    const publicByInternal = new Map(
+      fileRows.map((r) => [r.id, r.externalId ?? r.id]),
+    );
     const rows = await db
       .select()
       .from(uploadChunks)
-      .where(inArray(uploadChunks.fileId, fileIds))
+      .where(inArray(uploadChunks.fileId, internalIds))
       .orderBy(asc(uploadChunks.fileId), asc(uploadChunks.chunkIndex));
     return rows.map((r) => ({
-      fileId: r.fileId,
+      fileId: publicByInternal.get(r.fileId) ?? r.fileId,
       chunkIndex: r.chunkIndex,
       content: r.content,
       embedding: r.embedding || [],

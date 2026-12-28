@@ -59,14 +59,15 @@ export const chats = sqliteTable('chats', {
 
 export const uploadFiles = sqliteTable('upload_files', {
   id: text('id').primaryKey(),
-  userId: text('userId'),
+  externalId: text('external_id'),
+  userId: text('user_id'),
   name: text('name').notNull(),
-  mimeType: text('mimeType').notNull().default('application/octet-stream'),
-  sizeBytes: integer('sizeBytes').notNull().default(0),
-  s3Key: text('s3Key'),
-  localPath: text('localPath'),
-  embeddingModel: text('embeddingModel'),
-  createdAt: integer('createdAt', { mode: 'timestamp_ms' }).notNull(),
+  mimeType: text('mime_type').notNull().default('application/octet-stream'),
+  sizeBytes: integer('size_bytes').notNull().default(0),
+  s3Key: text('s3_key'),
+  localPath: text('local_path'),
+  embeddingModel: text('embedding_model'),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
   tenantId: text('tenant_id').notNull().default('default'),
 });
 
@@ -90,23 +91,24 @@ export const researchCollections = sqliteTable(
   'research_collections',
   {
     id: text('id').primaryKey(),
+    externalId: text('external_id'),
     slug: text('slug').notNull(),
     name: text('name').notNull(),
     description: text('description').notNull().default(''),
-    ownerUserId: text('ownerUserId'),
+    ownerUserId: text('owner_user_id'),
     visibility: text('visibility', { enum: ['private', 'group', 'shared'] })
       .notNull()
       .default('private'),
-    allowedGroups: text('allowedGroups', { mode: 'json' })
+    allowedGroups: text('allowed_groups', { mode: 'json' })
       .$type<string[]>()
       .notNull()
       .default(sql`'[]'`),
-    createdAt: integer('createdAt', { mode: 'timestamp_ms' }).notNull(),
-    updatedAt: integer('updatedAt', { mode: 'timestamp_ms' }).notNull(),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+    updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
     tenantId: text('tenant_id').notNull().default('default'),
   },
   (table) => [
-    uniqueIndex('idx_research_collections_tenant_slug').on(
+    uniqueIndex('research_collections_tenant_id_slug_key').on(
       table.tenantId,
       table.slug,
     ),
@@ -115,15 +117,18 @@ export const researchCollections = sqliteTable(
 
 export const researchDocuments = sqliteTable('research_documents', {
   id: text('id').primaryKey(),
-  collectionId: text('collectionId').notNull(),
-  ownerUserId: text('ownerUserId'),
+  externalId: text('external_id'),
+  collectionId: text('collection_id')
+    .notNull()
+    .references(() => researchCollections.id, { onDelete: 'cascade' }),
+  ownerUserId: text('owner_user_id'),
   kind: text('kind', { enum: ['report', 'url', 'file', 'note'] })
     .notNull()
     .default('note'),
   title: text('title').notNull(),
-  sourceUrl: text('sourceUrl'),
-  canonicalUrl: text('canonicalUrl'),
-  contentHash: text('contentHash').notNull(),
+  sourceUrl: text('source_url'),
+  canonicalUrl: text('canonical_url'),
+  contentHash: text('content_hash').notNull(),
   markdown: text('markdown').notNull(),
   summary: text('summary'),
   tags: text('tags', { mode: 'json' })
@@ -134,40 +139,41 @@ export const researchDocuments = sqliteTable('research_documents', {
     .$type<ResearchCitation[]>()
     .notNull()
     .default(sql`'[]'`),
-  s3RawKey: text('s3RawKey'),
-  s3MarkdownKey: text('s3MarkdownKey'),
-  mimeType: text('mimeType'),
-  embeddingModel: text('embeddingModel'),
-  chunkCount: integer('chunkCount').notNull().default(0),
-  refreshIntervalHours: integer('refreshIntervalHours'),
-  lastCrawledAt: integer('lastCrawledAt', { mode: 'timestamp_ms' }),
-  nextCrawlAt: integer('nextCrawlAt', { mode: 'timestamp_ms' }),
-  crawlStatus: text('crawlStatus', {
+  s3RawKey: text('s3_raw_key'),
+  s3MarkdownKey: text('s3_markdown_key'),
+  mimeType: text('mime_type'),
+  embeddingModel: text('embedding_model'),
+  chunkCount: integer('chunk_count').notNull().default(0),
+  refreshIntervalHours: integer('refresh_interval_hours'),
+  lastCrawledAt: integer('last_crawled_at', { mode: 'timestamp_ms' }),
+  nextCrawlAt: integer('next_crawl_at', { mode: 'timestamp_ms' }),
+  crawlStatus: text('crawl_status', {
     enum: ['idle', 'ok', 'unchanged', 'error'],
   })
     .notNull()
     .default('idle'),
-  crawlError: text('crawlError'),
-  createdAt: integer('createdAt', { mode: 'timestamp_ms' }).notNull(),
-  updatedAt: integer('updatedAt', { mode: 'timestamp_ms' }).notNull(),
+  crawlError: text('crawl_error'),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+  updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
   tenantId: text('tenant_id').notNull().default('default'),
 });
 
 export const researchIdempotencyKeys = sqliteTable(
   'rag_idempotency_keys',
   {
+    id: text('id').primaryKey(),
     tenantId: text('tenant_id').notNull().default('default'),
     actorKey: text('actor_key').notNull(),
     idempotencyKey: text('idempotency_key').notNull(),
-    documentId: text('document_id').notNull(),
-    createdAt: text('created_at').notNull(),
+    documentId: text('document_id')
+      .notNull()
+      .references(() => researchDocuments.id, { onDelete: 'cascade' }),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
   },
   (table) => [
-    uniqueIndex('idx_rag_idempotency_keys_unique').on(
-      table.tenantId,
-      table.actorKey,
-      table.idempotencyKey,
-    ),
+    uniqueIndex(
+      'rag_idempotency_keys_tenant_id_actor_key_idempotency_key_key',
+    ).on(table.tenantId, table.actorKey, table.idempotencyKey),
   ],
 );
 
