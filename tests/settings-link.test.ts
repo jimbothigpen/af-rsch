@@ -11,7 +11,7 @@ import { chatContext } from '../src/lib/hooks/useChat';
 // ChatWindow reaches a component that imports a stylesheet.
 require.extensions['.css'] = () => {};
 
-const COMPONENTS = ['ChatWindow', 'EmptyChat', 'Navbar', 'PageHeader'];
+const COMPONENTS = ['ChatWindow', 'EmptyChat', 'Navbar'];
 
 test('none of the header components imports from components/Settings', () => {
   for (const name of COMPONENTS) {

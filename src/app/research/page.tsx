@@ -1,10 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { ConfirmDialog } from '@agent-fabric/core/ui';
-import { EmptyState, RequestState } from '@agent-fabric/core/ui';
+import { ConfirmDialog, EmptyState, PageHeader, RequestState } from '@agent-fabric/core/ui';
 import {
-  BookMarked,
   FileText,
   Globe,
   Loader2,
@@ -16,7 +14,6 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import PageHeader from '@/components/PageHeader';
 
 type Collection = {
   id: string;
@@ -383,7 +380,6 @@ export default function ResearchLibraryPage() {
           : pendingDeletion ? `Delete document "${pendingDeletion.item.title}"?` : null}
       </ConfirmDialog>
       <PageHeader
-        icon={BookMarked}
         title="Research Knowledge Base"
         description="Archive reports, crawl URLs with freshness schedules, upload docs, and search them directly from af-rsch or MCP agents."
         actions={

@@ -111,7 +111,6 @@ test('legacy theme components are removed and callers use @agent-fabric/core/ui'
   for (const rel of [
     'src/components/Navbar.tsx',
     'src/components/EmptyChat.tsx',
-    'src/components/PageHeader.tsx',
   ]) {
     const src = fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
     assert.match(src, /from '@agent-fabric\/core\/ui'/, `${rel} should import from @agent-fabric/core/ui`);

@@ -22,6 +22,7 @@ Rerank latency of the `0.3.2-412abbb` code, measured live 2026-12-24 with `/api/
 | 8 | 29.7 s | 47.1 s | 7 of 8 reranked. The eighth returned `busy` at 47.1 s. |
 
 ## [Unreleased]
+- `rsch-933`: Page headers on `/research`, `/search`, and `/library` moved from `src/components/PageHeader.tsx` -> `@agent-fabric/core/ui` `PageHeader` (title, description, and actions preserved; per-page header icon and mobile theme/settings links removed).
 - `7d797776`: rsch-931: own loading, empty and error states -> core RequestState and EmptyState.
 - `rsch-931`: Own spinners and plain loading, empty and error texts on the chat, search, library, research and settings pages -> core RequestState and EmptyState; a failed search, library or research load now shows an error on the page (search: instead of a notice; library, research: instead of nothing).
 - `6e65600a`: Settings open as the page /settings; the settings dialog over other pages and its buttons are gone.
