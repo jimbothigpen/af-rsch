@@ -2,19 +2,21 @@ import crypto from 'crypto';
 import z from 'zod';
 import type SessionManager from '@/lib/session';
 import type {
-  Message,
   ResearchPlanBlockData,
   ResearchPlanStep,
   UIBlock,
 } from '@/lib/types';
-import type { Tool, ToolCall } from '@/lib/models/types';
+import type { Tool } from '@/lib/models/types';
 import dbRepo from '@/lib/db/repository';
-import formatChatHistoryAsString, { stripThinkingBlocks } from '@/lib/utils/formatHistory';
+import formatChatHistoryAsString from '@/lib/utils/formatHistory';
 import { buildNativeMcpTools } from '@/lib/mcp/client';
 import { getActorOwnerSubject, SYSTEM_ADMIN_ACTOR } from '@/lib/rag/service';
+import { createAgentRunner } from '@agent-fabric/core/agent';
+import type { AgentControl, AgentTool, ChatMessage } from '@agent-fabric/core/agent';
 import { SourceRegistry } from './sourceRegistry';
 import { JobScratchpad } from './scratchpad';
 import { SubagentCoordinator } from './subagentCoordinator';
+import { runWithCheckpoints, toAgentTool, toChatModel } from './agentRunner';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
 import { registerActiveJob, unregisterActiveJob } from './jobControl';
 import { publishJobEvent } from './jobEvents';
@@ -93,6 +95,12 @@ const finishResearchSchema = z.object({
     .describe('Concise section outline and key takeaways for the final Writer.'),
 });
 
+const renderUIBlockSchema = z.object({
+  block: richUIBlockSchema.describe(
+    'Validated UI block object with kind: comparison_table | chart | diagram | artifact.',
+  ),
+});
+
 function buildOrchestratorTools(profile: EffortProfile): Tool[] {
   return [
     {
@@ -141,11 +149,7 @@ function buildOrchestratorTools(profile: EffortProfile): Tool[] {
       name: 'render_ui_block',
       description:
         'Emit an interactive Generative UI block (comparison_table, chart, diagram, or artifact) directly into the answer stream when a visual meaningfully improves clarity.',
-      schema: z.object({
-        block: richUIBlockSchema.describe(
-          'Validated UI block object with kind: comparison_table | chart | diagram | artifact.',
-        ),
-      }),
+      schema: renderUIBlockSchema,
     },
     {
       name: 'finish_research',
@@ -411,7 +415,123 @@ export class DeepResearchOrchestrator {
     };
 
     try {
-      const tools = buildOrchestratorTools(profile);
+      let finished = false;
+      let approvalPending = false;
+      const startTime = Date.now();
+
+      const agentTools: AgentTool[] = buildOrchestratorTools(profile).map((tool) =>
+        toAgentTool(tool, async (args) => {
+          switch (tool.name) {
+            case 'create_plan': {
+              const parsed = createPlanSchema.parse(args);
+              const steps: ResearchPlanStep[] = parsed.steps.map((s, idx) => ({
+                id: s.id || `s${idx + 1}`,
+                title: s.title,
+                specialist: s.specialist,
+                status: s.status || 'pending',
+                note: s.note,
+              }));
+              currentPlan = { title: parsed.title, steps };
+              status = 'running';
+              emitOrUpdatePlanBlock(false);
+              await persistJob({ status: 'running', planJson: currentPlan });
+              if (input.reviewPlanFirst && profile.allowApprovalGate && !approvalResolved) {
+                approvalPending = true;
+              }
+              return { ok: true, plan: currentPlan };
+            }
+
+            case 'spawn_subagent': {
+              const parsed = spawnSubagentSchema.parse(args);
+              if (status === 'planning') {
+                status = 'running';
+                emitOrUpdatePlanBlock(false);
+              }
+              const res = coordinator.spawn({
+                specialist: parsed.specialist,
+                goal: parsed.goal,
+                maxSteps: parsed.maxSteps,
+                planStepId: parsed.planStepId,
+              });
+              return {
+                ...res,
+                activeCount: coordinator.getActiveCount(),
+                remainingBudget: coordinator.getRemainingBudget(),
+              };
+            }
+
+            case 'check_subagents':
+              return {
+                subagents: coordinator.check(),
+                remainingBudget: coordinator.getRemainingBudget(),
+                sourceCount: sourceRegistry.size(),
+              };
+
+            case 'wait_subagents': {
+              const parsed = waitSubagentsSchema.parse(args);
+              const waitRes = await coordinator.wait(parsed);
+              return {
+                timedOut: waitRes.timedOut,
+                completedIds: waitRes.completedIds,
+                subagents: waitRes.subagents,
+                sourceCount: sourceRegistry.size(),
+              };
+            }
+
+            case 'cancel_subagent': {
+              const parsed = cancelSubagentSchema.parse(args);
+              return { cancelled: coordinator.cancel(parsed.id, parsed.reason) };
+            }
+
+            case 'list_scratchpad':
+              return scratchpad.listNotes();
+
+            case 'read_scratchpad': {
+              const parsed = readScratchpadSchema.parse(args);
+              const entry = await scratchpad.readNote(parsed.key);
+              return entry ? entry.content.slice(0, 8000) : { error: 'Scratchpad note not found' };
+            }
+
+            case 'write_scratchpad': {
+              const parsed = writeScratchpadSchema.parse(args);
+              const saved = await scratchpad.writeNote(
+                parsed.key,
+                parsed.content,
+                'orchestrator',
+                'draft',
+              );
+              return { ok: true, key: saved.key };
+            }
+
+            case 'render_ui_block': {
+              const parsed = renderUIBlockSchema.parse(args);
+              const validated = validateRichUIBlock(parsed.block);
+              if (!validated.ok) {
+                return { ok: false, error: validated.error };
+              }
+              const uiBlock: UIBlock = {
+                id: `ui_${validated.data.kind}_${crypto.randomBytes(4).toString('hex')}`,
+                type: 'ui',
+                data: validated.data,
+              };
+              session.emitBlock(uiBlock);
+              publishJobEvent(jobId, 'ui_block', { block: uiBlock });
+              return { ok: true, id: uiBlock.id, kind: validated.data.kind };
+            }
+
+            case 'finish_research': {
+              const parsed = finishResearchSchema.parse(args);
+              synthesisOutline = parsed.synthesisOutline;
+              finished = true;
+              return { ok: true };
+            }
+
+            default:
+              return { error: `Unknown tool: ${tool.name}` };
+          }
+        }),
+      );
+
       const today = new Date().toISOString().slice(0, 10);
       const enabledSourcesStr = input.sources.join(', ') || 'web';
       const mcpHint =
@@ -451,295 +571,50 @@ export class DeepResearchOrchestrator {
         ? `${historyBlock}User follow-up:\n${input.query}\n\nSelf-contained research goal:\n${input.standaloneQuery || input.query}`
         : `Research request:\n${input.standaloneQuery || input.query}`;
 
-      const messages: Message[] = [
-        { role: 'system', content: systemPrompt },
-        {
+      const runner = createAgentRunner({
+        modelRole: 'deepPlanner',
+        resolveModel: () => toChatModel(input.plannerLlm, 'deepPlanner'),
+        systemPrompt,
+        tools: agentTools,
+        maxSteps: profile.maxOrchestratorTurns,
+        timeoutMs: 2_147_483_647,
+        maxToolResultChars: 24_000,
+        temperature: 0.2,
+      });
+
+      const drainSteering = (): ChatMessage[] =>
+        steeringQueue.splice(0, steeringQueue.length).map((instruction) => ({
           role: 'user',
-          content: userRequestContent,
+          content: `[User steering update]:\n${instruction}`,
+        }));
+
+      const control: AgentControl = {
+        beforeStep: () => {
+          if (cancelled) return { stop: true, reason: 'cancelled' };
+          if (approvalPending) return { pause: true };
+          if (Date.now() - startTime > effectiveTotalDurationMs) {
+            return { stop: true, reason: 'timeout' };
+          }
+          const steering = drainSteering();
+          return steering.length > 0 ? { addMessages: steering } : 'continue';
         },
-      ];
+        afterStep: () => (finished ? { stop: true, reason: 'finished' } : 'continue'),
+      };
 
-      let finished = false;
-      const startTime = Date.now();
+      const result = await runWithCheckpoints(runner, userRequestContent, {
+        control,
+        onPause: async () => {
+          approvalPending = false;
+          const approved = await waitForPlanApproval();
+          return approved ? drainSteering() : null;
+        },
+      });
 
-      for (let turn = 0; turn < profile.maxOrchestratorTurns; turn++) {
-        if (cancelled) break;
-        if (Date.now() - startTime > effectiveTotalDurationMs) break;
-
-        // Inject any live steering messages from the user
-        if (steeringQueue.length > 0) {
-          const notes = steeringQueue.splice(0, steeringQueue.length);
-          messages.push({
-            role: 'user',
-            content: `[User steering update]:\n${notes.join('\n')}`,
-          });
-        }
-
-        const resp = await input.plannerLlm.generateText({
-          messages,
-          tools,
-          options: { temperature: 0.2 },
-        });
-
-        if (cancelled) break;
-
-        const cleanText = stripThinkingBlocks(resp.content || '').trim();
-        const toolCalls: ToolCall[] = resp.toolCalls || [];
-
-        messages.push({
-          role: 'assistant',
-          content: cleanText,
-          ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
-        });
-
-        if (toolCalls.length === 0) {
-          if (coordinator.getTotalSpawned() > 0) {
-            finished = true;
-            if (!synthesisOutline && cleanText) {
-              synthesisOutline = cleanText;
-            }
-          }
-          break;
-        }
-
-        for (const tc of toolCalls) {
-          if (cancelled) break;
-
-          if (tc.name === 'create_plan') {
-            const parsed = createPlanSchema.safeParse(tc.arguments || {});
-            if (!parsed.success) {
-              messages.push({
-                role: 'tool',
-                id: tc.id,
-                name: tc.name,
-                content: JSON.stringify({ error: 'Invalid plan format' }),
-              });
-              continue;
-            }
-            const steps: ResearchPlanStep[] = parsed.data.steps.map((s, idx) => ({
-              id: s.id || `s${idx + 1}`,
-              title: s.title,
-              specialist: s.specialist,
-              status: s.status || 'pending',
-              note: s.note,
-            }));
-            currentPlan = { title: parsed.data.title, steps };
-            status = 'running';
-            emitOrUpdatePlanBlock(false);
-            await persistJob({ status: 'running', planJson: currentPlan });
-
-            // Optional interactive Plan Approval Gate (Deep mode + toggle on)
-            const approved = await waitForPlanApproval();
-            if (!approved) {
-              messages.push({
-                role: 'tool',
-                id: tc.id,
-                name: tc.name,
-                content: JSON.stringify({ approved: false, cancelled: true }),
-              });
-              break;
-            }
-
-            messages.push({
-              role: 'tool',
-              id: tc.id,
-              name: tc.name,
-              content: JSON.stringify({
-                ok: true,
-                plan: currentPlan,
-              }),
-            });
-            continue;
-          }
-
-          if (tc.name === 'spawn_subagent') {
-            const parsed = spawnSubagentSchema.safeParse(tc.arguments || {});
-            if (!parsed.success) {
-              messages.push({
-                role: 'tool',
-                id: tc.id,
-                name: tc.name,
-                content: JSON.stringify({ error: 'Invalid spawn_subagent arguments' }),
-              });
-              continue;
-            }
-            if (status === 'planning') {
-              status = 'running';
-              emitOrUpdatePlanBlock(false);
-            }
-            const res = coordinator.spawn({
-              specialist: parsed.data.specialist,
-              goal: parsed.data.goal,
-              maxSteps: parsed.data.maxSteps,
-              planStepId: parsed.data.planStepId,
-            });
-            messages.push({
-              role: 'tool',
-              id: tc.id,
-              name: tc.name,
-              content: JSON.stringify({
-                ...res,
-                activeCount: coordinator.getActiveCount(),
-                remainingBudget: coordinator.getRemainingBudget(),
-              }),
-            });
-            continue;
-          }
-
-          if (tc.name === 'check_subagents') {
-            messages.push({
-              role: 'tool',
-              id: tc.id,
-              name: tc.name,
-              content: JSON.stringify({
-                subagents: coordinator.check(),
-                remainingBudget: coordinator.getRemainingBudget(),
-                sourceCount: sourceRegistry.size(),
-              }),
-            });
-            continue;
-          }
-
-          if (tc.name === 'wait_subagents') {
-            const parsed = waitSubagentsSchema.safeParse(tc.arguments || {});
-            const waitRes = await coordinator.wait(
-              parsed.success ? parsed.data : { mode: 'all' },
-            );
-            messages.push({
-              role: 'tool',
-              id: tc.id,
-              name: tc.name,
-              content: JSON.stringify({
-                timedOut: waitRes.timedOut,
-                completedIds: waitRes.completedIds,
-                subagents: waitRes.subagents,
-                sourceCount: sourceRegistry.size(),
-              }),
-            });
-            continue;
-          }
-
-          if (tc.name === 'cancel_subagent') {
-            const parsed = cancelSubagentSchema.safeParse(tc.arguments || {});
-            const ok = parsed.success
-              ? coordinator.cancel(parsed.data.id, parsed.data.reason)
-              : false;
-            messages.push({
-              role: 'tool',
-              id: tc.id,
-              name: tc.name,
-              content: JSON.stringify({ cancelled: ok }),
-            });
-            continue;
-          }
-
-          if (tc.name === 'list_scratchpad') {
-            messages.push({
-              role: 'tool',
-              id: tc.id,
-              name: tc.name,
-              content: JSON.stringify(scratchpad.listNotes()),
-            });
-            continue;
-          }
-
-          if (tc.name === 'read_scratchpad') {
-            const parsed = readScratchpadSchema.safeParse(tc.arguments || {});
-            const entry = parsed.success
-              ? await scratchpad.readNote(parsed.data.key)
-              : null;
-            messages.push({
-              role: 'tool',
-              id: tc.id,
-              name: tc.name,
-              content: entry
-                ? entry.content.slice(0, 8000)
-                : JSON.stringify({ error: 'Scratchpad note not found' }),
-            });
-            continue;
-          }
-
-          if (tc.name === 'write_scratchpad') {
-            const parsed = writeScratchpadSchema.safeParse(tc.arguments || {});
-            if (parsed.success) {
-              const saved = await scratchpad.writeNote(
-                parsed.data.key,
-                parsed.data.content,
-                'orchestrator',
-                'draft',
-              );
-              messages.push({
-                role: 'tool',
-                id: tc.id,
-                name: tc.name,
-                content: JSON.stringify({ ok: true, key: saved.key }),
-              });
-            } else {
-              messages.push({
-                role: 'tool',
-                id: tc.id,
-                name: tc.name,
-                content: JSON.stringify({ error: 'Invalid write_scratchpad arguments' }),
-              });
-            }
-            continue;
-          }
-
-          if (tc.name === 'render_ui_block') {
-            const candidate =
-              tc.arguments && typeof tc.arguments === 'object' && 'block' in tc.arguments
-                ? tc.arguments.block
-                : tc.arguments;
-            const validated = validateRichUIBlock(candidate);
-            if (validated.ok) {
-              const uiBlock: UIBlock = {
-                id: `ui_${validated.data.kind}_${crypto.randomBytes(4).toString('hex')}`,
-                type: 'ui',
-                data: validated.data,
-              };
-              session.emitBlock(uiBlock);
-              publishJobEvent(jobId, 'ui_block', { block: uiBlock });
-              messages.push({
-                role: 'tool',
-                id: tc.id,
-                name: tc.name,
-                content: JSON.stringify({ ok: true, id: uiBlock.id, kind: validated.data.kind }),
-              });
-            } else {
-              messages.push({
-                role: 'tool',
-                id: tc.id,
-                name: tc.name,
-                content: JSON.stringify({ ok: false, error: validated.error }),
-              });
-            }
-            continue;
-          }
-
-          if (tc.name === 'finish_research') {
-            const parsed = finishResearchSchema.safeParse(tc.arguments || {});
-            synthesisOutline = parsed.success
-              ? parsed.data.synthesisOutline
-              : cleanText;
-            finished = true;
-            messages.push({
-              role: 'tool',
-              id: tc.id,
-              name: tc.name,
-              content: JSON.stringify({ ok: true }),
-            });
-            continue;
-          }
-
-          messages.push({
-            role: 'tool',
-            id: tc.id,
-            name: tc.name,
-            content: JSON.stringify({ error: `Unknown tool: ${tc.name}` }),
-          });
-        }
-
-        if (finished) break;
+      if (result.finishReason === 'error') {
+        throw new Error(result.audit.error || 'Planner agent run failed');
+      }
+      if (!synthesisOutline && coordinator.getTotalSpawned() > 0 && result.text) {
+        synthesisOutline = result.text;
       }
 
       // Guardrail 1: If planner never spawned a single subagent and wasn't cancelled, run a clean fallback subagent

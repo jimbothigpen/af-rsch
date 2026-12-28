@@ -5,5 +5,6 @@ export * from './jobEvents';
 export * from './jobControl';
 export * from './uiSchemas';
 export * from './subagentCoordinator';
+export * from './agentRunner';
 export * from './orchestrator';
 export * from './jobRunner';
