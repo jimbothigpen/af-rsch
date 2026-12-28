@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { apiError } from '@agent-fabric/core/ops';
 import { requireAuth, enforceCsrf } from '@/lib/auth/session';
 import { logAuditEvent } from '@/lib/audit/logger';
 import { actorFromAuth } from '@/lib/rag/service';
@@ -40,11 +41,12 @@ export async function DELETE(
       outcome: 'failure',
       tenantId: auth.user?.tenantId,
     });
-    const status = msg.startsWith('Forbidden')
-      ? 403
-      : msg.includes('not found')
-        ? 404
-        : 400;
-    return NextResponse.json({ error: msg }, { status });
+    if (msg.startsWith('Forbidden')) {
+      return apiError(403, 'forbidden', 'Forbidden');
+    }
+    if (msg.includes('not found')) {
+      return apiError(404, 'not_found', 'API key not found');
+    }
+    return apiError(500, 'internal_error', 'Failed to revoke API key');
   }
 }

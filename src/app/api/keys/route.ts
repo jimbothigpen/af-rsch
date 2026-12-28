@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
+import { apiError } from '@agent-fabric/core/ops';
 import { requireAuth, enforceCsrf } from '@/lib/auth/session';
 import { logAuditEvent } from '@/lib/audit/logger';
 import { actorFromAuth } from '@/lib/rag/service';
@@ -65,7 +66,16 @@ export async function POST(req: Request) {
       outcome: 'failure',
       tenantId: normalizeTenantId(auth.user?.tenantId),
     });
-    const status = msg.startsWith('Forbidden') ? 403 : 400;
-    return NextResponse.json({ error: msg }, { status });
+    if (msg.startsWith('Forbidden')) {
+      return apiError(403, 'forbidden', 'Forbidden');
+    }
+    if (
+      msg === 'name required' ||
+      msg === 'at least one valid scope required' ||
+      msg === 'invalid expiresAt'
+    ) {
+      return apiError(400, 'invalid_request', msg);
+    }
+    return apiError(500, 'internal_error', 'Failed to create API key');
   }
 }

@@ -1,22 +1,28 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { apiError } from '@agent-fabric/core/ops';
 import { getOidcConfig } from '@/lib/auth/config';
 import { getOidcHandlers } from '@/lib/auth/session';
 
 export const dynamic = 'force-dynamic';
 
-const loginFailed = () =>
-  NextResponse.json(
-    { error: 'oidc_login_failed', message: 'OIDC login initiation failed' },
-    { status: 500 },
+const toNextResponse = (res: Response): NextResponse =>
+  new NextResponse(res.body, {
+    status: res.status,
+    statusText: res.statusText,
+    headers: res.headers,
+  });
+
+const loginFailed = (): NextResponse =>
+  toNextResponse(
+    apiError(500, 'oidc_login_failed', 'OIDC login initiation failed'),
   );
 
-export const GET = async (req: NextRequest) => {
+export const GET = async (req: NextRequest): Promise<NextResponse> => {
   try {
     const cfg = getOidcConfig();
     if (!cfg.enabled || !cfg.issuer || !cfg.clientId) {
-      return NextResponse.json(
-        { error: 'oidc_not_configured' },
-        { status: 400 },
+      return toNextResponse(
+        apiError(400, 'oidc_not_configured', 'OIDC is not configured'),
       );
     }
 

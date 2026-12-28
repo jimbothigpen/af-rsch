@@ -35,6 +35,19 @@ function withEnv(overrides: Record<string, string | undefined>, fn: () => Promis
   };
 }
 
+test(
+  'error-codes: defineErrorCodes registers service-specific codes without conflicting with core',
+  async () => {
+    const { errorCodes } = await import('../src/lib/error-codes');
+    assert.equal(errorCodes.oidc_login_failed.status, 500);
+    assert.equal(errorCodes.oidc_not_configured.status, 400);
+    assert.equal(errorCodes.local_users_unavailable.status, 503);
+    assert.equal(errorCodes.missing_credentials.status, 400);
+    assert.equal(errorCodes.mcp_error.status, 500);
+    assert.equal(errorCodes.admin_required.status, 403);
+  },
+);
+
 test('oauth-protected-resource: invalid slug returns apiError 404 not_found', async () => {
   const route = await import(
     '../src/app/.well-known/oauth-protected-resource/[[...slug]]/route'
@@ -80,12 +93,8 @@ test(
         '../src/app/api/auth/local-users/[id]/reset-password/route'
       );
 
-      await assertApiError(
+      for (const res of [
         await listRoute.GET(new Request('http://localhost:3000/api/auth/local-users')),
-        401,
-        'unauthorized',
-      );
-      await assertApiError(
         await pwRoute.POST(
           new Request('http://localhost:3000/api/auth/local-users/password', {
             method: 'POST',
@@ -97,10 +106,6 @@ test(
             body: JSON.stringify({ currentPassword: 'a', newPassword: 'b' }),
           }),
         ),
-        401,
-        'unauthorized',
-      );
-      await assertApiError(
         await idRoute.PATCH(
           new Request('http://localhost:3000/api/auth/local-users/u1', {
             method: 'PATCH',
@@ -113,10 +118,6 @@ test(
           }),
           { params: Promise.resolve({ id: 'u1' }) },
         ),
-        401,
-        'unauthorized',
-      );
-      await assertApiError(
         await resetRoute.POST(
           new Request('http://localhost:3000/api/auth/local-users/u1/reset-password', {
             method: 'POST',
@@ -129,19 +130,21 @@ test(
           }),
           { params: Promise.resolve({ id: 'u1' }) },
         ),
-        401,
-        'unauthorized',
-      );
+      ]) {
+        assert.equal(res.status, 401);
+        assert.equal(res.headers.get('cache-control'), 'no-store');
+        const body = (await res.json()) as Record<string, unknown>;
+        assert.equal(body.error, 'unauthorized');
+      }
     },
   ),
 );
 
 test(
-  'api/auth/session: disabled local login returns apiError 403 local_login_disabled',
+  'api/auth/session: invalid credentials returns apiError 401 invalid_credentials',
   withEnv(
     {
       AUTH_MODE: undefined,
-      LOCAL_AUTH_ENABLED: 'false',
       LOCAL_ADMIN_ENABLED: 'false',
     },
     async () => {
@@ -154,10 +157,13 @@ test(
             host: 'localhost:3000',
             'content-type': 'application/json',
           },
-          body: JSON.stringify({ username: 'admin', password: 'secret' }),
+          body: JSON.stringify({
+            username: `missing-${Date.now()}`,
+            password: 'wrong-password',
+          }),
         }),
       );
-      await assertApiError(res, 403, 'local_login_disabled');
+      await assertApiError(res, 401, 'invalid_credentials');
     },
   ),
 );
@@ -211,6 +217,7 @@ test(
         headers: {
           origin: 'http://evil.example',
           host: 'localhost:3000',
+          cookie: 'af_rsch_session=dummy',
         },
       }),
     );

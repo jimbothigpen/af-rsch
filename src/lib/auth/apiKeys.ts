@@ -11,6 +11,7 @@ type AfKeysIntrospection,
 type ApiKeyRecord as CoreApiKeyRecord,
 type LocalUserRecord,
 } from '@agent-fabric/core/auth';
+import { apiError } from '@agent-fabric/core/ops';
 import {
   connectDb,
   getDbBackend,
@@ -637,6 +638,21 @@ export async function authenticateApiKey(
   return { ok: true, authMethod: result.authMethod, apiKey, actor };
 }
 
+function mapApiKeyErrorCode(status: number, message: string): string {
+  if (status === 429) return 'rate_limited';
+  if (status === 503) return 'introspection_unavailable';
+  if (status === 403) {
+    return message === 'user account is disabled'
+      ? 'account_disabled'
+      : 'forbidden';
+  }
+  if (message === 'missing api key') return 'missing_token';
+  if (message === 'api key expired') return 'expired';
+  if (message === 'api key revoked') return 'revoked';
+  if (message === 'invalid api key') return 'invalid_token';
+  return 'unauthorized';
+}
+
 export async function requireApiKeyOrSession(
   req: Request,
   requiredScopes?: ApiKeyScope[],
@@ -650,9 +666,11 @@ export async function requireApiKeyOrSession(
     if (!res.ok) {
       return {
         ok: false,
-        response: Response.json(
-          { error: res.error },
-          { status: res.status, headers: res.headers },
+        response: apiError(
+          res.status,
+          mapApiKeyErrorCode(res.status, res.error),
+          res.error,
+          { headers: res.headers },
         ),
       };
     }
@@ -676,6 +694,6 @@ export async function requireApiKeyOrSession(
 
   return {
     ok: false,
-    response: Response.json({ error: 'unauthorized' }, { status: 401 }),
+    response: apiError(401, 'unauthorized', 'Unauthorized'),
   };
 }
