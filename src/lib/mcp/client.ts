@@ -23,7 +23,9 @@ import { withTelemetrySpan } from '../telemetry/otel';
 import { jsonSchemaToZodObject } from './schemaToZod';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
 import { validateScrapeUrl } from '../utils/urlSecurity';
-import { SafeFetchError, safeFetch } from '@agent-fabric/core/net';
+import { SafeFetchError } from '@agent-fabric/core/net';
+import { createMcpClient } from '@agent-fabric/core/mcp';
+import { loadMcpTools, type AgentTool } from '@agent-fabric/core/agent';
 import { getScraperJsonMaxBytes } from '../utils/httpBody';
 
 export type McpServerScope = 'global_required' | 'global_optional' | 'user';
@@ -40,7 +42,10 @@ export type McpServerScope = 'global_required' | 'global_optional' | 'user';
 export async function assertMcpServerUrlSafe(url: string): Promise<void> {
   const result = await validateScrapeUrl(url);
   if (!result.allowed) {
-    throw new SafeFetchError('blocked_address', result.reason || 'URL is not allowed.');
+    throw new SafeFetchError(
+      'blocked_address',
+      result.reason || 'URL is not allowed.',
+    );
   }
 }
 
@@ -62,7 +67,10 @@ export type McpClientServerRecord = {
   updatedAt: string;
 };
 
-export type RedactedMcpClientServer = Omit<McpClientServerRecord, 'authHeader'> & {
+export type RedactedMcpClientServer = Omit<
+  McpClientServerRecord,
+  'authHeader'
+> & {
   authHeader: string;
   hasAuthHeader: boolean;
 };
@@ -110,7 +118,11 @@ const WRITE_TOOL_REGEX =
   /(create|update|delete|remove|add|set|put|post|patch|write|edit|modify|send|schedule|book|cancel|reset|drop|clear|trigger|exec|upsert|toggle|register|claim|release|close|open|revise|decide|withdraw|depend|undepend|rescope|store|handle|join|leave)/i;
 
 export function normalizeMcpScope(raw: unknown): McpServerScope {
-  if (raw === 'global_required' || raw === 'global_optional' || raw === 'user') {
+  if (
+    raw === 'global_required' ||
+    raw === 'global_optional' ||
+    raw === 'user'
+  ) {
     return raw;
   }
   return 'global_optional';
@@ -208,7 +220,9 @@ export async function getMcpClientServerById(
 
 function parseList(raw: unknown): string[] {
   if (Array.isArray(raw)) {
-    return Array.from(new Set(raw.map((s) => String(s).trim()).filter(Boolean)));
+    return Array.from(
+      new Set(raw.map((s) => String(s).trim()).filter(Boolean)),
+    );
   }
   if (typeof raw === 'string') {
     return Array.from(
@@ -262,7 +276,7 @@ export async function createMcpClientServer(input: {
       Math.min(60000, Math.round(Number(input.timeoutMs) || 10000)),
     ),
     scope,
-    ownerUserId: scope === 'user' ? input.ownerUserId ?? null : null,
+    ownerUserId: scope === 'user' ? (input.ownerUserId ?? null) : null,
     defaultEnabled:
       scope === 'global_required' ? true : Boolean(input.defaultEnabled),
     tenantId: normalizeTenantId(input.tenantId),
@@ -329,7 +343,8 @@ export async function updateMcpClientServer(
   const next = {
     name: patch.name?.trim() || existing.name,
     url: patch.url?.trim() || existing.url,
-    enabled: patch.enabled !== undefined ? Boolean(patch.enabled) : existing.enabled,
+    enabled:
+      patch.enabled !== undefined ? Boolean(patch.enabled) : existing.enabled,
     authHeaderName: patch.authHeaderName?.trim() || existing.authHeaderName,
     authHeaderEnc: authHeader ? encryptString(authHeader) : null,
     allowedTools:
@@ -344,7 +359,10 @@ export async function updateMcpClientServer(
           : existing.allowedGroups,
     timeoutMs:
       patch.timeoutMs !== undefined
-        ? Math.max(1000, Math.min(60000, Math.round(Number(patch.timeoutMs) || 10000)))
+        ? Math.max(
+            1000,
+            Math.min(60000, Math.round(Number(patch.timeoutMs) || 10000)),
+          )
         : existing.timeoutMs,
     scope: nextScope,
     ownerUserId: nextScope === 'user' ? existing.ownerUserId : null,
@@ -471,74 +489,23 @@ export async function resolveEffectiveMcpServers(
   return effective;
 }
 
-async function parseMcpHttpResponse(res: Response): Promise<any> {
-  const ct = (res.headers.get('content-type') || '').toLowerCase();
-  const text = await res.text();
-  if (ct.includes('text/event-stream')) {
-    const dataLines = text
-      .split('\n')
-      .filter((l) => l.startsWith('data:'))
-      .map((l) => l.slice(5).trim())
-      .filter(Boolean);
-    for (let i = dataLines.length - 1; i >= 0; i--) {
-      try {
-        return JSON.parse(dataLines[i]);
-      } catch {
-        // continue
-      }
-    }
-    throw new Error('empty SSE MCP response');
-  }
-  return JSON.parse(text);
-}
-
-async function mcpJsonRpcCall(
-  server: {
-    url: string;
-    authHeaderName?: string;
-    authHeader?: string;
-    timeoutMs?: number;
-  },
-  payload: Record<string, any>,
-  sessionId?: string | null,
-): Promise<{ json: any; sessionId: string | null }> {
-  await assertMcpServerUrlSafe(server.url);
-
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    Accept: 'application/json, text/event-stream',
-  };
-  if (server.authHeader) {
-    headers[server.authHeaderName || 'Authorization'] = server.authHeader;
-  }
-  if (sessionId) {
-    headers['Mcp-Session-Id'] = sessionId;
-  }
-
-  let explicitPort: string | undefined;
-  try {
-    explicitPort = new URL(server.url).port || undefined;
-  } catch {
-    explicitPort = undefined;
-  }
-  const allowedPorts = explicitPort ? ['80', '443', explicitPort] : ['80', '443'];
-
-  const res = await safeFetch(server.url, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(payload),
+function connectMcpServer(server: {
+  url: string;
+  authHeaderName?: string;
+  authHeader?: string;
+  timeoutMs?: number;
+}) {
+  return createMcpClient({
+    url: server.url,
+    headers: server.authHeader
+      ? { [server.authHeaderName || 'Authorization']: server.authHeader }
+      : undefined,
     timeoutMs: server.timeoutMs || 10000,
-    maxBytes: getScraperJsonMaxBytes(),
-    allowPrivate: false,
-    allowedPorts,
+    maxResultBytes: getScraperJsonMaxBytes(),
+    maxPages: Number.MAX_SAFE_INTEGER,
+    maxTools: Number.MAX_SAFE_INTEGER,
+    egress: 'private',
   });
-  if (!res.ok) {
-    const body = await res.text().catch(() => '');
-    throw new Error(`HTTP ${res.status}: ${body.slice(0, 160)}`);
-  }
-  const nextSession = res.headers.get('mcp-session-id') || sessionId || null;
-  const json = await parseMcpHttpResponse(res);
-  return { json, sessionId: nextSession };
 }
 
 export async function discoverMcpServerTools(
@@ -559,26 +526,8 @@ export async function discoverMcpServerTools(
     }
   }
 
-  const init = await mcpJsonRpcCall(server, {
-    jsonrpc: '2.0',
-    id: 1,
-    method: 'initialize',
-    params: {
-      protocolVersion: '2025-03-26',
-      capabilities: {},
-      clientInfo: { name: 'af-rsch-client', version: '1.0.0' },
-    },
-  });
-
-  const list = await mcpJsonRpcCall(
-    server,
-    { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} },
-    init.sessionId,
-  );
-
-  const rawTools: any[] = Array.isArray(list.json?.result?.tools)
-    ? list.json.result.tools
-    : [];
+  await assertMcpServerUrlSafe(server.url);
+  const { tools: rawTools } = await connectMcpServer(server).listTools();
 
   const discovered: McpDiscoveredTool[] = rawTools.map((t: any) => {
     const annotations =
@@ -662,74 +611,6 @@ function sanitizeToolSlug(input: string, maxLen: number): string {
   return (cleaned || 'tool').slice(0, maxLen);
 }
 
-function pruneJsonBoilerplate(val: any): any {
-  if (val === null || val === undefined || val === '' || val === false) {
-    return undefined;
-  }
-  if (Array.isArray(val)) {
-    const cleaned = val
-      .map(pruneJsonBoilerplate)
-      .filter((item) => item !== undefined);
-    return cleaned.length > 0 ? cleaned : undefined;
-  }
-  if (typeof val === 'object') {
-    const out: Record<string, any> = {};
-    for (const [k, v] of Object.entries(val)) {
-      const pruned = pruneJsonBoilerplate(v);
-      if (pruned !== undefined) {
-        out[k] = pruned;
-      }
-    }
-    return Object.keys(out).length > 0 ? out : undefined;
-  }
-  return val;
-}
-
-function compactMcpOutputText(raw: string): string {
-  const trimmed = raw.trim();
-  if (
-    (trimmed.startsWith('{') && trimmed.endsWith('}')) ||
-    (trimmed.startsWith('[') && trimmed.endsWith(']'))
-  ) {
-    try {
-      const parsed = JSON.parse(trimmed);
-      const pruned = pruneJsonBoilerplate(parsed);
-      if (pruned !== undefined) {
-        return JSON.stringify(pruned);
-      }
-    } catch {
-      // Not valid JSON; return original text
-    }
-  }
-  return trimmed;
-}
-
-function extractMcpCallText(result: any): string {
-  const contentItems: any[] = Array.isArray(result?.content)
-    ? result.content
-    : [];
-  const parts: string[] = [];
-  for (const item of contentItems) {
-    if (item?.type === 'text' && typeof item.text === 'string') {
-      parts.push(compactMcpOutputText(item.text));
-    } else if (item?.type === 'resource' && item?.resource?.text) {
-      parts.push(compactMcpOutputText(String(item.resource.text)));
-    }
-  }
-  if (parts.length > 0) {
-    return parts.join('\n').trim();
-  }
-  if (result?.structuredContent) {
-    try {
-      const pruned = pruneJsonBoilerplate(result.structuredContent);
-      return JSON.stringify(pruned ?? result.structuredContent);
-    } catch {
-      return String(result.structuredContent);
-    }
-  }
-  return '';
-}
-
 export async function buildNativeMcpTools(
   actor: RagActor,
   selectedServerIds?: string[],
@@ -776,7 +657,11 @@ export async function buildNativeMcpTools(
   const descLines: string[] = [];
   const registry = new Map<
     string,
-    { srv: McpClientServerRecord; remoteTool: McpDiscoveredTool }
+    {
+      srv: McpClientServerRecord;
+      remoteTool: McpDiscoveredTool;
+      adapted: AgentTool;
+    }
   >();
 
   for (const { srv, discovered } of discoveredPerServer) {
@@ -786,6 +671,12 @@ export async function buildNativeMcpTools(
     const permitted = discovered
       .filter((t) => (allowSet ? allowSet.has(t.name) : t.isReadOnly))
       .slice(0, MAX_TOOLS_PER_SERVER);
+
+    const client = connectMcpServer(srv);
+    const adaptedTools = await loadMcpTools({
+      listTools: async () => ({ tools: permitted }),
+      callTool: (params) => client.callTool(params),
+    });
 
     const serverSlug = sanitizeToolSlug(srv.name, 16);
     for (const remoteTool of permitted) {
@@ -807,7 +698,11 @@ export async function buildNativeMcpTools(
         schema: jsonSchemaToZodObject(remoteTool.inputSchema),
       });
       descLines.push(`- ${fnName}: ${description}`);
-      registry.set(fnName, { srv, remoteTool });
+      registry.set(fnName, {
+        srv,
+        remoteTool,
+        adapted: adaptedTools.find((tool) => tool.name === remoteTool.name)!,
+      });
     }
   }
 
@@ -827,22 +722,7 @@ export async function buildNativeMcpTools(
       };
     }
 
-    const { srv, remoteTool } = entry;
-    // Sanitize LLM arguments: strip empty strings / null on optional fields so MCP servers use their defaults
-    const requiredSet = new Set<string>(
-      Array.isArray(remoteTool.inputSchema?.required)
-        ? remoteTool.inputSchema!.required.map((r: any) => String(r))
-        : [],
-    );
-    const sanitizedArgs: Record<string, any> = {};
-    if (args && typeof args === 'object') {
-      for (const [k, v] of Object.entries(args)) {
-        if (v === undefined || v === null) continue;
-        if (v === '' && !requiredSet.has(k)) continue;
-        sanitizedArgs[k] = v;
-      }
-    }
-
+    const { srv, remoteTool, adapted } = entry;
     return withTelemetrySpan(
       'mcp.client.call',
       {
@@ -852,46 +732,15 @@ export async function buildNativeMcpTools(
       },
       async () => {
         try {
-          const init = await mcpJsonRpcCall(srv, {
-            jsonrpc: '2.0',
-            id: 1,
-            method: 'initialize',
-            params: {
-              protocolVersion: '2025-03-26',
-              capabilities: {},
-              clientInfo: { name: 'af-rsch-client', version: '1.0.0' },
-            },
+          await assertMcpServerUrlSafe(srv.url);
+          const output = await adapted.execute(args, {
+            signal: new AbortController().signal,
+            step: 0,
+            toolCallId: remoteTool.name,
+            tenantId: normalizeTenantId(actor.tenantId),
           });
-
-          const callRes = await mcpJsonRpcCall(
-            srv,
-            {
-              jsonrpc: '2.0',
-              id: 2,
-              method: 'tools/call',
-              params: {
-                name: remoteTool.name,
-                arguments: sanitizedArgs,
-              },
-            },
-            init.sessionId,
-          );
-
-          if (callRes.json?.error) {
-            const errMsg =
-              callRes.json.error?.message ||
-              JSON.stringify(callRes.json.error);
-            return {
-              content: `MCP error from ${srv.name}/${remoteTool.name}: ${errMsg}`,
-              chunks: [],
-              serverName: srv.name,
-              serverUrl: srv.url,
-              remoteToolName: remoteTool.name,
-              error: errMsg,
-            };
-          }
-
-          const rawText = extractMcpCallText(callRes.json?.result);
+          const rawText =
+            typeof output === 'string' ? output : JSON.stringify(output);
           const trimmed = rawText.slice(0, 18000);
           const chunks: Chunk[] = trimmed
             ? [
@@ -943,7 +792,14 @@ export async function buildNativeMcpTools(
 function buildToolArguments(tool: any, query: string): Record<string, any> {
   const props = tool?.inputSchema?.properties || {};
   const keys = Object.keys(props);
-  for (const candidate of ['query', 'q', 'search', 'keyword', 'text', 'prompt']) {
+  for (const candidate of [
+    'query',
+    'q',
+    'search',
+    'keyword',
+    'text',
+    'prompt',
+  ]) {
     if (candidate in props) {
       return { [candidate]: query };
     }
@@ -998,32 +854,23 @@ export async function queryExternalMcpServers(
 
             if (selected.length === 0) return;
 
-            const init = await mcpJsonRpcCall(srv, {
-              jsonrpc: '2.0',
-              id: 1,
-              method: 'initialize',
-              params: {
-                protocolVersion: '2025-03-26',
-                capabilities: {},
-                clientInfo: { name: 'af-rsch-client', version: '1.0.0' },
-              },
+            await assertMcpServerUrlSafe(srv.url);
+            const client = connectMcpServer(srv);
+            const adapted = await loadMcpTools({
+              listTools: async () => ({ tools: selected }),
+              callTool: (params) => client.callTool(params),
             });
-
             for (const tool of selected) {
-              const callRes = await mcpJsonRpcCall(
-                srv,
-                {
-                  jsonrpc: '2.0',
-                  id: 3,
-                  method: 'tools/call',
-                  params: {
-                    name: tool.name,
-                    arguments: buildToolArguments(tool, query),
-                  },
-                },
-                init.sessionId,
-              );
-              const text = extractMcpCallText(callRes.json?.result);
+              const output = await adapted
+                .find((entry) => entry.name === tool.name)!
+                .execute(buildToolArguments(tool, query), {
+                  signal: new AbortController().signal,
+                  step: 0,
+                  toolCallId: tool.name,
+                  tenantId: normalizeTenantId(actor.tenantId),
+                });
+              const text =
+                typeof output === 'string' ? output : JSON.stringify(output);
               if (text) {
                 chunks.push({
                   content: `[MCP:${srv.name}/${tool.name}]\n${text.slice(0, 3500)}`,

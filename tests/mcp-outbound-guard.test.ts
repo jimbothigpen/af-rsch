@@ -35,7 +35,11 @@ test('assertMcpServerUrlSafe: blocks metadata, loopback, and IPv6-embedded desti
 test('assertMcpServerUrlSafe: rejects loopback and empty-port loopback', async () => {
   const { assertMcpServerUrlSafe } = await import('../src/lib/mcp/client');
 
-  for (const url of ['http://127.0.0.1/', 'http://127.0.0.1:', 'http://127.0.0.1:8080/mcp']) {
+  for (const url of [
+    'http://127.0.0.1/',
+    'http://127.0.0.1:',
+    'http://127.0.0.1:8080/mcp',
+  ]) {
     await assert.rejects(
       () => assertMcpServerUrlSafe(url),
       (err: unknown) =>
@@ -64,9 +68,8 @@ test('createMcpClientServer: private URL is rejected before DB insert', async ()
   const { runMigrations } = await import('../src/lib/db/migrate');
   await runMigrations();
 
-  const { createMcpClientServer, listMcpClientServers } = await import(
-    '../src/lib/mcp/client'
-  );
+  const { createMcpClientServer, listMcpClientServers } =
+    await import('../src/lib/mcp/client');
 
   await assert.rejects(
     () =>
@@ -115,6 +118,26 @@ test('mcp-servers/test route: returns 400 for a private URL', async () => {
   const body = (await res.json()) as { ok: boolean; error?: string };
   assert.equal(body.ok, false);
   assert.match(body.error ?? '', /private or reserved|not allowed/i);
+});
+
+test('MCP transport refuses metadata even with operator internal access', async () => {
+  const { discoverMcpServerTools } = await import('../src/lib/mcp/client');
+  process.env.SCRAPER_ALLOW_INTERNAL_URLS = 'true';
+  try {
+    await assert.rejects(
+      () =>
+        discoverMcpServerTools({
+          url: 'http://169.254.169.254/latest/meta-data',
+        }),
+      (err: unknown) =>
+        err instanceof Error &&
+        err.name === 'SafeFetchError' &&
+        'code' in err &&
+        err.code === 'blocked_address',
+    );
+  } finally {
+    delete process.env.SCRAPER_ALLOW_INTERNAL_URLS;
+  }
 });
 
 test.after(() => {
