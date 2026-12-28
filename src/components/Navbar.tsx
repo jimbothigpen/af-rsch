@@ -1,4 +1,4 @@
-import { Clock, Edit, Share, Trash, FileText, FileDown } from 'lucide-react';
+import { Clock, Edit, Share, Trash, FileText, FileDown, Settings } from 'lucide-react';
 import { Message } from './ChatWindow';
 import { useEffect, useState, Fragment } from 'react';
 import { formatTimeDifference } from '@/lib/utils';
@@ -14,7 +14,6 @@ import Link from 'next/link';
 import { useChat, Section } from '@/lib/hooks/useChat';
 import { SourceBlock } from '@/lib/types';
 import { ThemeToggleButton } from '@agent-fabric/core/ui';
-import SettingsButtonMobile from './Settings/SettingsButtonMobile';
 
 const downloadFile = (filename: string, content: string, type: string) => {
   const blob = new Blob([content], { type });
@@ -262,7 +261,9 @@ const Navbar = () => {
           <div className="flex items-center gap-1 min-w-0">
             <div className="flex items-center gap-1 lg:hidden">
               <ThemeToggleButton />
-              <SettingsButtonMobile />
+              <Link href="/settings" aria-label="Settings" className="lg:hidden">
+                <Settings size={18} />
+              </Link>
             </div>
             <Popover className="relative">
               <PopoverButton className="p-2 rounded-lg hover:bg-light-secondary dark:hover:bg-dark-secondary transition-colors duration-200">

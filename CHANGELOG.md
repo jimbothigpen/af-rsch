@@ -22,7 +22,9 @@ Rerank latency of the `0.3.2-412abbb` code, measured live 2026-12-24 with `/api/
 | 8 | 29.7 s | 47.1 s | 7 of 8 reranked. The eighth returned `busy` at 47.1 s. |
 
 ## [Unreleased]
+- `6e65600a`: Settings open as the page /settings; the settings dialog over other pages and its buttons are gone.
 - `rsch-502`: Custom chat dialog, native collection confirmation, and immediate document deletion -> core ConfirmDialog naming each chat, collection, or document before deletion.
+- `rsch-916`: Settings open as the page `/settings`; the settings dialog over other pages and its buttons are gone.
 - `rsch-915`: Settings Infrastructure uses core's form parts with tied labels, and a password or key left untouched is no longer sent on save or connection test; setting names and addresses are unchanged.
 - `54311921`: Guard NDJSON stream send() against closed-controller throws and A2A terminal snapshot lookups against DB errors.
 - `4e351162`: Settings Search, Scraping, Preferences and Personalization use core's form parts with tied labels; setting names and addresses are unchanged.

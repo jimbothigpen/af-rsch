@@ -3,7 +3,8 @@
 import React from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { ThemeToggleButton } from '@agent-fabric/core/ui';
-import SettingsButtonMobile from '@/components/Settings/SettingsButtonMobile';
+import Link from 'next/link';
+import { Settings } from 'lucide-react';
 
 interface PageHeaderProps {
   icon: LucideIcon;
@@ -36,7 +37,9 @@ export default function PageHeader({
         </div>
         <div className="flex items-center gap-1.5 lg:hidden shrink-0">
           <ThemeToggleButton />
-          <SettingsButtonMobile />
+          <Link href="/settings" aria-label="Settings" className="lg:hidden">
+            <Settings size={18} />
+          </Link>
         </div>
       </div>
 
