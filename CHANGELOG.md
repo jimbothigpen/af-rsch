@@ -22,8 +22,10 @@ Rerank latency of the `0.3.2-412abbb` code, measured live 2026-12-24 with `/api/
 | 8 | 29.7 s | 47.1 s | 7 of 8 reranked. The eighth returned `busy` at 47.1 s. |
 
 ## [Unreleased]
+- `38b01ed5`: Theme provider and toggle moved from src/components/theme/* (theme storage key) -> @agent-fabric/core/ui ThemeProvider and ThemeToggleButton (af-theme storage key, with one-time migration of saved light/dark/system values).
 - `2bebb1ea`: /api/user/preferences: POST -> PATCH, personalization moves inside preferences, only declared keys returned or accepted, open-dev 200 -> 403, failed save 500 -> 503, local users' saves now stored.
 - `rsch-923`: `/api/user/preferences` is core's handler: `POST` -> `PATCH` (`null` removes a key), reply `{preferences, personalization}` -> `{preferences}` with `personalization` inside, any key -> core's keys plus `personalization` and `mcpDefaultServerIds` (other saved keys stay stored but are not returned), no user (open-dev) 200 -> 403, failed save 500 `failed_to_save_preferences` -> 503 `service_unavailable`, local users' saves dropped -> stored.
+- `rsch-503`: Theme provider and toggle moved from `src/components/theme/*` (`theme` storage key) -> `@agent-fabric/core/ui` `ThemeProvider` and `ThemeToggleButton` (`af-theme` storage key, with one-time migration of saved `light`/`dark`/`system` values).
 - `2febd4c6`: /api/tts and /api/stt without a model in their role: 503 -> 409 no_model_for_role.
 - `rsch-601`: Research agents and actions now log structured JSON lines through `src/lib/logger.ts` (`@agent-fabric/core` `createLogger`) with error kind and code only (`console.*` -> `logger.*`).
 - `15b55c9e`: Deep research subagents now execute on @agent-fabric/core's createAgentRunner with signal-aware tool cancellation and wall-clock timeout handling while preserving live board progress.
