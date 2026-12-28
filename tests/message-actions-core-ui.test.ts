@@ -95,6 +95,14 @@ async function withDom(
   }
 }
 
+function renderWithTheme(child: React.ReactNode) {
+  return React.createElement(
+    ThemeProvider as unknown as React.ComponentType<Record<string, unknown>>,
+    { defaultMode: 'light', persist: false },
+    child,
+  );
+}
+
 const TARGET_FILES = [
   'src/components/MessageActions/Copy.tsx',
   'src/components/MessageActions/CopyAgenticDigest.tsx',
@@ -121,7 +129,8 @@ test('target message action and answer components use @agent-fabric/core/ui Butt
   }
 });
 
-test('Copy uses core Button with a label and shows that copying worked', async () => {
+test('Copy uses core Button with a label and shows that copying worked', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const Copy = loadModule<{ default: React.ComponentType<any> }>(
     'src/components/MessageActions/Copy.tsx',
   ).default;
@@ -160,9 +169,7 @@ test('Copy uses core Button with a label and shows that copying worked', async (
 
     await act(async () => {
       root.render(
-        React.createElement(
-          ThemeProvider,
-          { defaultMode: 'light', persist: false },
+        renderWithTheme(
           React.createElement(Copy, {
             section,
             initialMessage: 'Answer text',
@@ -192,7 +199,8 @@ test('Copy uses core Button with a label and shows that copying worked', async (
   });
 });
 
-test('CopyAgenticDigest, Rewrite, and ReadAloud render core icon Buttons with labels', async () => {
+test('CopyAgenticDigest, Rewrite, and ReadAloud render core icon Buttons with labels', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const toastMessages: string[] = [];
   const CopyAgenticDigest = loadModule<{ default: React.ComponentType<any> }>(
     'src/components/MessageActions/CopyAgenticDigest.tsx',
@@ -238,9 +246,7 @@ test('CopyAgenticDigest, Rewrite, and ReadAloud render core icon Buttons with la
 
     await act(async () => {
       root.render(
-        React.createElement(
-          ThemeProvider,
-          { defaultMode: 'light', persist: false },
+        renderWithTheme(
           React.createElement(
             'div',
             null,
@@ -293,9 +299,7 @@ test('ThinkBox uses core Button and opens and closes thinking content', async ()
 
     await act(async () => {
       root.render(
-        React.createElement(
-          ThemeProvider,
-          { defaultMode: 'light', persist: false },
+        renderWithTheme(
           React.createElement(ThinkBox, {
             content: 'Step 1: verify hypothesis',
             thinkingEnded: true,
@@ -361,11 +365,7 @@ test('PipelineTrace uses core Button and toggles trace details', async () => {
 
     await act(async () => {
       root.render(
-        React.createElement(
-          ThemeProvider,
-          { defaultMode: 'light', persist: false },
-          React.createElement(PipelineTrace, { section }),
-        ),
+        renderWithTheme(React.createElement(PipelineTrace, { section })),
       );
     });
 
@@ -448,9 +448,7 @@ test('MessageBox renders Related suggestion buttons using core Button', async ()
 
     await act(async () => {
       root.render(
-        React.createElement(
-          ThemeProvider,
-          { defaultMode: 'light', persist: false },
+        renderWithTheme(
           React.createElement(MessageBox, {
             section,
             sectionIndex: 0,
