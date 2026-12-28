@@ -15,12 +15,10 @@ const MessageSources = ({ sources }: { sources: Chunk[] }) => {
 
   const closeModal = () => {
     setIsDialogOpen(false);
-    document.body.classList.remove('overflow-hidden-scrollable');
   };
 
   const openModal = () => {
     setIsDialogOpen(true);
-    document.body.classList.add('overflow-hidden-scrollable');
   };
 
   return (
