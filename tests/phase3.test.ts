@@ -1,3 +1,7 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -15,11 +19,20 @@ import { scrubPii } from '../src/lib/models/piiGuard';
 class MockLLM extends BaseLLM<{ id: string; shouldFail?: boolean }> {
   async generateText() {
     if (this.config.shouldFail) throw new Error(`${this.config.id} down`);
-    return { content: `ok:${this.config.id}`, toolCalls: [], additionalInfo: {} };
+    return {
+      content: `ok:${this.config.id}`,
+      toolCalls: [],
+      additionalInfo: {},
+    };
   }
   async *streamText() {
     if (this.config.shouldFail) throw new Error(`${this.config.id} down`);
-    yield { contentChunk: `stream:${this.config.id}`, toolCallChunk: [], done: true, additionalInfo: {} };
+    yield {
+      contentChunk: `stream:${this.config.id}`,
+      toolCallChunk: [],
+      done: true,
+      additionalInfo: {},
+    };
   }
   async generateObject<T>() {
     if (this.config.shouldFail) throw new Error(`${this.config.id} down`);
@@ -31,25 +44,91 @@ class MockLLM extends BaseLLM<{ id: string; shouldFail?: boolean }> {
   }
 }
 
+test('decision provider models survive save, reload and removal', () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'af-model-kind-'));
+  const run = (body: string) =>
+    execFileSync(
+      process.execPath,
+      [
+        '--import',
+        'tsx',
+        '--input-type=module',
+        '-e',
+        `
+    import assert from 'node:assert/strict';
+    import { createRequire } from 'node:module';
+    const require = createRequire(import.meta.url);
+    const config = require('./src/lib/config').default;
+    await config.hydrateFromDatabase();
+    ${body}
+  `,
+      ],
+      {
+        env: {
+          HOME: process.env.HOME!,
+          PATH: process.env.PATH!,
+          NODE_ENV: 'test',
+          DATA_DIR: dir,
+          DB_BACKEND: 'sqlite',
+          AUTH_MODE: 'open-dev',
+        },
+        timeout: 30000,
+      },
+    );
+  try {
+    run(`await config.updateConfig('modelProviders', [{ id: 'test', name: 'Test', type: 'openai', config: {}, chatModels: [], embeddingModels: [] }]);
+      await config.addProviderModel('test', 'decision', { key: 'decision-test', name: 'Decision' });`);
+    run(`const provider = config.getConfig('modelProviders', [])[0];
+      assert.deepEqual(provider.models.decision, [{ key: 'decision-test', name: 'Decision' }]);
+      assert.deepEqual(provider.embeddingModels, []);
+      await config.removeProviderModel('test', 'decision', 'decision-test');`);
+    run(
+      `assert.deepEqual(config.getConfig('modelProviders', [])[0].models.decision, []);`,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('model roles use the nine standard keys without legacy names', () => {
   const keys = ROLE_DEFINITIONS.map((def) => def.key);
-  for (const key of ['agent', 'utility', 'embedding', 'reranker', 'decision', 'stt', 'tts', 'ocr', 'pii_guard']) {
-    assert.ok(keys.includes(key as typeof keys[number]), key);
+  for (const key of [
+    'agent',
+    'utility',
+    'embedding',
+    'reranker',
+    'decision',
+    'stt',
+    'tts',
+    'ocr',
+    'pii_guard',
+  ]) {
+    assert.ok(keys.includes(key as (typeof keys)[number]), key);
   }
-  assert.ok(!keys.includes('classifier' as typeof keys[number]));
-  assert.ok(!keys.includes('piiGuard' as typeof keys[number]));
+  assert.ok(!keys.includes('classifier' as (typeof keys)[number]));
+  assert.ok(!keys.includes('piiGuard' as (typeof keys)[number]));
 });
 
 test('every role environment preserves the recorded ordered target chain', () => {
   const cases = [
-    ['writerQuality', 'WRITER_QUALITY'], ['writerBalanced', 'WRITER_BALANCED'],
-    ['writerSpeed', 'WRITER_SPEED'], ['writerSpeed', 'WRITER_FAST'],
-    ['researcher', 'RESEARCHER'], ['extractor', 'EXTRACTOR'],
-    ['decision', 'DECISION'], ['utility', 'UTILITY'],
-    ['deepPlanner', 'DEEP_PLANNER'], ['deepSubagent', 'DEEP_SUBAGENT'],
-    ['deepVerifier', 'DEEP_VERIFIER'], ['embedding', 'EMBEDDING'],
-    ['reranker', 'RERANKER'], ['ocr', 'OCR'], ['stt', 'STT'],
-    ['audioUnderstanding', 'AUDIO'], ['tts', 'TTS'], ['pii_guard', 'PII_GUARD'],
+    ['writerQuality', 'WRITER_QUALITY'],
+    ['writerBalanced', 'WRITER_BALANCED'],
+    ['writerSpeed', 'WRITER_SPEED'],
+    ['writerSpeed', 'WRITER_FAST'],
+    ['researcher', 'RESEARCHER'],
+    ['extractor', 'EXTRACTOR'],
+    ['decision', 'DECISION'],
+    ['utility', 'UTILITY'],
+    ['deepPlanner', 'DEEP_PLANNER'],
+    ['deepSubagent', 'DEEP_SUBAGENT'],
+    ['deepVerifier', 'DEEP_VERIFIER'],
+    ['embedding', 'EMBEDDING'],
+    ['reranker', 'RERANKER'],
+    ['ocr', 'OCR'],
+    ['stt', 'STT'],
+    ['audioUnderstanding', 'AUDIO'],
+    ['tts', 'TTS'],
+    ['pii_guard', 'PII_GUARD'],
     ['agent', 'AGENT'],
   ] as const;
   const before = { ...process.env };
@@ -58,16 +137,29 @@ test('every role environment preserves the recorded ordered target chain', () =>
       for (const key of Object.keys(process.env)) {
         if (key.startsWith('AF_RSCH_ROLE_')) delete process.env[key];
       }
-      process.env[`AF_RSCH_ROLE_${suffix}`] = 'large-local, prov-1::medium-local, fallback-group';
-      const slot = getModelRolesConfig()[role as keyof ReturnType<typeof getModelRolesConfig>];
-      assert.deepEqual(slot, {
-        enabled: true,
-        targets: [{ modelKey: 'large-local' }, { providerId: 'prov-1', modelKey: 'medium-local' }, { modelKey: 'fallback-group' }],
-        failOpen: true,
-      }, role);
+      process.env[`AF_RSCH_ROLE_${suffix}`] =
+        'large-local, prov-1::medium-local, fallback-group';
+      const slot =
+        getModelRolesConfig()[
+          role as keyof ReturnType<typeof getModelRolesConfig>
+        ];
+      assert.deepEqual(
+        slot,
+        {
+          enabled: true,
+          targets: [
+            { modelKey: 'large-local' },
+            { providerId: 'prov-1', modelKey: 'medium-local' },
+            { modelKey: 'fallback-group' },
+          ],
+          failOpen: true,
+        },
+        role,
+      );
     }
   } finally {
-    for (const key of Object.keys(process.env)) if (!(key in before)) delete process.env[key];
+    for (const key of Object.keys(process.env))
+      if (!(key in before)) delete process.env[key];
     Object.assign(process.env, before);
   }
 });
@@ -139,8 +231,8 @@ test('scrubPii fails open by default when piiGuard target is unreachable', async
 
   try {
     const roles = getModelRolesConfig();
-    assert.equal(roles.piiGuard.enabled, true);
-    assert.equal(roles.piiGuard.failOpen, true);
+    assert.equal(roles.pii_guard.enabled, true);
+    assert.equal(roles.pii_guard.failOpen, true);
 
     const out = await scrubPii('hello world');
     assert.equal(out.text, 'hello world');

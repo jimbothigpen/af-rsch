@@ -61,7 +61,7 @@ export const POST = async (req: NextRequest) => {
       });
     }
 
-    if (role === 'piiGuard') {
+    if (role === 'pii_guard') {
       const res = await scrubPii('Contact alice@example.com for details');
       return NextResponse.json({
         ok: !res.degraded,
@@ -130,7 +130,7 @@ export const POST = async (req: NextRequest) => {
       });
     }
 
-    if (role === 'classifier') {
+    if (role === 'decision') {
       try {
         const data = await askSystemOne(
           {

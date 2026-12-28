@@ -176,7 +176,7 @@ async function runAsyncJobInBackground(
         : undefined;
 
       const { llm, embedding } = await resolveDefaultModels();
-      const classifierLlm = resolveRoleLLM('classifier', llm);
+      const classifierLlm = resolveRoleLLM('decision', llm);
       const utilityLlm = resolveRoleLLM('utility', llm);
       const researcherLlm = resolveRoleLLM(
         'researcher',

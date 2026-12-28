@@ -1166,6 +1166,61 @@ function convertOwnAppConfig(tx: TransactionClient): unknown {
     : undefined;
 }
 
+function migrateSavedModelRoles(tx: TransactionClient): void | Promise<void> {
+  const migrate = (row: { key: string; value: string; tenant_id: string }) => {
+    let value: Record<string, unknown>;
+    try {
+      value = JSON.parse(row.value);
+    } catch {
+      return;
+    }
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return;
+    const roles = row.key === 'modelRoles' ? value : value.modelRoles;
+    if (!roles || typeof roles !== 'object' || Array.isArray(roles)) return;
+    const slots = roles as Record<string, unknown>;
+    let changed = false;
+    for (const [oldKey, newKey] of [
+      ['classifier', 'decision'],
+      ['piiGuard', 'pii_guard'],
+    ]) {
+      if (!Object.hasOwn(slots, oldKey)) continue;
+      if (!Object.hasOwn(slots, newKey)) slots[newKey] = slots[oldKey];
+      delete slots[oldKey];
+      changed = true;
+    }
+    if (!changed) return;
+    const json = JSON.stringify(value);
+    return tx.backend === 'postgres'
+      ? tx.client
+          .query(
+            'UPDATE app_config SET value = $1 WHERE tenant_id = $2 AND key = $3',
+            [json, row.tenant_id, row.key],
+          )
+          .then(() => undefined)
+      : void tx.sqlite
+          .prepare(
+            'UPDATE app_config SET value = ? WHERE tenant_id = ? AND key = ?',
+          )
+          .run(json, row.tenant_id, row.key);
+  };
+  const sql =
+    "SELECT key, value, tenant_id FROM app_config WHERE key IN ('modelRoles', 'runtime_config')";
+  if (tx.backend === 'postgres') {
+    return tx.client
+      .query<{ key: string; value: string; tenant_id: string }>(sql)
+      .then(async ({ rows }) => {
+        for (const row of rows) await migrate(row);
+      });
+  }
+  for (const row of tx.sqlite.prepare(sql).all() as {
+    key: string;
+    value: string;
+    tenant_id: string;
+  }[]) {
+    migrate(row);
+  }
+}
+
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -1635,6 +1690,12 @@ export async function runMigrations(): Promise<void> {
           run: convertOwnUserSessions,
         },
         ...coreMigrations,
+        {
+          id: 'af_rsch_0007_model_role_names',
+          pg: [],
+          sqlite: [],
+          run: migrateSavedModelRoles,
+        },
         {
           id: 'af_rsch_0006_normalize_text_dates',
           pg: [],
