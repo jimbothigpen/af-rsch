@@ -310,7 +310,14 @@ export async function POST(req: Request) {
             env.type === 'failed' ||
             env.type === 'cancelled'
           ) {
-            const finalSnap = await getResearchJobSnapshot(taskId);
+            let finalSnap: Awaited<
+              ReturnType<typeof getResearchJobSnapshot>
+            > | null = null;
+            try {
+              finalSnap = await getResearchJobSnapshot(taskId);
+            } catch {
+              finalSnap = null;
+            }
             if (finalSnap) {
               const task = snapshotToA2ATask(finalSnap, { includeA2UI });
               for (const artifact of task.artifacts || []) {
