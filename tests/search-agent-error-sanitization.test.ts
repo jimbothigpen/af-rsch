@@ -139,7 +139,7 @@ test('SearchAgent.searchAsync emits safe generic error + code and logs one JSON 
   assert.equal(errLine.errorKind, 'Error');
   assert.equal(errLine.errorCode, 'ECONNREFUSED');
   assert.ok(!JSON.stringify(errLine).includes(secretMessage));
-  assert.ok(!JSON.stringify(errLine).includes('10.0.0.42'));
+  assert.ok(!JSON.stringify(errLine).includes('203.0.113.42'));
 });
 
 test('SearchAgent.searchAsync emits safe generic error + code for non-Error throws and logs JSON without secret', async (t) => {
@@ -202,7 +202,7 @@ test('WidgetExecutor logs one JSON line without secret when a widget fails', asy
   const { default: WidgetExecutor } = await import(
     '../src/lib/agents/search/widgets/executor'
   );
-  const secretToken = 'sk-secret-widget-driver-text-12345';
+  const secretToken = 'widget-driver-secret-token-12345';
   const widgetType = 'failing-test-widget';
   WidgetExecutor.register({
     type: widgetType,
