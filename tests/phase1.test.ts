@@ -251,7 +251,7 @@ test('bootstrap config reads core DB_* names (DB_HOST, DB_PORT, DB_NAME, DB_USER
   process.env.DATA_DIR = tmpDir;
   delete process.env.DB_BACKEND;
   delete process.env.DATABASE_URL;
-  process.env.DB_HOST = 'pg.core.internal';
+  process.env.DB_HOST = 'db.example.test';
   process.env.DB_PORT = '5433';
   process.env.DB_NAME = 'core_db';
   process.env.DB_USER = 'core_user';
@@ -262,7 +262,7 @@ test('bootstrap config reads core DB_* names (DB_HOST, DB_PORT, DB_NAME, DB_USER
   try {
     const cfg = getBootstrapConfig(true);
     assert.equal(cfg.dbBackend, 'postgres');
-    assert.equal(cfg.postgres.host, 'pg.core.internal');
+    assert.equal(cfg.postgres.host, 'db.example.test');
     assert.equal(cfg.postgres.port, 5433);
     assert.equal(cfg.postgres.database, 'core_db');
     assert.equal(cfg.postgres.user, 'core_user');
