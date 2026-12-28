@@ -161,9 +161,14 @@ async function onRendered(
       }
       const user = { id: 'u1', username: 'u', role };
       const replies: Record<string, unknown> = {
-        '/api/config': {
-          values: { preferences: {} },
-          fields: { preferences: [] },
+        '/api/settings': {
+          values: { preferences: {}, personalization: {}, search: {} },
+          fields: [],
+          sources: {},
+        },
+        '/api/providers': {
+          providers: [],
+          types: [],
         },
         '/api/auth/capabilities': { localEnabled: true },
         '/api/auth/me': {

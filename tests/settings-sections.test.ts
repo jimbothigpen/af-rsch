@@ -149,6 +149,9 @@ const options = (...values: string[]) => ({
 const sent = (calls: Call[]) =>
   calls.filter((c) => c.method === 'POST').map((c) => [c.url, c.body]);
 
+const patched = (calls: Call[]) =>
+  calls.filter((c) => c.method === 'PATCH').map((c) => [c.url, c.body]);
+
 test('Search: fields are labelled and saved under search.*', async () => {
   await onSection(
     '../src/components/Settings/Sections/Search',
@@ -163,10 +166,10 @@ test('Search: fields are labelled and saved under search.*', async () => {
       await click(button('Show'));
       assert.equal(secret.type, 'text');
       await type(secret, '********');
-      assert.deepEqual(sent(calls), [
+      assert.deepEqual(patched(calls), [
         [
-          '/api/config',
-          { key: 'search.searxngURL', value: 'http://searx.test' },
+          '/api/settings',
+          { search: { searxngURL: 'http://searx.test' } },
         ],
       ]);
     },
@@ -189,8 +192,8 @@ test('Personalization: fields are labelled and keep their names', async () => {
       await type(control('Nickname'), 'Jo');
       assert.equal(localStorage.getItem('measurementUnits'), 'metric');
       assert.equal(localStorage.getItem('systemInstructions'), 'Be brief');
-      assert.deepEqual(sent(calls), [
-        ['/api/config', { key: 'personalization.nickname', value: 'Jo' }],
+      assert.deepEqual(patched(calls), [
+        ['/api/settings', { personalization: { nickname: 'Jo' } }],
       ]);
     },
   );
@@ -216,8 +219,8 @@ test('Preferences: fields are labelled and keep their names', async () => {
       assert.equal(localStorage.getItem('af-theme'), 'light');
       assert.equal(localStorage.getItem('autoMediaSearch'), 'false');
       assert.equal(changes, 2);
-      assert.deepEqual(sent(calls), [
-        ['/api/config', { key: 'preferences.compact', value: true }],
+      assert.deepEqual(patched(calls), [
+        ['/api/settings', { preferences: { compact: true } }],
       ]);
     },
   );

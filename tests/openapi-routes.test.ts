@@ -95,9 +95,13 @@ test("core's routes come from core, and replies that differ are the service's ow
 test('security names only what the route accepts', () => {
   const byKey = new Map(documentOperations().map((o) => [o.key, o.operation]));
   // requireAuth/requireAdmin read the session cookie only.
-  for (const key of ['POST /api/chat', 'GET /api/jobs/{id}', 'GET /api/keys', 'GET /api/config']) {
+  for (const key of ['POST /api/chat', 'GET /api/jobs/{id}', 'GET /api/keys']) {
     assert.deepEqual(byKey.get(key)?.security, [{ cookieAuth: [] }], key);
   }
+  assert.deepEqual(byKey.get('GET /api/settings')?.security, [
+    { bearerAuth: [] },
+    { cookieAuth: [] },
+  ]);
   assert.deepEqual(byKey.get('POST /api/rag/crawl')?.security, [
     { cookieAuth: [] },
     { bearerAuth: ['rag:write', 'scrape'] },

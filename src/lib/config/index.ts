@@ -4,9 +4,12 @@ import fs from 'fs';
 import {
   ConfigManager as CoreConfigManager,
   createDbConfigStore,
+  createSettingsRoutes,
   decryptSecretsInObject,
   defineSettings,
 } from '@agent-fabric/core/config';
+import { createActor } from '@agent-fabric/core/auth';
+import { apiError } from '@agent-fabric/core/ops';
 import { Config, ConfigModelProvider, UIConfigSections } from './types';
 import { hashObj } from '../utils/hash';
 import { getModelProvidersUIConfigSection } from '../models/providers';
@@ -306,6 +309,16 @@ class ConfigManager {
     if (oldProviders) await settings.delete('modelProviders');
     this.providerSettings = settings;
     settings.onChange(() => {
+      for (const key of SETTINGS_SCHEMA.keys) {
+        if (key === 'modelProviders') continue;
+        const doc = settings.getDocument(key);
+        if (!doc) {
+          this.stored.delete(key);
+          continue;
+        }
+        this.stored.set(key, JSON.stringify(doc));
+        Object.assign(this.currentConfig, fromDocument(key, doc));
+      }
       this.currentConfig.modelProviders =
         settings.getDocument<{ providers: ConfigModelProvider[] }>(
           'models.providers',
@@ -556,5 +569,63 @@ const globalForConfig = globalThis as unknown as {
 const configManager =
   globalForConfig.__afRschConfigManager ??
   (globalForConfig.__afRschConfigManager = new ConfigManager());
+
+export async function handleSettingsRequest(
+  request: Request,
+): Promise<Response> {
+  await configManager.hydrateFromDatabase(true);
+  if (!configManager.providerSettings) {
+    return apiError(
+      503,
+      'service_unavailable',
+      'Settings service unavailable',
+      { headers: { 'cache-control': 'no-store' } },
+    );
+  }
+  const [
+    { requireApiKeyOrSession },
+    { getOidcConfig },
+    { SESSION_COOKIE_NAME },
+    { logAuditEvent },
+  ] = await Promise.all([
+    import('../auth/apiKeys'),
+    import('../auth/config'),
+    import('../auth/session'),
+    import('../audit/logger'),
+  ]);
+  return createSettingsRoutes({
+    schema: SETTINGS_SCHEMA,
+    manager: configManager.providerSettings,
+    authorize: async (req) => {
+      const auth = await requireApiKeyOrSession(req);
+      if (!auth.ok) return auth.response;
+      return createActor({
+        subject: auth.actor.subject ?? undefined,
+        tenantId: auth.actor.tenantId,
+        roles: [auth.actor.role],
+        scopes: auth.actor.scopes ? [...auth.actor.scopes] : undefined,
+        authMethod: auth.apiKey ? 'api_key' : 'session',
+      });
+    },
+    audit: (entry) =>
+      logAuditEvent({
+        actor: entry.actor ?? null,
+        authMethod:
+          (entry.authMethod as Parameters<
+            typeof logAuditEvent
+          >[0]['authMethod']) ?? 'local',
+        resource: '/api/settings',
+        action: entry.action,
+        summary: entry.summary ?? entry.action,
+        outcome: 'success',
+        tenantId: entry.tenantId ?? undefined,
+      }),
+    csrf: {
+      sessionCookieName: SESSION_COOKIE_NAME,
+      publicUrl: getOidcConfig().publicUrl || undefined,
+      prefersBearer: false,
+    },
+  })(request);
+}
 
 export default configManager;
