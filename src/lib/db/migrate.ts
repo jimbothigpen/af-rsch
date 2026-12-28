@@ -627,7 +627,8 @@ function sqliteSteps(): Migration[] {
     ),
     step(
       'mcp_client_servers_owneruserid',
-      (tx) => hasAnyColumn(tx, 'mcp_client_servers', ['ownerUserId', 'owner_user_id']),
+      // Core's table names the owner `owner_subject`.
+      (tx) => hasAnyColumn(tx, 'mcp_client_servers', ['ownerUserId', 'owner_user_id', 'owner_subject']),
       (tx) => execSql(tx, 'ALTER TABLE mcp_client_servers ADD COLUMN ownerUserId TEXT;'),
     ),
     step(
@@ -2055,8 +2056,13 @@ function migrateMcpClientServersTableSqlite(tx: TransactionClient): void {
     .prepare('PRAGMA table_info(mcp_client_servers)')
     .all() as Array<{ name: string }>;
   const colNames = new Set(cols.map((c) => c.name));
+  // Core's table: it is already converted, and this step runs again when the ledger was lost.
+  if (colNames.has('encrypted_auth_header_value')) return;
   if (!colNames.has('external_id')) {
     tx.sqlite.exec('ALTER TABLE mcp_client_servers ADD COLUMN external_id TEXT');
+  }
+  if (!colNames.has('auth_header_enc') && !colNames.has('authHeaderEnc')) {
+    tx.sqlite.exec('ALTER TABLE mcp_client_servers ADD COLUMN auth_header_enc TEXT');
   }
 
   const rows = tx.sqlite
