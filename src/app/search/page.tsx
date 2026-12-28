@@ -3,19 +3,23 @@
 import React, { Suspense, useCallback, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { PageHeader } from '@agent-fabric/core/ui';
+import {
+  Button,
+  EmptyState,
+  Input,
+  PageHeader,
+  RequestState,
+  Select,
+  Switch,
+} from '@agent-fabric/core/ui';
 import {
   ArrowLeft,
   ArrowRight,
   Clock,
   ExternalLink,
-  Loader2,
   Search as SearchIcon,
   Sparkles,
 } from 'lucide-react';
-import { Switch } from '@headlessui/react';
-import { EmptyState, RequestState } from '@agent-fabric/core/ui';
-import { cn } from '@/lib/utils';
 
 type WebResult = {
   rank: number;
@@ -209,94 +213,78 @@ function WebSearchInner() {
       />
 
       <form onSubmit={handleSubmit} className="space-y-3">
-        <div className="flex items-center gap-2 rounded-xl border border-light-200 dark:border-dark-200 bg-light-secondary dark:bg-dark-secondary px-3.5 py-2.5 focus-within:border-af-accent-500 transition">
-          <SearchIcon className="w-4 h-4 text-af-dark-primary/45 dark:text-af-light-primary/45 shrink-0" />
-          <input
+        <div className="flex items-center gap-2">
+          <Input
+            aria-label="Search the web"
             value={queryInput}
             onChange={(e) => setQueryInput(e.target.value)}
             placeholder="Search the web directly..."
-            className="flex-1 bg-transparent text-sm text-af-dark-primary dark:text-af-light-primary placeholder:text-af-dark-primary/45 dark:placeholder:text-af-light-primary/45 focus:outline-none"
+            wrapperClassName="flex-1"
             autoFocus
           />
-          <button
+          <Button
             type="submit"
+            variant="primary"
+            size="sm"
+            busy={loading}
             disabled={loading || !queryInput.trim()}
-            className="px-4 py-1.5 rounded-lg text-xs font-medium bg-af-accent-500 text-af-light-primary hover:opacity-90 disabled:opacity-50 transition flex items-center gap-1.5 shrink-0"
+            className="shrink-0"
           >
-            {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+            <SearchIcon className="w-3.5 h-3.5" />
             Search
-          </button>
+          </Button>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-1.5 flex-wrap">
             {CATEGORIES.map((c) => (
-              <button
+              <Button
                 key={c.key}
                 type="button"
+                variant={categoryKey === c.key ? 'primary' : 'secondary'}
+                size="sm"
                 onClick={() => triggerFilterRefresh({ catKey: c.key, pg: 1 })}
-                className={cn(
-                  'px-2.5 py-1 rounded-lg text-xs transition',
-                  categoryKey === c.key
-                    ? 'bg-af-accent-500/15 text-af-accent-600 dark:text-af-accent-500 font-medium border border-af-accent-500/30'
-                    : 'text-af-dark-primary/60 dark:text-af-light-primary/60 hover:bg-light-secondary dark:hover:bg-dark-secondary border border-transparent',
-                )}
               >
                 {c.label}
-              </button>
+              </Button>
             ))}
 
             <div className="flex items-center gap-1 ml-1">
               <Clock className="w-3.5 h-3.5 text-af-dark-primary/45 dark:text-af-light-primary/45" />
-              <select
+              <Select
+                aria-label="Time range"
                 value={timeRange}
                 onChange={(e) => triggerFilterRefresh({ tr: e.target.value, pg: 1 })}
-                className="rounded-lg border border-light-200 dark:border-dark-200 bg-light-primary dark:bg-dark-primary px-2 py-1 text-xs text-af-dark-primary/75 dark:text-af-light-primary/75 focus:outline-none focus:border-af-accent-500"
-              >
-                {TIME_RANGES.map((t) => (
-                  <option key={t.value} value={t.value}>
-                    {t.label}
-                  </option>
-                ))}
-              </select>
+                options={TIME_RANGES}
+              />
             </div>
 
             <div className="flex items-center gap-1 ml-1">
               <span className="text-xs text-af-dark-primary/50 dark:text-af-light-primary/50">
                 Results:
               </span>
-              <select
-                value={limit}
+              <Select
+                aria-label="Number of results"
+                value={String(limit)}
                 onChange={(e) =>
                   triggerFilterRefresh({
                     lim: Number.parseInt(e.target.value, 10) || 10,
                     pg: 1,
                   })
                 }
-                aria-label="Number of results"
-                className="rounded-lg border border-light-200 dark:border-dark-200 bg-light-primary dark:bg-dark-primary px-2 py-1 text-xs text-af-dark-primary/75 dark:text-af-light-primary/75 focus:outline-none focus:border-af-accent-500"
-              >
-                {RESULT_COUNTS.map((n) => (
-                  <option key={n} value={n}>
-                    {n}
-                  </option>
-                ))}
-              </select>
+                options={RESULT_COUNTS.map((n) => ({
+                  value: String(n),
+                  label: String(n),
+                }))}
+              />
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-af-dark-primary/65 dark:text-af-light-primary/65">
-              Brief summary
-            </span>
-            <Switch
-              checked={summarize}
-              onChange={(val) => triggerFilterRefresh({ sum: val, pg: page })}
-              className="group relative flex h-5 w-9 shrink-0 cursor-pointer rounded-full bg-light-200 dark:bg-af-light-primary/15 p-0.5 transition-colors data-[checked]:bg-af-accent-500"
-            >
-              <span className="pointer-events-none inline-block size-4 translate-x-0 rounded-full bg-af-light-primary shadow transition group-data-[checked]:translate-x-4" />
-            </Switch>
-          </div>
+          <Switch
+            checked={summarize}
+            onCheckedChange={(val) => triggerFilterRefresh({ sum: val, pg: page })}
+            label="Brief summary"
+          />
         </div>
       </form>
 
@@ -405,9 +393,11 @@ function WebSearchInner() {
               </p>
               <div className="flex flex-wrap gap-2">
                 {data.suggestions.map((sug) => (
-                  <button
+                  <Button
                     key={sug}
                     type="button"
+                    variant="secondary"
+                    size="sm"
                     onClick={() => {
                       setQueryInput(sug);
                       setPage(1);
@@ -423,37 +413,38 @@ function WebSearchInner() {
                         pg: 1,
                       });
                     }}
-                    className="px-3 py-1.5 rounded-full text-xs border border-light-200 dark:border-dark-200 text-af-dark-primary/75 dark:text-af-light-primary/75 hover:border-af-accent-500/50 hover:text-af-accent-600 dark:hover:text-af-accent-500 transition"
                   >
                     {sug}
-                  </button>
+                  </Button>
                 ))}
               </div>
             </div>
           )}
 
           <div className="flex items-center justify-between pt-3 border-t border-light-200 dark:border-dark-200">
-            <button
+            <Button
               type="button"
+              variant="secondary"
+              size="sm"
               disabled={loading || page <= 1}
               onClick={() => triggerFilterRefresh({ pg: Math.max(1, page - 1) })}
-              className="px-3 py-1.5 rounded-lg text-xs border border-light-200 dark:border-dark-200 text-af-dark-primary/75 dark:text-af-light-primary/75 disabled:opacity-40 hover:bg-light-secondary dark:hover:bg-dark-secondary transition flex items-center gap-1"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               Previous
-            </button>
+            </Button>
             <span className="text-xs text-af-dark-primary/50 dark:text-af-light-primary/50">
               Page {page}
             </span>
-            <button
+            <Button
               type="button"
+              variant="secondary"
+              size="sm"
               disabled={loading || data.results.length === 0}
               onClick={() => triggerFilterRefresh({ pg: page + 1 })}
-              className="px-3 py-1.5 rounded-lg text-xs border border-light-200 dark:border-dark-200 text-af-dark-primary/75 dark:text-af-light-primary/75 disabled:opacity-40 hover:bg-light-secondary dark:hover:bg-dark-secondary transition flex items-center gap-1"
             >
               Next
               <ArrowRight className="w-3.5 h-3.5" />
-            </button>
+            </Button>
           </div>
         </div>
       )}

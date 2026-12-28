@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useState } from 'react';
+import { Button } from '@agent-fabric/core/ui';
 import { ResearchBlock, ResearchBlockSubStep } from '@/lib/types';
 import { useChat } from '@/lib/hooks/useChat';
 
@@ -84,9 +85,12 @@ const AssistantSteps = ({
 
   return (
     <div className="rounded-lg bg-light-secondary dark:bg-dark-secondary border border-light-200 dark:border-dark-200 overflow-hidden">
-      <button
+      <Button
+        type="button"
+        variant="secondary"
+        aria-expanded={isExpanded}
         onClick={() => setIsExpanded(!isExpanded)}
-        className="w-full flex items-center justify-between p-3 hover:bg-light-200 dark:hover:bg-dark-200 transition duration-200"
+        className="w-full justify-between p-3 rounded-none"
       >
         <div className="flex items-center gap-2">
           <Brain className="w-4 h-4 text-af-dark-primary dark:text-af-light-primary" />
@@ -100,7 +104,7 @@ const AssistantSteps = ({
         ) : (
           <ChevronDown className="w-4 h-4 text-af-dark-primary/70 dark:text-af-light-primary/70" />
         )}
-      </button>
+      </Button>
 
       <AnimatePresence>
         {isExpanded && (

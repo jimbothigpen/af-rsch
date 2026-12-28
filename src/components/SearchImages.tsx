@@ -1,4 +1,5 @@
 /* eslint-disable @next/next/no-img-element */
+import { Button } from '@agent-fabric/core/ui';
 import { ImagesIcon, PlusIcon } from 'lucide-react';
 import { useState } from 'react';
 import Lightbox from 'yet-another-react-lightbox';
@@ -27,8 +28,11 @@ const SearchImages = ({
   return (
     <>
       {!loading && images === null && (
-        <button
+        <Button
           id={`search-images-${messageId}`}
+          type="button"
+          variant="secondary"
+          size="sm"
           onClick={async () => {
             setLoading(true);
 
@@ -65,14 +69,14 @@ const SearchImages = ({
             );
             setLoading(false);
           }}
-          className="border border-dashed border-light-200 dark:border-dark-200 hover:bg-light-200 dark:hover:bg-dark-200 active:scale-95 duration-200 transition px-4 py-2 flex flex-row items-center justify-between rounded-lg dark:text-af-light-primary text-sm w-full"
+          className="w-full justify-between"
         >
           <div className="flex flex-row items-center space-x-2">
             <ImagesIcon size={17} />
             <p>Search images</p>
           </div>
           <PlusIcon className="text-af-accent-500" size={17} />
-        </button>
+        </Button>
       )}
       {loading && (
         <div className="grid grid-cols-2 gap-2">
@@ -121,9 +125,11 @@ const SearchImages = ({
                   />
                 ))}
             {images.length > 4 && (
-              <button
+              <Button
+                type="button"
+                variant="secondary"
                 onClick={() => setOpen(true)}
-                className="bg-light-100 hover:bg-light-200 dark:bg-dark-100 dark:hover:bg-dark-200 transition duration-200 active:scale-95 hover:scale-[1.02] h-auto w-full rounded-lg flex flex-col justify-between text-af-light-primary p-2"
+                className="h-auto w-full flex-col items-stretch justify-between p-2"
               >
                 <div className="flex flex-row items-center space-x-1">
                   {images.slice(3, 6).map((image, i) => (
@@ -138,7 +144,7 @@ const SearchImages = ({
                 <p className="text-af-dark-primary/70 dark:text-af-light-primary/70 text-xs">
                   View {images.length - 3} more
                 </p>
-              </button>
+              </Button>
             )}
           </div>
           <Lightbox open={open} close={() => setOpen(false)} slides={slides} />
