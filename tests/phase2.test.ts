@@ -254,7 +254,7 @@ test('a username claim that only UserInfo sends is used', async (t) => {
   assert.equal((await signedInUser(res)).username, 'from-userinfo');
 });
 
-test('the issuer test reads discovery and refuses a private address', async (t) => {
+test('the issuer test reads discovery and refuses a loopback address', async (t) => {
   await ensureDb();
   const admin = await dbRepo.upsertOidcUser({
     oidcSub: 's-tester',
@@ -287,7 +287,7 @@ test('the issuer test reads discovery and refuses a private address', async (t) 
   assert.equal(reached.tokenEndpoint, `${ISSUER}/token`);
 
   t.mock.restoreAll();
-  mockSafeFetchTransport(t, () => new Response('{}'), { dnsAddress: '10.0.0.7' });
+  mockSafeFetchTransport(t, () => new Response('{}'), { dnsAddress: '127.0.0.1' });
   assert.equal((await run()).ok, false);
 });
 
