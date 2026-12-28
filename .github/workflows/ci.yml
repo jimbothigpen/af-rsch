@@ -1,26 +1,39 @@
-name: CI
+# The same file in every service. Do not change it here.
+name: ci
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, 'batch/**']
   pull_request:
-    branches: [main, master]
+
+permissions:
+  contents: read
 
 jobs:
-  verify:
+  check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
-          node-version: '26'
+          node-version: 26.14.0
           cache: npm
-
       - run: npm ci
-      - run: npm run typecheck
       - run: npm run lint
-      - run: npm test
+      - run: npm run typecheck
+      - run: npm run icons
       - run: npm run build
-      - run: npx --no-install af-verify . --checks ui --strict-ui-tokens --skip http
-      - run: docker build -t af-rsch:ci .
+      - run: npm test
+      - run: npm run verify
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image
+        run: |
+          docker build \
+            --build-arg BUILD_VERSION="$(node -p "require('./package.json').version")" \
+            --build-arg GIT_COMMIT="$GITHUB_SHA" \
+            --build-arg SOURCE_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            .
