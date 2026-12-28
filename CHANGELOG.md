@@ -49,6 +49,7 @@ The version number is still 1.12.2; everything in this section is in image `0.3.
 - **Migrations:** schema steps run through core's `runAdvisoryMigrations`.
 - **Health and ready:** `/api/health` and `/api/ready` use core's `createHealthHandler` and `createReadyHandler`; `/api/ready` adds a critical `migrations` check, and version comes from `resolveVersion` (also in capabilities).
 - **Audit rows (BREAKING):** audit rows are stored and listed by core (`createDbAuditStore`, `listAudit`); `audit_logs` is converted to core's table on both backends, the old one stays as `audit_logs_before_core`, and `writeAuditLog` throws inside a transaction.
+- **Container paths:** Docker images now use `/app` (`WORKDIR /app`) for the program and `/data` (`DATA_DIR=/data`) for data instead of the previous `af-rsch` home directory, and `compose.yaml` mounts `af_rsch_data` at `/data/data` and `af_rsch_uploads` at `/data/data/uploads` instead of the `data` and `uploads` subdirectories there. Existing named volumes in `compose.yaml` keep their contents when remounted at the new paths, and anyone using custom bind mounts should update the container target paths to `/data/data` and `/data/data/uploads`.
 
 ## [1.12.2] — Suite Alignment (`@agent-fabric/core@0.2.0` & `@agent-fabric/models@0.1.0`)
 

@@ -345,8 +345,10 @@ function applySqlFile(
 }
 
 function sqlFileSteps(): Migration[] {
-  const DATA_DIR = process.env.DATA_DIR || process.cwd();
-  const migrationsFolder = path.join(DATA_DIR, 'drizzle');
+  const dataDir = process.env.DATA_DIR || process.cwd();
+  const dataDrizzle = path.join(dataDir, 'drizzle');
+  const cwdDrizzle = path.join(process.cwd(), 'drizzle');
+  const migrationsFolder = fs.existsSync(dataDrizzle) ? dataDrizzle : cwdDrizzle;
   if (!fs.existsSync(migrationsFolder)) return [];
 
   return fs

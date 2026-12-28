@@ -11,8 +11,8 @@ services:
     ports:
       - '${BIND_HOST:-127.0.0.1}:${PORT:-3000}:3000'
     volumes:
-      - af_rsch_data:/home/af-rsch/data
-      - af_rsch_uploads:/home/af-rsch/uploads
+      - af_rsch_data:/data/data
+      - af_rsch_uploads:/data/data/uploads
     environment:
       PORT: '3000'
       HOSTNAME: 0.0.0.0
