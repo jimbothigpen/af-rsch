@@ -120,10 +120,11 @@ export function subscribeJobEvents(
 export async function publishJobControl(
   jobId: string,
   command: JobControlCommand,
-): Promise<void> {
-  if (isRedisEnabled()) {
-    await publishChannel(`job:${jobId}:control`, command).catch(() => undefined);
+): Promise<boolean> {
+  if (!isRedisEnabled()) {
+    return false;
   }
+  return publishChannel(`job:${jobId}:control`, command).catch(() => false);
 }
 
 export function subscribeJobControl(
