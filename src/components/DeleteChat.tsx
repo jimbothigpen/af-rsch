@@ -1,16 +1,8 @@
 import { Trash } from 'lucide-react';
-import {
-  Description,
-  Dialog,
-  DialogBackdrop,
-  DialogPanel,
-  DialogTitle,
-  Transition,
-  TransitionChild,
-} from '@headlessui/react';
-import { Fragment, useState } from 'react';
+import { ConfirmDialog } from '@agent-fabric/core/ui';
+import { useState } from 'react';
 import { toast } from 'sonner';
-import { Chat } from '@/app/library/page';
+import type { Chat } from '@/app/library/page';
 
 const DeleteChat = ({
   chatId,
@@ -25,8 +17,10 @@ const DeleteChat = ({
 }) => {
   const [confirmationDialogOpen, setConfirmationDialogOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  const chatTitle = chats.find((chat) => chat.id === chatId)?.title || chatId;
 
   const handleDelete = async () => {
+    if (loading) return;
     setLoading(true);
     try {
       const res = await fetch(`/api/chats/${chatId}`, {
@@ -41,7 +35,6 @@ const DeleteChat = ({
       }
 
       const newChats = chats.filter((chat) => chat.id !== chatId);
-
       setChats(newChats);
 
       if (redirect) {
@@ -58,66 +51,25 @@ const DeleteChat = ({
   return (
     <>
       <button
-        onClick={() => {
-          setConfirmationDialogOpen(true);
-        }}
+        aria-label={`Delete chat "${chatTitle}"`}
+        onClick={() => setConfirmationDialogOpen(true)}
         className="bg-transparent text-af-status-error hover:scale-105 transition duration-200"
       >
         <Trash size={17} />
       </button>
-      <Transition appear show={confirmationDialogOpen} as={Fragment}>
-        <Dialog
-          as="div"
-          className="relative z-50"
-          onClose={() => {
-            if (!loading) {
-              setConfirmationDialogOpen(false);
-            }
-          }}
-        >
-          <DialogBackdrop className="fixed inset-0 bg-af-dark-primary/30" />
-          <div className="fixed inset-0 overflow-y-auto">
-            <div className="flex min-h-full items-center justify-center p-4 text-center">
-              <TransitionChild
-                as={Fragment}
-                enter="ease-out duration-200"
-                enterFrom="opacity-0 scale-95"
-                enterTo="opacity-100 scale-100"
-                leave="ease-in duration-100"
-                leaveFrom="opacity-100 scale-200"
-                leaveTo="opacity-0 scale-95"
-              >
-                <DialogPanel className="w-full max-w-md transform rounded-2xl bg-light-secondary dark:bg-dark-secondary border border-light-200 dark:border-dark-200 p-6 text-left align-middle shadow-xl transition-all">
-                  <DialogTitle className="text-lg font-medium leading-6 dark:text-af-light-primary">
-                    Delete Confirmation
-                  </DialogTitle>
-                  <Description className="text-sm dark:text-af-light-primary/70 text-af-dark-primary/70">
-                    Are you sure you want to delete this chat?
-                  </Description>
-                  <div className="flex flex-row items-end justify-end space-x-4 mt-6">
-                    <button
-                      onClick={() => {
-                        if (!loading) {
-                          setConfirmationDialogOpen(false);
-                        }
-                      }}
-                      className="text-af-dark-primary/50 dark:text-af-light-primary/50 text-sm hover:text-af-dark-primary/70 hover:dark:text-af-light-primary/70 transition duration-200"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      onClick={handleDelete}
-                      className="text-af-status-error text-sm hover:text-af-status-error transition duration200"
-                    >
-                      Delete
-                    </button>
-                  </div>
-                </DialogPanel>
-              </TransitionChild>
-            </div>
-          </div>
-        </Dialog>
-      </Transition>
+      <ConfirmDialog
+        open={confirmationDialogOpen}
+        title={`Delete chat "${chatTitle}"?`}
+        confirmLabel="Delete chat"
+        destructive
+        busy={loading}
+        onConfirm={handleDelete}
+        onCancel={() => {
+          if (!loading) setConfirmationDialogOpen(false);
+        }}
+      >
+        Are you sure you want to delete chat &quot;{chatTitle}&quot;?
+      </ConfirmDialog>
     </>
   );
 };

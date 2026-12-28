@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { ConfirmDialog } from '@agent-fabric/core/ui';
 import {
   BookMarked,
   FileText,
@@ -64,6 +65,10 @@ export default function ResearchLibraryPage() {
   const [selectedCollection, setSelectedCollection] = useState<string>('');
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [pendingDeletion, setPendingDeletion] = useState<
+    { kind: 'collection'; item: Collection } | { kind: 'document'; item: DocumentItem } | null
+  >(null);
+  const [deleting, setDeleting] = useState(false);
 
   // Create collection form
   const [showNewCol, setShowNewCol] = useState(false);
@@ -164,7 +169,6 @@ export default function ResearchLibraryPage() {
   };
 
   const handleDeleteCollection = async (col: Collection) => {
-    if (!confirm(`Delete collection "${col.name}" and all its documents?`)) return;
     try {
       const res = await fetch(`/api/rag/collections/${col.id}`, {
         method: 'DELETE',
@@ -335,8 +339,38 @@ export default function ResearchLibraryPage() {
     }
   };
 
+  const confirmDeletion = async () => {
+    if (!pendingDeletion || deleting) return;
+    setDeleting(true);
+    try {
+      if (pendingDeletion.kind === 'collection') {
+        await handleDeleteCollection(pendingDeletion.item);
+      } else {
+        await handleDeleteDoc(pendingDeletion.item.id);
+      }
+    } finally {
+      setDeleting(false);
+      setPendingDeletion(null);
+    }
+  };
+
   return (
     <div className="py-8 lg:py-10 pb-28 lg:pb-12 space-y-6">
+      <ConfirmDialog
+        open={pendingDeletion !== null}
+        title={pendingDeletion ? `Delete ${pendingDeletion.kind} "${pendingDeletion.kind === 'collection' ? pendingDeletion.item.name : pendingDeletion.item.title}"?` : 'Delete'}
+        confirmLabel={`Delete ${pendingDeletion?.kind || 'item'}`}
+        destructive
+        busy={deleting}
+        onConfirm={confirmDeletion}
+        onCancel={() => {
+          if (!deleting) setPendingDeletion(null);
+        }}
+      >
+        {pendingDeletion?.kind === 'collection'
+          ? `Delete collection "${pendingDeletion.item.name}" and all its documents?`
+          : pendingDeletion ? `Delete document "${pendingDeletion.item.title}"?` : null}
+      </ConfirmDialog>
       <PageHeader
         icon={BookMarked}
         title="Research Knowledge Base"
@@ -430,7 +464,7 @@ export default function ResearchLibraryPage() {
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  handleDeleteCollection(col);
+                  setPendingDeletion({ kind: 'collection', item: col });
                 }}
                 className="opacity-0 group-hover:opacity-100 p-1 text-af-status-error hover:bg-af-status-error/10 rounded"
                 title="Delete collection"
@@ -713,7 +747,7 @@ export default function ResearchLibraryPage() {
                     )}
                     <button
                       type="button"
-                      onClick={() => handleDeleteDoc(doc.id)}
+                      onClick={() => setPendingDeletion({ kind: 'document', item: doc })}
                       title="Delete document"
                       className="p-1.5 rounded-lg hover:bg-af-status-error/10 text-af-status-error"
                     >
