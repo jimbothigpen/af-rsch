@@ -22,6 +22,7 @@ Rerank latency of the `0.3.2-412abbb` code, measured live 2026-12-24 with `/api/
 | 8 | 29.7 s | 47.1 s | 7 of 8 reranked. The eighth returned `busy` at 47.1 s. |
 
 ## [Unreleased]
+- `128d17dc`: Non-breaking: web search keeps the overview and the summaries that arrived whole when the model's JSON is cut off or has unescaped quotes, and a failing summarizer no longer fails the search.
 - `b9aea534`: Non-breaking: Replaced custom ChatModel adapter and fallback chain with @agent-fabric/models toChatModel and @agent-fabric/core/ai createFallbackLLM, preserving abort signals, toolChoice/responseFormat, incremental tool-call streaming, and unknown usage.
 - `acd63892`: rsch-402 core 0.4.6 and its nine model roles
 - `0d4b99c8`: research_jobs now uses nullable chat_id, message_id, and user_id foreign keys (ON DELETE SET NULL) with a created_by owner subject column for access checks, and async jobs store NULL instead of synthetic async_/msg_ IDs.
