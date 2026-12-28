@@ -8,7 +8,12 @@ import {
   decryptSecretsInObject,
   defineSettings,
 } from '@agent-fabric/core/config';
-import { createActor } from '@agent-fabric/core/auth';
+import {
+  createAgentDefinitionRoutes,
+  createAssistantRoutes,
+  SETTINGS_AGENT_DEFINITION,
+} from '@agent-fabric/core/agent';
+import { createActor, type AuditEntryInput } from '@agent-fabric/core/auth';
 import { apiError } from '@agent-fabric/core/ops';
 import { Config, ConfigModelProvider, UIConfigSections } from './types';
 import { hashObj } from '../utils/hash';
@@ -49,7 +54,15 @@ const SETTINGS_SCHEMA = defineSettings({
   scraping: { type: 'document', secretPaths: ['crawl4aiApiToken'] },
   /** Any other top-level key an admin has saved. */
   extra: { type: 'document' },
+  /** State of core's settings assistant, read and written by core only. */
+  'agent.builtin.settings': { type: 'string' },
+  'agent.decisions.retentionDays': { type: 'int' },
 });
+/** Core's keys: not part of the app's config. */
+const AGENT_KEYS = new Set([
+  'agent.builtin.settings',
+  'agent.decisions.retentionDays',
+]);
 /** Keys whose value is not an object, stored as `{ value }`. */
 const WRAPPED_KEYS = new Set(['version', 'setupComplete', 'modelProviders']);
 
@@ -93,9 +106,28 @@ function secretPathsOf(value: unknown, prefix = ''): string[] {
   });
 }
 
+/**
+ * Encrypts every secret-named field of a document, whoever writes it. Core's
+ * settings routes and assistant declare no paths of their own, and core keeps a
+ * masked value only at a declared path: any other would be saved as the mask.
+ */
+class SettingsStore extends CoreConfigManager {
+  override setDocument(
+    ...[key, doc, options]: Parameters<CoreConfigManager['setDocument']>
+  ) {
+    return super.setDocument(key, doc, {
+      ...options,
+      secretPaths: [
+        ...SETTINGS_SCHEMA.getSecretPaths(key),
+        ...secretPathsOf(doc),
+      ],
+    });
+  }
+}
+
 function openStore() {
   const store = createDbConfigStore(getCoreDbClient());
-  const settings = new CoreConfigManager({
+  const settings = new SettingsStore({
     schema: SETTINGS_SCHEMA,
     store,
     // INFRA_CONFIG_LOCKED locks the infrastructure file, not these settings.
@@ -236,12 +268,7 @@ class ConfigManager {
     const { settings } = openStore();
     for (const [key, doc] of changed) {
       assertNoBaoRefs(doc);
-      await settings.setDocument(key, doc, {
-        secretPaths: [
-          ...SETTINGS_SCHEMA.getSecretPaths(key),
-          ...secretPathsOf(doc),
-        ],
-      });
+      await settings.setDocument(key, doc);
       this.stored.set(key, JSON.stringify(doc));
     }
   }
@@ -261,7 +288,7 @@ class ConfigManager {
     const values: Record<string, unknown> = {};
     this.stored.clear();
     for (const key of SETTINGS_SCHEMA.keys) {
-      if (key === 'modelProviders') continue;
+      if (key === 'modelProviders' || AGENT_KEYS.has(key)) continue;
       const doc = settings.getDocument(key);
       if (!doc) continue;
       assertNoBaoRefs(doc);
@@ -297,24 +324,15 @@ class ConfigManager {
     });
     this.initializeFromEnv();
     if (!providerDocument) {
-      await settings.setDocument(
-        'models.providers',
-        {
-          providers: this.currentConfig.modelProviders,
-        },
-        {
-          secretPaths: [
-            'providers.config.apiKey',
-            ...secretPathsOf({ providers: this.currentConfig.modelProviders }),
-          ],
-        },
-      );
+      await settings.setDocument('models.providers', {
+        providers: this.currentConfig.modelProviders,
+      });
     }
     if (oldProviders) await settings.delete('modelProviders');
     this.providerSettings = settings;
     settings.onChange(() => {
       for (const key of SETTINGS_SCHEMA.keys) {
-        if (key === 'modelProviders') continue;
+        if (key === 'modelProviders' || AGENT_KEYS.has(key)) continue;
         const doc = settings.getDocument(key);
         if (!doc) {
           this.stored.delete(key);
@@ -574,18 +592,15 @@ const configManager =
   globalForConfig.__afRschConfigManager ??
   (globalForConfig.__afRschConfigManager = new ConfigManager());
 
-export async function handleSettingsRequest(
-  request: Request,
-): Promise<Response> {
+/**
+ * What core's settings, agent and assistant routes share: the store, admin
+ * sign-in by API key or session, the audit log and CSRF. `null` when the
+ * settings could not be read.
+ */
+async function openSettingsRoutes(resource: string) {
   await configManager.hydrateFromDatabase(true);
-  if (!configManager.providerSettings) {
-    return apiError(
-      503,
-      'service_unavailable',
-      'Settings service unavailable',
-      { headers: { 'cache-control': 'no-store' } },
-    );
-  }
+  const manager = configManager.providerSettings;
+  if (!manager) return null;
   const [
     { requireApiKeyOrSession },
     { getOidcConfig },
@@ -597,10 +612,10 @@ export async function handleSettingsRequest(
     import('../auth/session'),
     import('../audit/logger'),
   ]);
-  return createSettingsRoutes({
+  return {
     schema: SETTINGS_SCHEMA,
-    manager: configManager.providerSettings,
-    authorize: async (req) => {
+    manager,
+    authorize: async (req: Request) => {
       const auth = await requireApiKeyOrSession(req);
       if (!auth.ok) return auth.response;
       return createActor({
@@ -611,14 +626,14 @@ export async function handleSettingsRequest(
         authMethod: auth.apiKey ? 'api_key' : 'session',
       });
     },
-    audit: (entry) =>
+    audit: (entry: AuditEntryInput) =>
       logAuditEvent({
         actor: entry.actor ?? null,
         authMethod:
           (entry.authMethod as Parameters<
             typeof logAuditEvent
           >[0]['authMethod']) ?? 'local',
-        resource: '/api/settings',
+        resource,
         action: entry.action,
         summary: entry.summary ?? entry.action,
         outcome: 'success',
@@ -629,6 +644,45 @@ export async function handleSettingsRequest(
       publicUrl: getOidcConfig().publicUrl || undefined,
       prefersBearer: false,
     },
+  };
+}
+
+function settingsUnavailable(): Response {
+  return apiError(503, 'service_unavailable', 'Settings service unavailable', {
+    headers: { 'cache-control': 'no-store' },
+  });
+}
+
+export async function handleSettingsRequest(
+  request: Request,
+): Promise<Response> {
+  const options = await openSettingsRoutes('/api/settings');
+  if (!options) return settingsUnavailable();
+  return createSettingsRoutes(options)(request);
+}
+
+export async function handleAgentsRequest(request: Request): Promise<Response> {
+  const options = await openSettingsRoutes('/api/agents');
+  if (!options) return settingsUnavailable();
+  return createAgentDefinitionRoutes({
+    agents: [SETTINGS_AGENT_DEFINITION],
+    settings: options.manager,
+    authorize: options.authorize,
+    audit: options.audit,
+    csrf: options.csrf,
+  })(request);
+}
+
+export async function handleAssistantRequest(
+  request: Request,
+): Promise<Response> {
+  const options = await openSettingsRoutes('/api/assistant');
+  if (!options) return settingsUnavailable();
+  const { agentModelRoles } = await import('../models/agentModelRoles');
+  return createAssistantRoutes({
+    ...options,
+    db: getCoreDbClient(),
+    modelRoles: agentModelRoles,
   })(request);
 }
 

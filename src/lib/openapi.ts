@@ -8,6 +8,10 @@ import {
   type OpenApiDocumentOptions,
   type OpenApiRoute,
 } from '@agent-fabric/core/ops';
+import {
+  buildAgentDefinitionOpenApiRoutes,
+  buildAssistantOpenApiRoutes,
+} from '@agent-fabric/core/agent';
 import { buildPreferencesOpenApiRoutes } from '@agent-fabric/core/auth';
 import { buildSettingsOpenApiRoutes } from '@agent-fabric/core/config';
 import { buildMcpServerOpenApiRoutes } from '@agent-fabric/core/mcp';
@@ -262,9 +266,13 @@ function preferencesOpenApiRoutes(): OpenApiRoute[] {
   }));
 }
 
-/** Core's settings entries, with error replies on core's error schema. */
+/** Core's settings, agent and assistant entries, on core's error schema. */
 function settingsOpenApiRoutes(): OpenApiRoute[] {
-  return buildSettingsOpenApiRoutes().map((entry) => ({
+  return [
+    ...buildSettingsOpenApiRoutes(),
+    ...buildAgentDefinitionOpenApiRoutes(),
+    ...buildAssistantOpenApiRoutes(),
+  ].map((entry) => ({
     ...entry,
     responses: Object.fromEntries(
       Object.entries(entry.responses ?? {}).map(([status, response]) => [
