@@ -70,7 +70,7 @@ export const POST = async (req: NextRequest) => {
       actor: auth.user,
       authMethod: auth.oidcEnabled ? 'oidc_session' : 'local',
       resource: '/api/admin/infra',
-      action: 'update',
+      action: 'infra_config.update',
       summary: 'Updated infrastructure bootstrap configuration',
       outcome: 'success',
     });
@@ -89,7 +89,7 @@ export const POST = async (req: NextRequest) => {
       actor: auth.user,
       authMethod: auth.oidcEnabled ? 'oidc_session' : 'local',
       resource: '/api/admin/infra',
-      action: 'update',
+      action: 'infra_config.update',
       summary: 'Failed to update infrastructure bootstrap configuration',
       outcome: 'failure',
     });

@@ -24,7 +24,7 @@ export async function POST(
           ? 'oidc_session'
           : 'local',
       resource: '/api/rag/documents/[id]/recrawl',
-      action: 'recrawl',
+      action: 'rag_document.run',
       summary: `${outcome === 'success' ? 'Recrawled' : 'Failed to recrawl'} document "${id}"`,
       outcome,
       tenantId: auth.actor.tenantId,

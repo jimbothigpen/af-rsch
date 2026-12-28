@@ -80,7 +80,7 @@ export const DELETE = async (
           ? 'oidc_session'
           : 'local',
       resource: '/api/chats/[id]',
-      action: 'delete',
+      action: 'chat.delete',
       summary: `Deleted chat "${id}"`,
       outcome: 'success',
       tenantId: auth.actor.tenantId,

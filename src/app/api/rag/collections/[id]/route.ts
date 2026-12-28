@@ -50,7 +50,7 @@ export async function PATCH(
     logAuditEvent({
       ...auditActor(auth),
       resource: '/api/rag/collections/[id]',
-      action: 'update',
+      action: 'rag_collection.update',
       summary: `Updated collection "${collection.name}"`,
       outcome: 'success',
     });
@@ -59,7 +59,7 @@ export async function PATCH(
     logAuditEvent({
       ...auditActor(auth),
       resource: '/api/rag/collections/[id]',
-      action: 'update',
+      action: 'rag_collection.update',
       summary: 'Failed to update collection',
       outcome: 'failure',
     });
@@ -86,7 +86,7 @@ export async function DELETE(
     logAuditEvent({
       ...auditActor(auth),
       resource: '/api/rag/collections/[id]',
-      action: 'delete',
+      action: 'rag_collection.delete',
       summary: `Deleted collection "${id}"`,
       outcome: 'success',
     });
@@ -95,7 +95,7 @@ export async function DELETE(
     logAuditEvent({
       ...auditActor(auth),
       resource: '/api/rag/collections/[id]',
-      action: 'delete',
+      action: 'rag_collection.delete',
       summary: `Failed to delete collection "${id}"`,
       outcome: 'failure',
     });

@@ -37,7 +37,7 @@ export async function POST(req: Request) {
     const body = parsed.data;
     const url = typeof body?.url === 'string' ? body.url.trim() : '';
     if (!url) {
-      audit('crawl', 'Rejected crawl request (missing url)', 'failure');
+      audit('rag_crawl.run', 'Rejected crawl request (missing url)', 'failure');
       return apiError(400, 'invalid_request', 'url is required');
     }
     const result = await ingestUrl(
@@ -49,10 +49,10 @@ export async function POST(req: Request) {
       },
       auth.actor,
     );
-    audit('crawl', `Crawled ${url}`, 'success');
+    audit('rag_crawl.run', `Crawled ${url}`, 'success');
     return json(result, 201);
   } catch (err: unknown) {
-    audit('crawl', 'Failed to crawl URL', 'failure');
+    audit('rag_crawl.run', 'Failed to crawl URL', 'failure');
     if (isPublicError(err)) {
       return publicError(err);
     }

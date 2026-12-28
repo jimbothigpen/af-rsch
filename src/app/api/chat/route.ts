@@ -217,7 +217,7 @@ export const POST = async (req: Request) => {
           ? 'oidc_session'
           : 'local',
       resource: '/api/chat',
-      action: 'create',
+      action: 'chat.create',
       summary: `Started chat turn "${body.message.chatId}" (${body.optimizationMode})`,
       outcome: 'success',
       tenantId: auth.user?.tenantId,
