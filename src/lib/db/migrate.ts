@@ -2,8 +2,10 @@ import type BetterSqlite3 from 'better-sqlite3';
 import path from 'path';
 import fs from 'fs';
 import {
+  auditMigrations,
   convertTable,
   coreMigrations,
+  isoTextToTimestamp,
   runAdvisoryMigrations,
   settingsMigrations,
   type DbClient,
@@ -1251,6 +1253,49 @@ function convertOwnAppConfig(tx: TransactionClient): unknown {
     : undefined;
 }
 
+/**
+ * Moves the service's own `audit_logs` (times as text) to core's table. The old
+ * table stays as `audit_logs_before_core`; `revertTable(tx, 'audit_logs')`
+ * brings it back. A converted table is left alone.
+ */
+function convertOwnAuditLogs(tx: TransactionClient): unknown {
+  const convert = () =>
+    convertTable(tx, {
+      table: 'audit_logs',
+      columns: {
+        id: 'id',
+        actor: 'actor',
+        auth_method: 'auth_method',
+        resource_type: 'resource_type',
+        resource_id: 'resource_id',
+        action: 'action',
+        summary: 'summary',
+        detail: 'detail',
+        tenant_id: 'tenant_id',
+        created_at: (row) => isoTextToTimestamp(row.created_at),
+      },
+    });
+
+  if (tx.backend === 'postgres') {
+    return tx.client
+      .query(
+        `SELECT data_type FROM information_schema.columns
+         WHERE table_schema = current_schema() AND table_name = 'audit_logs'
+           AND column_name = 'created_at'`,
+      )
+      .then(({ rows }: { rows: { data_type: string }[] }) =>
+        rows[0]?.data_type === 'text' ? convert() : undefined,
+      );
+  }
+  const created = (
+    tx.sqlite.prepare('PRAGMA table_info(audit_logs)').all() as {
+      name: string;
+      type: string;
+    }[]
+  ).find((c) => c.name === 'created_at');
+  return created?.type.toUpperCase() === 'TEXT' ? convert() : undefined;
+}
+
 /** Runs `steps` under one lock; an unavailable optional step is left out and stays open. */
 async function runSteps(client: DbClient, steps: Migration[]): Promise<void> {
   let migrations = steps;
@@ -1291,6 +1336,13 @@ export async function runMigrations(): Promise<void> {
         },
         ...settingsMigrations,
         ...localUserMigrations,
+        {
+          id: 'af_rsch_0002_audit_logs_to_core',
+          pg: [],
+          sqlite: [],
+          run: convertOwnAuditLogs,
+        },
+        ...auditMigrations,
       ]);
       await migrateLegacyLocalAdminOwnership();
     })().catch((err) => {

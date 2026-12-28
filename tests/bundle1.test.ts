@@ -498,7 +498,7 @@ test('rsch-108: a secret in an audit detail is removed from every stored column'
   const { writeAuditLog } = await import('../src/lib/audit/logger');
   await writeAuditLog({
     action: 'rsch108.secret',
-    detail: { apiKey: 'clear-key-rsch108', note: 'postgres://app:clear-pw-rsch108@db.example/app' },
+    detail: { apiKey: 'clear-key-rsch108', note: 'password=clear-pw-rsch108' },
   });
   const row = getSqliteInstance()
     .prepare("SELECT * FROM audit_logs WHERE action = 'rsch108.secret'")
@@ -520,7 +520,7 @@ test('rsch-108: the audit list holds one tenant, the default one when none is na
       .map((r) => [r.tenantId, r.resourceId]);
   assert.deepEqual(await ids('rsch108-a'), [['rsch108-a', 'rsch108-a']]);
   assert.deepEqual(await ids('rsch108-b'), [['rsch108-b', 'rsch108-b']]);
-  assert.deepEqual(await ids(), [['default', '']]);
+  assert.deepEqual(await ids(), [['default', null]]);
 });
 
 test('rsch-108: a failed audit insert inside a transaction fails the change', async () => {

@@ -244,19 +244,6 @@ export const mcpClientServersPg = pgTable('mcp_client_servers', {
   tenantId: text('tenant_id').notNull().default('default'),
 });
 
-export const auditLogsPg = pgTable('audit_logs', {
-  id: text('id').primaryKey(),
-  actor: text('actor'),
-  authMethod: text('auth_method'),
-  resourceType: text('resource_type'),
-  resourceId: text('resource_id'),
-  action: text('action').notNull(),
-  summary: text('summary'),
-  detail: text('detail'),
-  tenantId: text('tenant_id').notNull().default('default'),
-  createdAt: text('created_at').notNull(),
-});
-
 export const researchJobsPg = pgTable('research_jobs', {
   id: text('id').primaryKey(),
   chatId: text('chat_id').notNull(),

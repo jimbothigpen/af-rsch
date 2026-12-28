@@ -250,19 +250,6 @@ export const mcpClientServers = sqliteTable('mcp_client_servers', {
   tenantId: text('tenant_id').notNull().default('default'),
 });
 
-export const auditLogs = sqliteTable('audit_logs', {
-  id: text('id').primaryKey(),
-  actor: text('actor'),
-  authMethod: text('auth_method'),
-  resourceType: text('resource_type'),
-  resourceId: text('resource_id'),
-  action: text('action').notNull(),
-  summary: text('summary'),
-  detail: text('detail'),
-  tenantId: text('tenant_id').notNull().default('default'),
-  createdAt: text('created_at').notNull(),
-});
-
 export const researchJobs = sqliteTable('research_jobs', {
   id: text('id').primaryKey(),
   chatId: text('chatId').notNull(),

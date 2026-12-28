@@ -1,14 +1,16 @@
-import { desc, eq } from 'drizzle-orm';
-import { createAuditWriter, type AuditStore } from '@agent-fabric/core/auth';
-import type { AuditLogRow } from '@agent-fabric/core/auth';
+import type { AuditEntryInput, AuditLogRow } from '@agent-fabric/core/auth';
+import {
+  listAudit,
+  resolveTenantId,
+  writeAudit,
+  type TransactionClient,
+} from '@agent-fabric/core/db';
 import {
 createLogger,
 redactSensitiveFields,
 redactSensitiveText,
 } from '@agent-fabric/core/ops';
-import { connectDb, getDbBackend, getPgDb, getPgReadDb, getSqliteDb } from '../db/client';
-import { auditLogs } from '../db/schema.sqlite';
-import { auditLogsPg } from '../db/schema.pg';
+import { connectDb, getCoreDbClient, getDbBackend, getPgReadDb } from '../db/client';
 
 export type AuditOutcome = 'success' | 'failure' | 'denied';
 
@@ -55,42 +57,24 @@ if (typeof actor === 'string') return actor;
 return actor.id || actor.username || 'anonymous';
 }
 
-function normalizeTenant(tenantId?: string | null): string {
-const trimmed = typeof tenantId === 'string' ? tenantId.trim() : '';
-return trimmed !== '' ? trimmed : 'default';
-}
-
 /**
-* Persists audit rows into the `audit_logs` table on either backend.
-*
-* Failures (e.g. the table has not been migrated yet in unit tests) are
-* swallowed so auditing never breaks a request.
-*/
-const dbAuditStore: AuditStore = {
-async insert(row: AuditLogRow) {
-await connectDb();
-const record = {
-id: crypto.randomUUID(),
-actor: row.actor,
-authMethod: row.authMethod,
-resourceType: row.resourceType,
-resourceId: row.resourceId,
-action: row.action,
-summary: row.summary,
-detail: row.detail,
-tenantId: normalizeTenant(row.tenantId),
-createdAt: row.createdAt.toISOString(),
-};
-
-if (getDbBackend() === 'postgres') {
-await getPgDb().insert(auditLogsPg).values(record);
-} else {
-await getSqliteDb().insert(auditLogs).values(record);
+ * Writes one redacted row with core's writer and throws what it swallows. With
+ * `tx` the row is part of that transaction.
+ */
+async function persistAuditRow(
+  input: AuditEntryInput,
+  tx?: TransactionClient,
+): Promise<AuditLogRow | null> {
+  if (!tx) await connectDb();
+  let failure: { error: unknown } | undefined;
+  const row = await writeAudit(tx ?? getCoreDbClient(), input, {
+    onAuditError: (error) => {
+      failure = { error };
+    },
+  });
+  if (failure) throw failure.error;
+  return row;
 }
-},
-};
-
-const persistAuditRow = createAuditWriter({ store: dbAuditStore });
 
 /**
 * Emits a single structured JSON audit line via console.info and persists a
@@ -99,7 +83,7 @@ const persistAuditRow = createAuditWriter({ store: dbAuditStore });
 * API keys, passwords, cookies, or raw request bodies.
 */
 export function logAuditEvent(event: AuditEvent): void {
-const tenantId = normalizeTenant(event.tenantId);
+const tenantId = resolveTenantId(event.tenantId);
 const record = redactSensitiveFields({
 type: 'audit',
 timestamp: new Date().toISOString(),
@@ -128,75 +112,52 @@ error: err instanceof Error ? err.message : String(err),
 });
 }
 
-/** Persists a redacted audit row directly (used by MCP tool handlers). */
-export async function writeAuditLog(input: {
-actor?: string | null;
-authMethod?: string | null;
-resourceType?: string | null;
-resourceId?: string | null;
-action: string;
-summary?: string | null;
-detail?: unknown;
-tenantId?: string | null;
-}): Promise<AuditLogRow | null> {
-try {
-return await persistAuditRow(input);
-} catch (err) {
-logger.warn('audit row not persisted (database unavailable)', {
-error: err instanceof Error ? err.message : String(err),
-});
-return null;
-}
+/**
+ * Persists a redacted audit row directly (used by MCP tool handlers). A failed
+ * write returns null; inside the transaction `tx` it throws, so the change is
+ * rolled back with it.
+ */
+export async function writeAuditLog(
+  input: AuditEntryInput,
+  { tx }: { tx?: TransactionClient } = {},
+): Promise<AuditLogRow | null> {
+  try {
+    return await persistAuditRow(input, tx);
+  } catch (err) {
+    if (tx) throw err;
+    logger.warn('audit row not persisted (database unavailable)', {
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return null;
+  }
 }
 
-/** Returns the most recent audit rows, newest first. */
+/** The most recent audit rows of one tenant (`'default'` when none is named), newest first. */
 export async function listAuditLogs(
   limit = 100,
   tenantId?: string,
 ): Promise<AuditLogRecord[]> {
-await connectDb();
-const take = Math.max(1, Math.min(500, Math.round(limit)));
-const scopedTenant = tenantId ? normalizeTenant(tenantId) : null;
-
-if (getDbBackend() === 'postgres') {
-const base = getPgReadDb().select().from(auditLogsPg);
-const rows = await (scopedTenant
-? base.where(eq(auditLogsPg.tenantId, scopedTenant))
-: base
-)
-.orderBy(desc(auditLogsPg.createdAt))
-.limit(take);
-return rows.map((r) => ({
-id: r.id,
-actor: r.actor ?? null,
-authMethod: r.authMethod ?? null,
-resourceType: r.resourceType ?? null,
-resourceId: r.resourceId ?? null,
-action: r.action,
-summary: r.summary ?? null,
-detail: r.detail ?? null,
-tenantId: normalizeTenant(r.tenantId),
-createdAt: r.createdAt,
-}));
-}
-
-const base = getSqliteDb().select().from(auditLogs);
-const rows = await (scopedTenant
-? base.where(eq(auditLogs.tenantId, scopedTenant))
-: base
-)
-.orderBy(desc(auditLogs.createdAt))
-.limit(take);
-return rows.map((r) => ({
-id: r.id,
-actor: r.actor ?? null,
-authMethod: r.authMethod ?? null,
-resourceType: r.resourceType ?? null,
-resourceId: r.resourceId ?? null,
-action: r.action,
-summary: r.summary ?? null,
-detail: r.detail ?? null,
-tenantId: normalizeTenant(r.tenantId),
-createdAt: r.createdAt,
-}));
+  await connectDb();
+  const backend = getDbBackend();
+  const { items } = await listAudit(
+    // PostgreSQL reads go to the replica when a read URL is set.
+    backend === 'postgres' ? getPgReadDb() : getCoreDbClient(),
+    {
+      tenantId: resolveTenantId(tenantId),
+      limit: Math.max(1, Math.round(limit)),
+    },
+    { backend, maxLimit: 500 },
+  );
+  return items.map((r) => ({
+    id: r.id,
+    actor: r.actor,
+    authMethod: r.authMethod,
+    resourceType: r.resourceType,
+    resourceId: r.resourceId,
+    action: r.action,
+    summary: r.summary,
+    detail: r.detail,
+    tenantId: r.tenantId,
+    createdAt: r.createdAt.toISOString(),
+  }));
 }
