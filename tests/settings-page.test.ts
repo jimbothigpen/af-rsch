@@ -19,17 +19,67 @@ process.env.HOSTNAME = '127.0.0.1';
 process.env.REDIS_ENABLED = 'false';
 process.env.S3_ENABLED = 'false';
 process.env.APP_ENCRYPTION_KEY = 'settings-page-test-key-0123456789abcdef';
+process.env.SCRAPER_ALLOWED_INTERNAL_HOSTS = '127.0.0.1';
 
 import configManager from '../src/lib/config';
 import { getOidcConfig } from '../src/lib/auth/config';
 import { closeDbConnections } from '../src/lib/db/client';
 import { resetMigrationsState, runMigrations } from '../src/lib/db/migrate';
 import * as adminAuth from '../src/app/api/admin/auth/route';
+import * as mcpList from '../src/app/api/mcp-servers/route';
+import * as mcpOne from '../src/app/api/mcp-servers/[id]/route';
+import { createApiKey } from '../src/lib/auth/apiKeys';
+import { SYSTEM_ADMIN_ACTOR } from '../src/lib/rag/service';
 
 const STORED_SECRET = 'stored-client-secret';
 
+/** An API key per page role, so the MCP addresses answer as that user. */
+const mcpTokens = { admin: '', user: '' };
+
+/** Sends a page request to core's MCP handlers as the owner of `token`. */
+function mcpRequest(token: string, url: string, init: RequestInit = {}) {
+  const { pathname } = new URL(url, 'http://localhost');
+  const req = new NextRequest(`http://localhost${pathname}`, {
+    method: init.method ?? 'GET',
+    headers: {
+      authorization: `Bearer ${token}`,
+      'content-type': 'application/json',
+    },
+    body: init.body as string | undefined,
+  });
+  const id = pathname.split('/')[3];
+  if (id) return mcpOne.PATCH(req, { params: Promise.resolve({ id }) });
+  return req.method === 'POST' ? mcpList.POST(req) : mcpList.GET(req);
+}
+
 test.before(async () => {
   await runMigrations();
+  const key = async (
+    userId: string,
+    role: 'admin' | 'user',
+    scopes: string[],
+  ) =>
+    (
+      await createApiKey(
+        { name: userId, scopes, rateLimitRpm: 1000 },
+        { ...SYSTEM_ADMIN_ACTOR, userId, role },
+      )
+    ).token;
+  mcpTokens.admin = await key('u1', 'admin', ['admin', 'search']);
+  mcpTokens.user = await key('u2', 'user', ['search']);
+  const other = await key('u3', 'user', ['search']);
+  for (const [token, name, scope] of [
+    [mcpTokens.admin, 'Shared docs', 'global_optional'],
+    [mcpTokens.admin, 'Admin notes', 'user'],
+    [mcpTokens.user, 'Viewer notes', 'user'],
+    [other, 'Other notes', 'user'],
+  ]) {
+    const res = await mcpRequest(token, '/api/mcp-servers', {
+      method: 'POST',
+      body: JSON.stringify({ name, scope, url: 'http://127.0.0.1:9/mcp' }),
+    });
+    assert.equal(res.status, 201, await res.clone().text());
+  }
 });
 
 test.after(async () => {
@@ -83,6 +133,9 @@ async function onSettingsPage(
       const method = init.method ?? 'GET';
       calls.push({ url: input, method, body: init.body as string | undefined });
       const { pathname } = new URL(input, 'http://localhost');
+      if (pathname.startsWith('/api/mcp-servers')) {
+        return mcpRequest(mcpTokens[role], input, init);
+      }
       if (pathname === '/api/admin/auth') {
         const req = new NextRequest(`http://localhost${input}`, {
           method,
@@ -93,7 +146,10 @@ async function onSettingsPage(
       }
       const user = { id: 'u1', username: 'u', role };
       const replies: Record<string, unknown> = {
-        '/api/config': { values: { preferences: {} }, fields: { preferences: [] } },
+        '/api/config': {
+          values: { preferences: {} },
+          fields: { preferences: [] },
+        },
         '/api/auth/capabilities': { localEnabled: true },
         '/api/auth/me': {
           authenticated: true,
@@ -145,9 +201,9 @@ const parts = (document: Document) =>
 const VIEWER_PARTS = [
   'Sign-in',
   'API keys',
+  'MCP servers',
   'Preferences',
   'Personalization',
-  'External MCP',
 ];
 
 test('an admin sees every part', async () => {
@@ -155,13 +211,13 @@ test('an admin sees every part', async () => {
     assert.deepEqual(parts(document), [
       'Sign-in',
       'API keys',
+      'MCP servers',
       'Preferences',
       'Personalization',
       'Models',
       'Model Roles',
       'Search',
       'Scraping / Crawl4AI',
-      'External MCP',
       'Infrastructure',
       'Audit log',
     ]);
@@ -211,5 +267,49 @@ test('a saved hidden value stays when the sign-in form is saved', async () => {
     );
     assert.ok(posted, 'form was not saved');
     assert.equal(getOidcConfig().clientSecret, STORED_SECRET);
+  });
+});
+
+/** Each listed server with the actions offered on it, sorted by name. */
+const mcpRows = (document: Document) =>
+  [...document.querySelectorAll('[data-panel="mcp-servers"] li')]
+    .map((row) => {
+      const actions = [...row.querySelectorAll('button')]
+        .map((button) => button.textContent)
+        .filter((text) => text === 'Edit' || text === 'Remove');
+      return `${row.querySelector('span')!.textContent}: ${actions.join(' ')}`;
+    })
+    .sort();
+
+test('an admin sees the shared and own MCP servers and can change both', async () => {
+  await onSettingsPage('admin', 'mcp-servers', async (document) => {
+    assert.deepEqual(mcpRows(document), [
+      'Admin notes: Edit Remove',
+      'Shared docs: Edit Remove',
+    ]);
+  });
+});
+
+test('a viewer changes only their own MCP servers', async () => {
+  await onSettingsPage('user', 'mcp-servers', async (document) => {
+    assert.deepEqual(mcpRows(document), [
+      'Shared docs: ',
+      'Viewer notes: Edit Remove',
+    ]);
+  });
+});
+
+test('a saved MCP change tells the chat to reload its servers', async () => {
+  await onSettingsPage('user', 'mcp-servers', async (document) => {
+    let told = 0;
+    window.addEventListener('af-rsch:mcp-servers-changed', () => told++);
+    const row = [...document.querySelectorAll('li')].find((li) =>
+      li.textContent!.includes('Viewer notes'),
+    )!;
+    await act(async () =>
+      row.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click(),
+    );
+    await settle();
+    assert.equal(told, 1);
   });
 });
