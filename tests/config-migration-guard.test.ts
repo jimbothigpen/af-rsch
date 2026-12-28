@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import test, { mock } from 'node:test';
+import test from 'node:test';
 import { createDbConfigStore } from '@agent-fabric/core/config';
 
 const rootTmpDir = fs.mkdtempSync(
@@ -118,11 +118,12 @@ test('unreadable data/config.json refuses to migrate, logs error, and is never r
 
   const errorSpy = t.mock.method(logger, 'error');
   const origReadFileSync = fs.readFileSync;
+  let blockRead = true;
   t.mock.method(
     fs,
     'readFileSync',
     (filePath: fs.PathOrFileDescriptor, options?: unknown) => {
-      if (filePath === configPath) {
+      if (blockRead && filePath === configPath) {
         const err = new Error('EACCES: permission denied') as NodeJS.ErrnoException;
         err.code = 'EACCES';
         throw err;
@@ -134,26 +135,14 @@ test('unreadable data/config.json refuses to migrate, logs error, and is never r
   await configManager.hydrateFromDatabase(true);
 
   assert.equal(errorSpy.mock.callCount() >= 1, true, 'logger.error should be called');
-  mock.restoreAll();
+  blockRead = false;
   await assertUntouchedAndNotPersisted(dataDir, configPath, originalContent);
 
-  const origRead2 = fs.readFileSync;
-  t.mock.method(
-    fs,
-    'readFileSync',
-    (filePath: fs.PathOrFileDescriptor, options?: unknown) => {
-      if (filePath === configPath) {
-        const err = new Error('EACCES: permission denied') as NodeJS.ErrnoException;
-        err.code = 'EACCES';
-        throw err;
-      }
-      return origRead2(filePath, options as Parameters<typeof fs.readFileSync>[1]);
-    },
-  );
+  blockRead = true;
   await assert.rejects(
     () => configManager.updateConfig('preferences.theme', 'light'),
     (err: unknown) => (err as NodeJS.ErrnoException).code === 'EACCES',
   );
-  mock.restoreAll();
+  blockRead = false;
   await assertUntouchedAndNotPersisted(dataDir, configPath, originalContent);
 });
