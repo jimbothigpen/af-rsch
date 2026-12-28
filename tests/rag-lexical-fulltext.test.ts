@@ -268,10 +268,11 @@ test(
       const ctx = await setupEnv(dbUrl);
       const client = new Client({ connectionString: dbUrl });
       await client.connect();
-      const origWarn = console.warn;
+      const { logger } = await import('../src/lib/logger');
+      const origWarn = logger.warn;
       const warnings: string[] = [];
-      console.warn = (...args: unknown[]) => {
-        warnings.push(args.map((a) => String(a)).join(' '));
+      logger.warn = (...args: unknown[]) => {
+        warnings.push(JSON.stringify(args));
       };
       try {
         await ctx.runMigrations();
@@ -280,7 +281,7 @@ test(
 
         const result = await ctx.ragRepo.searchChunksPgLexical(['col-a'], 'quantum', 10);
         assert.equal(result, null);
-        assert.ok(warnings.length > 0, 'expected console.warn on DB error');
+        assert.ok(warnings.length > 0, 'expected a warning on DB error');
         const msg = warnings.join('\n');
         assert.match(msg, /42P01/, 'warning should include error code');
         assert.doesNotMatch(
@@ -289,7 +290,7 @@ test(
           'warning must not leak driver error message text',
         );
       } finally {
-        console.warn = origWarn;
+        logger.warn = origWarn;
         await client.end();
         await ctx.closeDbConnections();
         delete process.env.DATABASE_URL;

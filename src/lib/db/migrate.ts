@@ -1032,10 +1032,15 @@ function postgresSteps(): Migration[] {
       ALTER TABLE mcp_client_servers
       ADD COLUMN IF NOT EXISTS scope TEXT NOT NULL DEFAULT 'global_optional';
     `),
-    columnStep('mcp_client_servers', 'owner_user_id', `
+    step(
+      'mcp_client_servers_owner_user_id',
+      // Core's table names the owner `owner_subject`.
+      (tx) => hasAnyColumn(tx, 'mcp_client_servers', ['owner_user_id', 'owner_subject']),
+      (tx) => execSql(tx, `
       ALTER TABLE mcp_client_servers
       ADD COLUMN IF NOT EXISTS owner_user_id TEXT;
     `),
+    ),
     step(
       'mcp_client_servers_default_enabled',
       (tx) => hasAnyColumn(tx, 'mcp_client_servers', ['default_enabled', 'is_default_enabled']),
@@ -1051,7 +1056,8 @@ function postgresSteps(): Migration[] {
           ? Promise.all([
               hasRelation(tx, 'idx_mcp_client_servers_owner'),
               hasRelation(tx, 'mcp_client_servers_owner_user_id_idx'),
-            ]).then(([a, b]) => a || b)
+              hasAnyColumn(tx, 'mcp_client_servers', ['owner_subject']),
+            ]).then((found) => found.some(Boolean))
           : hasRelation(tx, 'idx_mcp_client_servers_owner') ||
             hasRelation(tx, 'mcp_client_servers_owner_user_id_idx'),
       (tx) => execSql(tx, `
