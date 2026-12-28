@@ -66,9 +66,9 @@ test('src/components/PageHeader.tsx is deleted and nothing imports it', () => {
     false,
     'src/components/PageHeader.tsx should be deleted',
   );
-  for (const dir of ['src', 'tests']) {
+  for (const dir of ['src', 'test']) {
     for (const file of walkFiles(join(REPO_ROOT, dir))) {
-      if (file.endsWith('tests/page-header.test.ts')) continue;
+      if (file.endsWith('test/page-header.test.ts')) continue;
       const content = readFileSync(file, 'utf8');
       assert.doesNotMatch(
         content,

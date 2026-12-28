@@ -61,8 +61,8 @@ test('legacy public manifest is removed and layout/sw point to /manifest.webmani
   assert.equal(swSource.includes(LEGACY_MANIFEST_PATH), false);
 });
 
-test('nothing in src, public, or tests references legacy manifest path', () => {
-  const roots = ['src', 'public', 'tests'].map((dir) => path.join(REPO_ROOT, dir));
+test('nothing in src, public, or test references legacy manifest path', () => {
+  const roots = ['src', 'public', 'test'].map((dir) => path.join(REPO_ROOT, dir));
   const offenders: string[] = [];
 
   for (const root of roots) {

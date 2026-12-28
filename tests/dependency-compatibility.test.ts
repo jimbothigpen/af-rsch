@@ -10,7 +10,7 @@ import UploadManager from '../src/lib/uploads/manager';
 import { TransformerEmbedding } from '../src/lib/models/providers';
 
 const fixture = fs.readFileSync(
-  path.join(process.cwd(), 'tests/fixtures/officeparser-synthetic.docx'),
+  path.join(process.cwd(), 'test/fixtures/officeparser-synthetic.docx'),
 );
 const docxMime =
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -19,7 +19,7 @@ const expectedText = 'Office parser compatibility regression text.';
 test('officeparser 8 produces plain text through upload and RAG extraction paths', async () => {
   const fixturePath = path.join(
     process.cwd(),
-    'tests/fixtures/officeparser-synthetic.docx',
+    'test/fixtures/officeparser-synthetic.docx',
   );
   const parsed = await officeParser.parseOffice(fixturePath);
   assert.equal((await parsed.to('text')).value.trim(), expectedText);
