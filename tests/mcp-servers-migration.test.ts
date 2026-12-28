@@ -13,7 +13,7 @@ import { encryptSecret } from '@agent-fabric/core/config';
 const execFileAsync = promisify(execFile);
 const SETTINGS_KEY = Buffer.alloc(32, 7).toString('base64');
 const SECRET = 'Bearer old-secret';
-const ENC = encryptSecret(SECRET, { env: { APP_ENCRYPTION_KEY: SETTINGS_KEY } });
+const ENC = encryptSecret(SECRET, { env: { NODE_ENV: 'test', APP_ENCRYPTION_KEY: SETTINGS_KEY } });
 
 const ALICE = '11111111-1111-4111-8111-111111111111';
 const BOB = '22222222-2222-4222-8222-222222222222';
@@ -163,9 +163,9 @@ function oldDatabase(backend: 'SQLite' | 'PostgreSQL', url: (p: string) => strin
          preferences jsonb NOT NULL DEFAULT '{}', personalization jsonb NOT NULL DEFAULT '{}',
          created_at timestamptz NOT NULL DEFAULT now(), last_login_at timestamptz NOT NULL DEFAULT now(),
          tenant_id text NOT NULL DEFAULT 'default');
-       INSERT INTO users (id, oidc_sub, issuer, username, preferences) VALUES
-         ('${ALICE}', 'sub-1', 'https://iss.example', 'alice', '${prefs}'),
-         ('${BOB}', 'sub-2', 'https://iss.example', 'bob', '{}');`
+       INSERT INTO users (id, oidc_sub, issuer, username, preferences, groups) VALUES
+         ('${ALICE}', 'sub-1', 'https://iss.example', 'alice', '${prefs}', '["eng"]'),
+         ('${BOB}', 'sub-2', 'https://iss.example', 'bob', '{}', '[]');`
     : `CREATE TABLE users (
          id text PRIMARY KEY, email text, username text, display_name text, password_hash text,
          issuer text, oidc_subject text, groups text NOT NULL DEFAULT '[]',
@@ -177,9 +177,9 @@ function oldDatabase(backend: 'SQLite' | 'PostgreSQL', url: (p: string) => strin
          id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE,
          run_on DATETIME DEFAULT CURRENT_TIMESTAMP);
        INSERT INTO drizzle_migrations (name) VALUES ('0000'), ('0001'), ('0002');
-       INSERT INTO users (id, oidc_subject, issuer, username, preferences, created_at, updated_at) VALUES
-         ('${ALICE}', 'sub-1', 'https://iss.example', 'alice', '${prefs}', ${MS}, ${MS}),
-         ('${BOB}', 'sub-2', 'https://iss.example', 'bob', '{}', ${MS}, ${MS});`;
+       INSERT INTO users (id, oidc_subject, issuer, username, preferences, groups, created_at, updated_at) VALUES
+         ('${ALICE}', 'sub-1', 'https://iss.example', 'alice', '${prefs}', '["eng"]', ${MS}, ${MS}),
+         ('${BOB}', 'sub-2', 'https://iss.example', 'bob', '{}', '[]', ${MS}, ${MS});`;
   return `${users}
     CREATE TABLE chats (
       id TEXT PRIMARY KEY, ${c('user_id', 'userId')} TEXT, title TEXT NOT NULL,
@@ -240,11 +240,11 @@ const routes = (allId: string) => `
   import * as one from ${repoImport('src/app/api/mcp-servers/[id]/route.ts')};
   await runMigrations();
   const origin = 'http://localhost:3000';
-  const cookie = async (sub, role) => {
-    const { token } = await getSessionManager(process.env, 3600).create({ sub, roles: [role], tenantId: 'default', authMethod: 'oidc_session' });
+  const cookie = async (sub, role, groups) => {
+    const { token } = await getSessionManager(process.env, 3600).create({ sub, roles: [role], groups, tenantId: 'default', authMethod: 'oidc_session' });
     return SESSION_COOKIE_NAME + '=' + encodeURIComponent(token);
   };
-  const alice = await cookie('${ALICE}', 'user');
+  const alice = await cookie('${ALICE}', 'user', ['eng']);
   const get = async (who) => (await (await list.GET(new Request(origin + '/api/mcp-servers', { headers: { cookie: who } }))).json()).servers
     .map((s) => [s.name, s.userDefaultEnabled]).sort();
   const patch = async (who, id, body) => (await one.PATCH(

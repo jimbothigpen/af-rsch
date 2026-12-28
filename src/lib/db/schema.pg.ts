@@ -196,12 +196,11 @@ export const apiKeysPg = apiKeysExtendedPg;
 
 export const mcpClientServersPg = pgTable('mcp_client_servers', {
   id: uuid('id').primaryKey().defaultRandom(),
-  externalId: text('external_id'),
   name: text('name').notNull(),
   url: text('url').notNull(),
   isEnabled: boolean('is_enabled').notNull().default(true),
-  authHeaderName: text('auth_header_name').notNull().default('Authorization'),
-  authHeaderEnc: text('auth_header_enc'),
+  authHeaderName: text('auth_header_name').notNull().default(''),
+  encryptedAuthHeaderValue: text('encrypted_auth_header_value'),
   allowedTools: jsonb('allowed_tools')
     .$type<string[]>()
     .notNull()
@@ -210,12 +209,10 @@ export const mcpClientServersPg = pgTable('mcp_client_servers', {
     .$type<string[]>()
     .notNull()
     .default(sql`'[]'::jsonb`),
-  timeoutMs: integer('timeout_ms').notNull().default(10000),
-  scope: text('scope').notNull().default('global_optional'),
-  ownerUserId: uuid('owner_user_id').references(() => usersPg.id, {
-    onDelete: 'set null',
-  }),
-  isDefaultEnabled: boolean('is_default_enabled').notNull().default(false),
+  timeoutMs: integer('timeout_ms').notNull().default(30000),
+  scope: text('scope').notNull().default('user'),
+  ownerSubject: text('owner_subject'),
+  isDefaultEnabled: boolean('is_default_enabled').notNull().default(true),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
   tenantId: text('tenant_id').notNull().default('default'),

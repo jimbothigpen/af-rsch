@@ -4,11 +4,11 @@ import { enforceCsrf } from '@/lib/auth/session';
 import { NextResponse } from 'next/server';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
 import { logAuditEvent } from '@/lib/audit/logger';
-import { dbRepo } from '@/lib/db';
 import {
   createMcpClientServer,
   isMcpServerAccessibleToActor,
   listMcpClientServers,
+  listMcpServerChoices,
   McpClientServerRecord,
   normalizeMcpScope,
   redactMcpServer,
@@ -75,14 +75,9 @@ export async function GET(req: Request) {
   const callerTenantId = normalizeTenantId(auth.actor.tenantId);
   const all = await listMcpClientServers();
 
-  let userOverrides: Record<string, boolean> = {};
-  if (auth.actor.userId) {
-    const user = await dbRepo.findUserById(auth.actor.userId);
-    const raw = user?.preferences?.mcpDefaultServerIds;
-    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
-      userOverrides = raw as Record<string, boolean>;
-    }
-  }
+  const userOverrides = auth.actor.userId
+    ? await listMcpServerChoices(callerTenantId, auth.actor.userId)
+    : {};
 
   const visible = all.filter((srv) => {
     if (normalizeTenantId(srv.tenantId) !== callerTenantId) return false;
