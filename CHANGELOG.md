@@ -3,6 +3,7 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- `rsch-961`: test folder `tests/` -> `test/` (`vitest.config.ts` runs `test/**/*.test.ts`), as in all services.
 - `fa1015af` (`rsch-963`): Audit actions: bare verbs (`create`, `update`, `delete`, `revoke`, `cancel`, `crawl`, `recrawl`, `call`, `error`, `approve_plan`, `cancel_subagent`, `retry_subagent`, `steer`) -> `<thing>.<verb>` conforming to `@agent-fabric/core/contract` `auditContract`, guarded by `tests/audit-names.test.ts`.
 - `fb63a277` (`rsch-941`): Remaining tests (`phase0`–end, `answer-blocks`, `app-shell`): `node:test` -> `vitest`; `npm test`: `vitest run && tsx --test` -> `vitest run` only (no `node:test` imports remain).
 - `858d4c0b` (`rsch-905`): Vitest setup (`vitest.config.ts`) and tests `audit-*` to `openapi-routes`: `node:test` -> `vitest`; `npm test`: `tsx --test` -> `vitest run` then `tsx --test` for remaining files.
