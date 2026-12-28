@@ -12,7 +12,7 @@ import { extractTextWithOcr, transcribeAudio } from '../models/specialists';
 import Scraper from '../scraper';
 import { getBlobStorage } from '../storage';
 import { computeSimilarity } from '@agent-fabric/core/ai';
-import { PublicError } from '@agent-fabric/core/ops';
+import { idempotent, PublicError } from '@agent-fabric/core/ops';
 import { validateScrapeUrl } from '../utils/urlSecurity';
 import type { ResearchCitation } from '../db/schema.sqlite';
 import { getEnvInt } from '../config/env';
@@ -902,6 +902,25 @@ export async function ingestFile(
   return { document: doc, deduplicated: false };
 }
 
+function getRagIdempotencyTtlSeconds(): number {
+  return Math.max(1, getEnvInt('RAG_IDEMPOTENCY_TTL_SECONDS', 86_400) ?? 86_400);
+}
+
+function computeNoteIdempotencyFingerprint(payload: {
+  id: string | null;
+  collectionId: string;
+  title: string;
+  markdown: string;
+  sourceUrl: string | null;
+  tags: string[] | null;
+  summary: string | null;
+}): string {
+  return crypto
+    .createHash('sha256')
+    .update(JSON.stringify(payload), 'utf8')
+    .digest('hex');
+}
+
 export async function upsertNote(
   input: {
     id?: string;
@@ -927,132 +946,142 @@ export async function upsertNote(
   if (!title) throw new PublicError(400, 'invalid_request', 'Note title is required');
   if (!markdown) throw new PublicError(400, 'invalid_request', 'Note markdown is required');
 
-  const idempotencyKey = (input.idempotencyKey || '').trim() || null;
-  let actorKey: string | null = null;
-  const identity = getActorOwnerSubject(actor);
-  if (idempotencyKey) {
-    actorKey = identity ?? `key:${actor.keyId ?? 'anonymous'}`;
-    const prior = await ragRepo.findDocumentByIdempotencyKey(
-      tenantId,
-      actorKey,
-      idempotencyKey,
-    );
-    if (prior) {
-      return { document: prior, deduplicated: true, indexing: 'complete' };
-    }
-  }
-
   const canonicalUrl = input.sourceUrl ? canonicalizeUrl(input.sourceUrl) : null;
   const contentHash = hashContent(markdown);
+  const idempotencyKey = (input.idempotencyKey || '').trim() || null;
 
-  let existing: ResearchDocumentRecord | null = null;
-  if (input.id) {
-    existing = await ragRepo.getDocumentById(input.id, tenantId);
-    if (existing && existing.collectionId !== col.id) {
-      const existingCol = await ragRepo.getCollectionById(existing.collectionId, tenantId);
-      if (!existingCol || !canWriteCollection(existingCol, actor)) {
-        throw new PublicError(403, 'forbidden', 'Forbidden');
+  const executeUpsert = async (): Promise<{
+    document: ResearchDocumentRecord;
+    deduplicated: boolean;
+    indexing: 'complete' | 'deferred';
+  }> => {
+    let existing: ResearchDocumentRecord | null = null;
+    if (input.id) {
+      existing = await ragRepo.getDocumentById(input.id, tenantId);
+      if (existing && existing.collectionId !== col.id) {
+        const existingCol = await ragRepo.getCollectionById(existing.collectionId, tenantId);
+        if (!existingCol || !canWriteCollection(existingCol, actor)) {
+          throw new PublicError(403, 'forbidden', 'Forbidden');
+        }
+      }
+    } else if (canonicalUrl) {
+      existing = await ragRepo.findDocumentByCanonicalUrl(col.id, canonicalUrl);
+    }
+
+    if (!existing) {
+      const dup = await ragRepo.findDocumentByContentHash(col.id, contentHash);
+      if (dup) {
+        return { document: dup, deduplicated: true, indexing: 'complete' };
       }
     }
-  } else if (canonicalUrl) {
-    existing = await ragRepo.findDocumentByCanonicalUrl(col.id, canonicalUrl);
-  }
 
-  if (!existing) {
-    const dup = await ragRepo.findDocumentByContentHash(col.id, contentHash);
-    if (dup) {
-      if (idempotencyKey && actorKey) {
-        await ragRepo.recordIdempotencyKey({
-          tenantId,
-          actorKey,
-          idempotencyKey,
-          documentId: dup.id,
-        });
+    const now = new Date().toISOString();
+    const doc: ResearchDocumentRecord = {
+      id: existing?.id || crypto.randomUUID(),
+      collectionId: col.id,
+      ownerUserId: existing?.ownerUserId ?? actor.userId,
+      kind: 'note',
+      title,
+      sourceUrl: input.sourceUrl?.trim() || existing?.sourceUrl || null,
+      canonicalUrl,
+      contentHash,
+      markdown,
+      summary: input.summary?.trim() || markdown.replace(/^#+\s+/gm, '').slice(0, 280),
+      tags:
+        input.tags !== undefined
+          ? normalizeTags(input.tags)
+          : existing?.tags ?? [],
+      citations: input.sourceUrl
+        ? [{ title, url: input.sourceUrl.trim() }]
+        : existing?.citations ?? [],
+      s3RawKey: existing?.s3RawKey ?? null,
+      s3MarkdownKey: existing?.s3MarkdownKey ?? null,
+      mimeType: 'text/markdown',
+      embeddingModel: existing?.embeddingModel ?? null,
+      chunkCount: 0,
+      refreshIntervalHours: null,
+      lastCrawledAt: null,
+      nextCrawlAt: null,
+      crawlStatus: 'idle',
+      crawlError: null,
+      tenantId,
+      createdAt: existing?.createdAt || now,
+      updatedAt: now,
+    };
+
+    if (input.boundedIndexing) {
+      const timeoutMs = getRagIndexTimeoutMs();
+      const indexing = indexDocumentMarkdown(doc);
+      const result = await Promise.race([
+        indexing.then((d) => ({ timedOut: false as const, doc: d })),
+        new Promise<{ timedOut: true }>((resolve) => {
+          const timer = setTimeout(() => resolve({ timedOut: true }), timeoutMs);
+          if (typeof timer.unref === 'function') timer.unref();
+          indexing.catch(() => undefined).then(() => clearTimeout(timer));
+        }),
+      ]);
+
+      if (!result.timedOut) {
+        return {
+          document: result.doc,
+          deduplicated: Boolean(existing),
+          indexing: 'complete',
+        };
       }
-      return { document: dup, deduplicated: true, indexing: 'complete' };
-    }
-  }
 
-  const now = new Date().toISOString();
-  const doc: ResearchDocumentRecord = {
-    id: existing?.id || crypto.randomUUID(),
-    collectionId: col.id,
-    ownerUserId: existing?.ownerUserId ?? actor.userId,
-    kind: 'note',
-    title,
-    sourceUrl: input.sourceUrl?.trim() || existing?.sourceUrl || null,
-    canonicalUrl,
-    contentHash,
-    markdown,
-    summary: input.summary?.trim() || markdown.replace(/^#+\s+/gm, '').slice(0, 280),
-    tags:
-      input.tags !== undefined
-        ? normalizeTags(input.tags)
-        : existing?.tags ?? [],
-    citations: input.sourceUrl
-      ? [{ title, url: input.sourceUrl.trim() }]
-      : existing?.citations ?? [],
-    s3RawKey: existing?.s3RawKey ?? null,
-    s3MarkdownKey: existing?.s3MarkdownKey ?? null,
-    mimeType: 'text/markdown',
-    embeddingModel: existing?.embeddingModel ?? null,
-    chunkCount: 0,
-    refreshIntervalHours: null,
-    lastCrawledAt: null,
-    nextCrawlAt: null,
-    crawlStatus: 'idle',
-    crawlError: null,
-    tenantId,
-    createdAt: existing?.createdAt || now,
-    updatedAt: now,
+      // Bounded latency: persist the record now (fast) and defer slow embedding.
+      const persisted = await persistDocumentRecordFast(doc);
+      scheduleDeferredIndex(persisted);
+      return { document: persisted, deduplicated: Boolean(existing), indexing: 'deferred' };
+    }
+
+    const docIndexed = await indexDocumentMarkdown(doc);
+    return {
+      document: docIndexed,
+      deduplicated: Boolean(existing),
+      indexing: 'complete',
+    };
   };
 
-  const recordIdempotency = async () => {
-    if (idempotencyKey && actorKey) {
-      await ragRepo.recordIdempotencyKey({
+  if (!idempotencyKey) {
+    return executeUpsert();
+  }
+
+  const identity = getActorOwnerSubject(actor);
+  const actorKey = identity ?? `key:${actor.keyId ?? 'anonymous'}`;
+  const scopedKey = JSON.stringify([tenantId, actorKey, idempotencyKey]);
+  const fingerprint = computeNoteIdempotencyFingerprint({
+    id: input.id ?? null,
+    collectionId: col.id,
+    title,
+    markdown,
+    sourceUrl: canonicalUrl ?? (input.sourceUrl?.trim() || null),
+    tags: input.tags !== undefined ? normalizeTags(input.tags) : null,
+    summary: input.summary?.trim() || null,
+  });
+  const store = await ragRepo.getIdempotencyStore();
+  let executed = false;
+  const result = await idempotent(
+    {
+      store,
+      key: scopedKey,
+      ttlSeconds: getRagIdempotencyTtlSeconds(),
+      fingerprint,
+    },
+    async () => {
+      executed = true;
+      const prior = await ragRepo.findDocumentByIdempotencyKey(
         tenantId,
         actorKey,
         idempotencyKey,
-        documentId: doc.id,
-      });
-    }
-  };
-
-  if (input.boundedIndexing) {
-    const timeoutMs = getRagIndexTimeoutMs();
-    const indexing = indexDocumentMarkdown(doc);
-    const result = await Promise.race([
-      indexing.then((d) => ({ timedOut: false as const, doc: d })),
-      new Promise<{ timedOut: true }>((resolve) => {
-        const timer = setTimeout(() => resolve({ timedOut: true }), timeoutMs);
-        if (typeof timer.unref === 'function') timer.unref();
-        indexing.catch(() => undefined).then(() => clearTimeout(timer));
-      }),
-    ]);
-
-    if (!result.timedOut) {
-      await recordIdempotency();
-      return {
-        document: result.doc,
-        deduplicated: Boolean(existing),
-        indexing: 'complete',
-      };
-    }
-
-    // Bounded latency: persist the record now (fast) and defer slow embedding.
-    const persisted = await persistDocumentRecordFast(doc);
-    await recordIdempotency();
-    scheduleDeferredIndex(persisted);
-    return { document: persisted, deduplicated: Boolean(existing), indexing: 'deferred' };
-  }
-
-  const docIndexed = await indexDocumentMarkdown(doc);
-  await recordIdempotency();
-  return {
-    document: docIndexed,
-    deduplicated: Boolean(existing),
-    indexing: 'complete',
-  };
+      );
+      if (prior) {
+        return { document: prior, deduplicated: true, indexing: 'complete' as const };
+      }
+      return executeUpsert();
+    },
+  );
+  return executed ? result : { ...result, deduplicated: true };
 }
 
 function lexicalScoreInMemory(query: string, text: string): number {

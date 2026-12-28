@@ -270,8 +270,11 @@ test('rsch_rag_store: recognises keys from legacy research_idempotency_keys with
 test('rsch_rag_store: two concurrent calls with the same idempotencyKey make one document', async () => {
   const tmpDir = await freshDb();
   try {
-    const { upsertNote } = await import('../src/lib/rag/service');
+    const { ensureDefaultCollection, upsertNote } = await import(
+      '../src/lib/rag/service'
+    );
     const { ragRepo } = await import('../src/lib/rag/repository');
+    await ensureDefaultCollection(adminActor);
 
     const input = {
       title: 'Concurrent Doc',
@@ -300,7 +303,7 @@ test('rsch_rag_store: two concurrent calls with the same idempotencyKey make one
 
     const col = await ragRepo.getCollectionBySlug('general', 'default');
     assert.ok(col);
-    const docs = await ragRepo.listDocuments(col.id, 'default');
+    const docs = await ragRepo.listDocumentsByCollectionIds([col.id]);
     const matching = docs.filter((d) => d.title === 'Concurrent Doc');
     assert.equal(matching.length, 1);
   } finally {
