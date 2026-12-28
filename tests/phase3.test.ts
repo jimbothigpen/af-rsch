@@ -116,7 +116,6 @@ test('every role environment preserves the recorded ordered target chain', () =>
     ['writerQuality', 'WRITER_QUALITY'],
     ['writerBalanced', 'WRITER_BALANCED'],
     ['writerSpeed', 'WRITER_SPEED'],
-    ['writerSpeed', 'WRITER_FAST'],
     ['researcher', 'RESEARCHER'],
     ['extractor', 'EXTRACTOR'],
     ['decision', 'DECISION'],
@@ -128,11 +127,21 @@ test('every role environment preserves the recorded ordered target chain', () =>
     ['reranker', 'RERANKER'],
     ['ocr', 'OCR'],
     ['stt', 'STT'],
-    ['audioUnderstanding', 'AUDIO'],
+    ['audioUnderstanding', 'AUDIO_UNDERSTANDING'],
     ['tts', 'TTS'],
     ['pii_guard', 'PII_GUARD'],
     ['agent', 'AGENT'],
   ] as const;
+  // Core's defaults for its standard roles; af-rsch's own roles fail open.
+  const failClosed = new Set<string>([
+    'agent',
+    'utility',
+    'embedding',
+    'ocr',
+    'stt',
+    'tts',
+    'pii_guard',
+  ]);
   const before = { ...process.env };
   try {
     for (const [role, suffix] of cases) {
@@ -154,7 +163,7 @@ test('every role environment preserves the recorded ordered target chain', () =>
             { providerId: 'prov-1', modelKey: 'medium-local' },
             { modelKey: 'fallback-group' },
           ],
-          failOpen: true,
+          failOpen: !failClosed.has(role),
         },
         role,
       );
@@ -224,7 +233,7 @@ test('rerankItems fails open cleanly when reranker is disabled or unreachable', 
   );
 });
 
-test('scrubPii fails open by default when piiGuard target is unreachable', async () => {
+test('scrubPii refuses by default when the pii_guard target is unreachable', async () => {
   resetCircuitBreakers();
   const prevRole = process.env.AF_RSCH_ROLE_PII_GUARD;
   const prevUrl = process.env.OPENAI_BASE_URL;
@@ -234,12 +243,9 @@ test('scrubPii fails open by default when piiGuard target is unreachable', async
   try {
     const roles = getModelRolesConfig();
     assert.equal(roles.pii_guard.enabled, true);
-    assert.equal(roles.pii_guard.failOpen, true);
+    assert.equal(roles.pii_guard.failOpen, false);
 
-    const out = await scrubPii('hello world');
-    assert.equal(out.text, 'hello world');
-    assert.equal(out.redacted, false);
-    assert.equal(out.degraded, true);
+    await assert.rejects(() => scrubPii('hello world'));
   } finally {
     if (prevRole === undefined) delete process.env.AF_RSCH_ROLE_PII_GUARD;
     else process.env.AF_RSCH_ROLE_PII_GUARD = prevRole;

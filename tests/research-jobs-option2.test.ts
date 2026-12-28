@@ -31,7 +31,13 @@ async function runInChild(env: Record<string, string>, body: string): Promise<an
       },
     },
   );
-  const last = stdout.trim().split(/\r?\n/).pop() || 'null';
+  // The logger writes JSON lines to stdout too; they start with "ts".
+  const last =
+    stdout
+      .trim()
+      .split(/\r?\n/)
+      .filter((line) => !line.startsWith('{"ts":'))
+      .pop() || 'null';
   return JSON.parse(last);
 }
 

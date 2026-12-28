@@ -82,7 +82,7 @@ const OWN_ROLE_DEFINITIONS: (RoleCatalogueEntry<OwnModelRoleName> & {
     name: 'Writer (Fast Mode)',
     category: 'chat',
     description:
-      'Fast synthesis model for Fast mode (also accepts AF_RSCH_ROLE_WRITER_FAST).',
+      'Fast synthesis model for Fast mode.',
     defaultFailOpen: true,
     placeholder: 'small-local, tiny-local',
   },
@@ -139,24 +139,8 @@ const OWN_ROLE_DEFINITIONS: (RoleCatalogueEntry<OwnModelRoleName> & {
   },
 ];
 
-const roleEnv = new Proxy(process.env, {
-  get(target, prop) {
-    if (prop === 'AF_RSCH_ROLE_WRITER_SPEED') {
-      return target.AF_RSCH_ROLE_WRITER_SPEED ?? target.AF_RSCH_ROLE_WRITER_FAST;
-    }
-    if (prop === 'AF_RSCH_ROLE_WRITER_SPEED_FILE') {
-      return (
-        target.AF_RSCH_ROLE_WRITER_SPEED_FILE ??
-        target.AF_RSCH_ROLE_WRITER_FAST_FILE
-      );
-    }
-    return Reflect.get(target, prop);
-  },
-});
-
 export const roleCatalogue = defineModelRoles('rsch', {
   own: OWN_ROLE_DEFINITIONS,
-  env: roleEnv,
   settings: {
     get(key) {
       const role = key.slice('ai.roles.'.length) as ModelRoleName;
