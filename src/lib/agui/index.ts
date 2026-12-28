@@ -13,7 +13,7 @@ import {
   type RunAgentInput,
   type Tool as AgUiTool,
 } from '@ag-ui/core';
-import { EventEncoder } from '@ag-ui/encoder';
+import { createSseResponse } from '@agent-fabric/core/agent';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
 import { NextResponse } from 'next/server';
 import SessionManager from '../session';
@@ -1278,7 +1278,19 @@ export class AgUiSessionBridge {
  */
 export async function authorizeAgUiRequest(req: Request) {
   const auth = await requireApiKeyOrSession(req);
-  if (!auth.ok) return auth;
+  if (!auth.ok) {
+    if (auth.response.status === 503 || auth.response.status === 429) {
+      const body = await auth.response.clone().json();
+      return {
+        ok: false as const,
+        response: NextResponse.json(
+          { error: auth.response.status === 503 ? 'auth_unavailable' : 'rate_limited', message: body.message },
+          { status: auth.response.status, headers: { 'Cache-Control': 'no-store', 'Retry-After': auth.response.headers.get('Retry-After') || '1' } },
+        ),
+      };
+    }
+    return auth;
+  }
 
   if (auth.apiKey) {
     const hasAgUi = hasScopes(auth.apiKey.scopes, ['agui']).ok;
@@ -1432,67 +1444,44 @@ export async function handleAgUiRunPost(
     req,
     input.enableA2UI ? true : undefined,
   );
-  const encoder = new EventEncoder({
-    accept: req.headers.get('accept') || 'text/event-stream',
-  });
-  const textEncoder = new TextEncoder();
-  const responseStream = new TransformStream();
-  const writer = responseStream.writable.getWriter();
-
   let closed = false;
-  let keepaliveTimer: ReturnType<typeof setInterval> | null = null;
   let unsubscribeSession: (() => void) | null = null;
-
-  const writeRaw = (chunk: string) => {
-    if (closed) return;
-    writer.write(textEncoder.encode(chunk)).catch(() => {
-      closed = true;
-      if (keepaliveTimer) {
-        clearInterval(keepaliveTimer);
-        keepaliveTimer = null;
-      }
-    });
-  };
+  let controller: ReadableStreamDefaultController<string>;
+  const events = new ReadableStream<string>({
+    start(value) { controller = value; },
+    cancel() { closeStream(); },
+  });
+  const reader = events.getReader();
 
   const emitEvent = (event: BaseEvent) => {
-    if (closed) return;
-    writeRaw(encoder.encodeSSE(event));
+    if (!closed) controller.enqueue(JSON.stringify(event));
   };
 
   const closeStream = () => {
     if (closed) return;
     closed = true;
-    if (keepaliveTimer) {
-      clearInterval(keepaliveTimer);
-      keepaliveTimer = null;
-    }
-    if (unsubscribeSession) {
-      try {
-        unsubscribeSession();
-      } catch {}
-      unsubscribeSession = null;
-    }
-    writer.close().catch(() => {});
+    unsubscribeSession?.();
+    unsubscribeSession = null;
+    try { controller.close(); } catch {}
   };
 
-  keepaliveTimer = setInterval(() => {
-    writeRaw(': keepalive\n\n');
-  }, 15_000);
-  if (typeof (keepaliveTimer as any).unref === 'function') {
-    (keepaliveTimer as any).unref();
-  }
-
-  req.signal.addEventListener(
-    'abort',
-    () => {
-      closeStream();
+  const response = createSseResponse({
+    [Symbol.asyncIterator]() {
+      return {
+        next: () => reader.read(),
+        return: async () => {
+          closeStream();
+          await reader.cancel();
+          return { done: true as const, value: undefined };
+        },
+      };
     },
-    { once: true },
-  );
+  }, { signal: req.signal });
 
   // Run execution asynchronously so the SSE Response starts streaming immediately
   void (async () => {
     try {
+      if (closed) return;
       // -----------------------------------------------------------------------
       // Tier 2A: Resume a paused Plan Approval Gate interrupt
       // -----------------------------------------------------------------------
@@ -1572,6 +1561,7 @@ export async function handleAgUiRunPost(
         bridge.startResume();
 
         // Attach to session BEFORE approving so zero post-approval events are missed
+        if (closed) return;
         unsubscribeSession = session.subscribe((event: string, data: any) => {
           bridge.onSessionEvent(event, data);
           if (event === 'end' || event === 'error') {
@@ -1858,6 +1848,7 @@ export async function handleAgUiRunPost(
 
       bridge.start(true);
 
+      if (closed) return;
       unsubscribeSession = session.subscribe((event: string, data: any) => {
         bridge.onSessionEvent(event, data);
         if (event === 'end' || event === 'error') {
@@ -1900,12 +1891,5 @@ export async function handleAgUiRunPost(
     }
   })();
 
-  return new Response(responseStream.readable, {
-    headers: {
-      'Content-Type': encoder.getContentType(),
-      'Cache-Control': 'no-cache, no-transform',
-      Connection: 'keep-alive',
-      'X-Accel-Buffering': 'no',
-    },
-  });
+  return response;
 }

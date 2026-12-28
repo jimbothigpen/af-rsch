@@ -36,10 +36,13 @@ const embeddingModelSchema: z.ZodType<ModelWithProvider> = z.object({
 
 const bodySchema = z.object({
   message: messageSchema,
-  optimizationMode: z.enum(['auto', 'fast', 'speed', 'balanced', 'quality', 'deep'], {
-    message:
-      'Optimization mode must be one of: auto, fast, balanced, quality, deep',
-  }),
+  optimizationMode: z.enum(
+    ['auto', 'fast', 'speed', 'balanced', 'quality', 'deep'],
+    {
+      message:
+        'Optimization mode must be one of: auto, fast, balanced, quality, deep',
+    },
+  ),
   sources: z.array(z.string()).optional().default([]),
   mcpServerIds: z.array(z.string()).optional(),
   history: z
@@ -107,11 +110,7 @@ const ensureChatExists = async (input: {
       title: input.query,
       files,
     });
-    await dbRepo.updateChatSources(
-      input.id,
-      input.sources,
-      input.mcpServerIds,
-    );
+    await dbRepo.updateChatSources(input.id, input.sources, input.mcpServerIds);
   } catch (err) {
     console.error('Failed to check/save chat:', err);
   }
@@ -197,84 +196,13 @@ export const POST = async (req: Request) => {
       tenantId: auth.user?.tenantId ?? 'default',
     });
 
-    const responseStream = new TransformStream();
-    const writer = responseStream.writable.getWriter();
-    const encoder = new TextEncoder();
-
-    let streamClosed = false;
-    let keepaliveTimer: ReturnType<typeof setInterval> | null = null;
-
-    const safeWrite = (payload: Record<string, any>) => {
-      if (streamClosed) return;
-      writer
-        .write(encoder.encode(JSON.stringify(payload) + '\n'))
-        .catch(() => {
-          streamClosed = true;
-          if (keepaliveTimer) {
-            clearInterval(keepaliveTimer);
-            keepaliveTimer = null;
-          }
-        });
-    };
-
-    const closeStream = () => {
-      if (streamClosed) return;
-      streamClosed = true;
-      if (keepaliveTimer) {
-        clearInterval(keepaliveTimer);
-        keepaliveTimer = null;
-      }
-      writer.close().catch(() => {});
-    };
-
-    // Emit lightweight keepalive frames every 15s so reverse proxies and browsers
-    // do not drop long-running research or reasoning streams during silent pauses.
-    keepaliveTimer = setInterval(() => {
-      safeWrite({ type: 'keepalive', ts: Date.now() });
-    }, 15_000);
-    if (typeof (keepaliveTimer as any).unref === 'function') {
-      (keepaliveTimer as any).unref();
-    }
-
-    const disconnect = session.subscribe((event: string, data: any) => {
-      if (event === 'data') {
-        if (data.type === 'block') {
-          safeWrite({
-            type: 'block',
-            block: data.block,
-          });
-        } else if (data.type === 'updateBlock') {
-          safeWrite({
-            type: 'updateBlock',
-            blockId: data.blockId,
-            patch: data.patch,
-          });
-        } else if (data.type === 'researchComplete') {
-          safeWrite({
-            type: 'researchComplete',
-          });
-        }
-      } else if (event === 'end') {
-        safeWrite({
-          type: 'messageEnd',
-        });
-        closeStream();
-        session.removeAllListeners();
-      } else if (event === 'error') {
-        safeWrite({
-          type: 'error',
-          data: data.data,
-        });
-        closeStream();
-        session.removeAllListeners();
-      }
-    });
-
     if (auth.user?.id) {
       const existingChat = await dbRepo.findChatById(body.message.chatId);
-      if (existingChat && existingChat.userId && existingChat.userId !== auth.user.id) {
-        disconnect();
-        closeStream();
+      if (
+        existingChat &&
+        existingChat.userId &&
+        existingChat.userId !== auth.user.id
+      ) {
         return Response.json({ error: 'forbidden' }, { status: 403 });
       }
     }
@@ -303,37 +231,120 @@ export const POST = async (req: Request) => {
       query: body.message.content,
     });
 
-    agent.searchAsync(session, {
-      chatHistory: history,
-      followUp: message.content,
-      chatId: body.message.chatId,
-      messageId: body.message.messageId,
-      config: {
-        llm,
-        embedding: embedding,
-        sources: body.sources as SearchSources[],
-        mcpServerIds: body.mcpServerIds,
-        mode: body.optimizationMode,
-        fileIds: body.files,
-        systemInstructions: body.systemInstructions || 'None',
-        ragActor: actorFromAuth(auth),
-        userId: auth.user?.id ?? null,
-        reviewPlanFirst: body.reviewPlanFirst,
-        disableTimeouts: body.disableTimeouts,
-        maxDurationSeconds: body.maxDurationSeconds,
-        piiScrub: body.piiScrub,
-        thinkingLevel: body.thinkingLevel,
+    let controller: ReadableStreamDefaultController<Uint8Array>;
+    const encoder = new TextEncoder();
+    let streamClosed = false;
+    let disconnect: (() => void) | undefined;
+    let keepaliveTimer: ReturnType<typeof setInterval> | null = null;
+
+    const cleanup = () => {
+      streamClosed = true;
+      disconnect?.();
+      disconnect = undefined;
+      if (keepaliveTimer) {
+        clearInterval(keepaliveTimer);
+        keepaliveTimer = null;
+      }
+      req.signal.removeEventListener('abort', closeStream);
+    };
+    const safeWrite = (payload: Record<string, any>) => {
+      if (streamClosed) return;
+      controller.enqueue(encoder.encode(JSON.stringify(payload) + '\n'));
+    };
+    const closeStream = () => {
+      if (streamClosed) return;
+      cleanup();
+      controller.close();
+    };
+    const responseStream = new ReadableStream<Uint8Array>({
+      start(streamController) {
+        controller = streamController;
+      },
+      cancel() {
+        cleanup();
       },
     });
 
-    req.signal.addEventListener('abort', () => {
-      disconnect();
+    if (req.signal.aborted) {
       closeStream();
-    });
+    } else {
+      req.signal.addEventListener('abort', closeStream, { once: true });
+      keepaliveTimer = setInterval(() => {
+        safeWrite({ type: 'keepalive', ts: Date.now() });
+      }, 15_000);
+      keepaliveTimer.unref?.();
+    }
 
-    return new Response(responseStream.readable, {
+    const unsubscribe = streamClosed
+      ? undefined
+      : session.subscribe((event: string, data: any) => {
+          if (streamClosed) return;
+          if (event === 'data') {
+            if (data.type === 'block') {
+              safeWrite({
+                type: 'block',
+                block: data.block,
+              });
+            } else if (data.type === 'updateBlock') {
+              safeWrite({
+                type: 'updateBlock',
+                blockId: data.blockId,
+                patch: data.patch,
+              });
+            } else if (data.type === 'researchComplete') {
+              safeWrite({
+                type: 'researchComplete',
+              });
+            }
+          } else if (event === 'end') {
+            safeWrite({
+              type: 'messageEnd',
+            });
+            closeStream();
+            session.removeAllListeners();
+          } else if (event === 'error') {
+            safeWrite({
+              type: 'error',
+              data: data.data,
+            });
+            closeStream();
+            session.removeAllListeners();
+          }
+        });
+
+    disconnect = unsubscribe;
+    if (streamClosed) {
+      disconnect?.();
+      disconnect = undefined;
+    }
+
+    if (!streamClosed)
+      agent.searchAsync(session, {
+        chatHistory: history,
+        followUp: message.content,
+        chatId: body.message.chatId,
+        messageId: body.message.messageId,
+        config: {
+          llm,
+          embedding: embedding,
+          sources: body.sources as SearchSources[],
+          mcpServerIds: body.mcpServerIds,
+          mode: body.optimizationMode,
+          fileIds: body.files,
+          systemInstructions: body.systemInstructions || 'None',
+          ragActor: actorFromAuth(auth),
+          userId: auth.user?.id ?? null,
+          reviewPlanFirst: body.reviewPlanFirst,
+          disableTimeouts: body.disableTimeouts,
+          maxDurationSeconds: body.maxDurationSeconds,
+          piiScrub: body.piiScrub,
+          thinkingLevel: body.thinkingLevel,
+        },
+      });
+
+    return new Response(responseStream, {
       headers: {
-        'Content-Type': 'text/event-stream',
+        'Content-Type': 'application/x-ndjson',
         Connection: 'keep-alive',
         'Cache-Control': 'no-cache, no-transform',
         'X-Accel-Buffering': 'no',
