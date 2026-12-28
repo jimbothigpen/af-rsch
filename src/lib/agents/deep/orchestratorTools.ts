@@ -1,8 +1,8 @@
 import crypto from 'crypto';
 import z from 'zod';
+import type { AgentTool } from '@agent-fabric/core/agent';
 import type SessionManager from '@/lib/session';
 import type { ResearchPlanStep, UIBlock } from '@/lib/types';
-import type { Tool } from '@/lib/models/types';
 import type { SourceRegistry } from './sourceRegistry';
 import type { JobScratchpad } from './scratchpad';
 import type { SubagentCoordinator } from './subagentCoordinator';
@@ -68,71 +68,86 @@ export const writeScratchpadSchema = z.object({
   content: z.string().describe('Markdown content to save.'),
 });
 
+export const renderUiBlockSchema = z.object({
+  block: richUIBlockSchema.describe(
+    'Validated UI block object with kind: comparison_table | chart | diagram | artifact.',
+  ),
+});
+
 export const finishResearchSchema = z.object({
   synthesisOutline: z
     .string()
     .describe('Concise section outline and key takeaways for the final Writer.'),
 });
 
-export function buildOrchestratorTools(profile: EffortProfile): Tool[] {
+export function buildOrchestratorTools(
+  profile: EffortProfile,
+  context: OrchestratorToolContext,
+): AgentTool[] {
   return [
     {
       name: 'create_plan',
       description:
         'Create or update the live research plan shown to the user. Call this first with 2-6 focused steps.',
-      schema: createPlanSchema,
+      inputSchema: createPlanSchema,
+      execute: async (args) => (await createPlan(args, context)).content,
     },
     {
       name: 'spawn_subagent',
       description: `Launch a specialist research subagent asynchronously (non-blocking). Returns subagentId immediately. Budget: up to ${profile.maxSubagents} subagents total, ${profile.maxConcurrency} running concurrently.`,
-      schema: spawnSubagentSchema,
+      inputSchema: spawnSubagentSchema,
+      execute: (args) => spawnSubagent(args, context).content,
     },
     {
       name: 'check_subagents',
       description: 'Non-blocking status check of all spawned subagents.',
-      schema: checkSubagentsSchema,
+      inputSchema: checkSubagentsSchema,
+      execute: (args) => checkSubagents(args, context).content,
     },
     {
       name: 'wait_subagents',
       description:
         'Wait for spawned subagents to finish ("any" for reactive steering when the first finishes, or "all").',
-      schema: waitSubagentsSchema,
+      inputSchema: waitSubagentsSchema,
+      execute: async (args) => (await waitSubagents(args, context)).content,
     },
     {
       name: 'cancel_subagent',
       description: 'Cancel a slow or redundant running subagent.',
-      schema: cancelSubagentSchema,
+      inputSchema: cancelSubagentSchema,
+      execute: (args) => cancelSubagent(args, context).content,
     },
     {
       name: 'list_scratchpad',
       description: 'List notes saved by subagents in the shared job scratchpad.',
-      schema: listScratchpadSchema,
+      inputSchema: listScratchpadSchema,
+      execute: (args) => listScratchpad(args, context).content,
     },
     {
       name: 'read_scratchpad',
       description: 'Read a distilled subagent note from the scratchpad by key.',
-      schema: readScratchpadSchema,
+      inputSchema: readScratchpadSchema,
+      execute: async (args) => (await readScratchpad(args, context)).content,
     },
     {
       name: 'write_scratchpad',
       description: 'Save a synthesis note or gap analysis to the scratchpad.',
-      schema: writeScratchpadSchema,
+      inputSchema: writeScratchpadSchema,
+      execute: async (args) => (await writeScratchpad(args, context)).content,
     },
     {
       name: 'render_ui_block',
       description:
         'Emit an interactive Generative UI block (comparison_table, chart, diagram, or artifact) directly into the answer stream when a visual meaningfully improves clarity.',
-      schema: z.object({
-        block: richUIBlockSchema.describe(
-          'Validated UI block object with kind: comparison_table | chart | diagram | artifact.',
-        ),
-      }),
+      inputSchema: renderUiBlockSchema,
+      execute: (args) => renderUiBlock(args, context).content,
     },
     {
       name: 'finish_research',
       description:
         'Finish research orchestration and hand curated findings + [1..N] sources to the final Writer.',
-      schema: finishResearchSchema,
+      inputSchema: finishResearchSchema,
+      execute: (args) => finishResearch(args, context).content,
     },
   ];
 }

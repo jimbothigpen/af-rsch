@@ -665,3 +665,307 @@ test('Phase 7: renderUiBlock emits valid UI block to session and rejects invalid
   assert.equal(parsedBad.ok, false);
   assert.ok(parsedBad.error);
 });
+
+test('Phase 7: DeepResearchOrchestrator delivers steering message to next step during run', async () => {
+  const tmpDir = await setupIsolatedSqlite();
+  try {
+    const session = SessionManager.createSession();
+    const jobId = 'job_orch_steer_live';
+    let steered = false;
+
+    const plannerLlm = new MockPlannerLLM((turn) => {
+      if (turn === 0) {
+        return {
+          content: '',
+          toolCalls: [
+            {
+              id: 'tc_s1',
+              name: 'spawn_subagent',
+              arguments: {
+                specialist: 'web_researcher',
+                goal: 'Initial research angle',
+              },
+            },
+          ],
+        };
+      }
+      if (turn === 1) {
+        return {
+          content: '',
+          toolCalls: [
+            {
+              id: 'tc_s2',
+              name: 'wait_subagents',
+              arguments: { mode: 'all' },
+            },
+          ],
+        };
+      }
+      return {
+        content: '',
+        toolCalls: [
+          {
+            id: 'tc_s3',
+            name: 'finish_research',
+            arguments: { synthesisOutline: 'Steered outline' },
+          },
+        ],
+      };
+    });
+
+    const orchestrator = new DeepResearchOrchestrator();
+    const result = await orchestrator.run(session, {
+      jobId,
+      query: 'Compare cache failover',
+      standaloneQuery: 'Compare cache failover',
+      chatHistory: [],
+      effort: 'balanced',
+      sources: ['web'],
+      fileIds: [],
+      classification: {
+        classification: {
+          skipSearch: false,
+          personalSearch: false,
+          academicSearch: false,
+          discussionSearch: false,
+          showCalculationWidget: false,
+        },
+        standaloneFollowUp: 'Compare cache failover',
+      },
+      plannerLlm,
+      subagentLlm: plannerLlm,
+      verifierLlm: plannerLlm,
+      embedding: new MockEmbedding(),
+      persistToDb: false,
+      subagentRunnerOverride: async (state) => {
+        if (!steered) {
+          steered = true;
+          getActiveJob(jobId)?.steer('Include 2026 latency numbers');
+        }
+        return {
+          summary: `Findings for ${state.goal}`,
+          chunks: [
+            {
+              content: 'Source content',
+              metadata: { title: 'Source', url: 'https://example.com/steer' },
+            },
+          ],
+          pagesRead: 1,
+          stepsUsed: 1,
+        };
+      },
+    });
+
+    assert.equal(result.status, 'completed');
+    assert.equal(result.synthesisOutline, 'Steered outline');
+    assert.ok(plannerLlm.seenMessages.length >= 2);
+    const reachedNextStep = plannerLlm.seenMessages
+      .slice(1)
+      .some((msgs) =>
+        msgs.some((m) => String(m.content || '').includes('Include 2026 latency numbers')),
+      );
+    assert.equal(reachedNextStep, true);
+  } finally {
+    await closeDbConnections();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Phase 7: DeepResearchOrchestrator ends run when plan is refused', async () => {
+  const tmpDir = await setupIsolatedSqlite();
+  try {
+    const session = SessionManager.createSession();
+    const jobId = 'job_orch_plan_refused';
+
+    const plannerLlm = new MockPlannerLLM((turn) => {
+      if (turn === 0) {
+        return {
+          content: '',
+          toolCalls: [
+            {
+              id: 'tc_r1',
+              name: 'create_plan',
+              arguments: {
+                title: 'Refused Plan',
+                steps: [
+                  {
+                    id: 's1',
+                    title: 'First step',
+                    specialist: 'web_researcher',
+                  },
+                ],
+              },
+            },
+          ],
+        };
+      }
+      throw new Error('Planner should not be called after plan refusal');
+    });
+
+    const orchestrator = new DeepResearchOrchestrator();
+    const runPromise = orchestrator.run(session, {
+      jobId,
+      query: 'Refused plan query',
+      standaloneQuery: 'Refused plan query',
+      chatHistory: [],
+      effort: 'deep',
+      sources: ['web'],
+      fileIds: [],
+      classification: {
+        classification: {
+          skipSearch: false,
+          personalSearch: false,
+          academicSearch: false,
+          discussionSearch: false,
+          showCalculationWidget: false,
+        },
+        standaloneFollowUp: 'Refused plan query',
+      },
+      plannerLlm,
+      subagentLlm: plannerLlm,
+      verifierLlm: plannerLlm,
+      embedding: new MockEmbedding(),
+      reviewPlanFirst: true,
+      persistToDb: false,
+    });
+
+    await new Promise((r) => setTimeout(r, 60));
+    const active = getActiveJob(jobId);
+    assert.ok(active, 'Expected job to be registered while awaiting approval');
+    active!.cancelJob('User rejected plan');
+
+    const result = await runPromise;
+    assert.equal(result.status, 'cancelled');
+    assert.equal(result.cancelled, true);
+    assert.equal(result.subagents.length, 0);
+    assert.equal(plannerLlm.seenMessages.length, 1);
+  } finally {
+    await closeDbConnections();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Phase 7: DeepResearchOrchestrator ends run with partial findings when time limit is reached', async (t) => {
+  const tmpDir = await setupIsolatedSqlite();
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  try {
+    const session = SessionManager.createSession();
+    const jobId = 'job_orch_timeout';
+    let turn2Started = false;
+
+    const plannerLlm = new MockPlannerLLM((turn, input) => {
+      if (turn === 0) {
+        return {
+          content: '',
+          toolCalls: [
+            {
+              id: 'tc_t1',
+              name: 'spawn_subagent',
+              arguments: {
+                specialist: 'web_researcher',
+                goal: 'Gather initial source',
+              },
+            },
+          ],
+        };
+      }
+      if (turn === 1) {
+        return {
+          content: '',
+          toolCalls: [
+            {
+              id: 'tc_t2',
+              name: 'wait_subagents',
+              arguments: { mode: 'all' },
+            },
+          ],
+        };
+      }
+      turn2Started = true;
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          resolve({
+            content: '',
+            toolCalls: [
+              {
+                id: 'tc_t3',
+                name: 'finish_research',
+                arguments: { synthesisOutline: 'Should not finish after timeout' },
+              },
+            ],
+          });
+        }, 30_000);
+        input.signal?.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(timer);
+            reject(new Error('Aborted by timeout'));
+          },
+          { once: true },
+        );
+      });
+    });
+
+    const orchestrator = new DeepResearchOrchestrator();
+    const runPromise = orchestrator.run(session, {
+      jobId,
+      query: 'Timeout test query',
+      standaloneQuery: 'Timeout test query',
+      chatHistory: [],
+      effort: 'balanced',
+      sources: ['web'],
+      fileIds: [],
+      classification: {
+        classification: {
+          skipSearch: false,
+          personalSearch: false,
+          academicSearch: false,
+          discussionSearch: false,
+          showCalculationWidget: false,
+        },
+        standaloneFollowUp: 'Timeout test query',
+      },
+      plannerLlm,
+      subagentLlm: plannerLlm,
+      verifierLlm: plannerLlm,
+      embedding: new MockEmbedding(),
+      maxDurationSeconds: 1,
+      persistToDb: false,
+      subagentRunnerOverride: async (state) => ({
+        summary: `Partial findings for ${state.goal}`,
+        chunks: [
+          {
+            content: 'Partial source content',
+            metadata: { title: 'Partial Source', url: 'https://example.com/partial' },
+          },
+        ],
+        pagesRead: 1,
+        stepsUsed: 1,
+      }),
+    });
+
+    // Drain microtasks and I/O until turn 2 (the slow model call) starts
+    for (let i = 0; i < 200 && !turn2Started; i++) {
+      await new Promise((r) => setImmediate(r));
+      t.mock.timers.tick(5);
+    }
+    assert.equal(turn2Started, true, 'Expected turn 2 to start');
+
+    // Advance past effectiveTotalDurationMs (15_000 ms)
+    t.mock.timers.tick(15_500);
+    await new Promise((r) => setImmediate(r));
+    // Tick past 30_000 ms so an un-aborted model call would resolve and fail the assertion instead of hanging
+    t.mock.timers.tick(15_500);
+
+    const result = await runPromise;
+    assert.equal(result.status, 'completed');
+    assert.equal(result.cancelled, false);
+    assert.equal(result.sources.length, 1);
+    assert.equal(result.scratchpadNotes.length, 1);
+    assert.equal(result.synthesisOutline, undefined);
+  } finally {
+    t.mock.timers.reset();
+    await closeDbConnections();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
