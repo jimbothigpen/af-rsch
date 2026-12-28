@@ -10,6 +10,7 @@ import {
   subagentBoardToA2UISurface,
   toA2ADataPart,
 } from '@/lib/a2ui';
+import { resolvePublicBaseUrl } from '@/lib/auth/config';
 import type { RichUIBlockData } from '@/lib/types';
 
 export type A2ATaskState =
@@ -52,29 +53,7 @@ export interface A2ATask {
   metadata?: Record<string, any>;
 }
 
-export function resolvePublicOrigin(req: Request): string {
-  const configured =
-    process.env.PUBLIC_URL?.trim() || process.env.AF_RSCH_PUBLIC_URL?.trim();
-  if (configured) {
-    return configured.replace(/\/+$/, '');
-  }
-  if (Number(process.env.TRUST_PROXY || 0) >= 1) {
-    const proto =
-      req.headers.get('x-forwarded-proto')?.split(',')[0]?.trim() || 'http';
-    const host =
-      req.headers.get('x-forwarded-host')?.split(',')[0]?.trim() ||
-      req.headers.get('host')?.split(',')[0]?.trim();
-    if (host) {
-      return `${proto}://${host}`;
-    }
-  }
-  try {
-    return new URL(req.url).origin;
-  } catch {
-    const host = req.headers.get('host')?.split(',')[0]?.trim() || 'localhost:3000';
-    return `http://${host}`;
-  }
-}
+export { resolvePublicBaseUrl as resolvePublicOrigin };
 
 export function buildAgentCard(origin: string) {
   const base = origin.replace(/\/+$/, '');

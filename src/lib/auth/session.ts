@@ -6,6 +6,8 @@ import {
   createActor,
   createLocalSessionAuthenticator,
   createLocalUsersHandlers,
+  createOidcClient,
+  createOidcHandlers,
   createSessionManager,
   createSqlSessionStore,
   getSessionSecret,
@@ -15,16 +17,23 @@ import {
   resolveLocalUserBySubject,
   type LocalSessionActor,
   type LocalUsersHandlers,
+  type OidcHandlers,
+  type SessionData,
   type SessionStore,
 } from '@agent-fabric/core/auth';
 import { NextResponse } from 'next/server';
 import { assertSecrets } from '@agent-fabric/core/config';
 import { logAuditEvent, type AuditOutcome } from '../audit/logger';
-import { cacheDel, cacheGet, cacheSet, isRedisEnabled } from '../cache';
+import { getEnvBool } from '../config/env';
 import { getCoreDbClient } from '../db/client';
 import { runMigrations } from '../db/migrate';
 import { dbRepo, UserRecord } from '../db/repository';
-import { getAuthMode, getOidcConfig } from './config';
+import {
+  getAuthMode,
+  getOidcClientOptions,
+  getOidcConfig,
+  resolvePublicBaseUrl,
+} from './config';
 import { getLocalUserStore } from './local';
 
 export const SESSION_COOKIE_NAME = 'af_rsch_session';
@@ -178,14 +187,6 @@ export interface AuthContext {
   openDev: boolean;
 }
 
-export interface OidcTransaction {
-  state: string;
-  nonce: string;
-  codeVerifier: string;
-  returnTo: string;
-  createdAt: number;
-}
-
 function toAuthUser(u: UserRecord): AuthUser {
   const actor = createActor({
     subject: u.id,
@@ -206,23 +207,83 @@ function toAuthUser(u: UserRecord): AuthUser {
   };
 }
 
+function oidcSessionData(user: UserRecord): SessionData {
+  return {
+    sub: user.id,
+    tenantId: normalizeTenantId((user as { tenantId?: string | null }).tenantId),
+    authMethod: 'oidc_session',
+    roles: [user.role],
+  };
+}
+
 export async function createAuthSession(user: UserRecord): Promise<{
   rawToken: string;
   expiresAt: Date;
   tenantId: string;
 }> {
   const ttlSeconds = getOidcConfig().sessionTtlSeconds;
-  const tenantId = normalizeTenantId(
-    (user as { tenantId?: string | null }).tenantId,
-  );
+  const data = oidcSessionData(user);
   const expiresAt = new Date(Date.now() + ttlSeconds * 1000);
-  const { token } = await getSessionManager(process.env, ttlSeconds).create({
-    sub: user.id,
-    tenantId,
-    authMethod: 'oidc_session',
-    roles: [user.role],
+  const { token } = await getSessionManager(process.env, ttlSeconds).create(data);
+  return { rawToken: token, expiresAt, tenantId: data.tenantId! };
+}
+
+function claimText(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value : undefined;
+}
+
+/** Core's sign-in handlers with the settings in force for this request. */
+export function getOidcHandlers(req: Request): OidcHandlers {
+  const cfg = getOidcConfig();
+  const publicBase = resolvePublicBaseUrl(req);
+  const client = createOidcClient(
+    getOidcClientOptions(cfg, `${publicBase}/api/auth/callback`),
+  );
+  const firstUserAdmin = getEnvBool('OIDC_FIRST_USER_ADMIN', false);
+
+  return createOidcHandlers({
+    client,
+    sessions: getSessionManager(process.env, cfg.sessionTtlSeconds),
+    txCookieName: OIDC_STATE_COOKIE,
+    txSecret: resolveSessionSecret(),
+    secure: publicBase.startsWith('https://'),
+    access: { firstUserAdmin },
+    isFirstUser: firstUserAdmin
+      ? async () => (await dbRepo.countUsers()) === 0
+      : undefined,
+    onError: (err, { step }) => console.error(`OIDC ${step} failed:`, err),
+    onUser: async (identity) => {
+      // Core takes name, email and preferred_username from UserInfo, but no
+      // other username claim.
+      let username = claimText(identity.claims[cfg.usernameClaim]);
+      if (!username && cfg.usernameClaim !== 'preferred_username') {
+        const info = await client
+          .fetchUserInfo(identity.tokens.access_token)
+          .catch(() => null);
+        if (info?.sub === identity.subject) {
+          username = claimText(info[cfg.usernameClaim]);
+        }
+      }
+      const user = await dbRepo.upsertOidcUser({
+        oidcSub: identity.subject,
+        issuer: claimText(identity.claims.iss) ?? cfg.issuer,
+        username:
+          username ??
+          claimText(identity.preferredUsername) ??
+          claimText(identity.email) ??
+          identity.subject,
+        email: identity.email ?? null,
+        name:
+          claimText(identity.name) ??
+          claimText(identity.preferredUsername) ??
+          claimText(identity.email) ??
+          null,
+        groups: identity.groups,
+        role: identity.roles[0] === 'admin' ? 'admin' : 'user',
+      });
+      return oidcSessionData(user);
+    },
   });
-  return { rawToken: token, expiresAt, tenantId };
 }
 
 function sessionRequest(rawToken: string): Request {
@@ -371,75 +432,4 @@ return NextResponse.json(
 }
 throw err;
 }
-}
-
-const localTxFallback = new Map<string, OidcTransaction>();
-
-function oidcStateMac(state: string, codeVerifier: string): string {
-  return crypto
-    .createHmac('sha256', resolveSessionSecret())
-    .update(`${state}:${codeVerifier}`)
-    .digest('base64url');
-}
-
-export function createOidcStateCookieValue(
-  state: string,
-  codeVerifier: string,
-): string {
-  return `${state}.${oidcStateMac(state, codeVerifier)}`;
-}
-
-export function verifyOidcStateCookieState(
-  cookieValue: string | undefined,
-  state: string,
-): boolean {
-  if (!cookieValue) return false;
-  const dot = cookieValue.indexOf('.');
-  if (dot <= 0) return false;
-  const cookieState = cookieValue.slice(0, dot);
-  const a = Buffer.from(cookieState, 'utf8');
-  const b = Buffer.from(state, 'utf8');
-  if (a.length !== b.length) return false;
-  return crypto.timingSafeEqual(a, b);
-}
-
-export function verifyOidcStateCookieValue(
-  cookieValue: string | undefined,
-  state: string,
-  codeVerifier: string,
-): boolean {
-  if (!cookieValue) return false;
-  const expected = createOidcStateCookieValue(state, codeVerifier);
-  const a = Buffer.from(cookieValue, 'utf8');
-  const b = Buffer.from(expected, 'utf8');
-  if (a.length !== b.length) return false;
-  return crypto.timingSafeEqual(a, b);
-}
-
-export async function saveOidcTransaction(tx: OidcTransaction): Promise<void> {
-  if (isRedisEnabled()) {
-    await cacheSet(`auth:tx:${tx.state}`, tx, 600);
-  }
-  localTxFallback.set(tx.state, tx);
-  setTimeout(() => localTxFallback.delete(tx.state), 600_000).unref?.();
-}
-
-export async function consumeOidcTransaction(
-  state: string,
-): Promise<OidcTransaction | null> {
-  let tx: OidcTransaction | null = null;
-  if (isRedisEnabled()) {
-    tx = await cacheGet<OidcTransaction>(`auth:tx:${state}`);
-    if (tx) {
-      await cacheDel(`auth:tx:${state}`);
-    }
-  }
-  if (!tx) {
-    tx = localTxFallback.get(state) ?? null;
-  }
-  localTxFallback.delete(state);
-  if (tx && Date.now() - tx.createdAt > 600_000) {
-    return null;
-  }
-  return tx;
 }

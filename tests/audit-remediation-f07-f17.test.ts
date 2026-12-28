@@ -372,7 +372,7 @@ test('F10 & F11: OIDC login sets httpOnly SameSite=Lax state cookie, callback en
         scopes: 'openid profile email',
         groupsClaim: 'groups',
         usernameClaim: 'preferred_username',
-        roleMapping: 'admins:admin',
+        roleMapping: 'admins:admin,users:user',
         allowedGroups: '',
         publicUrl: 'https://af-rsch.example.com',
       };
@@ -460,7 +460,7 @@ test('F10 & F11: OIDC login sets httpOnly SameSite=Lax state cookie, callback en
   const loginRes = await loginRoute.GET(
     new NextRequest('https://af-rsch.example.com/api/auth/login?returnTo=/chat'),
   );
-  assert.equal(loginRes.status, 307);
+  assert.equal(loginRes.status, 302);
   const location = new URL(loginRes.headers.get('location')!);
   const state = location.searchParams.get('state')!;
   capturedNonce = location.searchParams.get('nonce')!;
@@ -491,13 +491,12 @@ test('F10 & F11: OIDC login sets httpOnly SameSite=Lax state cookie, callback en
       },
     ),
   );
-  assert.equal(validCallbackRes.status, 307);
-  assert.equal(
-    validCallbackRes.headers.get('location'),
-    'https://af-rsch.example.com/chat',
-  );
-  const clearedCookie = validCallbackRes.cookies.get(OIDC_STATE_COOKIE);
-  assert.equal(clearedCookie?.value, '');
+  assert.equal(validCallbackRes.status, 302);
+  assert.equal(validCallbackRes.headers.get('location'), '/chat');
+  const clearedCookie = validCallbackRes.headers
+    .getSetCookie()
+    .find((c) => c.startsWith(`${OIDC_STATE_COOKIE}=`));
+  assert.match(clearedCookie ?? '', new RegExp(`^${OIDC_STATE_COOKIE}=;.*Max-Age=0`));
 
   const [provisioned] = await getSqliteDb()
     .select()

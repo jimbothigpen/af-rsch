@@ -4,217 +4,362 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { sql } from 'drizzle-orm';
+import { NextRequest } from 'next/server';
 
-import {
-  generatePkcePair,
-  verifyJwtWithJwks,
-  extractGroupsClaim,
-} from '../src/lib/auth/oidc';
-import {
-  isGroupAllowed,
-  resolveRoleFromGroups,
-} from '../src/lib/auth/config';
-import { getBootstrapConfig } from '../src/lib/config/bootstrap';
-import { closeDbConnections } from '../src/lib/db/client';
-import { resetMigrationsState, runMigrations } from '../src/lib/db/migrate';
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-auth-test-'));
+const ISSUER = 'https://idp.example.com';
+const ORIGIN = 'https://rsch.example.com';
+const BASE_ENV: Record<string, string> = {
+  DATA_DIR: tmpDir,
+  DB_BACKEND: 'sqlite',
+  REDIS_ENABLED: 'false',
+  S3_ENABLED: 'false',
+  APP_ENCRYPTION_KEY: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+  AUTH_SESSION_SECRET: 'test-session-secret-for-phase2-suite',
+  PUBLIC_URL: ORIGIN,
+  OIDC_ENABLED: 'true',
+  OIDC_ISSUER: ISSUER,
+  OIDC_CLIENT_ID: 'af-rsch',
+  OIDC_ROLE_MAPPING: 'admins:admin,Staff:user',
+};
+Object.assign(process.env, BASE_ENV);
+delete process.env.OIDC_DEFAULT_ROLE;
+delete process.env.OIDC_ALLOWED_GROUPS;
+delete process.env.OIDC_SCOPES;
+delete process.env.OIDC_FIRST_USER_ADMIN;
+delete process.env.NEXTAUTH_URL;
+
+import configManager from '../src/lib/config';
+import { getOidcConfig, resolvePublicBaseUrl } from '../src/lib/auth/config';
+import { createAuthSession, getAuthContext, SESSION_COOKIE_NAME } from '../src/lib/auth/session';
+import { closeDbConnections, getSqliteDb } from '../src/lib/db/client';
+import { runMigrations } from '../src/lib/db/migrate';
 import { dbRepo } from '../src/lib/db/repository';
+import { users } from '../src/lib/db/schema.sqlite';
+import { mockSafeFetchTransport } from './mockSafeFetch';
 
-function signRs256Jwt(
-  payload: Record<string, unknown>,
-  privateKey: crypto.KeyObject,
-  kid: string,
-): string {
-  const header = Buffer.from(
-    JSON.stringify({ alg: 'RS256', typ: 'JWT', kid }),
+let migrated: Promise<void> | null = null;
+function ensureDb(): Promise<void> {
+  migrated ??= runMigrations();
+  return migrated;
+}
+
+test.after(async () => {
+  await closeDbConnections();
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+});
+
+// One key for the whole file: core caches the key set per client.
+const keys = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+
+function signIdToken(claims: Record<string, unknown>): string {
+  const now = Math.floor(Date.now() / 1000);
+  const header = Buffer.from(JSON.stringify({ alg: 'RS256', kid: 'k1' })).toString('base64url');
+  const body = Buffer.from(
+    JSON.stringify({ iss: ISSUER, aud: 'af-rsch', iat: now, exp: now + 600, ...claims }),
   ).toString('base64url');
-  const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
   const sig = crypto
-    .sign('RSA-SHA256', Buffer.from(`${header}.${body}`, 'utf8'), privateKey)
+    .sign('RSA-SHA256', Buffer.from(`${header}.${body}`), keys.privateKey)
     .toString('base64url');
   return `${header}.${body}.${sig}`;
 }
 
-test('PKCE S256 pair generates matching verifier and challenge', () => {
-  const { codeVerifier, codeChallenge } = generatePkcePair();
-  assert.ok(codeVerifier.length >= 40);
-  const expected = crypto
-    .createHash('sha256')
-    .update(codeVerifier)
-    .digest('base64url');
-  assert.equal(codeChallenge, expected);
+type TestContext = Parameters<typeof mockSafeFetchTransport>[0];
+
+function mockProvider(
+  t: TestContext,
+  claims: () => Record<string, unknown>,
+  userInfo?: Record<string, unknown>,
+) {
+  return mockSafeFetchTransport(t, async (req) => {
+    if (req.url.endsWith('/.well-known/openid-configuration')) {
+      return Response.json({
+        issuer: ISSUER,
+        authorization_endpoint: `${ISSUER}/authorize`,
+        token_endpoint: `${ISSUER}/token`,
+        jwks_uri: `${ISSUER}/jwks.json`,
+        ...(userInfo ? { userinfo_endpoint: `${ISSUER}/userinfo` } : {}),
+      });
+    }
+    if (userInfo && req.url.endsWith('/userinfo')) return Response.json(userInfo);
+    if (req.url.endsWith('/jwks.json')) {
+      const jwk = keys.publicKey.export({ format: 'jwk' });
+      return Response.json({ keys: [{ ...jwk, kid: 'k1', use: 'sig', alg: 'RS256' }] });
+    }
+    if (req.url.endsWith('/token')) {
+      return Response.json({
+        access_token: 'at',
+        token_type: 'Bearer',
+        id_token: signIdToken(claims()),
+      });
+    }
+    return new Response('not found', { status: 404 });
+  });
+}
+
+async function startLogin(returnTo?: string) {
+  const { GET } = await import('../src/app/api/auth/login/route');
+  const query = returnTo === undefined ? '' : `?returnTo=${encodeURIComponent(returnTo)}`;
+  const res = await GET(new NextRequest(`${ORIGIN}/api/auth/login${query}`));
+  const authorize = new URL(res.headers.get('location')!);
+  const txCookie = res.headers.getSetCookie()[0]!.split(';')[0]!;
+  return { authorize, txCookie };
+}
+
+async function signIn(
+  t: TestContext,
+  claims: Record<string, unknown>,
+  returnTo?: string,
+): Promise<Response> {
+  await ensureDb();
+  let nonce = '';
+  mockProvider(t, () => ({ nonce, ...claims }));
+  const { authorize, txCookie } = await startLogin(returnTo);
+  nonce = authorize.searchParams.get('nonce')!;
+  const { GET } = await import('../src/app/api/auth/callback/route');
+  const state = authorize.searchParams.get('state')!;
+  return GET(
+    new NextRequest(`${ORIGIN}/api/auth/callback?code=c&state=${encodeURIComponent(state)}`, {
+      headers: { cookie: txCookie },
+    }),
+  );
+}
+
+async function signedInUser(res: Response) {
+  const cookie = res.headers
+    .getSetCookie()
+    .find((c) => c.startsWith(`${SESSION_COOKIE_NAME}=`))!
+    .split(';')[0]!;
+  const ctx = await getAuthContext(new Request(`${ORIGIN}/`, { headers: { cookie } }));
+  assert.ok(ctx.user);
+  return ctx.user;
+}
+
+async function userRows(sub: string) {
+  const rows = await getSqliteDb().select().from(users);
+  return rows.filter((row) => row.oidcSub === sub);
+}
+
+test('sign-in returns to the asked page', async (t) => {
+  const res = await signIn(t, { sub: 's-return', groups: ['admins'] }, '/chat/42?tab=files');
+  assert.equal(res.status, 302);
+  assert.equal(res.headers.get('location'), '/chat/42?tab=files');
+  assert.equal((await signedInUser(res)).role, 'admin');
 });
 
-test('verifyJwtWithJwks validates RS256 ID token and rejects tampered/expired/wrong claims', () => {
-  const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', {
-    modulusLength: 2048,
+test("a return address of '//host' leads to '/'", async (t) => {
+  for (const target of ['//evil.example', '/%2F%2Fevil.example', 'https://evil.example/']) {
+    const res = await signIn(t, { sub: 's-evil', groups: ['admins'] }, target);
+    assert.equal(res.headers.get('location'), '/', target);
+    t.mock.restoreAll();
+  }
+});
+
+test('a group in other case gives no role', async (t) => {
+  const res = await signIn(t, { sub: 's-case', groups: ['ADMINS', 'staff'] });
+  assert.match(res.headers.get('location')!, /authError=access_denied$/);
+  assert.ok(!res.headers.getSetCookie().some((c) => c.startsWith(`${SESSION_COOKIE_NAME}=`)));
+  assert.equal((await userRows('s-case')).length, 0);
+});
+
+test('OIDC_DEFAULT_ROLE admits people without a mapped group as user', async (t) => {
+  process.env.OIDC_DEFAULT_ROLE = 'user';
+  t.after(() => delete process.env.OIDC_DEFAULT_ROLE);
+  const res = await signIn(t, { sub: 's-default', groups: ['ADMINS'] });
+  assert.equal((await signedInUser(res)).role, 'user');
+});
+
+test('the name is name, else preferred_username, else email', async (t) => {
+  const cases = [
+    [{ sub: 'n-1', name: 'Ada L', preferred_username: 'ada', email: 'ada@example.com' }, 'Ada L'],
+    [{ sub: 'n-2', preferred_username: 'grace', email: 'grace@example.com' }, 'grace'],
+    [{ sub: 'n-3', email: 'joan@example.com' }, 'joan@example.com'],
+  ] as const;
+  for (const [claims, expected] of cases) {
+    const res = await signIn(t, { ...claims, groups: ['Staff'] });
+    assert.equal((await signedInUser(res)).name, expected);
+    t.mock.restoreAll();
+  }
+});
+
+test('a saved setting that changes is used by the next sign-in', async (t) => {
+  mockProvider(t, () => ({}));
+  t.after(() => configManager.updateConfig('auth.oidc', {}));
+  assert.equal((await startLogin()).authorize.searchParams.get('client_id'), 'af-rsch');
+  await configManager.updateConfig('auth.oidc', { clientId: 'from-the-interface' });
+  const { authorize } = await startLogin();
+  assert.equal(authorize.searchParams.get('client_id'), 'from-the-interface');
+  assert.equal(authorize.searchParams.get('redirect_uri'), `${ORIGIN}/api/auth/callback`);
+});
+
+test('offline_access is not requested, also when it is configured', async (t) => {
+  mockProvider(t, () => ({}));
+  assert.equal(
+    (await startLogin()).authorize.searchParams.get('scope'),
+    'openid profile groups email',
+  );
+  process.env.OIDC_SCOPES = 'openid offline_access email';
+  t.after(() => delete process.env.OIDC_SCOPES);
+  assert.equal((await startLogin()).authorize.searchParams.get('scope'), 'openid email');
+});
+
+test('admins:admin applies only when no mapping is configured, with one log line', (t) => {
+  const info = t.mock.method(console, 'warn', () => {});
+  assert.equal(getOidcConfig().roleMapping, 'admins:admin,Staff:user');
+  assert.equal(info.mock.callCount(), 0);
+  delete process.env.OIDC_ROLE_MAPPING;
+  t.after(() => Object.assign(process.env, BASE_ENV));
+  assert.equal(getOidcConfig().roleMapping, 'admins:admin');
+  assert.equal(getOidcConfig().roleMapping, 'admins:admin');
+  assert.equal(info.mock.callCount(), 1);
+});
+
+test('the public address comes from PUBLIC_URL only', async (t) => {
+  await configManager.updateConfig('auth.oidc', { publicUrl: 'https://saved.example.com' });
+  process.env.NEXTAUTH_URL = 'https://nextauth.example.com';
+  t.after(async () => {
+    delete process.env.NEXTAUTH_URL;
+    Object.assign(process.env, BASE_ENV);
+    await configManager.updateConfig('auth.oidc', {});
   });
-  const jwk: any = {
-    ...(publicKey.export({ format: 'jwk' }) as Record<string, any>),
-    kid: 'test-key-1',
-    use: 'sig',
-    alg: 'RS256',
+  assert.equal(getOidcConfig().publicUrl, ORIGIN);
+  delete process.env.PUBLIC_URL;
+  assert.equal(getOidcConfig().publicUrl, '');
+  assert.equal(
+    resolvePublicBaseUrl(new Request('http://internal:3000/x')),
+    'http://internal:3000',
+  );
+});
+
+test('a username claim that only UserInfo sends is used', async (t) => {
+  await ensureDb();
+  // A client of its own: discovery is cached per client.
+  await configManager.updateConfig('auth.oidc', { clientId: 'ui-claim', usernameClaim: 'login' });
+  t.after(() => configManager.updateConfig('auth.oidc', {}));
+  let nonce = '';
+  mockProvider(t, () => ({ nonce, sub: 'u-info', aud: 'ui-claim', groups: ['Staff'] }), {
+    sub: 'u-info',
+    login: 'from-userinfo',
+  });
+  const { authorize, txCookie } = await startLogin();
+  nonce = authorize.searchParams.get('nonce')!;
+  const { GET } = await import('../src/app/api/auth/callback/route');
+  const res = await GET(
+    new NextRequest(
+      `${ORIGIN}/api/auth/callback?code=c&state=${authorize.searchParams.get('state')}`,
+      { headers: { cookie: txCookie } },
+    ),
+  );
+  assert.equal((await signedInUser(res)).username, 'from-userinfo');
+});
+
+test('the issuer test reads discovery and refuses a loopback address', async (t) => {
+  await ensureDb();
+  const admin = await dbRepo.upsertOidcUser({
+    oidcSub: 's-tester',
+    issuer: ISSUER,
+    username: 'tester',
+    groups: ['admins'],
+    role: 'admin',
+  });
+  const { rawToken } = await createAuthSession(admin);
+  const { POST } = await import('../src/app/api/admin/auth/test/route');
+  const run = async () => {
+    const res = await POST(
+      new NextRequest(`${ORIGIN}/api/admin/auth/test`, {
+        method: 'POST',
+        headers: {
+          cookie: `${SESSION_COOKIE_NAME}=${encodeURIComponent(rawToken)}`,
+          origin: ORIGIN,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ issuer: ISSUER }),
+      }),
+    );
+    return (await res.json()) as { ok: boolean; issuer?: string; tokenEndpoint?: string };
   };
 
-  const now = Math.floor(Date.now() / 1000);
-  const validToken = signRs256Jwt(
-    {
-      sub: 'user-123',
-      iss: 'https://auth.example.com',
-      aud: 'af-rsch',
-      exp: now + 600,
-      nonce: 'nonce-abc',
-      preferred_username: 'alice',
-      groups: ['admins'],
-    },
-    privateKey,
-    'test-key-1',
-  );
+  mockProvider(t, () => ({}));
+  const reached = await run();
+  assert.equal(reached.ok, true);
+  assert.equal(reached.issuer, ISSUER);
+  assert.equal(reached.tokenEndpoint, `${ISSUER}/token`);
 
-  const claims = verifyJwtWithJwks(validToken, [jwk], {
-    issuer: 'https://auth.example.com',
-    clientId: 'af-rsch',
-    nonce: 'nonce-abc',
-    nowSeconds: now,
-  });
-  assert.equal(claims.sub, 'user-123');
-  assert.deepEqual(extractGroupsClaim(claims, {}, 'groups'), ['admins']);
-
-  // Expired token rejected
-  const expiredToken = signRs256Jwt(
-    {
-      sub: 'user-123',
-      iss: 'https://auth.example.com',
-      aud: 'af-rsch',
-      exp: now - 300,
-      nonce: 'nonce-abc',
-    },
-    privateKey,
-    'test-key-1',
-  );
-  assert.throws(
-    () =>
-      verifyJwtWithJwks(expiredToken, [jwk], {
-        issuer: 'https://auth.example.com',
-        clientId: 'af-rsch',
-        nonce: 'nonce-abc',
-        nowSeconds: now,
-      }),
-    /expired/i,
-  );
-
-  // Wrong nonce rejected
-  assert.throws(
-    () =>
-      verifyJwtWithJwks(validToken, [jwk], {
-        issuer: 'https://auth.example.com',
-        clientId: 'af-rsch',
-        nonce: 'wrong-nonce',
-        nowSeconds: now,
-      }),
-    /nonce/i,
-  );
-
-  // Wrong audience rejected
-  assert.throws(
-    () =>
-      verifyJwtWithJwks(validToken, [jwk], {
-        issuer: 'https://auth.example.com',
-        clientId: 'other-client',
-        nonce: 'nonce-abc',
-        nowSeconds: now,
-      }),
-    /audience/i,
-  );
-});
-
-test('RBAC role mapping and allowed group filtering work accurately', () => {
-  assert.equal(resolveRoleFromGroups(['admins', 'users'], 'admins:admin'), 'admin');
-  assert.equal(resolveRoleFromGroups(['users'], 'admins:admin', false), 'user');
-  assert.equal(resolveRoleFromGroups(['users'], 'admins:admin', true), 'admin');
-
-  assert.equal(isGroupAllowed(['users'], ''), true);
-  assert.equal(isGroupAllowed(['users'], 'admins,users'), true);
-  assert.equal(isGroupAllowed(['guests'], 'admins,users'), false);
+  t.mock.restoreAll();
+  mockSafeFetchTransport(t, () => new Response('{}'), { dnsAddress: '127.0.0.1' });
+  assert.equal((await run()).ok, false);
 });
 
 test('dbRepo isolates chats and sessions per OIDC user', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-auth-db-test-'));
-  const prevDataDir = process.env.DATA_DIR;
-  process.env.DATA_DIR = tmpDir;
-  process.env.DB_BACKEND = 'sqlite';
-  getBootstrapConfig(true);
-  resetMigrationsState();
-  await closeDbConnections();
+  await ensureDb();
+  const before = await dbRepo.countUsers();
+  const alice = await dbRepo.upsertOidcUser({
+    oidcSub: 'sub-alice',
+    issuer: 'https://auth.example.com',
+    username: 'alice',
+    email: 'alice@example.com',
+    name: 'Alice',
+    groups: ['admins'],
+    role: 'admin',
+  });
+  const bob = await dbRepo.upsertOidcUser({
+    oidcSub: 'sub-bob',
+    issuer: 'https://auth.example.com',
+    username: 'bob',
+    email: 'bob@example.com',
+    name: 'Bob',
+    groups: ['users'],
+    role: 'user',
+  });
 
-  try {
-    await runMigrations();
+  assert.equal(alice.role, 'admin');
+  assert.equal(bob.role, 'user');
+  assert.equal(await dbRepo.countUsers(), before + 2);
 
-    const alice = await dbRepo.upsertOidcUser({
-      oidcSub: 'sub-alice',
-      issuer: 'https://auth.example.com',
-      username: 'alice',
-      email: 'alice@example.com',
-      name: 'Alice',
-      groups: ['admins'],
-      role: 'admin',
-    });
-    const bob = await dbRepo.upsertOidcUser({
-      oidcSub: 'sub-bob',
-      issuer: 'https://auth.example.com',
-      username: 'bob',
-      email: 'bob@example.com',
-      name: 'Bob',
-      groups: ['users'],
-      role: 'user',
-    });
+  await dbRepo.ensureChatExists({
+    id: 'alice-chat',
+    userId: alice.id,
+    title: 'Alice private chat',
+    createdAt: '2026-12-01T10:00:00.000Z',
+    sources: ['web'],
+    files: [],
+  });
+  await dbRepo.ensureChatExists({
+    id: 'bob-chat',
+    userId: bob.id,
+    title: 'Bob private chat',
+    createdAt: '2026-12-01T10:05:00.000Z',
+    sources: ['web'],
+    files: [],
+  });
 
-    assert.equal(alice.role, 'admin');
-    assert.equal(bob.role, 'user');
-    assert.equal(await dbRepo.countUsers(), 2);
+  const aliceChats = await dbRepo.listChats(alice.id);
+  const bobChats = await dbRepo.listChats(bob.id);
+  assert.equal(aliceChats.length, 1);
+  assert.equal(aliceChats[0].id, 'alice-chat');
+  assert.equal(bobChats.length, 1);
+  assert.equal(bobChats[0].id, 'bob-chat');
 
-    await dbRepo.ensureChatExists({
-      id: 'alice-chat',
-      userId: alice.id,
-      title: 'Alice private chat',
-      createdAt: '2026-12-01T10:00:00.000Z',
-      sources: ['web'],
-      files: [],
-    });
-    await dbRepo.ensureChatExists({
-      id: 'bob-chat',
-      userId: bob.id,
-      title: 'Bob private chat',
-      createdAt: '2026-12-01T10:05:00.000Z',
-      sources: ['web'],
-      files: [],
-    });
+  // Cross-user lookup & delete must fail
+  assert.equal(await dbRepo.findChatById('bob-chat', alice.id), null);
+  assert.equal(await dbRepo.deleteChatWithMessages('bob-chat', alice.id), false);
 
-    const aliceChats = await dbRepo.listChats(alice.id);
-    const bobChats = await dbRepo.listChats(bob.id);
-    assert.equal(aliceChats.length, 1);
-    assert.equal(aliceChats[0].id, 'alice-chat');
-    assert.equal(bobChats.length, 1);
-    assert.equal(bobChats[0].id, 'bob-chat');
+  // User preferences persist cleanly
+  const updatedAlice = await dbRepo.updateUserSettings(alice.id, {
+    preferences: { theme: 'dark' },
+    personalization: { systemInstructions: 'Be concise.' },
+  });
+  assert.equal(updatedAlice?.preferences.theme, 'dark');
+  assert.equal(updatedAlice?.personalization.systemInstructions, 'Be concise.');
 
-    // Cross-user lookup & delete must fail
-    assert.equal(await dbRepo.findChatById('bob-chat', alice.id), null);
-    assert.equal(await dbRepo.deleteChatWithMessages('bob-chat', alice.id), false);
+});
 
-    // User preferences persist cleanly
-    const updatedAlice = await dbRepo.updateUserSettings(alice.id, {
-      preferences: { theme: 'dark' },
-      personalization: { systemInstructions: 'Be concise.' },
-    });
-    assert.equal(updatedAlice?.preferences.theme, 'dark');
-    assert.equal(updatedAlice?.personalization.systemInstructions, 'Be concise.');
-
-  } finally {
-    await closeDbConnections();
-    if (prevDataDir === undefined) delete process.env.DATA_DIR;
-    else process.env.DATA_DIR = prevDataDir;
-    delete process.env.DB_BACKEND;
-    getBootstrapConfig(true);
-    resetMigrationsState();
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  }
+test('a session store that is away gives an error reply', async (t) => {
+  await ensureDb();
+  getSqliteDb().run(sql`DROP TABLE user_sessions`);
+  const res = await signIn(t, { sub: 's-away', groups: ['admins'] });
+  assert.equal(res.status, 503);
+  assert.equal(((await res.json()) as { error: string }).error, 'service_unavailable');
+  assert.ok(!res.headers.getSetCookie().some((c) => c.startsWith(`${SESSION_COOKIE_NAME}=`)));
 });

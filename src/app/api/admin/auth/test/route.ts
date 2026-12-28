@@ -1,9 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin, enforceCsrf } from '@/lib/auth/session';
 import { parseJsonBody } from '@/lib/utils/parseJsonBody';
-import { fetchOidcDiscovery } from '@/lib/auth/oidc';
+import { createOidcClient } from '@agent-fabric/core/auth';
+import { safeFetch } from '@agent-fabric/core/net';
 
 export const dynamic = 'force-dynamic';
+
+/** An issuer typed into the form may only reach public addresses. */
+const publicFetch = (async (input: string | URL | Request, init?: RequestInit) =>
+  safeFetch(String(input), {
+    headers: Object.fromEntries(new Headers(init?.headers)),
+    signal: init?.signal ?? undefined,
+    timeoutMs: 8000,
+    allowPrivate: false,
+  })) as typeof fetch;
 
 export const POST = async (req: NextRequest) => {
   const csrf = enforceCsrf(req);
@@ -25,7 +35,17 @@ export const POST = async (req: NextRequest) => {
       );
     }
 
-    const doc = await fetchOidcDiscovery(body.issuer, true, { blockPrivate: true });
+    // Discovery only: the client id and return address are never sent.
+    const doc = await createOidcClient({
+      issuer: body.issuer,
+      clientId: 'discovery-test',
+      redirectUri: 'http://localhost/api/auth/callback',
+      discoveryTtlMs: 0,
+      fetch: publicFetch,
+      // The test uses no role or group setting; a broken one must not fail it.
+      roleMapping: {},
+      allowedGroups: [],
+    }).discover();
     return NextResponse.json(
       {
         ok: true,

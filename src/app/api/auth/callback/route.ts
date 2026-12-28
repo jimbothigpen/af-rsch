@@ -1,132 +1,47 @@
 import { NextRequest, NextResponse } from 'next/server';
-import {
-  getOidcConfig,
-  isGroupAllowed,
-  resolvePublicBaseUrl,
-  resolveRoleFromGroups,
-} from '@/lib/auth/config';
-import {
-  exchangeCodeAndVerify,
-  extractGroupsClaim,
-} from '@/lib/auth/oidc';
-import {
-  OIDC_STATE_COOKIE,
-  SESSION_COOKIE_NAME,
-  consumeOidcTransaction,
-  createAuthSession,
-  verifyOidcStateCookieState,
-  verifyOidcStateCookieValue,
-} from '@/lib/auth/session';
-import { getEnvBool } from '@/lib/config/env';
-import { dbRepo } from '@/lib/db/repository';
+import { getOidcConfig, resolvePublicBaseUrl } from '@/lib/auth/config';
+import { getOidcHandlers } from '@/lib/auth/session';
 
 export const dynamic = 'force-dynamic';
 
+/** Core's error codes as the `authError` codes the login screen reads. */
+const AUTH_ERRORS: Record<string, string> = {
+  invalid_state: 'invalid_state',
+  invalid_request: 'missing_params',
+  access_denied: 'access_denied',
+  group_not_allowed: 'access_denied',
+  no_role: 'access_denied',
+};
+
 export const GET = async (req: NextRequest) => {
   const publicBase = resolvePublicBaseUrl(req);
+  const toLogin = (code: string) =>
+    NextResponse.redirect(`${publicBase}/?authError=${encodeURIComponent(code)}`);
   try {
     const cfg = getOidcConfig();
     if (!cfg.enabled || !cfg.issuer || !cfg.clientId) {
-      return NextResponse.redirect(`${publicBase}/?authError=not_configured`);
+      return toLogin('not_configured');
     }
 
-    const errorParam = req.nextUrl.searchParams.get('error');
-    if (errorParam) {
-      return NextResponse.redirect(
-        `${publicBase}/?authError=${encodeURIComponent(errorParam)}`,
-      );
-    }
+    const res = await getOidcHandlers(req).callback(req);
+    if (res.ok || res.status < 400) return new NextResponse(res.body, res);
 
-    const code = req.nextUrl.searchParams.get('code');
-    const state = req.nextUrl.searchParams.get('state');
-    if (!code || !state) {
-      return NextResponse.redirect(`${publicBase}/?authError=missing_params`);
-    }
+    const { error } = (await res.clone().json()) as { error: string };
+    // The session store or the database is away: core's own reply.
+    if (error === 'service_unavailable') return new NextResponse(res.body, res);
 
-    const isSecure = publicBase.startsWith('https://');
-    const clearTxCookie = (res: NextResponse) => {
-      res.cookies.set(OIDC_STATE_COOKIE, '', {
-        httpOnly: true,
-        sameSite: 'lax',
-        secure: isSecure,
-        path: '/',
-        maxAge: 0,
-      });
-      return res;
-    };
-
-    const txCookie = req.cookies.get(OIDC_STATE_COOKIE)?.value;
-    if (!verifyOidcStateCookieState(txCookie, state)) {
-      return clearTxCookie(
-        NextResponse.redirect(`${publicBase}/?authError=invalid_state`),
-      );
-    }
-
-    const tx = await consumeOidcTransaction(state);
-    if (!tx || !verifyOidcStateCookieValue(txCookie, state, tx.codeVerifier)) {
-      return clearTxCookie(
-        NextResponse.redirect(`${publicBase}/?authError=invalid_state`),
-      );
-    }
-
-    const redirectUri = `${publicBase}/api/auth/callback`;
-    const { claims, userinfo } = await exchangeCodeAndVerify({
-      cfg,
-      code,
-      codeVerifier: tx.codeVerifier,
-      redirectUri,
-      expectedNonce: tx.nonce,
-    });
-
-    const groups = extractGroupsClaim(claims, userinfo, cfg.groupsClaim);
-    if (!isGroupAllowed(groups, cfg.allowedGroups)) {
-      return clearTxCookie(
-        NextResponse.redirect(`${publicBase}/?authError=access_denied`),
-      );
-    }
-
-    const allowFirstUserAdmin = getEnvBool('OIDC_FIRST_USER_ADMIN', false);
-    const isFirstUser = allowFirstUserAdmin && (await dbRepo.countUsers()) === 0;
-    const role = resolveRoleFromGroups(groups, cfg.roleMapping, isFirstUser);
-
-    const username = String(
-      userinfo[cfg.usernameClaim] ??
-        claims[cfg.usernameClaim] ??
-        userinfo.preferred_username ??
-        claims.preferred_username ??
-        userinfo.email ??
-        claims.email ??
-        claims.sub,
+    // After a valid state, a provider error keeps the code core let through.
+    const fromProvider =
+      error !== 'invalid_state' && req.nextUrl.searchParams.has('error');
+    const redirect = toLogin(
+      fromProvider ? error : (AUTH_ERRORS[error] ?? 'callback_failed'),
     );
-    const email = (userinfo.email ?? claims.email ?? null) as string | null;
-    const name = (userinfo.name ?? claims.name ?? username) as string | null;
-
-    const user = await dbRepo.upsertOidcUser({
-      oidcSub: claims.sub,
-      issuer: claims.iss || cfg.issuer,
-      username,
-      email,
-      name,
-      groups,
-      role,
-    });
-
-    const { rawToken, expiresAt } = await createAuthSession(user);
-
-    const res = clearTxCookie(
-      NextResponse.redirect(`${publicBase}${tx.returnTo || '/'}`),
-    );
-    res.cookies.set(SESSION_COOKIE_NAME, rawToken, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: isSecure,
-      path: '/',
-      expires: expiresAt,
-    });
-
-    return res;
+    for (const cookie of res.headers.getSetCookie()) {
+      redirect.headers.append('set-cookie', cookie);
+    }
+    return redirect;
   } catch (err) {
     console.error('OIDC callback failed:', err);
-    return NextResponse.redirect(`${publicBase}/?authError=callback_failed`);
+    return toLogin('callback_failed');
   }
 };
