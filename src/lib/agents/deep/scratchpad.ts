@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import dbRepo from '@/lib/db/repository';
+import { errorFields, logger } from '@/lib/logger';
 import { getBlobStorage } from '@/lib/storage';
 import type { ScratchpadEntry } from './types';
 
@@ -52,10 +53,11 @@ export class JobScratchpad {
         );
         storedText = content.slice(0, 4096) + '\n...[truncated; full payload in blob storage]';
       } catch (err) {
-        console.warn(
-          `[JobScratchpad] Blob overflow failed for ${key}, keeping inline:`,
-          err instanceof Error ? err.message : err,
-        );
+        logger.warn('job scratchpad blob overflow failed; keeping inline', {
+          jobId: this.jobId,
+          key,
+          ...errorFields(err),
+        });
         s3Key = null;
         storedText = content.slice(0, INLINE_MAX_BYTES);
       }
@@ -89,10 +91,11 @@ export class JobScratchpad {
           createdAt,
         })
         .catch((err) => {
-          console.warn(
-            `[JobScratchpad] DB persist failed for ${key}:`,
-            err instanceof Error ? err.message : err,
-          );
+          logger.warn('job scratchpad DB persist failed', {
+            jobId: this.jobId,
+            key,
+            ...errorFields(err),
+          });
         });
     }
 

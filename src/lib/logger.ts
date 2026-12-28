@@ -1,0 +1,37 @@
+import { createLogger, type Logger } from '@agent-fabric/core/ops';
+
+export const logger: Logger = createLogger('af-rsch', {
+  level: process.env.LOG_LEVEL || 'info',
+});
+
+/**
+ * Extracts only safe error metadata (`errorKind` and optional `errorCode`)
+ * so driver text, DSNs, and request content are never written to logs.
+ */
+export function errorFields(err: unknown): {
+  errorKind: string;
+  errorCode?: string;
+} {
+  if (err instanceof Error) {
+    const code = (err as { code?: unknown }).code;
+    return {
+      errorKind: err.name || 'Error',
+      ...(typeof code === 'string' || typeof code === 'number'
+        ? { errorCode: String(code) }
+        : {}),
+    };
+  }
+  if (err && typeof err === 'object') {
+    const name = (err as { name?: unknown }).name;
+    const code = (err as { code?: unknown }).code;
+    return {
+      errorKind: typeof name === 'string' && name ? name : 'object',
+      ...(typeof code === 'string' || typeof code === 'number'
+        ? { errorCode: String(code) }
+        : {}),
+    };
+  }
+  return {
+    errorKind: err === null ? 'null' : typeof err,
+  };
+}
