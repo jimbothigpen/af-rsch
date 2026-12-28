@@ -719,3 +719,131 @@ test('Phase 9: A2UI v0.8 declarative surfaces over AG-UI and A2A (plans, subagen
   assert.equal(a2uiCustom.value.mimeType, A2UI_MIME_TYPE);
   assert.equal(a2uiCustom.value.messages.length, 3);
 });
+
+test('SSE adoption: OpenAI preserves bytes and DONE, heartbeats while quiet, and detaches on cancel or abort', { timeout: 25_000 }, async (t) => {
+  setupTempEnv();
+  process.env.REDIS_BACKEND = 'memory';
+  const { runMigrations } = await import('../src/lib/db/migrate');
+  await runMigrations();
+  const { createApiKey } = await import('../src/lib/auth/apiKeys');
+  const { SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
+  const { default: ModelRegistry } = await import('../src/lib/models/registry');
+  const { default: APISearchAgent } = await import('../src/lib/agents/search/api');
+  const { POST } = await import('../src/app/api/v1/chat/completions/route');
+  const { token } = await createApiKey({ name: 'sse-openai', scopes: ['openai'] }, SYSTEM_ADMIN_ACTOR);
+  t.mock.method(ModelRegistry.prototype, 'getActiveProviders', async () => [{ id: 'mock', chatModels: [{ key: 'm' }], embeddingModels: [{ key: 'e' }] }]);
+  t.mock.method(ModelRegistry.prototype, 'loadChatModel', async () => ({}));
+  t.mock.method(ModelRegistry.prototype, 'loadEmbeddingModel', async () => ({}));
+  let session: import('../src/lib/session').default | undefined;
+  t.mock.method(APISearchAgent.prototype, 'searchAsync', async (value: import('../src/lib/session').default) => {
+    session = value;
+    value.emit('data', { type: 'response', data: 'First\n"雪"' });
+  });
+  const request = (signal?: AbortSignal) => new Request('http://localhost/api/v1/chat/completions', {
+    method: 'POST', signal,
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: 'af-rsch-balanced', messages: [{ role: 'user', content: 'q' }], stream: true }),
+  });
+  for (const mode of ['cancel', 'abort', 'end'] as const) {
+    const abort = new AbortController();
+    const response = await POST(request(abort.signal));
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('content-type'), 'text/event-stream; charset=utf-8');
+    const reader = response.body!.getReader();
+    try {
+      const first = (await reader.read()).value!;
+      const payload = JSON.parse(new TextDecoder().decode(first).slice(6));
+      assert.match(payload.id, /^chatcmpl-[a-f0-9]{24}$/);
+      assert.equal(typeof payload.created, 'number');
+      const expected = {
+        id: payload.id, object: 'chat.completion.chunk', created: payload.created, model: 'af-rsch-balanced',
+        choices: [{ index: 0, delta: { role: 'assistant', content: 'First\n"雪"' }, finish_reason: null }],
+      };
+      assert.deepEqual(first, new TextEncoder().encode(`data: ${JSON.stringify(expected)}\n\n`));
+      assert.equal((session as any).emitter.listenerCount('data'), 1);
+      if (mode === 'cancel') {
+        assert.deepEqual((await reader.read()).value, new TextEncoder().encode(': heartbeat\n\n'));
+        const pending = reader.read();
+        await reader.cancel();
+        assert.equal((await pending).done, true);
+      } else if (mode === 'abort') {
+        const pending = reader.read();
+        abort.abort();
+        assert.equal((await pending).done, true);
+      } else {
+        session!.emit('end', {});
+        const stop = { ...expected, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] };
+        assert.deepEqual((await reader.read()).value, new TextEncoder().encode(`data: ${JSON.stringify(stop)}\n\n`));
+        assert.deepEqual((await reader.read()).value, new TextEncoder().encode('data: [DONE]\n\n'));
+        assert.equal((await reader.read()).done, true);
+      }
+      for (const event of ['data', 'end', 'error']) assert.equal((session as any).emitter.listenerCount(event), 0);
+    } finally {
+      abort.abort();
+      await reader.cancel();
+    }
+  }
+  const calls = (APISearchAgent.prototype.searchAsync as any).mock.callCount();
+  const aborted = new AbortController();
+  aborted.abort();
+  const response = await POST(request(aborted.signal));
+  assert.equal(await response.text(), '');
+  assert.equal((APISearchAgent.prototype.searchAsync as any).mock.callCount(), calls);
+});
+
+test('SSE adoption: chat retains NDJSON bytes and detaches quiet streams on cancel or abort', { timeout: 10_000 }, async (t) => {
+  setupTempEnv();
+  process.env.REDIS_BACKEND = 'memory';
+  const authMode = process.env.AUTH_MODE;
+  const hostname = process.env.HOSTNAME;
+  process.env.HOSTNAME = '127.0.0.1';
+  process.env.AUTH_MODE = 'open-dev';
+  t.after(() => {
+    if (hostname === undefined) delete process.env.HOSTNAME;
+    else process.env.HOSTNAME = hostname;
+    if (authMode === undefined) delete process.env.AUTH_MODE;
+    else process.env.AUTH_MODE = authMode;
+  });
+  const { runMigrations } = await import('../src/lib/db/migrate');
+  await runMigrations();
+  const { default: ModelRegistry } = await import('../src/lib/models/registry');
+  const { default: SearchAgent } = await import('../src/lib/agents/search');
+  const { POST } = await import('../src/app/api/chat/route');
+  t.mock.method(ModelRegistry.prototype, 'loadChatModel', async () => ({}));
+  t.mock.method(ModelRegistry.prototype, 'loadEmbeddingModel', async () => ({}));
+  let session: import('../src/lib/session').default | undefined;
+  const block = { id: 'ndjson-block', type: 'text', data: 'First\n"雪"' };
+  t.mock.method(SearchAgent.prototype, 'searchAsync', async (value: import('../src/lib/session').default) => {
+    session = value;
+    value.emit('data', { type: 'block', block });
+  });
+  for (const mode of ['cancel', 'abort', 'end'] as const) {
+    const abort = new AbortController();
+    const response = await POST(new Request('http://localhost/api/chat', {
+      method: 'POST', signal: abort.signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: { messageId: `ndjson-${mode}`, chatId: `ndjson-${mode}`, content: 'q' }, optimizationMode: 'balanced', chatModel: { providerId: 'mock', key: 'm' }, embeddingModel: { providerId: 'mock', key: 'e' } }),
+    }));
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('content-type'), 'application/x-ndjson');
+    const reader = response.body!.getReader();
+    try {
+      assert.deepEqual((await reader.read()).value, new TextEncoder().encode(JSON.stringify({ type: 'block', block }) + '\n'));
+      assert.equal((session as any).emitter.listenerCount('data'), 1);
+      const pending = reader.read();
+      if (mode === 'end') {
+        session!.emit('end', {});
+        assert.deepEqual((await pending).value, new TextEncoder().encode('{"type":"messageEnd"}\n'));
+        assert.equal((await reader.read()).done, true);
+      } else {
+        if (mode === 'abort') abort.abort();
+        else await reader.cancel();
+        assert.equal((await pending).done, true);
+      }
+      for (const event of ['data', 'end', 'error']) assert.equal((session as any).emitter.listenerCount(event), 0);
+    } finally {
+      abort.abort();
+      await reader.cancel();
+    }
+  }
+});

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
+import { createSseResponse, type SseEvent } from '@agent-fabric/core/agent';
 import {
   hasScopes,
   requireApiKeyOrSession,
@@ -213,17 +214,26 @@ export async function POST(req: Request) {
       }
     }
 
-    const stream = new TransformStream();
-    const writer = stream.writable.getWriter();
-    const encoder = new TextEncoder();
+    let controller: ReadableStreamDefaultController<SseEvent>;
+    let closed = false;
+    let unsub = () => {};
+    const stream = new ReadableStream<SseEvent>({
+      start(value) { controller = value; },
+    });
+    const cleanup = () => {
+      if (closed) return;
+      closed = true;
+      unsub();
+      controller.close();
+    };
 
     const writeEvent = (resultPayload: Record<string, any>) => {
-      const frame = JSON.stringify({
+      if (closed) return;
+      controller.enqueue({ data: JSON.stringify({
         jsonrpc: '2.0',
         id,
         result: resultPayload,
-      });
-      writer.write(encoder.encode(`data: ${frame}\n\n`)).catch(() => undefined);
+      }) });
     };
 
     const initialSnap = await getResearchJobSnapshot(taskId);
@@ -235,24 +245,9 @@ export async function POST(req: Request) {
       !initialSnap ||
       ['completed', 'failed', 'cancelled'].includes(initialSnap.status)
     ) {
-      writer.close().catch(() => undefined);
+      cleanup();
     } else {
-      let closed = false;
-      const heartbeat = setInterval(() => {
-        if (!closed) {
-          writer.write(encoder.encode(': keepalive\n\n')).catch(() => undefined);
-        }
-      }, 15_000);
-
-      const cleanup = () => {
-        if (closed) return;
-        closed = true;
-        clearInterval(heartbeat);
-        unsub();
-        writer.close().catch(() => undefined);
-      };
-
-      const unsub = subscribeJobEvents(taskId, async (env) => {
+      unsub = subscribeJobEvents(taskId, async (env) => {
         if (closed) return;
         const ts = env.timestamp || new Date().toISOString();
 
@@ -350,16 +345,23 @@ export async function POST(req: Request) {
           cleanup();
         }
       });
-
-      req.signal.addEventListener('abort', cleanup, { once: true });
     }
 
-    return new Response(stream.readable, {
-      headers: {
-        'Content-Type': 'text/event-stream',
-        'Cache-Control': 'no-cache, no-transform',
-        Connection: 'keep-alive',
+    const reader = stream.getReader();
+    return createSseResponse({
+      [Symbol.asyncIterator]() {
+        return {
+          next: () => reader.read(),
+          return: async () => {
+            cleanup();
+            await reader.cancel();
+            return { done: true as const, value: undefined };
+          },
+        };
       },
+    }, {
+      signal: req.signal,
+      headers: { 'Content-Type': 'text/event-stream' },
     });
   }
 

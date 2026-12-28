@@ -442,6 +442,7 @@ test('Phase 8: SSE routes preserve frames and clean up quiet subscriptions', asy
             effort: 'deep',
             query: 'Isolated SSE test',
             configJson: {},
+            sourceRegistryJson: [],
             createdAt: now,
             updatedAt: now,
           });
@@ -529,6 +530,84 @@ test('Phase 8: SSE routes preserve frames and clean up quiet subscriptions', asy
       }
     }
   } finally {
+    await closeDbConnections();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Phase 8: AG-UI GET and POST auth refusals match MCP with no-store', async (t) => {
+  const tmpDir = await setupIsolatedSqlite();
+  const previous = {
+    AF_KEYS_URL: process.env.AF_KEYS_URL,
+    AF_KEYS_INTROSPECT_TOKEN: process.env.AF_KEYS_INTROSPECT_TOKEN,
+    MCP_ENABLED: process.env.MCP_ENABLED,
+  };
+  process.env.AF_KEYS_URL = 'https://phase8-af-keys.invalid';
+  process.env.AF_KEYS_INTROSPECT_TOKEN = 'phase8-auth-parity';
+  process.env.MCP_ENABLED = 'true';
+  const { GET, POST } = await import('../src/app/api/ag-ui/route');
+  const { POST: mcpPost } = await import('../src/app/api/mcp/route');
+  let calls = 0;
+  let upstreamStatus = 503;
+  t.mock.method(globalThis, 'fetch', async (input: unknown) => {
+    assert.equal(String(input), 'https://phase8-af-keys.invalid/api/keys/introspect');
+    calls += 1;
+    return upstreamStatus === 503
+      ? new Response('private upstream detail', { status: 503, headers: { 'retry-after': '9' } })
+      : Response.json({ active: true, kill_switch: true });
+  });
+  const request = (method: 'GET' | 'POST', token: string) => new Request('http://localhost:3000/api/ag-ui', {
+    method,
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    ...(method === 'POST' ? { body: '{}' } : {}),
+  });
+  const mcpRequest = (token: string) => new Request('http://localhost:3000/api/mcp', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+  });
+  const check = async (response: Response, status: number, error: string) => {
+    assert.equal(response.status, status);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.match(response.headers.get('retry-after')!, /^[1-9]\d*$/);
+    const body = await response.json();
+    assert.equal(body.error, error);
+    assert.equal(typeof body.message, 'string');
+    assert.ok(body.message.length > 0);
+    assert.ok(!body.message.includes('private upstream detail'));
+    return body;
+  };
+  try {
+    const unavailableToken = 'af_live_phase8_unavailable';
+    const expected = await check(await mcpPost(mcpRequest(unavailableToken)), 503, 'auth_unavailable');
+    for (const method of ['GET', 'POST'] as const) {
+      const response = await (method === 'GET' ? GET : POST)(request(method, unavailableToken));
+      assert.equal(response.headers.get('retry-after'), '9');
+      assert.deepEqual(await check(response, 503, 'auth_unavailable'), expected);
+    }
+    upstreamStatus = 200;
+    const throttleToken = 'af_live_phase8_throttle';
+    let throttled: Response | undefined;
+    for (let i = 0; i < 65; i += 1) {
+      const response = await GET(request('GET', throttleToken));
+      if (response.status === 429) {
+        throttled = response;
+        break;
+      }
+      assert.equal(response.status, 403);
+    }
+    assert.ok(throttled, 'expected shared introspection client RPM limit');
+    const callsBefore = calls;
+    const throttledBody = await check(throttled, 429, 'rate_limited');
+    assert.deepEqual(await check(await POST(request('POST', throttleToken)), 429, 'rate_limited'), throttledBody);
+    assert.deepEqual(await check(await mcpPost(mcpRequest(throttleToken)), 429, 'rate_limited'), throttledBody);
+    assert.equal(calls, callsBefore);
+  } finally {
+    t.mock.restoreAll();
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
     await closeDbConnections();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
