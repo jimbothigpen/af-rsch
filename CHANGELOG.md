@@ -3,6 +3,7 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- `5f521e7d`: Search page, media search triggers, sources, navbar export menu, chat delete button, and assistant steps now use @agent-fabric/core/ui controls instead of raw HTML buttons, inputs, and selects.
 - `8bb35c4d`: Research page, Save to Research KB modal, ResearchPlanCard, and SubagentBoard now use core @agent-fabric/core/ui Button, Input, Select, Textarea, and Dialog components instead of raw HTML controls and custom modals.
 - `baaab238`: Custom root HTML/SuiteShell/Tailwind/CSS framing -> @agent-fabric/core ServiceDocument, ServiceShell, serviceMetadata, serviceViewport, serviceTailwindConfig, and core icon generator
 - `179eb5f6` (`rsch-937`): Lint: 64 reports of the template's TypeScript rules in `src/` -> fixed and guarded by `tests/lint-template-rules.test.ts` (`eslint.config.mjs` does not enable the preset yet).

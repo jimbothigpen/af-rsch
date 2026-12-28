@@ -5,6 +5,7 @@ import {
   Transition,
   TransitionChild,
 } from '@headlessui/react';
+import { Button } from '@agent-fabric/core/ui';
 import { File, Globe } from 'lucide-react';
 import { Fragment, useState } from 'react';
 import { Chunk } from '@/lib/types';
@@ -66,9 +67,11 @@ const MessageSources = ({ sources }: { sources: Chunk[] }) => {
         );
       })}
       {sources.length > 3 && (
-        <button
+        <Button
+          type="button"
+          variant="secondary"
           onClick={openModal}
-          className="bg-light-100 hover:bg-light-200 dark:bg-dark-100 dark:hover:bg-dark-200 transition duration-200 rounded-lg p-3 flex flex-col space-y-2 font-medium"
+          className="h-auto w-full flex-col items-start justify-between p-3 space-y-2"
         >
           <div className="flex flex-row items-center space-x-1">
             {sources.slice(3, 6).map((source, i) => {
@@ -92,7 +95,7 @@ const MessageSources = ({ sources }: { sources: Chunk[] }) => {
           <p className="text-xs text-af-dark-primary/50 dark:text-af-light-primary/50">
             View {sources.length - 3} more
           </p>
-        </button>
+        </Button>
       )}
       <Transition appear show={isDialogOpen} as={Fragment}>
         <Dialog as="div" className="relative z-50" onClose={closeModal}>

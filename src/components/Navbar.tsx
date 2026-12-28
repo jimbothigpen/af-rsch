@@ -12,7 +12,7 @@ import jsPDF from 'jspdf';
 import Link from 'next/link';
 import { useChat, Section } from '@/lib/hooks/useChat';
 import { SourceBlock } from '@/lib/types';
-import { ThemeToggleButton } from '@agent-fabric/core/ui';
+import { Button, ThemeToggleButton } from '@agent-fabric/core/ui';
 
 const downloadFile = (filename: string, content: string, type: string) => {
   const blob = new Blob([content], { type });
@@ -285,8 +285,10 @@ const Navbar = () => {
                       </p>
                     </div>
                     <div className="space-y-1">
-                      <button
-                        className="w-full flex items-center gap-3 px-3 py-2 text-left rounded-xl hover:bg-light-secondary dark:hover:bg-dark-secondary transition-colors duration-200"
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        className="w-full justify-start gap-3 px-3 py-2 text-left"
                         onClick={() => exportAsMarkdown(sections, title || '')}
                       >
                         <FileText size={16} className="text-af-accent-500" />
@@ -298,9 +300,11 @@ const Navbar = () => {
                             .md format
                           </p>
                         </div>
-                      </button>
-                      <button
-                        className="w-full flex items-center gap-3 px-3 py-2 text-left rounded-xl hover:bg-light-secondary dark:hover:bg-dark-secondary transition-colors duration-200"
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        className="w-full justify-start gap-3 px-3 py-2 text-left"
                         onClick={() => exportAsPDF(sections, title || '')}
                       >
                         <FileDown size={16} className="text-af-accent-500" />
@@ -312,7 +316,7 @@ const Navbar = () => {
                             Document format
                           </p>
                         </div>
-                      </button>
+                      </Button>
                     </div>
                   </div>
                 </PopoverPanel>
