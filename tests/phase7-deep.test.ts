@@ -944,16 +944,16 @@ test('Phase 7: DeepResearchOrchestrator ends run with partial findings when time
       }),
     });
 
-    // Drain microtasks until turn 2 (the slow model call) starts
-    for (let i = 0; i < 50 && !turn2Started; i++) {
-      await Promise.resolve();
+    // Drain microtasks and I/O until turn 2 (the slow model call) starts
+    for (let i = 0; i < 200 && !turn2Started; i++) {
+      await new Promise((r) => setImmediate(r));
       t.mock.timers.tick(5);
     }
     assert.equal(turn2Started, true, 'Expected turn 2 to start');
 
     // Advance past effectiveTotalDurationMs (15_000 ms)
     t.mock.timers.tick(15_500);
-    await Promise.resolve();
+    await new Promise((r) => setImmediate(r));
     // Tick past 30_000 ms so an un-aborted model call would resolve and fail the assertion instead of hanging
     t.mock.timers.tick(15_500);
 
