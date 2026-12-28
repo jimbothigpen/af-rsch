@@ -44,7 +44,7 @@ Calls to operator-configured services (SearXNG, Crawl4AI, OIDC, local models) us
 
 Set `S3_ENABLED=true` and S3 settings for object storage.
 
-Set `SEARXNG_API_URL` or `BRAVE_SEARCH_API_KEY` for web search.
+Set `AF_RSCH_SEARXNG_API_URL` or `AF_RSCH_BRAVE_SEARCH_API_KEY` for web search.
 
 Set `OPENAI_BASE_URL` and `OPENAI_API_KEY` for model access.
 
@@ -52,17 +52,17 @@ Set `AF_RSCH_ROLE_RERANKER` to the reranker model targets to enable reranking, u
 
 Model roles are the nine standard core roles (`agent`, `utility`, `embedding`, `reranker`, `decision`, `stt`, `tts`, `ocr`, `pii_guard`) plus this app's own roles (writers, `researcher`, `extractor`, deep planner/subagent/verifier, `audioUnderstanding`). Each takes targets from `AF_RSCH_ROLE_<NAME>` or the admin settings. The old `classifier` role is now `decision`, and `/api/admin/config-assistant` is removed.
 
-Set `RERANK_BUDGET_MS` (default `20000`) to bound one request to one reranker target, counted from the start of that request. A shorter `timeoutMs` on the target still applies.
+Set `AF_RSCH_RERANK_BUDGET_MS` (default `20000`) to bound one request to one reranker target, counted from the start of that request. A shorter `timeoutMs` on the target still applies.
 
-Set `RERANK_TOTAL_MS` (default `45000`) to bound one rerank step for the caller, including the wait. A deployment that set `RERANK_BUDGET_MS` as the total must now set `RERANK_TOTAL_MS` for that.
+Set `AF_RSCH_RERANK_TOTAL_MS` (default `45000`) to bound one rerank step for the caller, including the wait. A deployment that set `AF_RSCH_RERANK_BUDGET_MS` (previously `RERANK_BUDGET_MS`) as the total must now set `AF_RSCH_RERANK_TOTAL_MS` for that.
 
 Each target takes one rerank request at a time in each process; further calls wait in line. A call asks every free target at once, takes the first answer and aborts the others. This is per process: several replicas can each send one request to the same target.
 
-A timeout cools a target for 5 s, doubling with each further timeout in a row up to 180 s; a success resets it. A connection error or a 5xx cools it for 180 s; `429` and `503` keep their short cooldown. An aborted request, or one cut by `RERANK_TOTAL_MS` before the target had its full limit, does not cool the target. A target that hangs while another answers is therefore not cooled.
+A timeout cools a target for 5 s, doubling with each further timeout in a row up to 180 s; a success resets it. A connection error or a 5xx cools it for 180 s; `429` and `503` keep their short cooldown. An aborted request, or one cut by `AF_RSCH_RERANK_TOTAL_MS` before the target had its full limit, does not cool the target. A target that hangs while another answers is therefore not cooled.
 
-Set `RERANK_MAX_DOCS` (default `16`) and `RERANK_MAX_DOC_CHARS` (default `450`) to size rerank requests.
+Set `AF_RSCH_RERANK_MAX_DOCS` (default `16`) and `AF_RSCH_RERANK_MAX_DOC_CHARS` (default `450`) to size rerank requests.
 
-`RERANK_MAX_DOCS` limits what is scored, not what is returned: unscored results follow the scored ones in their old order, up to the result limit. In page excerpts, unscored chunks only fill places the scored chunks leave free, with score `0`.
+`AF_RSCH_RERANK_MAX_DOCS` limits what is scored, not what is returned: unscored results follow the scored ones in their old order, up to the result limit. In page excerpts, unscored chunks only fill places the scored chunks leave free, with score `0`.
 
 Median/maximum on a quiet server, 5 queries, 450 characters per document: target A took 7628/8308 ms for 16 documents and 5595/6014 ms for 12; target B took 10541/17162 ms for 16 documents and 8199/8536 ms for 12 (4 queries). One run had the same top 3 at 12 and 16 documents in 5 of 5 queries. A later check on 5 live web searches, inferred from result positions, found different top 3 in at least 2, so the default is 16 documents.
 

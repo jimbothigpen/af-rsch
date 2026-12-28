@@ -294,8 +294,8 @@ test('POST /api/search & POST /api/reconnect/[id]: clean up session listeners on
 
   // Reconnect route: emits blocks and detaches on abort without throwing
   const reconnectSession = SessionManager.createSession({
-    ownerUserId: null,
-    ownerTenantId: 'default',
+    userId: null,
+    tenantId: 'default',
   });
   const reconnectAbort = new AbortController();
   const reconnectRes = await reconnectPost(
