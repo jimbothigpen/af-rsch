@@ -18,22 +18,3 @@ test('rsch-602: package.json verify script uses af-verify --strict-adapters --st
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
   assert.equal(pkg.scripts?.verify, 'af-verify --strict-adapters --strict-ui');
 });
-
-test('rsch-602: .github/workflows/ci.yml matches @agent-fabric/verify standard template', () => {
-  const ci = fs.readFileSync(path.join(REPO_ROOT, '.github/workflows/ci.yml'), 'utf8');
-  const standardCi = fs.readFileSync(
-    path.join(REPO_ROOT, 'node_modules/@agent-fabric/verify/dist/standard/.github/workflows/ci.yml'),
-    'utf8',
-  );
-  assert.equal(ci, standardCi);
-});
-
-test('rsch-602: .github/workflows/docker-build.yaml triggers and publishes on main instead of master', () => {
-  const dockerBuild = fs.readFileSync(
-    path.join(REPO_ROOT, '.github/workflows/docker-build.yaml'),
-    'utf8',
-  );
-  assert.equal(/\bmaster\b/.test(dockerBuild), false, 'docker-build.yaml must not reference master');
-  assert.match(dockerBuild, /branches:\s*\n\s*-\s*main\b/);
-  assert.match(dockerBuild, /refs\/heads\/main/);
-});

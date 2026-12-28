@@ -4,7 +4,7 @@ All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
 - `179eb5f6` (`rsch-937`): Lint: 64 reports of the template's TypeScript rules in `src/` -> fixed and guarded by `tests/lint-template-rules.test.ts` (`eslint.config.mjs` does not enable the preset yet).
-- `14d1157a` (`rsch-602`): Verify & CI: old verify script and `master`-triggered CI/docker-build -> `af-verify.json`, `npm run verify` (`af-verify --strict-adapters --strict-ui`), standard `ci.yml`, and `main`-triggered `docker-build.yaml`.
+- `14d1157a` (`rsch-602`): Verify: old verify script -> `af-verify.json` and `npm run verify` (`af-verify --strict-adapters --strict-ui`). `.github/workflows/docker-build.yaml` (images to Docker Hub) -> removed.
 - `3c6a69cd` (`rsch-936`): Server logs in `src/app/api/` routes: `console.*` -> `src/lib/logger.ts` structured JSON logger (`errorKind`/`errorCode` only, no driver text or request content), guarded by `tests/no-console.test.ts`.
 - `05f4a667` (`rsch-934`): Server logs in `src/lib/` (audit, auth, cache, config, db, session, uploads): `console.*` -> `src/lib/logger.ts` structured JSON logger (`errorKind`/`errorCode` only, no driver text or request content).
 - `760f00a2` (`rsch-924`): Settings assistant: none -> core's admin-only assistant at `/assistant` (`/api/assistant/*`, `/api/agents`, `agent` model role, `agent.builtin.settings`, `agent.decisions.retentionDays`, saved only on Apply) and masked secret fields preserved on `PATCH /api/settings`.

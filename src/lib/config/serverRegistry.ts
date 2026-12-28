@@ -4,7 +4,7 @@ import { ConfigModelProvider } from './types';
 export const getConfiguredModelProviders = (): ConfigModelProvider[] => {
   return configManager.providerSettings
     ? configManager.getProviderStore().loadProviders()
-    : [];
+    : configManager.getConfig('modelProviders', []);
 };
 
 export const getConfiguredModelProviderById = (

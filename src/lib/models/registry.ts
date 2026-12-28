@@ -10,6 +10,7 @@ import { SESSION_COOKIE_NAME } from '../auth/session';
 import { logAuditEvent } from '../audit/logger';
 import { cacheDel, cacheGetOrSet } from '../cache';
 import configManager from '../config';
+import { getConfiguredModelProviders } from '../config/serverRegistry';
 import { getActivePipelineTrace } from '../telemetry/traceCollector';
 
 class ModelRegistry extends CoreModelRegistry {
@@ -17,7 +18,7 @@ class ModelRegistry extends CoreModelRegistry {
     super({
       ...(configManager.providerSettings
         ? configManager.getProviderStore()
-        : { loadProviders: () => [] }),
+        : { loadProviders: getConfiguredModelProviders }),
       cache: {
         getOrSet: (key, ttlSeconds, loader) =>
           cacheGetOrSet(key, ttlSeconds, loader),
