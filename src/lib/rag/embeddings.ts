@@ -1,144 +1,129 @@
+import { createEmbedder } from '@agent-fabric/core/ai';
+import { OpenAIProvider, toEmbedder } from '@agent-fabric/models';
 import BaseEmbedding from '../models/base/embedding';
-import ModelRegistry from '../models/registry';
-import {
-  circuitKey,
-  createHttpStatusError,
-  getModelRolesConfig,
-  isCircuitOpen,
-  prioritizeByLlamaSlotAvailability,
-  recordTargetFailure,
-  recordTargetSuccess,
-  resolveGatewayEndpoint,
-} from '../models/roles';
+import { createHttpStatusError, modelSlotRunner } from '../models/roles';
 import { safeFetchService } from '../utils/urlSecurity';
 
 const EMBED_BATCH_SIZE = 16;
+const EMBED_TIMEOUT_MS = 90000;
 
 async function embedViaRoleGateway(
   texts: string[],
 ): Promise<{ vectors: number[][]; modelName: string } | null> {
-  const cfg = getModelRolesConfig();
-  const roleCfg = cfg.embedding;
-  if (!roleCfg || !roleCfg.enabled || !roleCfg.targets.length) return null;
-
-  const healthy = roleCfg.targets.filter(
-    (t) => !isCircuitOpen(circuitKey('embedding', t)),
+  const slot = modelSlotRunner.getRoleSlot('embedding');
+  if (!slot?.enabled || !slot.targets.length) return null;
+  const candidates = await modelSlotRunner.orderedCandidates(
+    'embedding',
+    slot.targets,
+    EMBED_TIMEOUT_MS,
   );
-  const candidates = await prioritizeByLlamaSlotAvailability(
-    healthy.length > 0 ? healthy : roleCfg.targets,
-    (t) => resolveGatewayEndpoint(t, t.timeoutMs || 90000),
-  );
-
-  for (const target of candidates) {
-    const key = circuitKey('embedding', target);
-
-    const endpoint = resolveGatewayEndpoint(target, target.timeoutMs || 90000);
-    if (!endpoint) continue;
-
-    try {
-      const allVectors: number[][] = [];
-      for (let i = 0; i < texts.length; i += EMBED_BATCH_SIZE) {
-        const batch = texts.slice(i, i + EMBED_BATCH_SIZE);
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), endpoint.timeoutMs);
-        try {
-          const res = await safeFetchService(`${endpoint.baseURL}/embeddings`, {
-            method: 'POST',
-            signal: controller.signal,
-            headers: {
-              'Content-Type': 'application/json',
-              ...endpoint.headers,
-            },
-            body: JSON.stringify({
-              model: endpoint.modelKey,
-              input: batch,
-            }),
-          });
-          if (!res.ok) {
-            throw createHttpStatusError(res);
-          }
-          const data = await res.json();
-          const items = Array.isArray(data?.data) ? data.data : [];
-          const sorted = [...items].sort(
-            (a, b) => Number(a?.index ?? 0) - Number(b?.index ?? 0),
-          );
-          if (sorted.length !== batch.length) {
-            throw new Error(
-              `Embedding count mismatch (${sorted.length} vs ${batch.length})`,
-            );
-          }
-          for (const item of sorted) {
-            if (!Array.isArray(item?.embedding)) {
-              throw new Error('Malformed embedding response');
+  return modelSlotRunner.runEntries(
+    candidates.map((target) => ({ role: 'embedding', target })),
+    EMBED_TIMEOUT_MS,
+    async ({ endpoint }) => {
+      let transportError: unknown;
+      const provider = new OpenAIProvider(
+        'rag-embedding',
+        'RAG embedding role',
+        {
+          baseURL: endpoint.baseURL,
+          apiKey: endpoint.apiKey || 'unused',
+          customHeaders: JSON.stringify(endpoint.headers),
+        },
+        {
+          getConfiguredModels: () => ({
+            embeddingModels: [
+              { key: endpoint.modelKey, name: endpoint.modelKey },
+            ],
+          }),
+          fetchImpl: async (input, init) => {
+            try {
+              const response = await safeFetchService(String(input), {
+                method: init?.method,
+                headers: Object.fromEntries(new Headers(init?.headers)),
+                body: init?.body as string,
+                signal: init?.signal ?? undefined,
+                timeoutMs: endpoint.timeoutMs,
+              });
+              if (!response.ok) {
+                transportError = createHttpStatusError(response);
+                response.headers.set('x-should-retry', 'false');
+              }
+              return response;
+            } catch (error) {
+              transportError = error;
+              throw error;
             }
-            allVectors.push(item.embedding);
-          }
-        } finally {
-          clearTimeout(timer);
-        }
+          },
+        },
+      );
+      const result = await createEmbedder(
+        toEmbedder(provider, endpoint.modelKey),
+      ).embed(texts, {
+        batchSize: EMBED_BATCH_SIZE,
+        timeoutMs: endpoint.timeoutMs,
+      });
+      if (
+        result.degraded ||
+        result.vectors.some((vector) => !Array.isArray(vector))
+      ) {
+        throw (
+          transportError ??
+          new Error(
+            result.errors.map((error) => error.reason).join('; ') ||
+              'Malformed embedding response',
+          )
+        );
       }
-
-      recordTargetSuccess(key);
       return {
-        vectors: allVectors,
+        vectors: result.vectors as number[][],
         modelName: endpoint.modelKey,
       };
-    } catch (err) {
-      recordTargetFailure(key, err);
+    },
+    (_entry, error) =>
       console.warn(
-        `RAG embedding target "${endpoint.modelKey}" failed:`,
-        err instanceof Error ? err.message : err,
-      );
-    }
-  }
-
-  return null;
+        'RAG embedding target failed:',
+        error instanceof Error ? error.message : error,
+      ),
+  );
 }
 
 export async function embedTextsForRag(
   texts: string[],
   overrideEmbedding?: BaseEmbedding<any>,
 ): Promise<{ vectors: number[][]; modelName: string | null }> {
-  if (texts.length === 0) {
-    return { vectors: [], modelName: null };
-  }
-
+  if (!texts.length) return { vectors: [], modelName: null };
   if (overrideEmbedding) {
     try {
-      const vectors = await overrideEmbedding.embedText(texts);
-      return { vectors, modelName: 'active-embedding' };
-    } catch (err) {
+      const result = await createEmbedder({
+        model: 'active-embedding',
+        async embed(request) {
+          return {
+            model: 'active-embedding',
+            embeddings: await overrideEmbedding.embedText(request.input),
+          };
+        },
+      }).embed(texts, {
+        batchSize: EMBED_BATCH_SIZE,
+        timeoutMs: EMBED_TIMEOUT_MS,
+      });
+      if (result.degraded)
+        throw new Error(result.errors.map((error) => error.reason).join('; '));
+      return {
+        vectors: result.vectors as number[][],
+        modelName: 'active-embedding',
+      };
+    } catch (error) {
       console.warn(
         'Override embedding model failed for RAG, trying configured role:',
-        err instanceof Error ? err.message : err,
+        error instanceof Error ? error.message : error,
       );
     }
   }
-
-  const viaRole = await embedViaRoleGateway(texts);
-  if (viaRole) return viaRole;
-
-  try {
-    const registry = new ModelRegistry();
-    const providers = await registry.getActiveProviders();
-    for (const p of providers) {
-      if (p.embeddingModels && p.embeddingModels.length > 0) {
-        const modelKey = p.embeddingModels[0].key;
-        const model = await registry.loadEmbeddingModel(p.id, modelKey);
-        const vectors = await model.embedText(texts);
-        return { vectors, modelName: modelKey };
-      }
+  return (
+    (await embedViaRoleGateway(texts)) ?? {
+      vectors: texts.map(() => []),
+      modelName: null,
     }
-  } catch (err) {
-    console.warn(
-      'Registry fallback embedding failed for RAG (falling back to lexical-only):',
-      err instanceof Error ? err.message : err,
-    );
-  }
-
-  // Fail-open: allow lexical-only indexing/search when no embedding model is available
-  return {
-    vectors: texts.map(() => []),
-    modelName: null,
-  };
+  );
 }
