@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import { NextResponse } from 'next/server';
+import { apiError } from '@agent-fabric/core/ops';
 import { requireAuth } from '@/lib/auth/session';
 
 export const dynamic = 'force-dynamic';
@@ -28,13 +29,20 @@ function resolveApkSource():
   return { kind: 'redirect', url: configuredUrl };
 }
 
+const notConfigured = () =>
+  apiError(
+    404,
+    'not_configured',
+    'Android APK download is not configured on this instance.',
+  );
+
 export async function HEAD(req: Request) {
   const auth = await requireAuth(req);
   if (!auth.ok) return auth.response;
 
   const src = resolveApkSource();
   if (src.kind === 'disabled') {
-    return new NextResponse(null, { status: 404 });
+    return notConfigured();
   }
   if (src.kind === 'file') {
     const stat = fs.statSync(src.path);
@@ -56,10 +64,7 @@ export async function GET(req: Request) {
 
   const src = resolveApkSource();
   if (src.kind === 'disabled') {
-    return NextResponse.json(
-      { error: 'Android APK download is not configured on this instance.' },
-      { status: 404 },
-    );
+    return notConfigured();
   }
 
   if (src.kind === 'file') {
