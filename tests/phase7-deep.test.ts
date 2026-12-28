@@ -23,6 +23,15 @@ import {
   normalizeSourceUrl,
 } from '../src/lib/agents/deep';
 import {
+  cancelSubagent,
+  checkSubagents,
+  listScratchpad,
+  readScratchpad,
+  renderUiBlock,
+  writeScratchpad,
+  type OrchestratorToolContext,
+} from '../src/lib/agents/deep/orchestratorTools';
+import {
   ROLE_DEFINITIONS,
   getWriterRoleForMode,
   resolveRoleLLMChain,
@@ -500,4 +509,159 @@ test('Phase 7: DeepResearchOrchestrator supports plan approval gate, steering, a
     await closeDbConnections();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+function createToolTestContext(overrides?: Partial<OrchestratorToolContext>): {
+  ctx: OrchestratorToolContext;
+  session: SessionManager;
+  registry: SourceRegistry;
+  scratchpad: JobScratchpad;
+  coordinator: SubagentCoordinator;
+} {
+  const session = SessionManager.createSession();
+  const registry = new SourceRegistry();
+  const scratchpad = new JobScratchpad('job_tools_test', { persistToDb: false });
+  const dummyLlm = new MockPlannerLLM(() => ({ content: 'ok', toolCalls: [] }));
+  const coordinator = new SubagentCoordinator({
+    jobId: 'job_tools_test',
+    effort: 'deep',
+    maxConcurrency: 2,
+    maxSubagents: 4,
+    defaultMaxSteps: 3,
+    defaultTimeoutMs: 5000,
+    session,
+    sourceRegistry: registry,
+    scratchpad,
+    subagentLlm: dummyLlm,
+    verifierLlm: dummyLlm,
+    embedding: new MockEmbedding(),
+    sources: ['web'],
+    fileIds: [],
+    classification: {
+      classification: {
+        skipSearch: false,
+        personalSearch: false,
+        academicSearch: false,
+        discussionSearch: false,
+        showCalculationWidget: false,
+      },
+      standaloneFollowUp: 'test',
+    },
+    persistToDb: false,
+    subagentRunnerOverride: async (state, signal) => {
+      await new Promise<void>((resolve, reject) => {
+        const t = setTimeout(resolve, 500);
+        signal.addEventListener('abort', () => {
+          clearTimeout(t);
+          reject(new Error('Aborted'));
+        });
+      });
+      return {
+        summary: `Summary for ${state.goal}`,
+        chunks: [],
+        pagesRead: 1,
+        stepsUsed: 1,
+      };
+    },
+  });
+
+  const ctx: OrchestratorToolContext = {
+    jobId: 'job_tools_test',
+    session,
+    coordinator,
+    sourceRegistry: registry,
+    scratchpad,
+    getStatus: () => 'running',
+    setStatus: () => {},
+    getPlan: () => undefined,
+    setPlan: () => {},
+    emitOrUpdatePlanBlock: () => {},
+    persistJob: async () => {},
+    waitForPlanApproval: async () => true,
+    getCleanText: () => '',
+    setSynthesisOutline: () => {},
+    setFinished: () => {},
+    ...overrides,
+  };
+
+  return { ctx, session, registry, scratchpad, coordinator };
+}
+
+test('Phase 7: checkSubagents returns active states, remaining budget, and source count', async () => {
+  const { ctx, registry, coordinator } = createToolTestContext();
+  registry.register({
+    content: 'Source A',
+    metadata: { title: 'A', url: 'https://example.com/a' },
+  });
+  const spawned = coordinator.spawn({ specialist: 'web_researcher', goal: 'Check test' });
+  const res = await checkSubagents({}, ctx);
+  const parsed = JSON.parse(res.content);
+  assert.equal(parsed.subagents.length, 1);
+  assert.equal(parsed.subagents[0].id, spawned.subagentId);
+  assert.equal(parsed.remainingBudget, 3);
+  assert.equal(parsed.sourceCount, 1);
+  coordinator.cancelAll('cleanup');
+});
+
+test('Phase 7: cancelSubagent cancels a running subagent and handles invalid args', async () => {
+  const { ctx, coordinator } = createToolTestContext();
+  const spawned = coordinator.spawn({ specialist: 'web_researcher', goal: 'Slow task' });
+  const okRes = await cancelSubagent({ id: spawned.subagentId, reason: 'No longer needed' }, ctx);
+  assert.deepEqual(JSON.parse(okRes.content), { cancelled: true });
+
+  const badRes = await cancelSubagent({}, ctx);
+  assert.deepEqual(JSON.parse(badRes.content), { cancelled: false });
+});
+
+test('Phase 7: listScratchpad lists saved notes metadata', async () => {
+  const { ctx, scratchpad } = createToolTestContext();
+  await scratchpad.writeNote('alpha-note', 'Alpha content', 'sub_1', 'note');
+  const res = await listScratchpad({}, ctx);
+  const parsed = JSON.parse(res.content);
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0].key, 'alpha-note');
+});
+
+test('Phase 7: readScratchpad returns note content or not-found error', async () => {
+  const { ctx, scratchpad } = createToolTestContext();
+  await scratchpad.writeNote('beta-note', 'Beta content', 'sub_1', 'note');
+  const hit = await readScratchpad({ key: 'beta-note' }, ctx);
+  assert.equal(hit.content, 'Beta content');
+
+  const miss = await readScratchpad({ key: 'missing-note' }, ctx);
+  assert.deepEqual(JSON.parse(miss.content), { error: 'Scratchpad note not found' });
+});
+
+test('Phase 7: writeScratchpad persists orchestrator draft note and rejects invalid args', async () => {
+  const { ctx, scratchpad } = createToolTestContext();
+  const okRes = await writeScratchpad({ key: 'gap-analysis', content: 'Need more data' }, ctx);
+  assert.deepEqual(JSON.parse(okRes.content), { ok: true, key: 'gap-analysis' });
+  const saved = await scratchpad.readNote('gap-analysis');
+  assert.equal(saved?.content, 'Need more data');
+
+  const badRes = await writeScratchpad({ key: 123 }, ctx);
+  assert.deepEqual(JSON.parse(badRes.content), { error: 'Invalid write_scratchpad arguments' });
+});
+
+test('Phase 7: renderUiBlock emits valid UI block to session and rejects invalid block', async () => {
+  const { ctx, session } = createToolTestContext();
+  const okRes = await renderUiBlock(
+    {
+      block: {
+        kind: 'diagram',
+        title: 'Flow',
+        syntax: 'graph TD; A-->B;',
+      },
+    },
+    ctx,
+  );
+  const parsedOk = JSON.parse(okRes.content);
+  assert.equal(parsedOk.ok, true);
+  assert.equal(parsedOk.kind, 'diagram');
+  assert.equal(session.getAllBlocks().length, 1);
+
+  const badRes = await renderUiBlock({ block: { kind: 'unknown_kind' } }, ctx);
+  const parsedBad = JSON.parse(badRes.content);
+  assert.equal(parsedBad.ok, false);
+  assert.ok(parsedBad.error);
 });
