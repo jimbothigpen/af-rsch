@@ -1,4 +1,4 @@
-import test, { type TestContext } from 'node:test';
+import { afterEach, onTestFinished, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import { RerankerClient } from '@agent-fabric/models';
 
@@ -7,13 +7,17 @@ import { rerankDocuments, rerankWithStatus } from '../src/lib/models/reranker';
 import { resetCircuitBreakers } from '../src/lib/models/roles';
 import { mockSafeFetchTransport } from './mockSafeFetch';
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 const DOCS = ['alpha', 'beta', 'gamma', 'delta'];
 
-function configure(t: TestContext, count: number) {
+function configure(count: number) {
   resetCircuitBreakers();
-  t.after(resetCircuitBreakers);
+  onTestFinished(resetCircuitBreakers);
   const targets = Array.from({ length: count }, (_, i) => ({ providerId: `rc-${i}`, modelKey: `rc-${i}` }));
-  t.mock.method(configManager, 'getConfig', (key: string, fallback?: unknown) => {
+  vi.spyOn(configManager, 'getConfig').mockImplementation((key: string, fallback?: unknown) => {
     if (key === 'modelRoles') return { reranker: { enabled: true, targets } };
     if (key === 'modelProviders') {
       return targets.map((target) => ({
@@ -26,18 +30,18 @@ function configure(t: TestContext, count: number) {
   });
 }
 
-test("every target is asked through core's RerankerClient with queue, budget and total", async (t) => {
-  configure(t, 2);
+test("every target is asked through core's RerankerClient with queue, budget and total", async () => {
+  configure(2);
   process.env.AF_RSCH_RERANK_BUDGET_MS = '3000';
   process.env.AF_RSCH_RERANK_TOTAL_MS = '7000';
-  t.after(() => {
+  onTestFinished(() => {
     delete process.env.AF_RSCH_RERANK_BUDGET_MS;
     delete process.env.AF_RSCH_RERANK_TOTAL_MS;
   });
-  mockSafeFetchTransport(t, () => Response.json({ results: [{ index: 1, relevance_score: 1 }] }));
+  mockSafeFetchTransport(() => Response.json({ results: [{ index: 1, relevance_score: 1 }] }));
   const seen: any[] = [];
   const original = RerankerClient.prototype.rerank;
-  t.mock.method(RerankerClient.prototype, 'rerank', function (this: any, ...args: any[]) {
+  vi.spyOn(RerankerClient.prototype, 'rerank').mockImplementation(function (this: any, ...args: any[]) {
     seen.push({ totalMs: this.totalMs, targets: this.targets });
     return original.apply(this, args as Parameters<typeof original>);
   });
@@ -54,9 +58,9 @@ test("every target is asked through core's RerankerClient with queue, budget and
   }
 });
 
-test('documents the target did not score are not reported as scored', async (t) => {
-  configure(t, 1);
-  mockSafeFetchTransport(t, () => Response.json({ results: [{ index: 2, relevance_score: -3 }] }));
+test('documents the target did not score are not reported as scored', async () => {
+  configure(1);
+  mockSafeFetchTransport(() => Response.json({ results: [{ index: 2, relevance_score: -3 }] }));
 
   assert.deepEqual(await rerankDocuments('q', DOCS), [{ index: 2, score: -3 }]);
 });

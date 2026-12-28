@@ -34,14 +34,6 @@ import {
 import { getSessionManager } from '../src/lib/auth/session';
 import { addMcpServer, removeMcpServer } from './addMcpServer';
 
-// The shape tests/mockSafeFetch.ts takes, while node:test files still share it (rsch-941).
-const transportMock = {
-  mock: {
-    method: (target: any, name: string, impl: (...args: any[]) => any) =>
-      vi.spyOn(target, name as never).mockImplementation(impl as never),
-  },
-};
-
 afterEach(() => {
   vi.restoreAllMocks();
 });
@@ -384,7 +376,7 @@ test('POST /api/mcp-servers/test rejects cross-tenant id and sends the stored au
     auth: string | undefined;
   }> = [];
   const { mockSafeFetchTransport } = await import('./mockSafeFetch');
-  mockSafeFetchTransport(transportMock, (request) => {
+  mockSafeFetchTransport((request) => {
     const headers = new Headers(request.headers);
     capturedRequests.push({ hostname: new URL(request.url).hostname, auth: headers.get('authorization') ?? undefined });
     const rpc = JSON.parse(request.body || '{}');

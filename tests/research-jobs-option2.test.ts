@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -472,7 +472,7 @@ const SEED_PG_PRE17_SQL = `
 
 for (const [backend, open, skip] of [
   ['SQLite', openSqlite, false],
-  ['PostgreSQL', openPostgres, process.env.TEST_POSTGRES_URL ? false : 'set TEST_POSTGRES_URL to run'],
+  ['PostgreSQL', openPostgres, !process.env.TEST_POSTGRES_URL],
 ] as const) {
   test(`${backend}: Option 2 migration preserves all 5 rows, sets nullable FKs + created_by, passes strict-db, and preserves ON DELETE SET NULL`, { skip }, async () => {
     const db = await open();

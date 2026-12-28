@@ -1,9 +1,13 @@
-import test from 'node:test';
+import { afterEach, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-phase6-test-'));
 process.env.DATA_DIR = tmpDir;
@@ -415,10 +419,10 @@ test('Phase 6: native MCP preserves false, null, empty values and tool names', a
   }
 });
 
-test('Phase 6: System-1 /v1/systemone classifier parses noul probabilities and falls back on 404', async (t) => {
+test('Phase 6: System-1 /v1/systemone classifier parses noul probabilities and falls back on 404', async () => {
   const { mockSafeFetchTransport } = await import('./mockSafeFetch');
   let mode: 'ok' | '404' = 'ok';
-  mockSafeFetchTransport(t, async (req) => {
+  mockSafeFetchTransport(async (req) => {
     if (req.url.endsWith('/v1/systemone') && req.method === 'POST') {
       if (mode === '404') {
         return new Response('not found', { status: 404 });

@@ -1,4 +1,4 @@
-import test, { type TestContext } from 'node:test';
+import { afterEach, onTestFinished, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -25,6 +25,10 @@ import BaseEmbedding from '../src/lib/models/base/embedding';
 import ModelRegistry from '../src/lib/models/registry';
 import { mockSafeFetchTransport, type MockHttpRequest } from './mockSafeFetch';
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 const DOCS = ['alpha', 'beta', 'gamma', 'delta', 'epsilon'];
 
 /** Never-answering requests leave no live handle, so hold the event loop open. */
@@ -32,11 +36,11 @@ const hang = () => new Promise<Response>(() => {});
 
 type Target = { providerId: string; modelKey: string; timeoutMs?: number };
 
-function setEnv(t: TestContext, env: Record<string, string>) {
+function setEnv(env: Record<string, string>) {
   for (const [name, value] of Object.entries(env)) {
     const before = process.env[name];
     process.env[name] = value;
-    t.after(() => {
+    onTestFinished(() => {
       if (before === undefined) delete process.env[name];
       else process.env[name] = before;
     });
@@ -44,19 +48,20 @@ function setEnv(t: TestContext, env: Record<string, string>) {
 }
 
 function configure(
-  t: TestContext,
   opts: { timeoutMs?: number; targets?: number; enabled?: boolean } = {},
 ) {
   resetCircuitBreakers();
-  t.after(resetCircuitBreakers);
+  onTestFinished(resetCircuitBreakers);
   const keepAlive = setInterval(() => {}, 1000);
-  t.after(() => clearInterval(keepAlive));
+  onTestFinished(() => {
+    clearInterval(keepAlive);
+  });
   const targets: Target[] = Array.from({ length: opts.targets ?? 2 }, (_, i) => ({
     providerId: `rr-${i}`,
     modelKey: `rr-${i}`,
     timeoutMs: opts.timeoutMs,
   }));
-  t.mock.method(configManager, 'getConfig', (key: string, fallback?: unknown) => {
+  vi.spyOn(configManager, 'getConfig').mockImplementation((key: string, fallback?: unknown) => {
     if (key === 'modelRoles') {
       return { reranker: { enabled: opts.enabled ?? true, targets } };
     }
@@ -70,27 +75,27 @@ function configure(
     return fallback;
   });
   // Skip llama-server slot probing.
-  t.mock.method(globalThis, 'fetch', async () => new Response('', { status: 404 }));
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('', { status: 404 }));
 }
 
 const rerankCalls = (calls: MockHttpRequest[]) =>
   calls.filter((c) => c.url.endsWith('/rerank'));
 
 /** The per-request limit of every core client that is asked. */
-function budgets(t: TestContext) {
+function budgets() {
   const seen: number[] = [];
   const original = RerankerClient.prototype.rerank;
-  t.mock.method(RerankerClient.prototype, 'rerank', function (this: any, ...args: any[]) {
+  vi.spyOn(RerankerClient.prototype, 'rerank').mockImplementation(function (this: any, ...args: any[]) {
     seen.push(this.targets[0].budgetMs);
     return original.apply(this, args as Parameters<typeof original>);
   });
   return seen;
 }
 
-test('two targets that never answer return within the budget with the original order', async (t) => {
-  configure(t, { timeoutMs: 5000 });
-  setEnv(t, { AF_RSCH_RERANK_BUDGET_MS: '300' });
-  mockSafeFetchTransport(t, hang);
+test('two targets that never answer return within the budget with the original order', async () => {
+  configure({ timeoutMs: 5000 });
+  setEnv({ AF_RSCH_RERANK_BUDGET_MS: '300' });
+  mockSafeFetchTransport(hang);
 
   const started = Date.now();
   const out = await rerankItems('q', DOCS, (d) => d);
@@ -99,12 +104,12 @@ test('two targets that never answer return within the budget with the original o
   assert.deepEqual(out, { items: DOCS, reranked: false, reason: 'timeout' });
 });
 
-test('each attempt gets the smaller of the per-target cap and the budget, from its own start', async (t) => {
-  configure(t, { timeoutMs: 200 });
-  setEnv(t, { AF_RSCH_RERANK_BUDGET_MS: '300' });
-  const calls = mockSafeFetchTransport(t, hang);
-  const limits = budgets(t);
-  t.mock.method(console, 'warn', () => {});
+test('each attempt gets the smaller of the per-target cap and the budget, from its own start', async () => {
+  configure({ timeoutMs: 200 });
+  setEnv({ AF_RSCH_RERANK_BUDGET_MS: '300' });
+  const calls = mockSafeFetchTransport(hang);
+  const limits = budgets();
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
 
   const out = await rerankItems('q', DOCS, (d) => d);
 
@@ -113,27 +118,27 @@ test('each attempt gets the smaller of the per-target cap and the budget, from i
   assert.deepEqual(limits, [200, 200]);
 });
 
-test('failed targets open the breaker: no request and no warning on the next call', async (t) => {
-  configure(t, { timeoutMs: 50 });
-  setEnv(t, { AF_RSCH_RERANK_BUDGET_MS: '500' });
-  const calls = mockSafeFetchTransport(t, hang);
-  const consoleWarn = t.mock.method(console, 'warn', () => {});
-  const warn = t.mock.method(logger, 'warn', () => {});
+test('failed targets open the breaker: no request and no warning on the next call', async () => {
+  configure({ timeoutMs: 50 });
+  setEnv({ AF_RSCH_RERANK_BUDGET_MS: '500' });
+  const calls = mockSafeFetchTransport(hang);
+  const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
 
   await rerankItems('q', DOCS, (d) => d);
-  assert.equal(consoleWarn.mock.callCount(), 0);
-  assert.equal(warn.mock.callCount(), 2);
+  assert.equal(consoleWarn.mock.calls.length, 0);
+  assert.equal(warn.mock.calls.length, 2);
   const second = await rerankItems('q', DOCS, (d) => d);
 
   assert.deepEqual(second, { items: DOCS, reranked: false, reason: 'circuit_open' });
   assert.equal(rerankCalls(calls).length, 2);
-  assert.equal(warn.mock.callCount(), 2);
+  assert.equal(warn.mock.calls.length, 2);
 });
 
-test('a failure that is not a timeout reports failed, then circuit_open once nothing is tried', async (t) => {
-  configure(t, { targets: 1 });
-  const calls = mockSafeFetchTransport(t, () => new Response('boom', { status: 500 }));
-  t.mock.method(console, 'warn', () => {});
+test('a failure that is not a timeout reports failed, then circuit_open once nothing is tried', async () => {
+  configure({ targets: 1 });
+  const calls = mockSafeFetchTransport(() => new Response('boom', { status: 500 }));
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
 
   const first = await rerankItems('q', DOCS, (d) => d);
   const second = await rerankItems('q', DOCS, (d) => d);
@@ -148,8 +153,8 @@ test('the defaults are 20000 ms per target and 45000 ms per call', () => {
   assert.equal(DEFAULT_RERANK_TOTAL_MS, 45_000);
 });
 
-test('a disabled reranker reports no_targets', async (t) => {
-  configure(t, { enabled: false });
+test('a disabled reranker reports no_targets', async () => {
+  configure({ enabled: false });
 
   assert.deepEqual(await rerankItems('q', DOCS, (d) => d), {
     items: DOCS,
@@ -158,10 +163,10 @@ test('a disabled reranker reports no_targets', async (t) => {
   });
 });
 
-test('document and character limits come from settings', async (t) => {
-  configure(t, { targets: 1 });
-  setEnv(t, { AF_RSCH_RERANK_MAX_DOCS: '4', AF_RSCH_RERANK_MAX_DOC_CHARS: '3' });
-  const calls = mockSafeFetchTransport(t, () =>
+test('document and character limits come from settings', async () => {
+  configure({ targets: 1 });
+  setEnv({ AF_RSCH_RERANK_MAX_DOCS: '4', AF_RSCH_RERANK_MAX_DOC_CHARS: '3' });
+  const calls = mockSafeFetchTransport(() =>
     Response.json({ results: [{ index: 1, score: 1 }] }),
   );
 
@@ -176,11 +181,11 @@ const searchFn = async () => ({
   results: DOCS.map((d) => ({ title: d, url: `https://example.com/${d}`, content: d })),
 });
 
-test('web search says why no rerank happened', async (t) => {
-  configure(t, { timeoutMs: 5000 });
-  setEnv(t, { AF_RSCH_RERANK_BUDGET_MS: '200' });
-  mockSafeFetchTransport(t, hang);
-  t.mock.method(console, 'warn', () => {});
+test('web search says why no rerank happened', async () => {
+  configure({ timeoutMs: 5000 });
+  setEnv({ AF_RSCH_RERANK_BUDGET_MS: '200' });
+  mockSafeFetchTransport(hang);
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
 
   const out = await runWebLookup({ query: 'q', summarize: false, searchFn });
 
@@ -189,10 +194,10 @@ test('web search says why no rerank happened', async (t) => {
   assert.deepEqual(out.results.map((r) => r.title), DOCS);
 });
 
-test('a document limit below the result limit does not shorten web search results', async (t) => {
-  configure(t, { targets: 1 });
-  setEnv(t, { AF_RSCH_RERANK_MAX_DOCS: '4' });
-  mockSafeFetchTransport(t, () =>
+test('a document limit below the result limit does not shorten web search results', async () => {
+  configure({ targets: 1 });
+  setEnv({ AF_RSCH_RERANK_MAX_DOCS: '4' });
+  mockSafeFetchTransport(() =>
     Response.json({ results: [3, 2, 1, 0].map((index) => ({ index, score: index })) }),
   );
 
@@ -239,13 +244,13 @@ class MockEmbedding extends BaseEmbedding<any> {
   }
 }
 
-test('research search says why no rerank happened', async (t) => {
+test('research search says why no rerank happened', async () => {
   const { executeSearch } = await import('../src/lib/search/executeSearch');
   const { default: Researcher } = await import('../src/lib/agents/search/researcher');
-  configure(t, { enabled: false });
-  t.mock.method(ModelRegistry.prototype, 'loadChatModel', async () => new MockLLM());
-  t.mock.method(ModelRegistry.prototype, 'loadEmbeddingModel', async () => new MockEmbedding({}));
-  t.mock.method(Researcher.prototype, 'research', async () => {
+  configure({ enabled: false });
+  vi.spyOn(ModelRegistry.prototype, 'loadChatModel').mockImplementation(async () => new MockLLM());
+  vi.spyOn(ModelRegistry.prototype, 'loadEmbeddingModel').mockImplementation(async () => new MockEmbedding({}));
+  vi.spyOn(Researcher.prototype, 'research').mockImplementation(async () => {
     const { items } = await rerankItems('q', DOCS, (d) => d);
     return {
       findings: [],

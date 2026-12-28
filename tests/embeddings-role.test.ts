@@ -6,14 +6,6 @@ import { resetCircuitBreakers } from '../src/lib/models/roles';
 import { embedTextsForRag } from '../src/lib/rag/embeddings';
 import { mockSafeFetchTransport } from './mockSafeFetch';
 
-// The shape tests/mockSafeFetch.ts takes, while node:test files still share it (rsch-941).
-const transportMock = {
-  mock: {
-    method: (target: any, name: string, impl: (...args: any[]) => any) =>
-      vi.spyOn(target, name as never).mockImplementation(impl as never),
-  },
-};
-
 afterEach(() => {
   vi.restoreAllMocks();
 });
@@ -34,7 +26,7 @@ function setup(modelKey?: string) {
     }
     return fallback;
   });
-  return mockSafeFetchTransport(transportMock, (req) => {
+  return mockSafeFetchTransport((req) => {
     const numbers = [0.25, 0.5];
     // The client may ask for the numbers as base64.
     const embedding =

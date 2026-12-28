@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -6,6 +6,8 @@ import { createRequire } from 'node:module';
 import ts from 'typescript';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
+// Native require cannot load this app's TypeScript sources; tsx's can.
+import { require as tsxRequire } from 'tsx/cjs/api';
 
 const REPO_ROOT = process.cwd();
 const require = createRequire(import.meta.url);
@@ -22,10 +24,10 @@ function loadComponent(relPath: string): React.ComponentType<any> {
   const mod = { exports: {} as { default: React.ComponentType<any> } };
   const localRequire = (specifier: string) => {
     if (specifier === '@/lib/utils') {
-      return require(join(REPO_ROOT, 'src/lib/utils.ts'));
+      return tsxRequire(join(REPO_ROOT, 'src/lib/utils.ts'), import.meta.url);
     }
     if (specifier.startsWith('@/')) {
-      return require(join(REPO_ROOT, 'src', specifier.slice(2)));
+      return tsxRequire(join(REPO_ROOT, 'src', specifier.slice(2)), import.meta.url);
     }
     return require(specifier);
   };

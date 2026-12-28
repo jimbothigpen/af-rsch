@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -584,7 +584,7 @@ const TABLE_COLS_PG: Record<string, string[]> = {
 
 for (const [backend, open, skip] of [
   ['SQLite', openSqlite, false],
-  ['PostgreSQL', openPostgres, process.env.TEST_POSTGRES_URL ? false : 'set TEST_POSTGRES_URL to run'],
+  ['PostgreSQL', openPostgres, !process.env.TEST_POSTGRES_URL],
 ] as const) {
   test(`${backend}: converts all *_at text dates to real dates (3 rows + nulls), keeps ISO text in repository reads, and second start changes nothing`, { skip }, async () => {
     const db = await open();

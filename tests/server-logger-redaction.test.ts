@@ -1,10 +1,14 @@
-import test from 'node:test';
+import { afterEach, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import os from 'node:os';
 import ts from 'typescript';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const NAMED_FILES = [
   'src/lib/audit/logger.ts',
@@ -23,13 +27,13 @@ const NAMED_FILES = [
   'src/lib/uploads/store.ts',
 ];
 
-function captureLoggerLines(t: test.TestContext): {
+function captureLoggerLines(): {
   lines: string[];
   consoleCalls: string[];
 } {
   const lines: string[] = [];
   const consoleCalls: string[] = [];
-  t.mock.method(process.stdout, 'write', (chunk: unknown) => {
+  vi.spyOn(process.stdout, 'write').mockImplementation((chunk: unknown) => {
     const text = typeof chunk === 'string' ? chunk : String(chunk);
     for (const part of text.split('\n')) {
       if (part.trim().length > 0) lines.push(part);
@@ -37,7 +41,7 @@ function captureLoggerLines(t: test.TestContext): {
     return true;
   });
   for (const method of ['log', 'warn', 'error', 'info', 'debug'] as const) {
-    t.mock.method(console, method, (...args: unknown[]) => {
+    vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
       consoleCalls.push(`${method}: ${args.map(String).join(' ')}`);
     });
   }
@@ -92,7 +96,7 @@ function findConsoleCallsInTs(sourceText: string, filePath: string): string[] {
   return hits;
 }
 
-test('failed database connection writes one JSON line without address and password', async (t) => {
+test('failed database connection writes one JSON line without address and password', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-db-log-'));
   const port = await getUnusedPort();
   const secretHost = '127.0.0.1';
@@ -117,7 +121,7 @@ test('failed database connection writes one JSON line without address and passwo
     const { getBootstrapConfig } = await import('../src/lib/config/bootstrap');
     getBootstrapConfig(true);
 
-    const { lines, consoleCalls } = captureLoggerLines(t);
+    const { lines, consoleCalls } = captureLoggerLines();
 
     const client = await connectDb();
     assert.equal(client.backend, 'postgres');

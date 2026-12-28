@@ -1,8 +1,12 @@
-import test from 'node:test';
+import { afterEach, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-rag-tx-'));
 process.env.DB_BACKEND = 'sqlite';
@@ -17,7 +21,7 @@ const actor = {
   tenantId: 'default',
 };
 
-test('a keyed note write commits document, chunks and repeat record together', async (t) => {
+test('a keyed note write commits document, chunks and repeat record together', async () => {
   const { runMigrations } = await import('../src/lib/db/migrate');
   await runMigrations();
   const { ensureDefaultCollection, upsertNote } = await import('../src/lib/rag/service');
@@ -28,7 +32,7 @@ test('a keyed note write commits document, chunks and repeat record together', a
     (getSqliteInstance().prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n;
 
   const input = { title: 'Atomic', markdown: '# Atomic\n\nAll or nothing.', idempotencyKey: 'tx-1' };
-  const broken = t.mock.method(ragRepo, 'replaceDocumentChunks', async () => {
+  const broken = vi.spyOn(ragRepo, 'replaceDocumentChunks').mockImplementation(async () => {
     throw new Error('chunk write failed');
   });
 
@@ -36,15 +40,15 @@ test('a keyed note write commits document, chunks and repeat record together', a
   assert.deepEqual(await ragRepo.listDocumentsByCollectionIds([col.id]), []);
   assert.equal(count('af_idempotency'), 0);
 
-  broken.mock.restore();
+  broken.mockRestore();
   const first = await upsertNote(input, actor);
   assert.equal(first.deduplicated, false);
   assert.equal(count('af_idempotency'), 1);
   assert.ok(count('research_chunks') > 0);
 
-  const writes = t.mock.method(ragRepo, 'upsertDocument');
+  const writes = vi.spyOn(ragRepo, 'upsertDocument');
   const again = await upsertNote(input, actor);
   assert.equal(again.document.id, first.document.id);
   assert.equal(again.deduplicated, true);
-  assert.equal(writes.mock.callCount(), 0);
+  assert.equal(writes.mock.calls.length, 0);
 });

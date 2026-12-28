@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -67,7 +67,7 @@ async function setupEnv(dbUrl: string) {
 
 test(
   'PostgreSQL 18: fullTextMigrations on filled research_chunks removes tsv, runs twice without losing rows',
-  { skip: pgUrl ? false : 'set TEST_POSTGRES_URL to run' },
+  { skip: !pgUrl },
   async () => {
     await withTempPgDb(pgUrl!, async (dbUrl) => {
       const ctx = await setupEnv(dbUrl);
@@ -165,7 +165,7 @@ test(
 
 test(
   'PostgreSQL 18: searchChunksPgLexical handles word hit, similar spelling, both, collection isolation, and pg_trgm absent',
-  { skip: pgUrl ? false : 'set TEST_POSTGRES_URL to run' },
+  { skip: !pgUrl },
   async () => {
     await withTempPgDb(pgUrl!, async (dbUrl) => {
       const ctx = await setupEnv(dbUrl);
@@ -266,7 +266,7 @@ test(
 
 test(
   'PostgreSQL 18: searchChunksPgLexical logs error kind and code without driver message text',
-  { skip: pgUrl ? false : 'set TEST_POSTGRES_URL to run' },
+  { skip: !pgUrl },
   async () => {
     await withTempPgDb(pgUrl!, async (dbUrl) => {
       const ctx = await setupEnv(dbUrl);

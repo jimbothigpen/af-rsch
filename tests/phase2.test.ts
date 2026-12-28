@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { afterAll, afterEach, onTestFinished, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -40,13 +40,17 @@ import { users } from '../src/lib/db/schema.sqlite';
 import { logger } from '../src/lib/logger';
 import { mockSafeFetchTransport } from './mockSafeFetch';
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 let migrated: Promise<void> | null = null;
 function ensureDb(): Promise<void> {
   migrated ??= runMigrations();
   return migrated;
 }
 
-test.after(async () => {
+afterAll(async () => {
   await closeDbConnections();
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
@@ -66,14 +70,11 @@ function signIdToken(claims: Record<string, unknown>): string {
   return `${header}.${body}.${sig}`;
 }
 
-type TestContext = Parameters<typeof mockSafeFetchTransport>[0];
-
 function mockProvider(
-  t: TestContext,
   claims: () => Record<string, unknown>,
   userInfo?: Record<string, unknown>,
 ) {
-  return mockSafeFetchTransport(t, async (req) => {
+  return mockSafeFetchTransport(async (req) => {
     if (req.url.endsWith('/.well-known/openid-configuration')) {
       return Response.json({
         issuer: ISSUER,
@@ -109,13 +110,12 @@ async function startLogin(returnTo?: string) {
 }
 
 async function signIn(
-  t: TestContext,
   claims: Record<string, unknown>,
   returnTo?: string,
 ): Promise<Response> {
   await ensureDb();
   let nonce = '';
-  mockProvider(t, () => ({ nonce, ...claims }));
+  mockProvider(() => ({ nonce, ...claims }));
   const { authorize, txCookie } = await startLogin(returnTo);
   nonce = authorize.searchParams.get('nonce')!;
   const { GET } = await import('../src/app/api/auth/callback/route');
@@ -142,51 +142,55 @@ async function userRows(sub: string) {
   return rows.filter((row) => row.oidcSubject === sub);
 }
 
-test('sign-in returns to the asked page', async (t) => {
-  const res = await signIn(t, { sub: 's-return', groups: ['admins'] }, '/chat/42?tab=files');
+test('sign-in returns to the asked page', async () => {
+  const res = await signIn({ sub: 's-return', groups: ['admins'] }, '/chat/42?tab=files');
   assert.equal(res.status, 302);
   assert.equal(res.headers.get('location'), '/chat/42?tab=files');
   assert.equal((await signedInUser(res)).role, 'admin');
 });
 
-test("a return address of '//host' leads to '/'", async (t) => {
+test("a return address of '//host' leads to '/'", async () => {
   for (const target of ['//evil.example', '/%2F%2Fevil.example', 'https://evil.example/']) {
-    const res = await signIn(t, { sub: 's-evil', groups: ['admins'] }, target);
+    const res = await signIn({ sub: 's-evil', groups: ['admins'] }, target);
     assert.equal(res.headers.get('location'), '/', target);
-    t.mock.restoreAll();
+    vi.restoreAllMocks();
   }
 });
 
-test('a group in other case gives no role', async (t) => {
-  const res = await signIn(t, { sub: 's-case', groups: ['ADMINS', 'staff'] });
+test('a group in other case gives no role', async () => {
+  const res = await signIn({ sub: 's-case', groups: ['ADMINS', 'staff'] });
   assert.match(res.headers.get('location')!, /authError=access_denied$/);
   assert.ok(!res.headers.getSetCookie().some((c) => c.startsWith(`${SESSION_COOKIE_NAME}=`)));
   assert.equal((await userRows('s-case')).length, 0);
 });
 
-test('OIDC_DEFAULT_ROLE admits people without a mapped group as user', async (t) => {
+test('OIDC_DEFAULT_ROLE admits people without a mapped group as user', async () => {
   process.env.OIDC_DEFAULT_ROLE = 'user';
-  t.after(() => delete process.env.OIDC_DEFAULT_ROLE);
-  const res = await signIn(t, { sub: 's-default', groups: ['ADMINS'] });
+  onTestFinished(() => {
+    delete process.env.OIDC_DEFAULT_ROLE;
+  });
+  const res = await signIn({ sub: 's-default', groups: ['ADMINS'] });
   assert.equal((await signedInUser(res)).role, 'user');
 });
 
-test('the name is name, else preferred_username, else email', async (t) => {
+test('the name is name, else preferred_username, else email', async () => {
   const cases = [
     [{ sub: 'n-1', name: 'Ada L', preferred_username: 'ada', email: 'ada@example.com' }, 'Ada L'],
     [{ sub: 'n-2', preferred_username: 'grace', email: 'grace@example.com' }, 'grace'],
     [{ sub: 'n-3', email: 'joan@example.com' }, 'joan@example.com'],
   ] as const;
   for (const [claims, expected] of cases) {
-    const res = await signIn(t, { ...claims, groups: ['Staff'] });
+    const res = await signIn({ ...claims, groups: ['Staff'] });
     assert.equal((await signedInUser(res)).name, expected);
-    t.mock.restoreAll();
+    vi.restoreAllMocks();
   }
 });
 
-test('a saved setting that changes is used by the next sign-in', async (t) => {
-  mockProvider(t, () => ({}));
-  t.after(() => configManager.updateConfig('auth.oidc', {}));
+test('a saved setting that changes is used by the next sign-in', async () => {
+  mockProvider(() => ({}));
+  onTestFinished(() => {
+    configManager.updateConfig('auth.oidc', {});
+  });
   assert.equal((await startLogin()).authorize.searchParams.get('client_id'), 'af-rsch');
   await configManager.updateConfig('auth.oidc', { clientId: 'from-the-interface' });
   const { authorize } = await startLogin();
@@ -194,32 +198,36 @@ test('a saved setting that changes is used by the next sign-in', async (t) => {
   assert.equal(authorize.searchParams.get('redirect_uri'), `${ORIGIN}/api/auth/callback`);
 });
 
-test('offline_access is not requested, also when it is configured', async (t) => {
-  mockProvider(t, () => ({}));
+test('offline_access is not requested, also when it is configured', async () => {
+  mockProvider(() => ({}));
   assert.equal(
     (await startLogin()).authorize.searchParams.get('scope'),
     'openid profile groups email',
   );
   process.env.OIDC_SCOPES = 'openid offline_access email';
-  t.after(() => delete process.env.OIDC_SCOPES);
+  onTestFinished(() => {
+    delete process.env.OIDC_SCOPES;
+  });
   assert.equal((await startLogin()).authorize.searchParams.get('scope'), 'openid email');
 });
 
-test('admins:admin applies only when no mapping is configured, with one log line', (t) => {
-  const info = t.mock.method(logger, 'warn', () => {});
+test('admins:admin applies only when no mapping is configured, with one log line', () => {
+  const info = vi.spyOn(logger, 'warn').mockImplementation(() => {});
   assert.equal(getOidcConfig().roleMapping, 'admins:admin,Staff:user');
-  assert.equal(info.mock.callCount(), 0);
+  assert.equal(info.mock.calls.length, 0);
   delete process.env.OIDC_ROLE_MAPPING;
-  t.after(() => Object.assign(process.env, BASE_ENV));
+  onTestFinished(() => {
+    Object.assign(process.env, BASE_ENV);
+  });
   assert.equal(getOidcConfig().roleMapping, 'admins:admin');
   assert.equal(getOidcConfig().roleMapping, 'admins:admin');
-  assert.equal(info.mock.callCount(), 1);
+  assert.equal(info.mock.calls.length, 1);
 });
 
-test('the public address comes from PUBLIC_URL only', async (t) => {
+test('the public address comes from PUBLIC_URL only', async () => {
   await configManager.updateConfig('auth.oidc', { publicUrl: 'https://saved.example.com' });
   process.env.NEXTAUTH_URL = 'https://nextauth.example.com';
-  t.after(async () => {
+  onTestFinished(async () => {
     delete process.env.NEXTAUTH_URL;
     Object.assign(process.env, BASE_ENV);
     await configManager.updateConfig('auth.oidc', {});
@@ -233,13 +241,15 @@ test('the public address comes from PUBLIC_URL only', async (t) => {
   );
 });
 
-test('a username claim that only UserInfo sends is used', async (t) => {
+test('a username claim that only UserInfo sends is used', async () => {
   await ensureDb();
   // A client of its own: discovery is cached per client.
   await configManager.updateConfig('auth.oidc', { clientId: 'ui-claim', usernameClaim: 'login' });
-  t.after(() => configManager.updateConfig('auth.oidc', {}));
+  onTestFinished(() => {
+    configManager.updateConfig('auth.oidc', {});
+  });
   let nonce = '';
-  mockProvider(t, () => ({ nonce, sub: 'u-info', aud: 'ui-claim', groups: ['Staff'] }), {
+  mockProvider(() => ({ nonce, sub: 'u-info', aud: 'ui-claim', groups: ['Staff'] }), {
     sub: 'u-info',
     login: 'from-userinfo',
   });
@@ -255,7 +265,7 @@ test('a username claim that only UserInfo sends is used', async (t) => {
   assert.equal((await signedInUser(res)).username, 'from-userinfo');
 });
 
-test('the issuer test reads discovery and refuses a loopback address', async (t) => {
+test('the issuer test reads discovery and refuses a loopback address', async () => {
   await ensureDb();
   const admin = await dbRepo.upsertOidcUser({
     oidcSub: 's-tester',
@@ -281,14 +291,14 @@ test('the issuer test reads discovery and refuses a loopback address', async (t)
     return (await res.json()) as { ok: boolean; issuer?: string; tokenEndpoint?: string };
   };
 
-  mockProvider(t, () => ({}));
+  mockProvider(() => ({}));
   const reached = await run();
   assert.equal(reached.ok, true);
   assert.equal(reached.issuer, ISSUER);
   assert.equal(reached.tokenEndpoint, `${ISSUER}/token`);
 
-  t.mock.restoreAll();
-  mockSafeFetchTransport(t, () => new Response('{}'), { dnsAddress: '127.0.0.1' });
+  vi.restoreAllMocks();
+  mockSafeFetchTransport(() => new Response('{}'), { dnsAddress: '127.0.0.1' });
   assert.equal((await run()).ok, false);
 });
 
@@ -358,10 +368,10 @@ test('dbRepo isolates chats and sessions per OIDC user', async () => {
 
 });
 
-test('a session store that is away gives an error reply', async (t) => {
+test('a session store that is away gives an error reply', async () => {
   await ensureDb();
   getSqliteDb().run(sql`DROP TABLE user_sessions`);
-  const res = await signIn(t, { sub: 's-away', groups: ['admins'] });
+  const res = await signIn({ sub: 's-away', groups: ['admins'] });
   assert.equal(res.status, 503);
   assert.equal(((await res.json()) as { error: string }).error, 'service_unavailable');
   assert.ok(!res.headers.getSetCookie().some((c) => c.startsWith(`${SESSION_COOKIE_NAME}=`)));

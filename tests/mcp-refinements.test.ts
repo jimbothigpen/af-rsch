@@ -2,14 +2,6 @@ import { afterEach, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import { mockSafeFetchTransport } from './mockSafeFetch';
 
-// The shape tests/mockSafeFetch.ts takes, while node:test files still share it (rsch-941).
-const transportMock = {
-  mock: {
-    method: (target: any, name: string, impl: (...args: any[]) => any) =>
-      vi.spyOn(target, name as never).mockImplementation(impl as never),
-  },
-};
-
 afterEach(() => {
   vi.restoreAllMocks();
 });
@@ -490,7 +482,7 @@ test('baseSearch: domains forward into site: operators and post-filter results (
   );
 
   const quotedQueries: string[] = [];
-  const calls = mockSafeFetchTransport(transportMock, (req) => {
+  const calls = mockSafeFetchTransport((req) => {
     const url = new URL(req.url);
     quotedQueries.push(url.searchParams.get('q') ?? '');
     return Response.json({
@@ -551,7 +543,7 @@ test('webSearch/academicSearch/socialSearch forward domains into executeSearch',
   });
 
   const quotedQueries: string[] = [];
-  mockSafeFetchTransport(transportMock, (req) => {
+  mockSafeFetchTransport((req) => {
     const url = new URL(req.url);
     quotedQueries.push(url.searchParams.get('q') ?? '');
     return Response.json({ results: [] });

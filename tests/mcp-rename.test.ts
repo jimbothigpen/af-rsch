@@ -18,14 +18,6 @@ import { closeDbConnections } from '../src/lib/db/client';
 import { runMigrations } from '../src/lib/db/migrate';
 import { dbRepo } from '../src/lib/db/repository';
 
-// The shape tests/mockSafeFetch.ts takes, while node:test files still share it (rsch-941).
-const transportMock = {
-  mock: {
-    method: (target: any, name: string, impl: (...args: any[]) => any) =>
-      vi.spyOn(target, name as never).mockImplementation(impl as never),
-  },
-};
-
 const OLD_NAMES = [
   'web_search',
   'research_search',
@@ -101,7 +93,7 @@ describe('MCP rename: rsch_ names are listed and work', () => {
       failOpenFallback: true,
       cacheTtlSeconds: 0,
     });
-    mockSafeFetchTransport(transportMock, (req) =>
+    mockSafeFetchTransport((req) =>
       req.url.includes('format=json')
         ? Response.json({
             results: [

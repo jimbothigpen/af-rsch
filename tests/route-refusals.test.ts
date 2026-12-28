@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { afterAll, afterEach, beforeAll, onTestFinished, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
@@ -9,6 +9,10 @@ import {
   registerActiveJob,
   unregisterActiveJob,
 } from '../src/lib/agents/deep/jobControl';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const tmpDir = fs.mkdtempSync('/var/tmp/af-rsch-refusals-');
 process.env.DATA_DIR = tmpDir;
@@ -58,33 +62,33 @@ const failing = async () => {
   throw new Error('SQLITE_ERROR: driver text');
 };
 
-test.before(async () => {
+beforeAll(async () => {
   await runMigrations();
 });
 
-test.after(async () => {
+afterAll(async () => {
   await closeDbConnections();
   resetMigrationsState();
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
-test('jobs/[id] refuses an unknown job and a foreign one', async (t) => {
+test('jobs/[id] refuses an unknown job and a foreign one', async () => {
   const route = await import('../src/app/api/jobs/[id]/route');
   await refused(await route.GET(get('/api/jobs/nope'), params('nope')), 404, 'not_found', 'Research job not found');
   await refused(await route.GET(get('/api/jobs/'), params('')), 400, 'invalid_request', 'Job ID required');
-  t.mock.method(dbRepo, 'getResearchJob', async () => ({ id: 'j', tenantId: 'other' }) as any);
+  vi.spyOn(dbRepo, 'getResearchJob').mockImplementation(async () => ({ id: 'j', tenantId: 'other' }) as any);
   await refused(await route.GET(get('/api/jobs/j'), params('j')), 403, 'forbidden', 'Access to this research job is denied');
 });
 
-test('jobs/[id]/stream refuses an unknown job and a foreign one', async (t) => {
+test('jobs/[id]/stream refuses an unknown job and a foreign one', async () => {
   const route = await import('../src/app/api/jobs/[id]/stream/route');
   await refused(await route.GET(get('/api/jobs/nope/stream'), params('nope')), 404, 'not_found', 'Research job not found');
   await refused(await route.GET(get('/api/jobs//stream'), params('')), 400, 'invalid_request', 'Job ID required');
-  t.mock.method(dbRepo, 'getResearchJob', async () => ({ id: 'j', tenantId: 'other' }) as any);
+  vi.spyOn(dbRepo, 'getResearchJob').mockImplementation(async () => ({ id: 'j', tenantId: 'other' }) as any);
   await refused(await route.GET(get('/api/jobs/j/stream'), params('j')), 403, 'forbidden', 'Access to this research job is denied');
 });
 
-test('jobs/[id]/control refusals', async (t) => {
+test('jobs/[id]/control refusals', async () => {
   const route = await import('../src/app/api/jobs/[id]/control/route');
   const send = (id: string, body: unknown) =>
     route.POST(post(`/api/jobs/${id}/control`, body), params(id));
@@ -100,7 +104,9 @@ test('jobs/[id]/control refusals', async (t) => {
     steer: () => {},
   };
   registerActiveJob(controller);
-  t.after(() => unregisterActiveJob('live'));
+  onTestFinished(() => {
+    unregisterActiveJob('live');
+  });
   await refused(await send('live', { action: 'nope' }), 400, 'invalid_request', 'Invalid control payload');
   await refused(await send('live', { action: 'retry_subagent', subagentId: 's' }), 400, 'invalid_request', 'Subagent not found');
   await refused(await send('live', { action: 'cancel_subagent', subagentId: 's' }), 400, 'invalid_request', 'Control action failed');
@@ -108,24 +114,24 @@ test('jobs/[id]/control refusals', async (t) => {
   controller.tenantId = 'other';
   await refused(await send('live', { action: 'cancel' }), 403, 'forbidden', 'Access to this research job is denied');
 
-  t.mock.method(dbRepo, 'getResearchJob', async () => ({ id: 'done', tenantId: 'default', status: 'completed' }) as any);
+  vi.spyOn(dbRepo, 'getResearchJob').mockImplementation(async () => ({ id: 'done', tenantId: 'default', status: 'completed' }) as any);
   await refused(await send('done', { action: 'cancel' }), 409, 'conflict', 'Job is no longer actively running');
 });
 
-test('chats refuses a failed listing without the driver text', async (t) => {
+test('chats refuses a failed listing without the driver text', async () => {
   const route = await import('../src/app/api/chats/route');
-  t.mock.method(console, 'error', () => {});
-  t.mock.method(dbRepo, 'listChats', failing);
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.spyOn(dbRepo, 'listChats').mockImplementation(failing);
   await refused(await route.GET(get('/api/chats')), 500, 'internal_error', 'An error has occurred.');
 });
 
-test('chats/[id] refusals', async (t) => {
+test('chats/[id] refusals', async () => {
   const route = await import('../src/app/api/chats/[id]/route');
   await refused(await route.GET(get('/api/chats/nope'), params('nope')), 404, 'not_found', 'Chat not found');
   await refused(await route.DELETE(get('/api/chats/nope', 'DELETE'), params('nope')), 404, 'not_found', 'Chat not found');
-  t.mock.method(console, 'error', () => {});
-  t.mock.method(dbRepo, 'findChatById', failing);
-  t.mock.method(dbRepo, 'deleteChatWithMessages', failing);
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.spyOn(dbRepo, 'findChatById').mockImplementation(failing);
+  vi.spyOn(dbRepo, 'deleteChatWithMessages').mockImplementation(failing);
   await refused(await route.GET(get('/api/chats/c'), params('c')), 500, 'internal_error', 'An error has occurred.');
   await refused(await route.DELETE(get('/api/chats/c', 'DELETE'), params('c')), 500, 'internal_error', 'An error has occurred.');
 });
