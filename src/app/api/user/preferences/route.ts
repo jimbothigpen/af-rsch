@@ -7,6 +7,7 @@ import { enforceCsrf, requireAuth } from '@/lib/auth/session';
 import { getCoreDbClient } from '@/lib/db/client';
 import { runMigrations } from '@/lib/db/migrate';
 import { preferencesSchema } from '@/lib/openapi';
+import { errorFields, logger } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
 
@@ -41,7 +42,7 @@ async function handle(req: Request): Promise<Response> {
         outcome: 'success',
         tenantId: entry.tenantId ?? undefined,
       }),
-    onError: (err) => console.error('User preferences failed:', err),
+    onError: (err) => logger.error('User preferences failed', errorFields(err)),
   });
   return routes(req);
 }

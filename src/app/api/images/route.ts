@@ -5,6 +5,7 @@ import { ModelWithProvider } from '@/lib/models/types';
 import { resolveRoleLLM } from '@/lib/models/roles';
 import { enforceCsrf, requireAuth } from '@/lib/auth/session';
 import { parseJsonBody } from '@/lib/utils/parseJsonBody';
+import { errorFields, logger } from '@/lib/logger';
 
 interface ImageSearchBody {
   query: string;
@@ -46,7 +47,7 @@ export const POST = async (req: Request) => {
 
     return Response.json({ images }, { status: 200 });
   } catch (err) {
-    console.error(`An error occurred while searching images: ${err}`);
+    logger.error('An error occurred while searching images', errorFields(err));
     return apiError(
       500,
       'internal_error',

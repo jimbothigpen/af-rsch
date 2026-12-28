@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getOidcConfig, resolvePublicBaseUrl } from '@/lib/auth/config';
 import { getOidcHandlers } from '@/lib/auth/session';
+import { errorFields, logger } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
 
@@ -41,7 +42,7 @@ export const GET = async (req: NextRequest) => {
     }
     return redirect;
   } catch (err) {
-    console.error('OIDC callback failed:', err);
+    logger.error('OIDC callback failed', errorFields(err));
     return toLogin('callback_failed');
   }
 };
