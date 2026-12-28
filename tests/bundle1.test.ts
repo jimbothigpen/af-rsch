@@ -58,19 +58,20 @@ test('27237486: af_live_* keys propagate groups so group-visibility RAG collecti
   const userRows = await getSqliteDb().select().from(users);
   const boundUser = userRows.find((u: any) => u.id === 'bundle1-user');
   if (!boundUser) {
+    const now = new Date();
     await getSqliteDb().insert(users).values({
       id: 'bundle1-user',
-      oidcSub: 'bundle1-user',
+      oidcSubject: 'bundle1-user',
       issuer: 'local',
       username: 'bundle1',
       email: 'bundle1@example.com',
       groups: ['ops'],
       role: 'user',
       preferences: {},
-      personalization: {},
-      createdAt: new Date().toISOString(),
-      lastLoginAt: new Date().toISOString(),
-    } as any);
+      createdAt: now,
+      updatedAt: now,
+      lastLoginAt: now,
+    });
   } else {
     await getSqliteDb()
       .update(users)
@@ -89,7 +90,8 @@ test('27237486: af_live_* keys propagate groups so group-visibility RAG collecti
     expiresAt: null,
     lastUsedAt: null,
     revokedAt: null,
-    createdAt: new Date().toISOString(),
+    createdAt: new Date(),
+    updatedAt: new Date(),
     tenantId: 'default',
   });
 
@@ -190,7 +192,8 @@ test('27237486: af_live_* auth is fail-closed when no groups are present', async
     expiresAt: null,
     lastUsedAt: null,
     revokedAt: null,
-    createdAt: new Date().toISOString(),
+    createdAt: new Date(),
+    updatedAt: new Date(),
     tenantId: 'default',
   });
 
@@ -271,7 +274,8 @@ test('1377761a: rsch_rag_create_collection MCP tool enforces rag:write and per-c
       expiresAt: null,
       lastUsedAt: null,
       revokedAt: null,
-      createdAt: new Date().toISOString(),
+      createdAt: new Date(),
+      updatedAt: new Date(),
       tenantId: 'default',
     });
   }
@@ -350,7 +354,8 @@ test('f52cff7b: RAG crawl routes require the scrape scope for API key callers', 
       expiresAt: null,
       lastUsedAt: null,
       revokedAt: null,
-      createdAt: new Date().toISOString(),
+      createdAt: new Date(),
+      updatedAt: new Date(),
       tenantId: 'default',
     });
   }
@@ -429,7 +434,8 @@ test('cef63798: MCP audit rows record the real auth method', async () => {
     expiresAt: null,
     lastUsedAt: null,
     revokedAt: null,
-    createdAt: new Date().toISOString(),
+    createdAt: new Date(),
+    updatedAt: new Date(),
     tenantId: 'default',
   });
 

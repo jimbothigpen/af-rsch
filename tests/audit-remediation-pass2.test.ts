@@ -88,20 +88,21 @@ test('F31: migrateLegacyLocalAdminOwnership migrates legacy 04782d2 local-admin 
   const username = 'legacy-admin';
   const targetId = `env:${username}`;
   const now = new Date().toISOString();
+  const nowDate = new Date();
 
   await db.insert(users).values({
     id: legacyId,
-    oidcSub: `local:${username}`,
+    oidcSubject: `local:${username}`,
     issuer: 'local',
     username,
     email: null,
-    name: username,
+    displayName: username,
     groups: ['local-admins'],
     role: 'admin',
     preferences: {},
-    personalization: {},
-    createdAt: now,
-    lastLoginAt: now,
+    createdAt: nowDate,
+    updatedAt: nowDate,
+    lastLoginAt: nowDate,
   });
 
   const chatId = `chat-${crypto.randomUUID()}`;
@@ -173,7 +174,8 @@ test('F31: migrateLegacyLocalAdminOwnership migrates legacy 04782d2 local-admin 
     keyHash: hashApiKey(rawToken),
     scopes: ['search'],
     rateLimitRpm: 60,
-    createdAt: now,
+    createdAt: nowDate,
+    updatedAt: nowDate,
     tenantId: 'default',
   });
 
@@ -213,7 +215,8 @@ test('F31: migrateLegacyLocalAdminOwnership migrates legacy 04782d2 local-admin 
   assert.equal(colRow?.ownerUserId, targetId);
   assert.equal(jobRow?.userId, targetId);
   assert.equal(fileRow?.userId, targetId);
-  assert.equal(keyRow?.userId, targetId);
+  assert.equal(keyRow?.userId, null);
+  assert.equal(keyRow?.createdBy, targetId);
 });
 
 test('F15: getLocalUsersHandlers wires auditStore to logAuditEvent for create, role change, disable, and password reset', async () => {
@@ -304,21 +307,21 @@ test('F09: authenticateApiKey caps OIDC user role when demoted in users table', 
 
   const db = getSqliteDb();
   const oidcUserId = `oidc-demoted-${crypto.randomUUID()}`;
-  const now = new Date().toISOString();
+  const nowDate = new Date();
 
   await db.insert(users).values({
     id: oidcUserId,
-    oidcSub: `sub-${oidcUserId}`,
+    oidcSubject: `sub-${oidcUserId}`,
     issuer: 'https://idp.example.com',
     username: 'demoted-oidc-user',
     email: 'demoted@example.com',
-    name: 'Demoted User',
+    displayName: 'Demoted User',
     groups: ['users'],
     role: 'user',
     preferences: {},
-    personalization: {},
-    createdAt: now,
-    lastLoginAt: now,
+    createdAt: nowDate,
+    updatedAt: nowDate,
+    lastLoginAt: nowDate,
   });
 
   const token = generateApiKeyToken();
@@ -330,7 +333,8 @@ test('F09: authenticateApiKey caps OIDC user role when demoted in users table', 
     keyHash: hashApiKey(token),
     scopes: ['search', 'admin'],
     rateLimitRpm: 600,
-    createdAt: now,
+    createdAt: nowDate,
+    updatedAt: nowDate,
     tenantId: 'default',
   });
 

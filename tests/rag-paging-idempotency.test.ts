@@ -288,9 +288,21 @@ test('rsch_rag_store: recognises keys from legacy research_idempotency_keys with
     const { upsertNote, getActorOwnerSubject } = await import(
       '../src/lib/rag/service'
     );
-    const { getSqliteDb } = await import('../src/lib/db/client');
+    const { getSqliteDb, getSqliteInstance } = await import('../src/lib/db/client');
     const { researchIdempotencyKeys } = await import('../src/lib/db/schema.sqlite');
     const { eq } = await import('drizzle-orm');
+
+    getSqliteInstance().exec(`
+      CREATE TABLE IF NOT EXISTS rag_idempotency_keys (
+        tenant_id TEXT NOT NULL DEFAULT 'default',
+        actor_key TEXT NOT NULL,
+        idempotency_key TEXT NOT NULL,
+        document_id TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_rag_idempotency_keys_unique
+        ON rag_idempotency_keys(tenant_id, actor_key, idempotency_key);
+    `);
 
     const stored = await upsertNote(
       {

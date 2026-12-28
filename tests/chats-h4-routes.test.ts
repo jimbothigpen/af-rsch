@@ -48,7 +48,8 @@ async function seedKey(userId: string | null, tenantId = 'default'): Promise<str
     .insert(apiKeys)
     .values({
       id: `key-${userId ?? 'null'}-${token.slice(-8)}`,
-      userId,
+      userId: null,
+      createdBy: userId,
       name: `h4-${userId ?? 'null'}`,
       keyPrefix: token.slice(0, 18),
       keyHash: hashApiKey(token),
@@ -57,7 +58,8 @@ async function seedKey(userId: string | null, tenantId = 'default'): Promise<str
       expiresAt: null,
       lastUsedAt: null,
       revokedAt: null,
-      createdAt: new Date().toISOString(),
+      createdAt: new Date(),
+      updatedAt: new Date(),
       tenantId,
     });
   return token;

@@ -176,16 +176,18 @@ async function insertKeyRow(
     .insert(apiKeys)
     .values({
       id: `row-${token}`,
-      userId: row.userId ?? null,
+      userId: null,
+      createdBy: row.userId ?? null,
       name: token,
       keyPrefix: token.slice(0, 18),
       keyHash: hashApiKey(token),
       scopes: ['search'],
       rateLimitRpm: 60,
-      expiresAt: row.expiresAt ?? null,
+      expiresAt: row.expiresAt ? new Date(row.expiresAt) : null,
       lastUsedAt: null,
       revokedAt: null,
-      createdAt: new Date().toISOString(),
+      createdAt: new Date(),
+      updatedAt: new Date(),
       tenantId: 'default',
     });
 }
