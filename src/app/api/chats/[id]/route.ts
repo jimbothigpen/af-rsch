@@ -1,3 +1,4 @@
+import { apiError } from '@agent-fabric/core/ops';
 import { enforceCsrf } from '@/lib/auth/session';
 import { dbRepo } from '@/lib/db';
 import { ALL_CHATS } from '@/lib/db/repository';
@@ -29,7 +30,7 @@ export const GET = async (
     );
 
     if (!chatExists) {
-      return Response.json({ message: 'Chat not found' }, { status: 404 });
+      return apiError(404, 'not_found', 'Chat not found');
     }
 
     const chatMessages = await dbRepo.listMessagesByChatId(id);
@@ -43,10 +44,7 @@ export const GET = async (
     );
   } catch (err) {
     console.error('Error in getting chat by id: ', err);
-    return Response.json(
-      { message: 'An error has occurred.' },
-      { status: 500 },
-    );
+    return apiError(500, 'internal_error', 'An error has occurred.');
   }
 };
 
@@ -70,7 +68,7 @@ export const DELETE = async (
     );
 
     if (!deleted) {
-      return Response.json({ message: 'Chat not found' }, { status: 404 });
+      return apiError(404, 'not_found', 'Chat not found');
     }
 
     logAuditEvent({
@@ -93,9 +91,6 @@ export const DELETE = async (
     );
   } catch (err) {
     console.error('Error in deleting chat by id: ', err);
-    return Response.json(
-      { message: 'An error has occurred.' },
-      { status: 500 },
-    );
+    return apiError(500, 'internal_error', 'An error has occurred.');
   }
 };
