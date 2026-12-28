@@ -406,13 +406,13 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
     summary: 'Transcribe audio',
     security: keyOrSession('search'),
     returns: 'Transcript.',
-    errors: [400, 500, 503],
+    errors: [400, 409, 500, 503],
   }),
   route('post', '/api/tts', 'search', {
     summary: 'Synthesize speech',
     security: keyOrSession('search'),
     returns: 'Audio.',
-    errors: [400, 500, 503],
+    errors: [400, 409, 500, 503],
   }),
   route('get', '/api/user/preferences', 'search', {
     summary: 'Get user preferences',
