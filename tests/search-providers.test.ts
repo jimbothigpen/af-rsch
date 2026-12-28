@@ -130,6 +130,7 @@ test('brave provider: sends auth header and maps web results', async (t) => {
     });
 
     assert.equal(calls.length, 1);
+    assert.ok(calls[0]);
     assert.equal(calls[0].url.searchParams.get('q'), 'alpha beta');
     assert.equal(calls[0].url.searchParams.get('count'), '20');
     assert.equal(calls[0].url.searchParams.get('offset'), '1', 'offset is a zero-based page index');
@@ -141,7 +142,9 @@ test('brave provider: sends auth header and maps web results', async (t) => {
       'https://example.com/a',
       'https://example.com/b',
     ]);
+    assert.ok(out.results[0]);
     assert.equal(out.results[0].content, 'Alpha');
+    assert.ok(out.results[1]);
     assert.equal(out.results[1].title, 'https://example.com/b');
     assert.deepEqual(out.results[0].engines, ['brave']);
     assert.deepEqual(out.suggestions, []);
@@ -190,6 +193,7 @@ test('searxng provider: builds query params and passes results through', async (
     });
 
     assert.equal(calls.length, 1);
+    assert.ok(calls[0]);
     assert.equal(calls[0].origin, 'http://searxng.test');
     assert.equal(calls[0].searchParams.get('format'), 'json');
     assert.equal(calls[0].searchParams.get('q'), 'query one');
@@ -220,6 +224,7 @@ test('searchWeb: dispatches to the configured provider', async (t) => {
     const { searchWeb } = await import('../src/lib/search/providers');
     const out = await searchWeb('dispatch test');
     assert.equal(calls.length, 1);
+    assert.ok(calls[0]);
     assert.ok(calls[0].href.startsWith('https://api.search.brave.com/'));
     assert.equal(calls[0].searchParams.get('q'), 'dispatch test');
     assert.deepEqual(out.results, []);

@@ -127,11 +127,13 @@ test('executeSearch formats preserve source detail, complete full output, and bo
   assert.equal(brief.digestFallback, true);
   assert.ok(brief.message!.length <= 12002);
   const legacyFull = await executeSearch({ ...input, responseFormat: 'full' });
+  assert.ok(legacyFull.sources?.[0] && rawSources[0]);
   assert.equal(legacyFull.sources?.[0].content, rawSources[0].content);
   const legacySummary = await executeSearch({ ...input, responseFormat: 'summary-only' });
   assert.deepEqual(legacySummary.sources, [{ title: 'Doc', url: 'https://example.com/a' }]);
   const legacyMeta = await executeSearch({ ...input, responseFormat: 'metadata-only' });
   assert.equal(legacyMeta.message, undefined);
+  assert.ok(legacyMeta.sources?.[0]);
   assert.equal(legacyMeta.sources?.[0].snippet?.length, 240);
   assert.equal(fallbackAgenticDigest('<think>hidden</think>Visible<uiblock>hidden</uiblock>'), 'Visible');
 });

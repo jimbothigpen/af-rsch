@@ -189,6 +189,7 @@ test('Copy uses core Button with a label and shows that copying worked', async (
     });
 
     assert.equal(copiedTexts.length, 1);
+    assert.ok(copiedTexts[0]);
     assert.match(copiedTexts[0], /Answer text/);
     assert.match(copiedTexts[0], /https:\/\/example\.com\/a/);
     assert.match(btn.getAttribute('aria-label') || '', /copied/i);
@@ -272,12 +273,14 @@ test('CopyAgenticDigest, Rewrite, and ReadAloud render core icon Buttons with la
     }
 
     await act(async () => {
+      assert.ok(buttons[0]);
       buttons[0].dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
     });
     assert.deepEqual(copiedDigests, ['# Digest']);
     assert.ok(toastMessages.some((m) => /Copied Agentic Digest/i.test(m)));
 
     await act(async () => {
+      assert.ok(buttons[1]);
       buttons[1].dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
     });
     assert.deepEqual(rewrittenIds, ['msg-42']);

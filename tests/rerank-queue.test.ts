@@ -69,6 +69,7 @@ function tracked(t: TestContext, ms: (target: string) => number | null) {
   const peak = new Map<string, number>();
   const calls = mockSafeFetchTransport(t, (req) => {
     const name = new URL(req.url).hostname.split('.')[0];
+    assert.ok(name);
     const delay = ms(name);
     open.set(name, (open.get(name) ?? 0) + 1);
     peak.set(name, Math.max(peak.get(name) ?? 0, open.get(name)!));
@@ -160,7 +161,9 @@ test('a call that waited is cut by the total before its own limit: no cooldown',
 
   const out = await Promise.all([1, 2].map(() => rerankWithStatus('q', DOCS)));
 
+  assert.ok(out[0]);
   assert.ok(out[0].results);
+  assert.ok(out[1]);
   assert.equal(out[1].reason, 'busy');
   assert.equal(calls.length, 2);
   assert.deepEqual(cooldowns(), []);

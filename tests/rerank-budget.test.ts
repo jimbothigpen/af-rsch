@@ -167,7 +167,9 @@ test('document and character limits come from settings', async (t) => {
 
   await rerankDocuments('q', DOCS);
 
-  assert.deepEqual(JSON.parse(rerankCalls(calls)[0].body).documents, ['alp', 'bet', 'gam', 'del']);
+  const [sent] = rerankCalls(calls);
+  assert.ok(sent);
+  assert.deepEqual(JSON.parse(sent.body).documents, ['alp', 'bet', 'gam', 'del']);
 });
 
 const searchFn = async () => ({

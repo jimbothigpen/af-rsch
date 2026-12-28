@@ -267,6 +267,7 @@ test('one failed page fetch writes one JSON line without console calls or driver
   const warnLines = parsed.filter((r) => r.level === 'warn');
   assert.equal(warnLines.length, 1, 'expected exactly one JSON warn line for failed page fetch');
   const warnLine = warnLines[0];
+  assert.ok(warnLine);
   assert.equal(warnLine.service, 'af-rsch');
   assert.equal(warnLine.errorKind, 'Error');
   assert.equal(warnLine.errorCode, 'ECONNRESET');

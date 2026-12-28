@@ -70,12 +70,13 @@ test.before(async () => {
   mcpTokens.admin = await key('u1', 'admin', ['admin', 'search']);
   mcpTokens.user = await key('u2', 'user', ['search']);
   const other = await key('u3', 'user', ['search']);
-  for (const [token, name, scope] of [
+  const servers: [token: string, name: string, scope: string][] = [
     [mcpTokens.admin, 'Shared docs', 'global_optional'],
     [mcpTokens.admin, 'Admin notes', 'user'],
     [mcpTokens.user, 'Viewer notes', 'user'],
     [other, 'Other notes', 'user'],
-  ]) {
+  ];
+  for (const [token, name, scope] of servers) {
     const res = await mcpRequest(token, '/api/mcp-servers', {
       method: 'POST',
       body: JSON.stringify({ name, scope, url: 'http://127.0.0.1:9/mcp' }),

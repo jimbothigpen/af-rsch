@@ -84,11 +84,11 @@ async function seedOldUsers() {
   db.close();
 }
 
-type Route = Record<string, (req: NextRequest) => Promise<Response>>;
+type Route = Record<'GET' | 'PATCH', (req: NextRequest) => Promise<Response>>;
 let route: Route;
 let repo: typeof import('../src/lib/db/repository').dbRepo;
 let closeAll: () => Promise<void>;
-const cookies: Record<string, string> = {};
+const cookies = { [ALICE]: '', [BOB]: '' };
 let localCookie = '';
 
 test.before(async () => {
@@ -117,7 +117,7 @@ test.before(async () => {
     username: 'local-prefs', passwordHash: 'unused-hash', role: 'user',
   });
   localCookie = await cookieFor(local.id, 'local');
-  for (const id of [ALICE, BOB]) cookies[id] = await cookieFor(id, 'oidc_session');
+  for (const id of [ALICE, BOB] as const) cookies[id] = await cookieFor(id, 'oidc_session');
   route = (await import('../src/app/api/user/preferences/route')) as unknown as Route;
 });
 

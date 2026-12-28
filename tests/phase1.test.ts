@@ -362,7 +362,9 @@ test('dbRepo SQLite migrations, chats/messages ordering, and uploads work end-to
 
     const chatList = await dbRepo.listChats();
     assert.equal(chatList.length, 2);
+    assert.ok(chatList[0]);
     assert.equal(chatList[0].id, 'chat-2');
+    assert.ok(chatList[1]);
     assert.equal(chatList[1].id, 'chat-1');
 
     await dbRepo.upsertMessageAnswering({
@@ -386,8 +388,10 @@ test('dbRepo SQLite migrations, chats/messages ordering, and uploads work end-to
 
     const msgs = await dbRepo.listMessagesByChatId('chat-1');
     assert.equal(msgs.length, 2);
+    assert.ok(msgs[0]);
     assert.equal(msgs[0].messageId, 'm1');
     assert.equal(msgs[0].status, 'completed');
+    assert.ok(msgs[1]);
     assert.equal(msgs[1].messageId, 'm2');
     assert.equal(msgs[0].agenticDigest, null);
     assert.equal(await dbRepo.findMessageById('chat-2', 'm1'), null);
@@ -397,7 +401,7 @@ test('dbRepo SQLite migrations, chats/messages ordering, and uploads work end-to
       'Digest [1]',
     );
     assert.equal(
-      (await dbRepo.listMessagesByChatId('chat-1'))[0].agenticDigest,
+      (await dbRepo.listMessagesByChatId('chat-1'))[0]?.agenticDigest,
       'Digest [1]',
     );
     await dbRepo.createResearchJob({
@@ -420,11 +424,11 @@ test('dbRepo SQLite migrations, chats/messages ordering, and uploads work end-to
     assert.ok(Date.parse(updatedJob.updatedAt) >= digestUpdateStartedAt);
     assert.ok(Date.parse(updatedJob.updatedAt) <= Date.now());
     assert.equal(
-      (await dbRepo.listResearchJobsByChat('chat-1'))[0].updatedAt,
+      (await dbRepo.listResearchJobsByChat('chat-1'))[0]?.updatedAt,
       updatedJob.updatedAt,
     );
     assert.equal(
-      (await dbRepo.listResearchJobsByChat('chat-1'))[0].agenticDigest,
+      (await dbRepo.listResearchJobsByChat('chat-1'))[0]?.agenticDigest,
       'Deep digest',
     );
     resetMigrationsState();
@@ -447,6 +451,7 @@ test('dbRepo SQLite migrations, chats/messages ordering, and uploads work end-to
     assert.deepEqual(rewrittenMessage.responseBlocks, []);
     const rewrittenMessages = await dbRepo.listMessagesByChatId('chat-1');
     assert.equal(rewrittenMessages.length, 1);
+    assert.ok(rewrittenMessages[0]);
     assert.equal(rewrittenMessages[0].agenticDigest, null);
     assert.equal(await dbRepo.findMessageById('chat-1', 'm2'), null);
 
@@ -465,6 +470,7 @@ test('dbRepo SQLite migrations, chats/messages ordering, and uploads work end-to
     ]);
     const chunks = await dbRepo.getUploadChunksByFileIds(['file-1']);
     assert.equal(chunks.length, 1);
+    assert.ok(chunks[0]);
     assert.equal(chunks[0].content, 'chunk zero');
 
     const health = await dbRepo.healthCheck();
@@ -502,7 +508,7 @@ const OLD_SETTINGS = {
 };
 
 /** Runs `body` in its own process, as one start of the service. */
-function start(env: Record<string, string>, body: string): any {
+function start(env: Record<string, string> & { DATA_DIR: string }, body: string): any {
   const script = path.join(env.DATA_DIR, 'start.cts');
   const src = (p: string) => JSON.stringify(path.join(process.cwd(), 'src', p));
   fs.writeFileSync(
@@ -561,7 +567,7 @@ const SAVE_THEME = `const status = await post('preferences.theme', 'dark');
   return { status, theme: settings.getConfig('preferences.theme') };`;
 
 interface SettingsDb {
-  env: Record<string, string>;
+  env: Record<string, string> & { DATA_DIR: string };
   rows: () => Promise<{ key: string; value: string }[]>;
   exec: (sql: string) => Promise<unknown>;
   query: (sql: string) => Promise<unknown[]>;
@@ -734,7 +740,7 @@ for (const [backend, open, skip] of [
 }
 
 /** One start that only migrates; `at` lets two processes begin together. */
-function migrateStart(env: Record<string, string>, at = 0): Promise<unknown> {
+function migrateStart(env: Record<string, string> & { DATA_DIR: string }, at = 0): Promise<unknown> {
   const script = path.join(env.DATA_DIR, 'migrate.cts');
   const src = (p: string) => JSON.stringify(path.join(process.cwd(), 'src', p));
   fs.writeFileSync(
@@ -879,6 +885,7 @@ test('PostgreSQL: a step whose extension cannot be created stays open and runs l
   const owner = `plain_${process.pid}_${Date.now()}`;
   try {
     // `vector` needs a superuser; this role only owns the database's schema.
+    assert.ok(db.env.DATABASE_URL);
     const url = new URL(db.env.DATABASE_URL);
     await db.exec(`CREATE ROLE ${owner} LOGIN;
       GRANT CREATE ON DATABASE ${url.pathname.slice(1)} TO ${owner};

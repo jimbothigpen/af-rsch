@@ -494,7 +494,7 @@ test('cef63798: MCP audit rows record the real auth method', async () => {
     );
     assert.ok(centralRows.length > 0, 'MCP audit row for the af_live_* key is recorded');
     assert.equal(
-      centralRows[centralRows.length - 1].authMethod,
+      centralRows.at(-1)?.authMethod,
       'af_keys',
       'af_live_* keys must be audited with authMethod "af_keys", not "api_key"',
     );
@@ -559,7 +559,7 @@ test('rsch-108: a failed audit insert inside a transaction fails the change', as
 });
 
 /** Runs `body` in its own process, for a database this process is not bound to. */
-async function inProcess(env: Record<string, string>, body: string): Promise<any> {
+async function inProcess(env: Record<string, string> & { DATA_DIR: string }, body: string): Promise<any> {
   const script = path.join(env.DATA_DIR, 'run.cts');
   const src = (p: string) => JSON.stringify(path.join(process.cwd(), 'src', p));
   fs.writeFileSync(

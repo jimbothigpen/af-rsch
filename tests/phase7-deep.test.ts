@@ -174,7 +174,9 @@ test('Phase 7: SourceRegistry deduplicates canonical URLs and assigns determinis
     'much longer scraped article text with full details',
   );
   const chunks = reg.toChunks();
+  assert.ok(chunks[0]);
   assert.equal(chunks[0].metadata.citationId, 1);
+  assert.ok(chunks[1]);
   assert.equal(chunks[1].metadata.citationId, 2);
 });
 
@@ -1311,6 +1313,7 @@ test('Phase 7: SubagentCoordinator stops at step limit and saves collected findi
   });
   const res = await coord.wait({ ids: [spawned.subagentId], mode: 'all', timeoutMs: 3000 });
   const sub = res.subagents[0];
+  assert.ok(sub);
   assert.equal(sub.status, 'completed');
   assert.equal(sub.stepsUsed, 2);
   assert.equal(turnCount, 2);
@@ -1447,6 +1450,7 @@ test('Phase 7: SubagentCoordinator keeps partial findings when time limit is rea
   });
   const res = await coord.wait({ ids: [spawned.subagentId], mode: 'all', timeoutMs: 2000 });
   const sub = res.subagents[0];
+  assert.ok(sub);
   assert.equal(sub.status, 'completed');
   assert.equal(sub.currentActivity, 'Completed (time limit)');
   assert.match(sub.summary || '', /Partial Source/);

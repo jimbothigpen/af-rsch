@@ -659,6 +659,7 @@ for (const [backend, open, skip] of [
             assert.equal(byName.get(col), 'timestamp with time zone', `${table}.${col} should be timestamptz`);
           }
           const countRows = await db.query(`SELECT count(*)::int AS n FROM ${table}`);
+          assert.ok(countRows[0]);
           assert.equal(countRows[0].n, 3, `${table} should have 3 rows`);
         }
       } else {

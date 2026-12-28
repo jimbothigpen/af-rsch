@@ -113,6 +113,7 @@ test('SearchAgent.searchAsync emits safe generic error + code and logs one JSON 
 
   const errorEvents = emitted.filter((e) => e.event === 'error');
   assert.equal(errorEvents.length, 1);
+  assert.ok(errorEvents[0]);
   const payload = errorEvents[0].data;
   assert.equal(typeof payload.data, 'string');
   assert.ok(payload.data.length > 0);
@@ -177,6 +178,7 @@ test('SearchAgent.searchAsync emits safe generic error + code for non-Error thro
 
   const errorEvents = emitted.filter((e) => e.event === 'error');
   assert.equal(errorEvents.length, 1);
+  assert.ok(errorEvents[0]);
   const payload = errorEvents[0].data;
   assert.equal(typeof payload.data, 'string');
   assert.ok(!payload.data.includes(secretString));

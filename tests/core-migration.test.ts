@@ -105,6 +105,7 @@ test('af_live_* keys introspect centrally, merge additive local grants, and inhe
     }
 
     assert.equal(calls.length, 1);
+    assert.ok(calls[0]);
     assert.equal(calls[0].url, 'https://af-keys.example/api/keys/introspect');
     assert.equal(calls[0].authorization, 'Bearer introspect-secret');
     assert.deepEqual(calls[0].body, { token, service: 'af-rsch' });
@@ -636,6 +637,7 @@ test('POST /api/mcp: embedded af-rsch skills carry valid SEP-2640 YAML frontmatt
     const match = /^---\r?\n([\s\S]*?)\r?\n---(?=\r?\n|$)/.exec(text);
     assert.ok(match, `${entry.name}: body must start with a leading --- frontmatter block`);
     const block = match[1];
+    assert.ok(block);
     assert.ok(
       Buffer.byteLength(block, 'utf8') <= 65536,
       `${entry.name}: frontmatter block must be <= 65536 bytes`,
