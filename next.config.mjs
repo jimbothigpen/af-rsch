@@ -23,7 +23,7 @@ const nextConfig = {
     ],
   },
   env: {
-    NEXT_PUBLIC_VERSION: pkg.version,
+    BUILD_VERSION: process.env.BUILD_VERSION || pkg.version,
   },
   turbopack: {
     root: process.cwd(),

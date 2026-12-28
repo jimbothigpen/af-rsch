@@ -178,7 +178,7 @@ function applyRedisRules(config: BootstrapConfig): BootstrapConfig {
 function buildEnvSeedConfig(): BootstrapConfig {
   const dbBackendRaw = (getEnvOrFile('DB_BACKEND') || '').toLowerCase();
   const pgUrl = getEnvOrFile('DATABASE_URL', '') || '';
-  const pgHost = getEnvOrFile('DATABASE_HOST', '') || '';
+  const pgHost = getEnvOrFile('DB_HOST', '') || '';
   const dbBackend: DbBackendType =
     dbBackendRaw === 'postgres' ||
     dbBackendRaw === 'postgresql' ||
@@ -187,7 +187,7 @@ function buildEnvSeedConfig(): BootstrapConfig {
       : 'sqlite';
 
   const sslModeRaw = (
-    getEnvOrFile('DATABASE_SSL_MODE', 'require') || 'require'
+    getEnvOrFile('DB_SSL', 'require') || 'require'
   ).toLowerCase();
   const sslMode = (
     ['disable', 'require', 'verify-ca', 'verify-full'].includes(sslModeRaw)
@@ -202,12 +202,12 @@ function buildEnvSeedConfig(): BootstrapConfig {
       url: pgUrl,
       readUrl: getEnvOrFile('DATABASE_READ_URL', '') || '',
       host: pgHost,
-      port: getEnvInt('DATABASE_PORT', 5432) ?? 5432,
-      database: getEnvOrFile('DATABASE_NAME', 'af_rsch') || 'af_rsch',
-      user: getEnvOrFile('DATABASE_USER', 'af_rsch') || 'af_rsch',
-      password: getEnvOrFile('DATABASE_PASSWORD', '') || '',
+      port: getEnvInt('DB_PORT', 5432) ?? 5432,
+      database: getEnvOrFile('DB_NAME', 'af_rsch') || 'af_rsch',
+      user: getEnvOrFile('DB_USER', 'af_rsch') || 'af_rsch',
+      password: getEnvOrFile('DB_PASSWORD', '') || '',
       sslMode,
-      poolMax: getEnvInt('DATABASE_POOL_MAX', 15) ?? 15,
+      poolMax: getEnvInt('DB_POOL_MAX', 15) ?? 15,
     },
     redis: resolveRedisSeed(),
     s3: {
