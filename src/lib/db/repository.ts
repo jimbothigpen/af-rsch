@@ -3,6 +3,7 @@ import { normalizeTenantId } from '@agent-fabric/core/auth';
 import type { Block } from '../types';
 import type { SearchSources } from '../agents/search/types';
 import {
+  connectDb,
   getDbBackend,
   getPgDb,
   getPgPool,
@@ -206,6 +207,7 @@ export const dbRepo = {
     tenantId?: string,
   ): Promise<ChatRecord[]> {
     // Zero-arg calls are internal/test-only and keep the legacy unscoped view.
+    await connectDb();
     const conditions = this.chatScope(
       arguments.length === 0 ? LEGACY_UNSCOPED : userId,
       tenantId,
@@ -256,6 +258,7 @@ export const dbRepo = {
   ): Promise<ChatRecord | null> {
     // Zero-arg-free signature: `findChatById(id)` stays unscoped for internal
     // ownership checks; any explicit userId is enforced.
+    await connectDb();
     const conditions = this.chatScope(
       arguments.length === 1 ? LEGACY_UNSCOPED : userId,
       tenantId,
@@ -298,6 +301,7 @@ export const dbRepo = {
   },
 
   async ensureChatExists(chat: ChatRecord): Promise<void> {
+    await connectDb();
     const tenantId = normalizeTenantId(chat.tenantId);
     const mcpServerIds = Array.isArray(chat.mcpServerIds)
       ? chat.mcpServerIds
@@ -341,6 +345,7 @@ export const dbRepo = {
     sources: SearchSources[],
     mcpServerIds?: string[],
   ): Promise<void> {
+    await connectDb();
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       const setObj: Record<string, any> = { sources };
@@ -364,6 +369,7 @@ export const dbRepo = {
     userId?: ChatUserScope,
     tenantId?: string,
   ): Promise<boolean> {
+    await connectDb();
     const existing = await this.findChatById(
       id,
       arguments.length === 1 ? LEGACY_UNSCOPED : userId,
@@ -387,6 +393,7 @@ export const dbRepo = {
   },
 
   async listMessagesByChatId(chatId: string): Promise<MessageRecord[]> {
+    await connectDb();
     if (getDbBackend() === 'postgres') {
       const db = getPgReadDb();
       const rows = await db
@@ -430,6 +437,7 @@ export const dbRepo = {
     chatId: string,
     messageId: string,
   ): Promise<MessageRecord | null> {
+    await connectDb();
     if (getDbBackend() === 'postgres') {
       const db = getPgReadDb();
       const rows = await db
@@ -486,6 +494,7 @@ export const dbRepo = {
     digest: string,
     expected?: { humanAnswer: string; backendId?: string },
   ): Promise<void> {
+    await connectDb();
     const isPostgres = getDbBackend() === 'postgres';
     const table = isPostgres ? messagesPg : messages;
     let guard: ReturnType<typeof and> = undefined;
@@ -545,6 +554,7 @@ export const dbRepo = {
     jobId: string,
     digest: string,
   ): Promise<void> {
+    await connectDb();
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       await db
@@ -568,6 +578,7 @@ export const dbRepo = {
     backendId: string;
     query: string;
   }): Promise<void> {
+    await connectDb();
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       const existingRows = await db
@@ -670,6 +681,7 @@ export const dbRepo = {
     status: 'answering' | 'completed' | 'error';
     responseBlocks: Block[];
   }): Promise<void> {
+    await connectDb();
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       await db
@@ -704,6 +716,7 @@ export const dbRepo = {
   },
 
   async createUploadFile(record: UploadFileRecord): Promise<void> {
+    await connectDb();
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       await db
@@ -746,6 +759,7 @@ export const dbRepo = {
     id: string,
     userId?: string | null,
   ): Promise<UploadFileRecord | null> {
+    await connectDb();
     if (getDbBackend() === 'postgres') {
       const db = getPgReadDb();
       const whereClause = userId
@@ -774,6 +788,7 @@ export const dbRepo = {
   },
 
   async insertUploadChunks(chunks: UploadChunkRecord[]): Promise<void> {
+    await connectDb();
     if (chunks.length === 0) return;
     const now = new Date().toISOString();
 
@@ -827,6 +842,7 @@ export const dbRepo = {
   async getUploadChunksByFileIds(
     fileIds: string[],
   ): Promise<UploadChunkRecord[]> {
+    await connectDb();
     if (fileIds.length === 0) return [];
 
     if (getDbBackend() === 'postgres') {
@@ -865,6 +881,7 @@ export const dbRepo = {
   ): Promise<
     { fileId: string; chunkIndex: number; content: string; score: number }[] | null
   > {
+    await connectDb();
     if (
       getDbBackend() !== 'postgres' ||
       fileIds.length === 0 ||
@@ -902,6 +919,7 @@ export const dbRepo = {
   },
 
   async countUsers(): Promise<number> {
+    await connectDb();
     if (getDbBackend() === 'postgres') {
       const pool = getPgPool();
       const res = await pool.query('SELECT COUNT(*)::int AS cnt FROM users');
@@ -923,6 +941,7 @@ export const dbRepo = {
     groups: string[];
     role: 'admin' | 'user';
   }): Promise<UserRecord> {
+    await connectDb();
     const now = new Date().toISOString();
 
     if (getDbBackend() === 'postgres') {
@@ -1035,6 +1054,7 @@ export const dbRepo = {
   },
 
   async findUserById(id: string): Promise<UserRecord | null> {
+    await connectDb();
     if (getDbBackend() === 'postgres') {
       const db = getPgReadDb();
       const rows = await db
@@ -1075,6 +1095,7 @@ export const dbRepo = {
       personalization?: Record<string, any>;
     },
   ): Promise<UserRecord | null> {
+    await connectDb();
     const existing = await this.findUserById(userId);
     if (!existing) return null;
 
@@ -1110,6 +1131,7 @@ export const dbRepo = {
   },
 
   async createUserSession(session: UserSessionRecord): Promise<void> {
+    await connectDb();
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       await db.insert(userSessionsPg).values(session);
@@ -1120,6 +1142,7 @@ export const dbRepo = {
   },
 
   async getUserSession(id: string): Promise<UserSessionRecord | null> {
+    await connectDb();
     if (getDbBackend() === 'postgres') {
       const db = getPgReadDb();
       const rows = await db
@@ -1139,6 +1162,7 @@ export const dbRepo = {
   },
 
   async deleteUserSession(id: string): Promise<void> {
+    await connectDb();
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       await db.delete(userSessionsPg).where(eq(userSessionsPg.id, id));
@@ -1154,6 +1178,7 @@ export const dbRepo = {
 
     if (backend === 'postgres') {
       try {
+        await connectDb();
         const pool = getPgPool();
         const verRes = await pool.query('SELECT version() AS version');
         const extRes = await pool.query(
@@ -1177,6 +1202,7 @@ export const dbRepo = {
     }
 
     try {
+      await connectDb();
       const sqlite = getSqliteInstance();
       const row = sqlite.prepare('SELECT sqlite_version() AS version').get() as
         | { version?: string }
@@ -1198,6 +1224,7 @@ export const dbRepo = {
   },
 
   async createResearchJob(job: ResearchJobRecord): Promise<void> {
+    await connectDb();
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       await db
@@ -1258,6 +1285,7 @@ export const dbRepo = {
       >
     >,
   ): Promise<void> {
+    await connectDb();
     const updatedAt = new Date().toISOString();
     const values: Record<string, any> = { updatedAt };
     if (patch.status !== undefined) values.status = patch.status;
@@ -1286,6 +1314,7 @@ export const dbRepo = {
   },
 
   async getResearchJob(id: string): Promise<ResearchJobRecord | null> {
+    await connectDb();
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       const rows = await db
@@ -1341,6 +1370,7 @@ export const dbRepo = {
   },
 
   async listResearchJobsByChat(chatId: string): Promise<ResearchJobRecord[]> {
+    await connectDb();
     if (getDbBackend() === 'postgres') {
       const db = getPgReadDb();
       const rows = await db
@@ -1397,6 +1427,7 @@ export const dbRepo = {
   async upsertResearchJobSubagent(
     sub: ResearchJobSubagentRecord,
   ): Promise<void> {
+    await connectDb();
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       await db
@@ -1469,6 +1500,7 @@ export const dbRepo = {
   async listResearchJobSubagents(
     jobId: string,
   ): Promise<ResearchJobSubagentRecord[]> {
+    await connectDb();
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       const rows = await db
@@ -1517,6 +1549,7 @@ export const dbRepo = {
   async putResearchJobArtifact(
     artifact: ResearchJobArtifactRecord,
   ): Promise<void> {
+    await connectDb();
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       await db
@@ -1571,6 +1604,7 @@ export const dbRepo = {
   async listResearchJobArtifacts(
     jobId: string,
   ): Promise<ResearchJobArtifactRecord[]> {
+    await connectDb();
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       const rows = await db

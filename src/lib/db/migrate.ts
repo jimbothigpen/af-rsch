@@ -8,7 +8,7 @@ import {
   type TransactionClient,
 } from '@agent-fabric/core/db';
 import { getEnvOrFile } from '../config/env';
-import { getCoreDbClient, getDbBackend, getPgPool, getSqliteInstance } from './client';
+import { connectDb, getCoreDbClient, getDbBackend, getPgPool, getSqliteInstance } from './client';
 
 const PG_MIGRATION_ADVISORY_LOCK_ID = 88421001;
 export const PGVECTOR_HALFVEC_DIMS = 2560;
@@ -1154,7 +1154,8 @@ function convertOwnAppConfig(tx: TransactionClient): unknown {
     : undefined;
 }
 
-export function runMigrations(): Promise<void> {
+export async function runMigrations(): Promise<void> {
+  await connectDb();
   if (!migrationsPromise) {
     migrationsPromise = (async () => {
       const backend = getDbBackend();

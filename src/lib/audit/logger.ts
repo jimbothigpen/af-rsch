@@ -6,7 +6,7 @@ createLogger,
 redactSensitiveFields,
 redactSensitiveText,
 } from '@agent-fabric/core/ops';
-import { getDbBackend, getPgDb, getPgReadDb, getSqliteDb } from '../db/client';
+import { connectDb, getDbBackend, getPgDb, getPgReadDb, getSqliteDb } from '../db/client';
 import { auditLogs } from '../db/schema.sqlite';
 import { auditLogsPg } from '../db/schema.pg';
 
@@ -68,6 +68,7 @@ return trimmed !== '' ? trimmed : 'default';
 */
 const dbAuditStore: AuditStore = {
 async insert(row: AuditLogRow) {
+await connectDb();
 const record = {
 id: crypto.randomUUID(),
 actor: row.actor,
@@ -153,6 +154,7 @@ export async function listAuditLogs(
   limit = 100,
   tenantId?: string,
 ): Promise<AuditLogRecord[]> {
+await connectDb();
 const take = Math.max(1, Math.min(500, Math.round(limit)));
 const scopedTenant = tenantId ? normalizeTenant(tenantId) : null;
 

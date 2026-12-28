@@ -22,7 +22,7 @@ delete process.env.AF_KEYS_URL;
 delete process.env.AF_KEYS_INTROSPECT_TOKEN;
 
 import { getBootstrapConfig } from '../src/lib/config/bootstrap';
-import { closeDbConnections, getSqliteDb } from '../src/lib/db/client';
+import { closeDbConnections, connectDb, getSqliteDb } from '../src/lib/db/client';
 import { resetMigrationsState, runMigrations } from '../src/lib/db/migrate';
 import { dbRepo } from '../src/lib/db/repository';
 import { localUsers } from '../src/lib/db/schema.sqlite';
@@ -69,6 +69,7 @@ async function seedLocalUser(opts: {
   role?: 'admin' | 'user';
   tenantId?: string;
 }) {
+  await connectDb();
   await ensureDb();
   const now = new Date();
   await getSqliteDb()

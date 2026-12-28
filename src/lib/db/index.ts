@@ -1,6 +1,7 @@
 import { getSqliteDb } from './client';
 export { dbRepo } from './repository';
 export {
+  connectDb,
   getDbBackend,
   getPgDb,
   getPgPool,
