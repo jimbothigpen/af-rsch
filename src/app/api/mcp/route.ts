@@ -10,7 +10,7 @@ type ProtectedResourceMetadataOptions,
 type SkillDefinition,
 } from '@agent-fabric/core/mcp';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
-import packageJson from '../../../../package.json';
+import { resolveVersion } from '@agent-fabric/core/ops';
 import {
 authenticateApiKey,
 hasScopes,
@@ -20,7 +20,6 @@ type ApiKeyScope,
 import type { RagActor } from '@/lib/rag/types';
 import {
 createAfRschMcpTools,
-currentMcpToolName,
 MCP_TOOL_PREFIX,
 MCP_TOOL_SCOPES,
 } from '@/lib/mcp/server';
@@ -244,8 +243,7 @@ let missing: ApiKeyScope | null = null;
 let fullReport = false;
 for (const rpc of calls as Array<Record<string, any>>) {
 if (rpc?.method !== 'tools/call') continue;
-// Calls may still use a former name; gate them like the current one.
-const toolName = currentMcpToolName(String(rpc?.params?.name || ''));
+const toolName = String(rpc?.params?.name || '');
 if (toolName === 'rsch_research_result') {
 const fmt = rpc?.params?.arguments?.format;
 const legacy = rpc?.params?.arguments?.responseFormat;
@@ -287,7 +285,7 @@ const skills = await getSkills();
 const protectedResourceMetadata = resolveProtectedResourceMetadata();
 return createMcpHandler({
 name: 'af-rsch',
-version: packageJson.version,
+version: resolveVersion().version,
 authenticate: async (req) => (await resolveAuth(req))?.context ?? null,
 tools: createAfRschMcpTools({ actor, authMethod }),
 toolPrefix: MCP_TOOL_PREFIX,

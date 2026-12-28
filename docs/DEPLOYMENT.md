@@ -14,7 +14,23 @@ Configure OIDC, local administration, or loopback-only open development authenti
 
 Set `DB_BACKEND=postgres` for PostgreSQL.
 
-Set `REDIS_BACKEND=sentinel` with `REDIS_SENTINELS` and `REDIS_MASTER_NAME` for Redis Sentinel.
+Set `DB_SSL` to `disable`, `require` or `verify-full` for PostgreSQL TLS; it wins over the stored `sslMode` and cannot be combined with `sslmode` parameters in the URLs. Set `DB_SSL_CA_FILE` to the CA file to verify against. An invalid value or unreadable CA file stops the start.
+
+Set `DATABASE_READ_URL` for a read replica; it serves reads only, writes always use the primary.
+
+The database client, migrations (core's `runAdvisoryMigrations`, safe with parallel starts), settings and audit rows are all handled by `@agent-fabric/core`.
+
+Runtime settings live in the `app_config` table as encrypted documents, one per top-level key, and are encrypted with `APP_ENCRYPTION_KEY`. A save is awaited; a failed write returns an error and leaves the running settings unchanged. On the first start of this version the old table is kept as `app_config_before_core` and the SQLite `data/config.json` as `data/config.json.before-core`.
+
+Audit rows live in core's `audit_logs` table. The old table is kept as `audit_logs_before_core`. **Breaking:** rollback to an earlier version needs the `*_before_core` tables restored.
+
+The infrastructure file `data/bootstrap.json` stores passwords encrypted with `APP_ENCRYPTION_KEY`; an old clear-text file is rewritten when read. Redis settings are resolved by core's `resolveRedisConfig` from `REDIS_URL`, `REDIS_SENTINELS`, `REDIS_MASTER_NAME`, `REDIS_USERNAME`, `REDIS_PASSWORD`, `REDIS_SENTINEL_USERNAME`, `REDIS_SENTINEL_PASSWORD`, `REDIS_DB`, `REDIS_TLS` and `REDIS_KEY_PREFIX` (default `af_rsch:`); older Redis variable names are no longer read.
+
+Set `REDIS_BACKEND=sentinel` with `REDIS_SENTINELS` and `REDIS_MASTER_NAME` for Redis Sentinel. `REDIS_SENTINELS` with no host counts as Redis not configured, and a high-availability topology then refuses to start.
+
+A `*_FILE` variable that cannot be read (missing, directory) stops the start; the entrypoint exits 1 naming the variable, and the inline value is not used instead.
+
+Calls to operator-configured services (SearXNG, Crawl4AI, OIDC, local models) use core's private egress mode: loopback and private networks are allowed, link-local and cloud metadata addresses are always blocked.
 
 Set `S3_ENABLED=true` and S3 settings for object storage.
 
@@ -42,6 +58,8 @@ The default limits come from these timings: `20000` ms is above the slowest requ
 
 Read `reranked: false` with `reason` `timeout`, `failed`, `busy` (the total ran out, mostly waiting behind other calls), `circuit_open` or `no_targets` in a search answer as an unranked order.
 
-Probe `GET /api/health` for liveness.
+Probe `GET /api/health` for liveness. It answers core's health shape with `service`, `version` (from `APP_VERSION` or the package, via `resolveVersion`), `build` and `commit` (the revision).
 
-Probe `GET /api/ready` for readiness.
+Probe `GET /api/ready` for readiness. It answers core's ready shape. Critical checks `secrets`, `ha`, `database` and `migrations` answer 503 on failure; `redis`, `storage` and `searxng` are optional and only degrade the answer.
+
+MCP tools are listed and called by their `rsch_` names only.

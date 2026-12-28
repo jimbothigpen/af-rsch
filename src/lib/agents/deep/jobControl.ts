@@ -81,6 +81,15 @@ function applyControlLocally(
   }
 }
 
+export interface JobControlDispatchResult {
+  deliveredLocally: boolean;
+  ok: boolean;
+  published?: boolean;
+  delivery: 'delivered' | 'accepted locally' | 'failed';
+  subagentId?: string;
+  error?: string;
+}
+
 /**
  * Dispatches a control command locally if the job is hosted in this replica,
  * or broadcasts over Redis Pub/Sub for multi-replica / worker execution.
@@ -88,12 +97,21 @@ function applyControlLocally(
 export async function dispatchJobControl(
   jobId: string,
   command: JobControlCommand,
-): Promise<{ deliveredLocally: boolean; ok: boolean; subagentId?: string; error?: string }> {
+): Promise<JobControlDispatchResult> {
   const local = getActiveJob(jobId);
   if (local) {
     const res = applyControlLocally(local, command);
-    return { deliveredLocally: true, ...res };
+    return {
+      deliveredLocally: true,
+      delivery: res.ok ? 'delivered' : 'failed',
+      ...res,
+    };
   }
-  await publishJobControl(jobId, command);
-  return { deliveredLocally: false, ok: true };
+  const published = await publishJobControl(jobId, command);
+  return {
+    deliveredLocally: false,
+    ok: true,
+    published,
+    delivery: published ? 'delivered' : 'accepted locally',
+  };
 }

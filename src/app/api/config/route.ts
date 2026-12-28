@@ -80,7 +80,7 @@ export const POST = async (req: NextRequest) => {
       );
     }
 
-    configManager.updateConfig(body.key, body.value);
+    await configManager.updateConfig(body.key, body.value);
 
     logAuditEvent({
       actor: auth.user?.id ?? null,

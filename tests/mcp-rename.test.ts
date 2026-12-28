@@ -35,7 +35,9 @@ const OLD_NAMES = [
   'rag_create_collection',
 ];
 const NEW_NAMES = OLD_NAMES.map((name) => `rsch_${name}`);
-const BARE_OLD_NAME = new RegExp(`(?<![a-z_])(${OLD_NAMES.join('|')})(?![a-z_])`);
+const BARE_OLD_NAME = new RegExp(
+  `(?<![a-z_])(${OLD_NAMES.join('|')})(?![a-z_])`,
+);
 
 function rpc(token: string, method: string, params: unknown) {
   return new Request('http://localhost:3000/api/mcp', {
@@ -49,18 +51,19 @@ function rpc(token: string, method: string, params: unknown) {
   });
 }
 
-test('MCP rename: rsch_ names are listed, former names still work', async (t) => {
+test('MCP rename: rsch_ names are listed and work', async (t) => {
   try {
     await runMigrations();
     const { createApiKey } = await import('../src/lib/auth/apiKeys');
     const { SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
     const { saveScrapingConfig } = await import('../src/lib/scraper/config');
-    const { default: APISearchAgent } = await import('../src/lib/agents/search/api');
+    const { default: APISearchAgent } =
+      await import('../src/lib/agents/search/api');
     const { POST } = await import('../src/app/api/mcp/route');
 
     const { default: configManager } = await import('../src/lib/config');
-    configManager.updateConfig('search.searxngURL', 'http://searxng.invalid');
-    saveScrapingConfig({
+    await configManager.updateConfig('search.searxngURL', 'http://searxng.invalid');
+    await saveScrapingConfig({
       backend: 'fetch',
       crawl4aiUrl: '',
       failOpenFallback: true,
@@ -134,49 +137,47 @@ test('MCP rename: rsch_ names are listed, former names still work', async (t) =>
       }
     });
 
-    await t.test('scope gates apply to former and new names', async () => {
-      for (const name of [...OLD_NAMES, ...NEW_NAMES]) {
+    await t.test('scope gates apply to every tool', async () => {
+      for (const name of NEW_NAMES) {
         const res = await POST(
           rpc(none.token, 'tools/call', { name, arguments: {} }),
         );
         assert.equal(res.status, 403, name);
       }
-      for (const name of ['research_search', 'rsch_research_search']) {
-        const res = await POST(
-          rpc(searchOnly.token, 'tools/call', {
-            name,
-            arguments: { query: 'q', saveToCollection: 'general' },
-          }),
-        );
-        assert.equal(res.status, 403, name);
-        assert.deepEqual(await res.json(), {
-          error: 'missing scope: rag:write',
-        });
-      }
+      const res = await POST(
+        rpc(searchOnly.token, 'tools/call', {
+          name: 'rsch_research_search',
+          arguments: { query: 'q', saveToCollection: 'general' },
+        }),
+      );
+      assert.equal(res.status, 403);
+      assert.deepEqual(await res.json(), { error: 'missing scope: rag:write' });
     });
 
-    await t.test('every former name still succeeds', async () => {
-      const collection = await call('rag_create_collection', {
+    await t.test('every tool succeeds', async () => {
+      const collection = await call('rsch_rag_create_collection', {
         name: 'Rename',
         slug: 'rename',
         visibility: 'shared',
       });
-      await call('rag_list_collections', {});
-      const stored = await call('rag_store', {
+      await call('rsch_rag_list_collections', {});
+      const stored = await call('rsch_rag_store', {
         title: 'Doc',
         markdown: 'Rename fixture document.',
         collection: collection.id,
       });
-      await call('rag_search', { query: 'fixture' });
-      await call('rag_get_document', { id: stored.id });
-      await call('rag_delete_document', { id: stored.id });
-      await call('rag_ingest_url', { url: 'https://rename.example.com/a' });
-      const fetched = await call('web_fetch', {
+      await call('rsch_rag_search', { query: 'fixture' });
+      await call('rsch_rag_get_document', { id: stored.id });
+      await call('rsch_rag_delete_document', { id: stored.id });
+      await call('rsch_rag_ingest_url', {
+        url: 'https://rename.example.com/a',
+      });
+      const fetched = await call('rsch_web_fetch', {
         urls: ['https://rename.example.com/b'],
       });
       assert.match(fetched.results[0].markdown, /Rename fixture page body/);
 
-      await call('web_search', {
+      await call('rsch_web_search', {
         query: 'q',
         rerank: false,
         summarize: false,
@@ -213,7 +214,7 @@ test('MCP rename: rsch_ names are listed, former names still work', async (t) =>
           setImmediate(() => input.config.onDigestSettled?.(null));
         },
       );
-      await call('research_search', { query: 'q', format: 'full' });
+      await call('rsch_research_search', { query: 'q', format: 'full' });
       agent.mock.restore();
       llm.mock.restore();
       embedding.mock.restore();
@@ -227,14 +228,14 @@ test('MCP rename: rsch_ names are listed, former names still work', async (t) =>
           throw new Error('models unavailable');
         },
       );
-      const started = await call('research_start', { query: 'q' });
+      const started = await call('rsch_research_start', { query: 'q' });
       for (let i = 0; i < 200; i += 1) {
         const job = await dbRepo.getResearchJob(started.jobId);
         if (job?.status === 'failed') break;
         await new Promise((resolve) => setTimeout(resolve, 25));
       }
       noModels.mock.restore();
-      await call('research_status', { jobId: started.jobId });
+      await call('rsch_research_status', { jobId: started.jobId });
 
       const now = new Date().toISOString();
       const report = 'Detailed finding [1]. '.repeat(2000);
@@ -263,16 +264,16 @@ test('MCP rename: rsch_ names are listed, former names still work', async (t) =>
         createdBy: 'writer',
         createdAt: now,
       });
-      // Longer than the default output budget: the former name must get the
-      // full-report budget too.
-      const result = await call('research_result', {
+      // Longer than the default output budget: the call must get the
+      // full-report budget.
+      const result = await call('rsch_research_result', {
         jobId: 'job_rename',
         format: 'full',
       });
       assert.equal(result.report, report);
-      await call('research_cancel', { jobId: 'job_rename' });
+      await call('rsch_research_cancel', { jobId: 'job_rename' });
 
-      assert.deepEqual([...used].sort(), [...OLD_NAMES].sort());
+      assert.deepEqual([...used].sort(), [...NEW_NAMES].sort());
     });
   } finally {
     await closeDbConnections();

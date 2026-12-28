@@ -1,10 +1,20 @@
+import type BetterSqlite3 from 'better-sqlite3';
 import path from 'path';
 import fs from 'fs';
-import { coreMigrations, runAdvisoryMigrations } from '@agent-fabric/core/db';
+import {
+  auditMigrations,
+  convertTable,
+  coreMigrations,
+  isoTextToTimestamp,
+  runAdvisoryMigrations,
+  settingsMigrations,
+  type DbClient,
+  type Migration,
+  type TransactionClient,
+} from '@agent-fabric/core/db';
 import { getEnvOrFile } from '../config/env';
-import { getCoreDbClient, getDbBackend, getPgPool, getSqliteInstance } from './client';
+import { connectDb, getCoreDbClient, getDbBackend, getPgPool, getSqliteInstance } from './client';
 
-const PG_MIGRATION_ADVISORY_LOCK_ID = 88421001;
 export const PGVECTOR_HALFVEC_DIMS = 2560;
 
 let migrationsPromise: Promise<void> | null = null;
@@ -24,60 +34,94 @@ function sanitizeSql(content: string) {
   return statements;
 }
 
-function runSqliteMigrations() {
-  const DATA_DIR = process.env.DATA_DIR || process.cwd();
-  const db = getSqliteInstance();
-  const migrationsFolder = path.join(DATA_DIR, 'drizzle');
+/**
+ * Core records a step in `ran_migrations` when its `run` returns, so a step
+ * whose objects an older database already has returns without running its SQL.
+ */
+function step(
+  id: string,
+  present: (tx: TransactionClient) => boolean | Promise<boolean>,
+  apply: (tx: TransactionClient) => unknown,
+): Migration {
+  return {
+    id: `af_rsch_schema_${id}`,
+    pg: [],
+    sqlite: [],
+    run: (tx) =>
+      tx.backend === 'postgres'
+        ? Promise.resolve(present(tx)).then((done) => (done ? undefined : apply(tx)))
+        : present(tx)
+          ? undefined
+          : apply(tx),
+  };
+}
 
-  // Move legacy drizzle ledger out of `ran_migrations` so @agent-fabric/core's
-  // `runAdvisoryMigrations` can own `ran_migrations (id text PRIMARY KEY, applied_at integer)`.
-  const ranCols = db
-    .prepare('PRAGMA table_info(ran_migrations)')
-    .all() as { name: string }[];
-  if (
-    ranCols.some((c) => c.name === 'name') &&
-    !ranCols.some((c) => c.name === 'applied_at')
-  ) {
-    db.exec('ALTER TABLE ran_migrations RENAME TO drizzle_migrations;');
-  }
+function execSql(tx: TransactionClient, sql: string): unknown {
+  return tx.backend === 'postgres' ? tx.client.query(sql) : tx.sqlite.exec(sql);
+}
 
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS drizzle_migrations (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      name TEXT NOT NULL UNIQUE,
-      run_on DATETIME DEFAULT CURRENT_TIMESTAMP
-    );
-  `);
+/** Whether a table or index of this name is there. */
+function hasRelation(tx: TransactionClient, name: string): boolean | Promise<boolean> {
+  return tx.backend === 'postgres'
+    ? tx.client
+        .query('SELECT to_regclass($1) IS NOT NULL AS found', [name])
+        .then((res) => res.rows[0].found as boolean)
+    : Boolean(tx.sqlite.prepare('SELECT 1 FROM sqlite_master WHERE name = ?').get(name));
+}
 
-  if (fs.existsSync(migrationsFolder)) {
-    fs.readdirSync(migrationsFolder)
-      .filter((f) => f.endsWith('.sql'))
-      .sort()
-      .forEach((file) => {
-    const filePath = path.join(migrationsFolder, file);
-    let content = fs.readFileSync(filePath, 'utf-8');
-    const statements = sanitizeSql(content);
+/** A step of `CREATE ... IF NOT EXISTS` statements: present when all they name are. */
+function createStep(id: string, sql: string): Migration {
+  const names = [
+    ...sql.matchAll(/CREATE (?:UNIQUE )?(?:TABLE|INDEX) IF NOT EXISTS\s+(\w+)/g),
+  ].map((match) => match[1]);
+  return step(
+    id,
+    (tx) =>
+      tx.backend === 'postgres'
+        ? Promise.all(names.map((n) => hasRelation(tx, n))).then((found) => found.every(Boolean))
+        : names.every((n) => hasRelation(tx, n)),
+    (tx) => execSql(tx, sql),
+  );
+}
 
-    const migrationName = file.split('_')[0] || file;
+/** One added column: core records it without running when the column exists. */
+function columnStep(table: string, column: string, sql: string): Migration {
+  return {
+    id: `af_rsch_schema_${table}_${column.toLowerCase()}`,
+    pg: [sql],
+    sqlite: [sql],
+    satisfiedBy: { table, column },
+  };
+}
 
-    const already = db
-      .prepare('SELECT 1 FROM drizzle_migrations WHERE name = ?')
-      .get(migrationName);
+const TENANT_TABLES = [
+  'chats',
+  'users',
+  'api_keys',
+  'research_collections',
+  'research_documents',
+  'upload_files',
+  'mcp_client_servers',
+  'research_jobs',
+];
 
-    if (already) {
-      console.log(`Skipping already-applied migration: ${file}`);
-      return;
-    }
+/** The file-specific conversions and statements of one `DATA_DIR/drizzle` file. */
+function applySqlFile(
+  db: BetterSqlite3.Database,
+  filePath: string,
+  migrationName: string,
+) {
+  const content = fs.readFileSync(filePath, 'utf-8');
+  const statements = sanitizeSql(content);
 
-    try {
-      if (migrationName === '0001') {
-        const messages = db
-          .prepare(
-            'SELECT id, type, metadata, content, chatId, messageId FROM messages',
-          )
-          .all();
+  if (migrationName === '0001') {
+    const messages = db
+      .prepare(
+        'SELECT id, type, metadata, content, chatId, messageId FROM messages',
+      )
+      .all();
 
-        db.exec(`
+    db.exec(`
                     CREATE TABLE IF NOT EXISTS messages_with_sources (
                         id INTEGER PRIMARY KEY,
                         type TEXT NOT NULL,
@@ -89,52 +133,52 @@ function runSqliteMigrations() {
                     );
                 `);
 
-        const insertMessage = db.prepare(`
+    const insertMessage = db.prepare(`
                     INSERT INTO messages_with_sources (type, chatId, createdAt, messageId, content, sources)
                     VALUES (?, ?, ?, ?, ?, ?)
                 `);
 
-        messages.forEach((msg: any) => {
-          while (typeof msg.metadata === 'string') {
-            msg.metadata = JSON.parse(msg.metadata || '{}');
-          }
-          if (msg.type === 'user') {
-            insertMessage.run(
-              'user',
-              msg.chatId,
-              msg.metadata['createdAt'],
-              msg.messageId,
-              msg.content,
-              '[]',
-            );
-          } else if (msg.type === 'assistant') {
-            insertMessage.run(
-              'assistant',
-              msg.chatId,
-              msg.metadata['createdAt'],
-              msg.messageId,
-              msg.content,
-              '[]',
-            );
-            const sources = msg.metadata['sources'] || '[]';
-            if (sources && sources.length > 0) {
-              insertMessage.run(
-                'source',
-                msg.chatId,
-                msg.metadata['createdAt'],
-                `${msg.messageId}-source`,
-                '',
-                JSON.stringify(sources),
-              );
-            }
-          }
-        });
+    messages.forEach((msg: any) => {
+      while (typeof msg.metadata === 'string') {
+        msg.metadata = JSON.parse(msg.metadata || '{}');
+      }
+      if (msg.type === 'user') {
+        insertMessage.run(
+          'user',
+          msg.chatId,
+          msg.metadata['createdAt'],
+          msg.messageId,
+          msg.content,
+          '[]',
+        );
+      } else if (msg.type === 'assistant') {
+        insertMessage.run(
+          'assistant',
+          msg.chatId,
+          msg.metadata['createdAt'],
+          msg.messageId,
+          msg.content,
+          '[]',
+        );
+        const sources = msg.metadata['sources'] || '[]';
+        if (sources && sources.length > 0) {
+          insertMessage.run(
+            'source',
+            msg.chatId,
+            msg.metadata['createdAt'],
+            `${msg.messageId}-source`,
+            '',
+            JSON.stringify(sources),
+          );
+        }
+      }
+    });
 
-        db.exec('DROP TABLE messages;');
-        db.exec('ALTER TABLE messages_with_sources RENAME TO messages;');
-      } else if (migrationName === '0002') {
-        /* Migrate chat */
-        db.exec(`
+    db.exec('DROP TABLE messages;');
+    db.exec('ALTER TABLE messages_with_sources RENAME TO messages;');
+  } else if (migrationName === '0002') {
+    /* Migrate chat */
+    db.exec(`
           CREATE TABLE IF NOT EXISTS chats_new (
             id TEXT PRIMARY KEY,
             title TEXT NOT NULL,
@@ -144,36 +188,36 @@ function runSqliteMigrations() {
           );
         `);
 
-        const chats = db
-          .prepare('SELECT id, title, createdAt, files FROM chats')
-          .all();
+    const chats = db
+      .prepare('SELECT id, title, createdAt, files FROM chats')
+      .all();
 
-        const insertChat = db.prepare(`
+    const insertChat = db.prepare(`
             INSERT INTO chats_new (id, title, createdAt, sources, files)
             VALUES (?, ?, ?, ?, ?)
           `);
 
-        chats.forEach((chat: any) => {
-          let files = chat.files;
-          while (typeof files === 'string') {
-            files = JSON.parse(files || '[]');
-          }
+    chats.forEach((chat: any) => {
+      let files = chat.files;
+      while (typeof files === 'string') {
+        files = JSON.parse(files || '[]');
+      }
 
-          insertChat.run(
-            chat.id,
-            chat.title,
-            chat.createdAt,
-            '["web"]',
-            JSON.stringify(files),
-          );
-        });
+      insertChat.run(
+        chat.id,
+        chat.title,
+        chat.createdAt,
+        '["web"]',
+        JSON.stringify(files),
+      );
+    });
 
-        db.exec('DROP TABLE chats;');
-        db.exec('ALTER TABLE chats_new RENAME TO chats;');
+    db.exec('DROP TABLE chats;');
+    db.exec('ALTER TABLE chats_new RENAME TO chats;');
 
-        /* Migrate messages */
+    /* Migrate messages */
 
-        db.exec(`
+    db.exec(`
           CREATE TABLE IF NOT EXISTS messages_new (
             id INTEGER PRIMARY KEY,
             messageId TEXT NOT NULL,
@@ -186,128 +230,198 @@ function runSqliteMigrations() {
           );
         `);
 
-        const messages = db
-          .prepare(
-            'SELECT id, messageId, chatId, type, content, createdAt, sources FROM messages ORDER BY id ASC',
-          )
-          .all();
+    const messages = db
+      .prepare(
+        'SELECT id, messageId, chatId, type, content, createdAt, sources FROM messages ORDER BY id ASC',
+      )
+      .all();
 
-        const insertMessage = db.prepare(`
+    const insertMessage = db.prepare(`
             INSERT INTO messages_new (messageId, chatId, backendId, query, createdAt, responseBlocks, status)
             VALUES (?, ?, ?, ?, ?, ?, ?)
           `);
 
-        let currentMessageData: {
-          sources?: any[];
-          response?: string;
-          query?: string;
-          messageId?: string;
-          chatId?: string;
-          createdAt?: string;
-        } = {};
-        let lastCompleted = true;
+    let currentMessageData: {
+      sources?: any[];
+      response?: string;
+      query?: string;
+      messageId?: string;
+      chatId?: string;
+      createdAt?: string;
+    } = {};
+    let lastCompleted = true;
 
-        messages.forEach((msg: any) => {
-          if (msg.type === 'user' && lastCompleted) {
-            currentMessageData = {};
-            currentMessageData.messageId = msg.messageId;
-            currentMessageData.chatId = msg.chatId;
-            currentMessageData.query = msg.content;
-            currentMessageData.createdAt = msg.createdAt;
-            lastCompleted = false;
-          } else if (msg.type === 'source' && !lastCompleted) {
-            let sources = msg.sources;
+    messages.forEach((msg: any) => {
+      if (msg.type === 'user' && lastCompleted) {
+        currentMessageData = {};
+        currentMessageData.messageId = msg.messageId;
+        currentMessageData.chatId = msg.chatId;
+        currentMessageData.query = msg.content;
+        currentMessageData.createdAt = msg.createdAt;
+        lastCompleted = false;
+      } else if (msg.type === 'source' && !lastCompleted) {
+        let sources = msg.sources;
 
-            while (typeof sources === 'string') {
-              sources = JSON.parse(sources || '[]');
-            }
+        while (typeof sources === 'string') {
+          sources = JSON.parse(sources || '[]');
+        }
 
-            currentMessageData.sources = sources;
-          } else if (msg.type === 'assistant' && !lastCompleted) {
-            currentMessageData.response = msg.content;
-            insertMessage.run(
-              currentMessageData.messageId,
-              currentMessageData.chatId,
-              `${currentMessageData.messageId}-backend`,
-              currentMessageData.query,
-              currentMessageData.createdAt,
-              JSON.stringify([
-                {
-                  id: crypto.randomUUID(),
-                  type: 'text',
-                  data: currentMessageData.response || '',
-                },
-                ...(currentMessageData.sources &&
-                currentMessageData.sources.length > 0
-                  ? [
-                      {
-                        id: crypto.randomUUID(),
-                        type: 'source',
-                        data: currentMessageData.sources,
-                      },
-                    ]
-                  : []),
-              ]),
-              'completed',
-            );
+        currentMessageData.sources = sources;
+      } else if (msg.type === 'assistant' && !lastCompleted) {
+        currentMessageData.response = msg.content;
+        insertMessage.run(
+          currentMessageData.messageId,
+          currentMessageData.chatId,
+          `${currentMessageData.messageId}-backend`,
+          currentMessageData.query,
+          currentMessageData.createdAt,
+          JSON.stringify([
+            {
+              id: crypto.randomUUID(),
+              type: 'text',
+              data: currentMessageData.response || '',
+            },
+            ...(currentMessageData.sources &&
+            currentMessageData.sources.length > 0
+              ? [
+                  {
+                    id: crypto.randomUUID(),
+                    type: 'source',
+                    data: currentMessageData.sources,
+                  },
+                ]
+              : []),
+          ]),
+          'completed',
+        );
 
-            lastCompleted = true;
-          } else if (msg.type === 'user' && !lastCompleted) {
-            /* Message wasn't completed so we'll just create the record with empty response */
-            insertMessage.run(
-              currentMessageData.messageId,
-              currentMessageData.chatId,
-              `${currentMessageData.messageId}-backend`,
-              currentMessageData.query,
-              currentMessageData.createdAt,
-              JSON.stringify([
-                {
-                  id: crypto.randomUUID(),
-                  type: 'text',
-                  data: '',
-                },
-                ...(currentMessageData.sources &&
-                currentMessageData.sources.length > 0
-                  ? [
-                      {
-                        id: crypto.randomUUID(),
-                        type: 'source',
-                        data: currentMessageData.sources,
-                      },
-                    ]
-                  : []),
-              ]),
-              'completed',
-            );
+        lastCompleted = true;
+      } else if (msg.type === 'user' && !lastCompleted) {
+        /* Message wasn't completed so we'll just create the record with empty response */
+        insertMessage.run(
+          currentMessageData.messageId,
+          currentMessageData.chatId,
+          `${currentMessageData.messageId}-backend`,
+          currentMessageData.query,
+          currentMessageData.createdAt,
+          JSON.stringify([
+            {
+              id: crypto.randomUUID(),
+              type: 'text',
+              data: '',
+            },
+            ...(currentMessageData.sources &&
+            currentMessageData.sources.length > 0
+              ? [
+                  {
+                    id: crypto.randomUUID(),
+                    type: 'source',
+                    data: currentMessageData.sources,
+                  },
+                ]
+              : []),
+          ]),
+          'completed',
+        );
 
-            lastCompleted = true;
-          }
-        });
-
-        db.exec('DROP TABLE messages;');
-        db.exec('ALTER TABLE messages_new RENAME TO messages;');
-      } else {
-        // Execute each statement separately
-        statements.forEach((stmt) => {
-          if (stmt.trim()) {
-            db.exec(stmt);
-          }
-        });
+        lastCompleted = true;
       }
+    });
 
-      db.prepare('INSERT OR IGNORE INTO drizzle_migrations (name) VALUES (?)').run(
-        migrationName,
-      );
-      console.log(`Applied migration: ${file}`);
-    } catch (err) {
-      console.error(`Failed to apply migration ${file}:`, err);
-      throw err;
-    }
-  });
+    db.exec('DROP TABLE messages;');
+    db.exec('ALTER TABLE messages_new RENAME TO messages;');
+  } else {
+    // Execute each statement separately
+    statements.forEach((stmt) => {
+      if (stmt.trim()) {
+        db.exec(stmt);
+      }
+    });
   }
 
-  // Idempotent Phase 1 SQLite tables, columns, and indexes
-  db.exec(`
+  db.prepare('INSERT OR IGNORE INTO drizzle_migrations (name) VALUES (?)').run(
+    migrationName,
+  );
+}
+
+function sqlFileSteps(): Migration[] {
+  const DATA_DIR = process.env.DATA_DIR || process.cwd();
+  const migrationsFolder = path.join(DATA_DIR, 'drizzle');
+  if (!fs.existsSync(migrationsFolder)) return [];
+
+  return fs
+    .readdirSync(migrationsFolder)
+    .filter((f) => f.endsWith('.sql'))
+    .sort()
+    .map((file) => {
+      const migrationName = file.split('_')[0] || file;
+      return step(
+        `drizzle_${migrationName}`,
+        (tx) =>
+          tx.backend === 'sqlite' &&
+          Boolean(
+            tx.sqlite
+              .prepare('SELECT 1 FROM drizzle_migrations WHERE name = ?')
+              .get(migrationName),
+          ),
+        (tx) => {
+          if (tx.backend !== 'sqlite') return;
+          try {
+            applySqlFile(tx.sqlite, path.join(migrationsFolder, file), migrationName);
+            console.log(`Applied migration: ${file}`);
+          } catch (err) {
+            console.error(`Failed to apply migration ${file}:`, err);
+            throw err;
+          }
+        },
+      );
+    });
+}
+
+/**
+ * Move legacy drizzle ledger out of `ran_migrations` so @agent-fabric/core's
+ * `runAdvisoryMigrations` can own `ran_migrations (id text PRIMARY KEY, applied_at integer)`.
+ * The runner reads that table before its first step, so this cannot be a step.
+ */
+function moveLegacyLedger(db: BetterSqlite3.Database) {
+  db.transaction(() => {
+    const ranCols = db
+      .prepare('PRAGMA table_info(ran_migrations)')
+      .all() as { name: string }[];
+    if (
+      ranCols.some((c) => c.name === 'name') &&
+      !ranCols.some((c) => c.name === 'applied_at')
+    ) {
+      db.exec('ALTER TABLE ran_migrations RENAME TO drizzle_migrations;');
+    }
+  }).immediate();
+}
+
+/** F29: a legacy global UNIQUE(slug) on research_collections. */
+function hasGlobalSlugAutoIndex(db: BetterSqlite3.Database): boolean {
+  const collectionIndexes = db
+    .prepare("PRAGMA index_list('research_collections')")
+    .all() as { name: string; unique: number; origin: string }[];
+  return collectionIndexes.some((idx) => {
+    if (!idx.unique || idx.origin !== 'u') return false;
+    const cols = db
+      .prepare(`PRAGMA index_info('${idx.name.replace(/'/g, "''")}')`)
+      .all() as { name: string }[];
+    return cols.length === 1 && cols[0].name === 'slug';
+  });
+}
+
+function sqliteSteps(): Migration[] {
+  return [
+    createStep('drizzle_ledger', `
+    CREATE TABLE IF NOT EXISTS drizzle_migrations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL UNIQUE,
+      run_on DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+  `),
+    ...sqlFileSteps(),
+    createStep('tables', `
     CREATE TABLE IF NOT EXISTS chats (
       id TEXT PRIMARY KEY,
       userId TEXT,
@@ -326,12 +440,6 @@ function runSqliteMigrations() {
       responseBlocks TEXT DEFAULT '[]',
       agenticDigest TEXT,
       status TEXT DEFAULT 'answering'
-    );
-    CREATE TABLE IF NOT EXISTS app_config (
-      key TEXT PRIMARY KEY,
-      value TEXT NOT NULL,
-      version INTEGER NOT NULL DEFAULT 1,
-      updatedAt TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS upload_files (
       id TEXT PRIMARY KEY,
@@ -496,86 +604,35 @@ function runSqliteMigrations() {
       createdBy TEXT NOT NULL DEFAULT 'orchestrator',
       createdAt TEXT NOT NULL
     );
-  `);
-
-  const messageCols = db.prepare('PRAGMA table_info(messages)').all() as {
-    name: string;
-  }[];
-  if (!messageCols.some((c) => c.name === 'agenticDigest')) {
-    db.exec('ALTER TABLE messages ADD COLUMN agenticDigest TEXT;');
-  }
-
-  const researchJobCols = db.prepare('PRAGMA table_info(research_jobs)').all() as {
-    name: string;
-  }[];
-  if (!researchJobCols.some((c) => c.name === 'agenticDigest')) {
-    db.exec('ALTER TABLE research_jobs ADD COLUMN agenticDigest TEXT;');
-  }
-
-  const chatCols = db.prepare('PRAGMA table_info(chats)').all() as {
-    name: string;
-  }[];
-  if (!chatCols.some((c) => c.name === 'userId')) {
-    db.exec('ALTER TABLE chats ADD COLUMN userId TEXT;');
-  }
-  if (!chatCols.some((c) => c.name === 'mcpServerIds')) {
-    db.exec("ALTER TABLE chats ADD COLUMN mcpServerIds TEXT DEFAULT '[]';");
-  }
-
-  const mcpCols = db.prepare('PRAGMA table_info(mcp_client_servers)').all() as {
-    name: string;
-  }[];
-  if (!mcpCols.some((c) => c.name === 'scope')) {
-    db.exec(
+  `),
+    columnStep('messages', 'agenticDigest', 'ALTER TABLE messages ADD COLUMN agenticDigest TEXT;'),
+    columnStep('research_jobs', 'agenticDigest', 'ALTER TABLE research_jobs ADD COLUMN agenticDigest TEXT;'),
+    columnStep('chats', 'userId', 'ALTER TABLE chats ADD COLUMN userId TEXT;'),
+    columnStep('chats', 'mcpServerIds', "ALTER TABLE chats ADD COLUMN mcpServerIds TEXT DEFAULT '[]';"),
+    columnStep(
+      'mcp_client_servers',
+      'scope',
       "ALTER TABLE mcp_client_servers ADD COLUMN scope TEXT NOT NULL DEFAULT 'global_optional';",
-    );
-  }
-  if (!mcpCols.some((c) => c.name === 'ownerUserId')) {
-    db.exec('ALTER TABLE mcp_client_servers ADD COLUMN ownerUserId TEXT;');
-  }
-  if (!mcpCols.some((c) => c.name === 'defaultEnabled')) {
-    db.exec(
+    ),
+    columnStep('mcp_client_servers', 'ownerUserId', 'ALTER TABLE mcp_client_servers ADD COLUMN ownerUserId TEXT;'),
+    columnStep(
+      'mcp_client_servers',
+      'defaultEnabled',
       'ALTER TABLE mcp_client_servers ADD COLUMN defaultEnabled INTEGER NOT NULL DEFAULT 0;',
-    );
-  }
-
-  // Phase 2 core: additive tenant_id on core tables + audit_logs
-  const TENANT_TABLES = [
-    'chats',
-    'app_config',
-    'users',
-    'api_keys',
-    'research_collections',
-    'research_documents',
-    'upload_files',
-    'mcp_client_servers',
-    'research_jobs',
-  ];
-  for (const table of TENANT_TABLES) {
-    const cols = db.prepare(`PRAGMA table_info(${table})`).all() as {
-      name: string;
-    }[];
-    if (!cols.some((c) => c.name === 'tenant_id')) {
-      db.exec(
+    ),
+    // Phase 2 core: additive tenant_id on core tables + audit_logs
+    ...TENANT_TABLES.map((table) =>
+      columnStep(
+        table,
+        'tenant_id',
         `ALTER TABLE ${table} ADD COLUMN tenant_id TEXT NOT NULL DEFAULT 'default';`,
-      );
-    }
-  }
-
-  // F29: migrate legacy global UNIQUE(slug) on research_collections to UNIQUE(tenant_id, slug)
-  const collectionIndexes = db
-    .prepare("PRAGMA index_list('research_collections')")
-    .all() as { name: string; unique: number; origin: string }[];
-  const hasGlobalSlugAutoIndex = collectionIndexes.some((idx) => {
-    if (!idx.unique || idx.origin !== 'u') return false;
-    const cols = db
-      .prepare(`PRAGMA index_info('${idx.name.replace(/'/g, "''")}')`)
-      .all() as { name: string }[];
-    return cols.length === 1 && cols[0].name === 'slug';
-  });
-  if (hasGlobalSlugAutoIndex) {
-    db.transaction(() => {
-      db.exec(`
+      ),
+    ),
+    // F29: migrate legacy global UNIQUE(slug) on research_collections to UNIQUE(tenant_id, slug)
+    step(
+      'research_collections_rebuild',
+      (tx) => tx.backend === 'sqlite' && !hasGlobalSlugAutoIndex(tx.sqlite),
+      (tx) => execSql(tx, `
         CREATE TABLE research_collections_new (
           id TEXT PRIMARY KEY,
           slug TEXT NOT NULL,
@@ -596,12 +653,14 @@ function runSqliteMigrations() {
         FROM research_collections;
         DROP TABLE research_collections;
         ALTER TABLE research_collections_new RENAME TO research_collections;
-      `);
-    })();
-  }
-  db.exec('DROP INDEX IF EXISTS idx_research_collections_slug;');
-
-  db.exec(`
+      `),
+    ),
+    step(
+      'research_collections_slug_index',
+      (tx) => !hasRelation(tx, 'idx_research_collections_slug'),
+      (tx) => execSql(tx, 'DROP INDEX IF EXISTS idx_research_collections_slug;'),
+    ),
+    createStep('audit_logs', `
     CREATE TABLE IF NOT EXISTS audit_logs (
       id TEXT PRIMARY KEY,
       actor TEXT,
@@ -615,9 +674,8 @@ function runSqliteMigrations() {
       created_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS audit_logs_created_at_idx ON audit_logs(created_at);
-  `);
-
-  db.exec(`
+  `),
+    createStep('indexes', `
     CREATE INDEX IF NOT EXISTS idx_chats_user_id ON chats(userId);
     CREATE INDEX IF NOT EXISTS idx_chats_created_at ON chats(createdAt);
     CREATE INDEX IF NOT EXISTS idx_messages_chat_id ON messages(chatId);
@@ -642,31 +700,100 @@ function runSqliteMigrations() {
     CREATE INDEX IF NOT EXISTS idx_research_job_artifacts_job ON research_job_artifacts(jobId);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_research_job_artifacts_job_key ON research_job_artifacts(jobId, key);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_rag_idempotency_keys_unique ON rag_idempotency_keys(tenant_id, actor_key, idempotency_key);
-  `);
+  `),
+  ];
 }
 
-async function runPostgresMigrations() {
-  const pool = getPgPool();
-  const client = await pool.connect();
+/**
+ * An optional step that could not run. It is not recorded, so a later start
+ * tries it again (the extension may have been installed by then).
+ */
+class StepUnavailable extends Error {
+  constructor(
+    readonly stepId: string,
+    readonly warning?: string,
+    readonly reason?: unknown,
+  ) {
+    super(warning ?? `Step ${stepId} is not available`);
+  }
+}
 
-  try {
-    // Serialize DDL across concurrent multi-replica container boots
-    await client.query('SELECT pg_advisory_lock($1)', [
-      PG_MIGRATION_ADVISORY_LOCK_ID,
-    ]);
+async function hasExtension(tx: TransactionClient, name: string): Promise<boolean> {
+  if (tx.backend !== 'postgres') return false;
+  const res = await tx.client.query(
+    'SELECT 1 FROM pg_extension WHERE extname = $1 LIMIT 1',
+    [name],
+  );
+  return Boolean(res.rowCount);
+}
 
-    for (const ext of ['vector', 'pg_trgm', 'pgcrypto']) {
-      try {
-        await client.query(`CREATE EXTENSION IF NOT EXISTS ${ext}`);
-      } catch (err) {
-        console.warn(
-          `Extension "${ext}" creation skipped (may already exist or require superuser):`,
-          err instanceof Error ? err.message : err,
-        );
+/** A step that may fail without stopping the start, optionally needing an extension. */
+function optionalStep(
+  id: string,
+  options: {
+    needs?: string;
+    warning: string;
+    present: (tx: TransactionClient) => boolean | Promise<boolean>;
+    sql: string;
+  },
+): Migration {
+  const stepId = `af_rsch_schema_${id}`;
+  return {
+    id: stepId,
+    pg: [],
+    sqlite: [],
+    run: async (tx) => {
+      if (options.needs && !(await hasExtension(tx, options.needs))) {
+        throw new StepUnavailable(stepId);
       }
-    }
+      if (await options.present(tx)) return;
+      try {
+        await execSql(tx, options.sql);
+      } catch (err) {
+        throw new StepUnavailable(stepId, options.warning, err);
+      }
+    },
+  };
+}
 
-    await client.query(`
+async function hasColumn(tx: TransactionClient, table: string, column: string) {
+  if (tx.backend !== 'postgres') return false;
+  const res = await tx.client.query(
+    `SELECT 1 FROM information_schema.columns
+     WHERE table_schema = current_schema() AND table_name = $1 AND column_name = $2`,
+    [table, column],
+  );
+  return Boolean(res.rowCount);
+}
+
+function postgresSteps(): Migration[] {
+  const trgmWarning = 'pg_trgm index setup skipped:';
+  const vectorWarning =
+    'pgvector halfvec index setup skipped (fallback cosine search will still work):';
+  const vectorColumn = (table: string, sql: string) =>
+    optionalStep(`${table}_embedding`, {
+      needs: 'vector',
+      warning: vectorWarning,
+      present: (tx) => hasColumn(tx, table, 'embedding'),
+      sql,
+    });
+  const vectorIndex = (table: string, sql: string) =>
+    optionalStep(`${table}_embedding_hnsw`, {
+      needs: 'vector',
+      warning: vectorWarning,
+      present: (tx) => hasRelation(tx, `idx_${table}_embedding_hnsw`),
+      sql,
+    });
+
+  return [
+    ...['vector', 'pg_trgm', 'pgcrypto'].map((ext) =>
+      optionalStep(`extension_${ext}`, {
+        warning: `Extension "${ext}" creation skipped (may already exist or require superuser):`,
+        present: (tx) => hasExtension(tx, ext),
+        sql: `CREATE EXTENSION IF NOT EXISTS ${ext}`,
+      }),
+    ),
+    createStep('tables', `
       CREATE TABLE IF NOT EXISTS chats (
         id TEXT PRIMARY KEY,
         user_id TEXT,
@@ -688,12 +815,6 @@ async function runPostgresMigrations() {
         status TEXT NOT NULL DEFAULT 'answering'
       );
 
-      CREATE TABLE IF NOT EXISTS app_config (
-        key TEXT PRIMARY KEY,
-        value JSONB NOT NULL,
-        version INTEGER NOT NULL DEFAULT 1,
-        updated_at TEXT NOT NULL
-      );
 
       CREATE TABLE IF NOT EXISTS upload_files (
         id TEXT PRIMARY KEY,
@@ -899,82 +1020,70 @@ async function runPostgresMigrations() {
       CREATE INDEX IF NOT EXISTS idx_research_job_artifacts_job ON research_job_artifacts(job_id);
       CREATE UNIQUE INDEX IF NOT EXISTS idx_research_job_artifacts_job_key ON research_job_artifacts(job_id, key);
       CREATE UNIQUE INDEX IF NOT EXISTS idx_rag_idempotency_keys_unique ON rag_idempotency_keys(tenant_id, actor_key, idempotency_key);
-    `);
-
+    `),
     // Add pg_trgm GIN index for fuzzy/substring lexical RAG search
-    try {
-      const trgmCheck = await client.query(
-        "SELECT 1 FROM pg_extension WHERE extname = 'pg_trgm' LIMIT 1",
-      );
-      if (trgmCheck.rowCount && trgmCheck.rowCount > 0) {
-        await client.query(`
+    optionalStep('research_chunks_content_trgm', {
+      needs: 'pg_trgm',
+      warning: trgmWarning,
+      present: (tx) => hasRelation(tx, 'idx_research_chunks_content_trgm'),
+      sql: `
           CREATE INDEX IF NOT EXISTS idx_research_chunks_content_trgm
           ON research_chunks USING GIN (content gin_trgm_ops);
-        `);
-      }
-    } catch (err) {
-      console.warn(
-        'pg_trgm index setup skipped:',
-        err instanceof Error ? err.message : err,
-      );
-    }
-
-    await client.query(`
+        `,
+    }),
+    columnStep('messages', 'agentic_digest', `
       ALTER TABLE messages
       ADD COLUMN IF NOT EXISTS agentic_digest TEXT;
-    `);
-    await client.query(`
+    `),
+    columnStep('research_jobs', 'agentic_digest', `
       ALTER TABLE research_jobs
       ADD COLUMN IF NOT EXISTS agentic_digest TEXT;
-    `);
-
+    `),
     // 3-tier MCP server columns & per-chat MCP selection
-    await client.query(`
+    columnStep('chats', 'mcp_server_ids', `
       ALTER TABLE chats
       ADD COLUMN IF NOT EXISTS mcp_server_ids JSONB NOT NULL DEFAULT '[]'::jsonb;
-    `);
-    await client.query(`
+    `),
+    columnStep('mcp_client_servers', 'scope', `
       ALTER TABLE mcp_client_servers
       ADD COLUMN IF NOT EXISTS scope TEXT NOT NULL DEFAULT 'global_optional';
-    `);
-    await client.query(`
+    `),
+    columnStep('mcp_client_servers', 'owner_user_id', `
       ALTER TABLE mcp_client_servers
       ADD COLUMN IF NOT EXISTS owner_user_id TEXT;
-    `);
-    await client.query(`
+    `),
+    columnStep('mcp_client_servers', 'default_enabled', `
       ALTER TABLE mcp_client_servers
       ADD COLUMN IF NOT EXISTS default_enabled BOOLEAN NOT NULL DEFAULT FALSE;
-    `);
-    await client.query(`
+    `),
+    createStep('mcp_client_servers_owner_index', `
       CREATE INDEX IF NOT EXISTS idx_mcp_client_servers_owner
       ON mcp_client_servers(owner_user_id);
-    `);
-
+    `),
     // Phase 2 core: additive tenant_id on core tables + audit_logs
-    for (const table of [
-      'chats',
-      'app_config',
-      'users',
-      'api_keys',
-      'research_collections',
-      'research_documents',
-      'upload_files',
-      'mcp_client_servers',
-      'research_jobs',
-    ]) {
-      await client.query(
+    ...TENANT_TABLES.map((table) =>
+      columnStep(
+        table,
+        'tenant_id',
         `ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default';`,
-      );
-    }
+      ),
+    ),
     // F29: replace legacy global UNIQUE(slug) on research_collections with composite UNIQUE(tenant_id, slug)
-    await client.query(`
+    step(
+      'research_collections_slug_index',
+      async (tx) =>
+        (await hasRelation(tx, 'idx_research_collections_tenant_slug')) &&
+        !(await hasRelation(tx, 'research_collections_slug_key')) &&
+        !(await hasRelation(tx, 'idx_research_collections_slug')),
+      (tx) => execSql(tx, `
       ALTER TABLE research_collections DROP CONSTRAINT IF EXISTS research_collections_slug_key;
       DROP INDEX IF EXISTS research_collections_slug_key;
       DROP INDEX IF EXISTS idx_research_collections_slug;
       CREATE UNIQUE INDEX IF NOT EXISTS idx_research_collections_tenant_slug
         ON research_collections(tenant_id, slug);
-    `);
-    await client.query(`
+    `),
+    ),
+    createStep('audit_logs', `
       CREATE TABLE IF NOT EXISTS audit_logs (
         id TEXT PRIMARY KEY,
         actor TEXT,
@@ -988,47 +1097,29 @@ async function runPostgresMigrations() {
         created_at TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS audit_logs_created_at_idx ON audit_logs(created_at);
-    `);
-
+    `),
     // Add pgvector halfvec(2560) column + HNSW cosine index if vector extension is installed
-    try {
-      const vecCheck = await client.query(
-        "SELECT 1 FROM pg_extension WHERE extname = 'vector' LIMIT 1",
-      );
-      if (vecCheck.rowCount && vecCheck.rowCount > 0) {
-        await client.query(`
+    vectorColumn('upload_chunks', `
           ALTER TABLE upload_chunks
           ADD COLUMN IF NOT EXISTS embedding halfvec(${PGVECTOR_HALFVEC_DIMS});
-        `);
-        await client.query(`
+        `),
+    vectorIndex('upload_chunks', `
           CREATE INDEX IF NOT EXISTS idx_upload_chunks_embedding_hnsw
           ON upload_chunks
           USING hnsw (embedding halfvec_cosine_ops)
           WITH (m = 16, ef_construction = 64);
-        `);
-        await client.query(`
+        `),
+    vectorColumn('research_chunks', `
           ALTER TABLE research_chunks
           ADD COLUMN IF NOT EXISTS embedding halfvec(${PGVECTOR_HALFVEC_DIMS});
-        `);
-        await client.query(`
+        `),
+    vectorIndex('research_chunks', `
           CREATE INDEX IF NOT EXISTS idx_research_chunks_embedding_hnsw
           ON research_chunks
           USING hnsw (embedding halfvec_cosine_ops)
           WITH (m = 16, ef_construction = 64);
-        `);
-      }
-    } catch (err) {
-      console.warn(
-        'pgvector halfvec index setup skipped (fallback cosine search will still work):',
-        err instanceof Error ? err.message : err,
-      );
-    }
-  } finally {
-    await client
-      .query('SELECT pg_advisory_unlock($1)', [PG_MIGRATION_ADVISORY_LOCK_ID])
-      .catch(() => undefined);
-    client.release();
-  }
+        `),
+  ];
 }
 
 /**
@@ -1117,23 +1208,142 @@ export async function migrateLegacyLocalAdminOwnership(
   })();
 }
 
-export function runMigrations(): Promise<void> {
+/**
+ * Moves the service's own `app_config` (before core) to core's table. The old
+ * table stays as `app_config_before_core`; the settings manager splits its one
+ * `runtime_config` row into documents. A fresh or converted database is left
+ * alone.
+ */
+function convertOwnAppConfig(tx: TransactionClient): unknown {
+  const asText = (value: unknown) =>
+    typeof value === 'string' ? value : JSON.stringify(value);
+  const columns = (updated: string) => ({
+    key: 'key',
+    value: (row: Record<string, unknown>) => asText(row.value),
+    is_secret: () => false,
+    tenant_id: (row: Record<string, unknown>) => row.tenant_id ?? 'default',
+    created_at: (row: Record<string, unknown>) => new Date(String(row[updated])),
+    updated_at: (row: Record<string, unknown>) => new Date(String(row[updated])),
+  });
+  const isOwn = (names: string[]) =>
+    names.includes('version') && !names.includes('is_secret');
+
+  if (tx.backend === 'postgres') {
+    return tx.client
+      .query(
+        `SELECT column_name FROM information_schema.columns
+         WHERE table_schema = current_schema() AND table_name = 'app_config'`,
+      )
+      .then(({ rows }: { rows: { column_name: string }[] }) =>
+        isOwn(rows.map((r) => r.column_name))
+          ? convertTable(tx, {
+              table: 'app_config',
+              columns: columns('updated_at'),
+            })
+          : undefined,
+      );
+  }
+  const names = (
+    tx.sqlite.prepare('PRAGMA table_info(app_config)').all() as {
+      name: string;
+    }[]
+  ).map((c) => c.name);
+  return isOwn(names)
+    ? convertTable(tx, { table: 'app_config', columns: columns('updatedAt') })
+    : undefined;
+}
+
+/**
+ * Moves the service's own `audit_logs` (times as text) to core's table. The old
+ * table stays as `audit_logs_before_core`; `revertTable(tx, 'audit_logs')`
+ * brings it back. A converted table is left alone.
+ */
+function convertOwnAuditLogs(tx: TransactionClient): unknown {
+  const convert = () =>
+    convertTable(tx, {
+      table: 'audit_logs',
+      columns: {
+        id: 'id',
+        actor: 'actor',
+        auth_method: 'auth_method',
+        resource_type: 'resource_type',
+        resource_id: 'resource_id',
+        action: 'action',
+        summary: 'summary',
+        detail: 'detail',
+        tenant_id: 'tenant_id',
+        created_at: (row) => isoTextToTimestamp(row.created_at),
+      },
+    });
+
+  if (tx.backend === 'postgres') {
+    return tx.client
+      .query(
+        `SELECT data_type FROM information_schema.columns
+         WHERE table_schema = current_schema() AND table_name = 'audit_logs'
+           AND column_name = 'created_at'`,
+      )
+      .then(({ rows }: { rows: { data_type: string }[] }) =>
+        rows[0]?.data_type === 'text' ? convert() : undefined,
+      );
+  }
+  const created = (
+    tx.sqlite.prepare('PRAGMA table_info(audit_logs)').all() as {
+      name: string;
+      type: string;
+    }[]
+  ).find((c) => c.name === 'created_at');
+  return created?.type.toUpperCase() === 'TEXT' ? convert() : undefined;
+}
+
+/** Runs `steps` under one lock; an unavailable optional step is left out and stays open. */
+async function runSteps(client: DbClient, steps: Migration[]): Promise<void> {
+  let migrations = steps;
+  for (;;) {
+    try {
+      await runAdvisoryMigrations(client, { lockKey: 'af_rsch_core_migrations', migrations });
+      return;
+    } catch (err) {
+      if (!(err instanceof StepUnavailable)) throw err;
+      if (err.warning) {
+        console.warn(
+          err.warning,
+          err.reason instanceof Error ? err.reason.message : err.reason,
+        );
+      }
+      migrations = migrations.filter((m) => m.id !== err.stepId);
+    }
+  }
+}
+
+export async function runMigrations(): Promise<void> {
+  await connectDb();
   if (!migrationsPromise) {
     migrationsPromise = (async () => {
-      const backend = getDbBackend();
-      if (backend === 'postgres') {
-        await runPostgresMigrations();
-      } else {
-        runSqliteMigrations();
-      }
+      const client = getCoreDbClient();
+      if (client.backend === 'sqlite') moveLegacyLedger(client.sqlite);
       const localUserMigrations = coreMigrations.filter(
         (m) =>
           m.id === '0002_local_users' || m.id === '0003_local_user_revocation',
       );
-      await runAdvisoryMigrations(getCoreDbClient(), {
-        lockKey: 'af_rsch_core_migrations',
-        migrations: localUserMigrations,
-      });
+      await runSteps(client, [
+        ...(client.backend === 'postgres' ? postgresSteps() : sqliteSteps()),
+        {
+          id: 'af_rsch_0001_app_config_to_core',
+          pg: [],
+          sqlite: [],
+          run: convertOwnAppConfig,
+        },
+        ...settingsMigrations,
+        ...localUserMigrations,
+        {
+          id: 'af_rsch_0002_audit_logs_to_core',
+          pg: [],
+          sqlite: [],
+          run: convertOwnAuditLogs,
+        },
+        ...auditMigrations,
+      ]);
       await migrateLegacyLocalAdminOwnership();
     })().catch((err) => {
       migrationsPromise = null;

@@ -7,7 +7,18 @@ import path from 'node:path';
 // Own file: the config cache is module state, so these run in a fresh process
 // and are not answered from a config cached by an earlier test.
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-ready-topo-'));
-const RESET_KEYS = ['DATA_DIR', 'INFRA_CONFIG_LOCKED', 'AUTH_MODE', 'HOSTNAME', 'SEARXNG_URL', 'NEXT_RUNTIME'];
+const RESET_KEYS = [
+  'HA_MODE',
+  'REPLICAS',
+  'DATA_DIR',
+  'INFRA_CONFIG_LOCKED',
+  'AUTH_MODE',
+  'HOSTNAME',
+  'SEARXNG_URL',
+  'SEARXNG_API_URL',
+  'SERVICE_VERSION',
+  'NEXT_RUNTIME',
+];
 
 function clearEnv(): void {
   for (const key of Object.keys(process.env)) {
@@ -27,36 +38,221 @@ async function withEnvAsync<T>(vars: Record<string, string>, fn: () => Promise<T
   }
 }
 
-const SENTINEL_REFUSAL = 'refusing to start without sentinel hosts';
+// Sentinel without hosts is Redis not configured, so only an HA setup refuses it.
 
 // ---- 4. /api/ready reports ha_topology_invalid through the real handler --
 
-test('GET /api/ready answers 503 with ha_topology_invalid for a sentinel config without hosts', () =>
+test('GET /api/ready reports no topology error for a single replica with empty sentinel hosts', () =>
   withEnvAsync({ REDIS_BACKEND: 'sentinel', DB_BACKEND: 'sqlite' }, async () => {
+    const { GET } = await import('../src/app/api/ready/route');
+    const body = (await (await GET()).json()) as { checks: Record<string, { status: string }> };
+    assert.equal(body.checks.ha.status, 'ok');
+  }));
+
+test('GET /api/ready answers 503 with not_ready and ha error for two replicas with empty sentinel hosts', () =>
+  withEnvAsync({ REDIS_BACKEND: 'sentinel', DB_BACKEND: 'sqlite', REPLICAS: '2' }, async () => {
     const { GET } = await import('../src/app/api/ready/route');
     const res = await GET();
     const body = (await res.json()) as {
-      checks: Record<string, { status: string; code?: string }>;
+      status: string;
+      checks: Record<string, { status: string; critical?: boolean }>;
     };
     assert.equal(res.status, 503);
+    assert.equal(body.status, 'not_ready');
     assert.equal(body.checks.ha.status, 'error');
-    assert.equal(body.checks.ha.code, 'ha_topology_invalid');
+    assert.equal(body.checks.ha.critical, true);
   }));
 
 // ---- 5. Instrumentation register() refuses at startup -------------------
 
-test('register() rejects with HaTopologyError for a sentinel config without hosts', () =>
-  withEnvAsync({ REDIS_BACKEND: 'sentinel', NEXT_RUNTIME: 'nodejs' }, async () => {
+test('register() rejects with HaTopologyError for two replicas with empty sentinel hosts', () =>
+  withEnvAsync({ REDIS_BACKEND: 'sentinel', NEXT_RUNTIME: 'nodejs', REPLICAS: '2' }, async () => {
     const { register } = await import('../src/instrumentation');
     const originalError = console.error;
     console.error = () => {};
     try {
       await assert.rejects(register(), (err: Error) => {
         assert.equal(err.name, 'HaTopologyError');
-        assert.ok(err.message.includes(SENTINEL_REFUSAL));
+        assert.match(err.message, /cache backend is in-memory/);
         return true;
       });
     } finally {
       console.error = originalError;
     }
   }));
+
+// ---- 6. Readiness degraded, DB recovery, and unified resolveVersion() ---
+
+test('GET /api/ready answers 200 with status degraded when an optional dependency is down', () =>
+  withEnvAsync(
+    { DB_BACKEND: 'sqlite', SEARXNG_API_URL: 'http://127.0.0.1:1' },
+    async () => {
+      const { closeDbConnections } = await import('../src/lib/db/client');
+      const { resetMigrationsState, runMigrations } = await import(
+        '../src/lib/db/migrate'
+      );
+      const { default: configManager } = await import('../src/lib/config');
+      const { GET } = await import('../src/app/api/ready/route');
+      try {
+        await runMigrations();
+        await configManager.updateConfig(
+          'search.searxngURL',
+          'http://127.0.0.1:1',
+        );
+        const res = await GET();
+        const body = (await res.json()) as {
+          status: string;
+          checks: Record<string, { status: string; critical?: boolean }>;
+        };
+        assert.equal(res.status, 200);
+        assert.equal(body.status, 'degraded');
+        assert.equal(body.checks.searxng?.status, 'error');
+        assert.equal(body.checks.searxng?.critical, false);
+        assert.equal(body.checks.database?.status, 'ok');
+        assert.equal(body.checks.migrations?.status, 'ok');
+      } finally {
+        await configManager
+          .updateConfig('search.searxngURL', '')
+          .catch(() => {});
+        await closeDbConnections();
+        resetMigrationsState();
+      }
+    },
+  ));
+
+test('GET /api/ready recovers without a restart when database is away at start and then comes back', async () => {
+  const blockedDataDir = path.join(tmpDir, `db-away-${Date.now()}`);
+  fs.writeFileSync(blockedDataDir, 'not-a-directory');
+
+  const saved = { ...process.env };
+  clearEnv();
+  Object.assign(process.env, {
+    DB_BACKEND: 'sqlite',
+    DATA_DIR: blockedDataDir,
+  });
+
+  const { closeDbConnections } = await import('../src/lib/db/client');
+  const { resetMigrationsState } = await import('../src/lib/db/migrate');
+  const { GET } = await import('../src/app/api/ready/route');
+
+  try {
+    await closeDbConnections();
+    resetMigrationsState();
+
+    const firstRes = await GET();
+    const firstBody = (await firstRes.json()) as {
+      status: string;
+      checks: Record<string, { status: string; critical?: boolean }>;
+    };
+    assert.equal(firstRes.status, 503);
+    assert.equal(firstBody.status, 'not_ready');
+    assert.equal(firstBody.checks.database?.status, 'error');
+    assert.equal(firstBody.checks.migrations?.status, 'error');
+
+    // Bring the database back without restarting the process.
+    fs.unlinkSync(blockedDataDir);
+    fs.mkdirSync(blockedDataDir, { recursive: true });
+
+    const secondRes = await GET();
+    const secondBody = (await secondRes.json()) as {
+      status: string;
+      checks: Record<string, { status: string; critical?: boolean }>;
+    };
+    assert.equal(secondRes.status, 200);
+    assert.equal(secondBody.status, 'ready');
+    assert.equal(secondBody.checks.database?.status, 'ok');
+    assert.equal(secondBody.checks.migrations?.status, 'ok');
+  } finally {
+    await closeDbConnections();
+    resetMigrationsState();
+    clearEnv();
+    Object.assign(process.env, saved);
+  }
+});
+
+test('resolveVersion() drives the same version across health, capabilities, openapi, and mcp replies', () =>
+  withEnvAsync(
+    { DB_BACKEND: 'sqlite', SERVICE_VERSION: '2.4.6-test' },
+    async () => {
+      const { closeDbConnections } = await import('../src/lib/db/client');
+      const { resetMigrationsState, runMigrations } = await import(
+        '../src/lib/db/migrate'
+      );
+      try {
+        await runMigrations();
+        const { createApiKey } = await import('../src/lib/auth/apiKeys');
+        const { token } = await createApiKey(
+          {
+            name: 'version-check',
+            scopes: ['rag:read'],
+          },
+          {
+            userId: 'version-check-user',
+            role: 'admin',
+            tenantId: 'default',
+            groups: [],
+            oidcEnabled: false,
+          },
+        );
+
+        const { GET: healthGet } = await import('../src/app/api/health/route');
+        const { GET: capsGet } = await import(
+          '../src/app/api/capabilities/route'
+        );
+        const { GET: openapiGet } = await import(
+          '../src/app/api/openapi.json/route'
+        );
+        const { POST: mcpPost } = await import('../src/app/api/mcp/route');
+
+        const healthBody = (await (await healthGet()).json()) as {
+          version: string;
+        };
+        const capsBody = (await (await capsGet()).json()) as {
+          version: string;
+        };
+        const openapiBody = (await (await openapiGet()).json()) as {
+          info: { version: string };
+        };
+
+        const mcpRes = await mcpPost(
+          new Request('http://localhost/api/mcp', {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              accept: 'application/json, text/event-stream',
+              authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              jsonrpc: '2.0',
+              id: 1,
+              method: 'initialize',
+              params: {
+                protocolVersion: '2025-03-26',
+                capabilities: {},
+                clientInfo: { name: 'test-client', version: '1.0.0' },
+              },
+            }),
+          }),
+        );
+        assert.equal(mcpRes.status, 200);
+        const mcpText = await mcpRes.text();
+        const mcpJsonLine = mcpText.startsWith('{')
+          ? mcpText
+          : mcpText
+              .split('\n')
+              .find((line) => line.startsWith('data: '))
+              ?.slice(6) ?? '';
+        const mcpBody = JSON.parse(mcpJsonLine) as {
+          result: { serverInfo: { version: string } };
+        };
+
+        assert.equal(healthBody.version, '2.4.6-test');
+        assert.equal(capsBody.version, '2.4.6-test');
+        assert.equal(openapiBody.info.version, '2.4.6-test');
+        assert.equal(mcpBody.result.serverInfo.version, '2.4.6-test');
+      } finally {
+        await closeDbConnections();
+        resetMigrationsState();
+      }
+    },
+  ));

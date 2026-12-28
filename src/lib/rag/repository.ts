@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, inArray, lte } from 'drizzle-orm';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
 import {
+  connectDb,
   getDbBackend,
   getPgDb,
   getPgPool,
@@ -87,6 +88,7 @@ export type DenseOrLexicalChunkHit = {
 
 export const ragRepo = {
   async listCollections(tenantId?: string): Promise<ResearchCollectionRecord[]> {
+    await connectDb();
     const resolvedTenant =
       tenantId !== undefined ? normalizeTenantId(tenantId) : null;
     if (getDbBackend() === 'postgres') {
@@ -148,6 +150,7 @@ export const ragRepo = {
     id: string,
     tenantId?: string,
   ): Promise<ResearchCollectionRecord | null> {
+    await connectDb();
     const resolvedTenant =
       tenantId !== undefined ? normalizeTenantId(tenantId) : null;
     if (getDbBackend() === 'postgres') {
@@ -186,6 +189,7 @@ export const ragRepo = {
     slug: string,
     tenantId?: string,
   ): Promise<ResearchCollectionRecord | null> {
+    await connectDb();
     const resolvedTenant =
       tenantId !== undefined ? normalizeTenantId(tenantId) : null;
     if (getDbBackend() === 'postgres') {
@@ -223,6 +227,7 @@ export const ragRepo = {
   async createCollection(
     col: ResearchCollectionRecord,
   ): Promise<ResearchCollectionRecord> {
+    await connectDb();
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       await db.insert(researchCollectionsPg).values({
@@ -264,6 +269,7 @@ export const ragRepo = {
       >
     >,
   ): Promise<void> {
+    await connectDb();
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       await db
@@ -280,6 +286,7 @@ export const ragRepo = {
   },
 
   async deleteCollection(id: string): Promise<void> {
+    await connectDb();
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       await db
@@ -302,6 +309,7 @@ export const ragRepo = {
     limit = 200,
     tenantId?: string,
   ): Promise<ResearchDocumentRecord[]> {
+    await connectDb();
     if (collectionIds.length === 0) return [];
     const resolvedTenant =
       tenantId !== undefined ? normalizeTenantId(tenantId) : null;
@@ -343,6 +351,7 @@ export const ragRepo = {
     id: string,
     tenantId?: string,
   ): Promise<ResearchDocumentRecord | null> {
+    await connectDb();
     const resolvedTenant =
       tenantId !== undefined ? normalizeTenantId(tenantId) : null;
     if (getDbBackend() === 'postgres') {
@@ -381,6 +390,7 @@ export const ragRepo = {
     ids: string[],
     tenantId?: string,
   ): Promise<Map<string, ResearchDocumentRecord>> {
+    await connectDb();
     const out = new Map<string, ResearchDocumentRecord>();
     if (ids.length === 0) return out;
     const resolvedTenant =
@@ -421,6 +431,7 @@ export const ragRepo = {
     collectionId: string,
     canonicalUrl: string,
   ): Promise<ResearchDocumentRecord | null> {
+    await connectDb();
     if (getDbBackend() === 'postgres') {
       const db = getPgReadDb();
       const rows = await db
@@ -453,6 +464,7 @@ export const ragRepo = {
     collectionId: string,
     contentHash: string,
   ): Promise<ResearchDocumentRecord | null> {
+    await connectDb();
     if (getDbBackend() === 'postgres') {
       const db = getPgReadDb();
       const rows = await db
@@ -486,6 +498,7 @@ export const ragRepo = {
     actorKey: string,
     idempotencyKey: string,
   ): Promise<ResearchDocumentRecord | null> {
+    await connectDb();
     const resolvedTenant = normalizeTenantId(tenantId);
     if (getDbBackend() === 'postgres') {
       const db = getPgReadDb();
@@ -531,6 +544,7 @@ export const ragRepo = {
     idempotencyKey: string;
     documentId: string;
   }): Promise<void> {
+    await connectDb();
     const createdAt = new Date().toISOString();
     const resolvedTenant = normalizeTenantId(input.tenantId);
     if (getDbBackend() === 'postgres') {
@@ -573,6 +587,7 @@ export const ragRepo = {
   },
 
   async deleteIdempotencyKeysForDocument(documentId: string): Promise<void> {
+    await connectDb();
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       await db
@@ -587,6 +602,7 @@ export const ragRepo = {
   },
 
   async upsertDocument(doc: ResearchDocumentRecord): Promise<void> {
+    await connectDb();
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       const existing = await db
@@ -684,6 +700,7 @@ export const ragRepo = {
     collectionId: string,
     chunks: ResearchChunkRecord[],
   ): Promise<void> {
+    await connectDb();
     const now = new Date().toISOString();
 
     if (getDbBackend() === 'postgres') {
@@ -746,6 +763,7 @@ export const ragRepo = {
   },
 
   async deleteDocument(id: string): Promise<void> {
+    await connectDb();
     await this.deleteIdempotencyKeysForDocument(id);
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
@@ -763,6 +781,7 @@ export const ragRepo = {
     nowIso: string,
     limit = 5,
   ): Promise<ResearchDocumentRecord[]> {
+    await connectDb();
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       const rows = await db
@@ -797,6 +816,7 @@ export const ragRepo = {
   async getChunksByCollectionIds(
     collectionIds: string[],
   ): Promise<ResearchChunkRecord[]> {
+    await connectDb();
     if (collectionIds.length === 0) return [];
     if (getDbBackend() === 'postgres') {
       const db = getPgReadDb();
@@ -838,6 +858,7 @@ export const ragRepo = {
     queryEmbedding: number[],
     topK: number,
   ): Promise<DenseOrLexicalChunkHit[] | null> {
+    await connectDb();
     if (
       getDbBackend() !== 'postgres' ||
       collectionIds.length === 0 ||
@@ -883,6 +904,7 @@ export const ragRepo = {
     query: string,
     topK: number,
   ): Promise<DenseOrLexicalChunkHit[] | null> {
+    await connectDb();
     if (
       getDbBackend() !== 'postgres' ||
       collectionIds.length === 0 ||

@@ -1,7 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { resolveRedisConfig } from '@agent-fabric/core/cache';
-import { getEnvOrFile as coreGetEnvOrFile } from '@agent-fabric/core/config';
+import {
+  getEnvOrFile as coreGetEnvOrFile,
+  hasEncryptionKey,
+  isEncryptedSecret,
+} from '@agent-fabric/core/config';
+import { decryptString, encryptString } from './secrets';
 import { getEnvBool, getEnvInt, getEnvOrFile } from './env';
 import { mergeRedactedConfig, redactConfigObject } from './secrets';
 
@@ -64,16 +69,8 @@ export function isInfraConfigLocked(): boolean {
   return getEnvBool('INFRA_CONFIG_LOCKED', false);
 }
 
-// Legacy af-rsch Redis names, accepted for one release. Canonical names win.
-const LEGACY_REDIS_NAMES: Record<string, string> = {
-  REDIS_SENTINEL_HOSTS: 'REDIS_SENTINELS',
-  REDIS_SENTINEL_NODES: 'REDIS_SENTINELS',
-  REDIS_SENTINEL_MASTER: 'REDIS_MASTER_NAME',
-  REDIS_SENTINEL_MASTER_NAME: 'REDIS_MASTER_NAME',
-};
-
-// Canonical Redis variables read through af-core. REDIS_BACKEND is handled separately.
-const CANONICAL_REDIS_NAMES = [
+// Redis variables read through af-core. REDIS_BACKEND is handled separately.
+const REDIS_NAMES = [
   'REDIS_URL',
   'REDIS_SENTINELS',
   'REDIS_MASTER_NAME',
@@ -86,12 +83,18 @@ const CANONICAL_REDIS_NAMES = [
   'REDIS_KEY_PREFIX',
 ];
 
-// Deprecation warnings fire once per process per legacy variable name.
-const warnedLegacyNames = new Set<string>();
+// Each of these warnings is logged once per process.
+const warned = new Set<string>();
 
-/** Test hook: clears the once-per-process deprecation state. */
+/** Test hook: clears the once-per-process warning state. */
 export function resetRedisEnvWarningsForTests(): void {
-  warnedLegacyNames.clear();
+  warned.clear();
+}
+
+function warnOnce(message: string): void {
+  if (warned.has(message)) return;
+  warned.add(message);
+  console.warn(message);
 }
 
 /**
@@ -106,65 +109,39 @@ function readRedisVar(name: string): string | undefined {
   }
 }
 
-/** Whitespace-only values count as unset. */
-function presentRedisVar(name: string): string | undefined {
-  const raw = readRedisVar(name);
-  return raw !== undefined && raw.trim() !== '' ? raw : undefined;
+/** A host list with no entry, such as "" or " , ", is empty. */
+function hasSentinelHosts(raw: string): boolean {
+  return raw.split(',').some((host) => host.trim() !== '');
 }
 
 /**
  * Builds the env for core's resolver. Secret files are read here, so core
- * never reads a *_FILE itself. Canonical names win; legacy names fill gaps.
+ * never reads a *_FILE itself. Whitespace-only values count as unset.
  */
 function buildRedisEnv(): NodeJS.ProcessEnv {
   const env = {} as NodeJS.ProcessEnv;
-  for (const name of CANONICAL_REDIS_NAMES) {
-    const value = presentRedisVar(name);
-    if (value !== undefined) env[name] = value;
+  for (const name of REDIS_NAMES) {
+    const value = readRedisVar(name);
+    if (value !== undefined && value.trim() !== '') env[name] = value;
   }
-  for (const [legacy, canonical] of Object.entries(LEGACY_REDIS_NAMES)) {
-    const value = presentRedisVar(legacy);
-    if (value !== undefined && env[canonical] === undefined) {
-      env[canonical] = value;
-    }
+  if (env.REDIS_SENTINELS && !hasSentinelHosts(env.REDIS_SENTINELS)) {
+    delete env.REDIS_SENTINELS;
   }
   if (env.REDIS_KEY_PREFIX === undefined) env.REDIS_KEY_PREFIX = 'af_rsch:';
   return env;
 }
 
-function warnLegacyRedisNames(): void {
-  const fresh = Object.keys(LEGACY_REDIS_NAMES).filter(
-    (name) => presentRedisVar(name) !== undefined && !warnedLegacyNames.has(name),
-  );
-  if (fresh.length === 0) return;
-  for (const name of fresh) warnedLegacyNames.add(name);
-  console.warn(
-    `Deprecated Redis env names in use: ${fresh.join(', ')}. ` +
-      'Use REDIS_SENTINELS and REDIS_MASTER_NAME; canonical names win when both are set. ' +
-      'Legacy names are accepted for one release.',
-  );
-}
-
 /**
- * Resolves Redis config through af-core. An explicit REDIS_BACKEND always
- * wins, as on the previous release. Sentinels or a URL infer a backend only
- * when REDIS_BACKEND is unset.
+ * Reads the Redis values from the env through af-core. An explicit
+ * REDIS_BACKEND is only checked by applyRedisRules, after the saved file has
+ * been merged, because the file may supply the URL or hosts it needs.
  */
 function resolveRedisSeed(): BootstrapRedisConfig {
-  warnLegacyRedisNames();
   const core = resolveRedisConfig(buildRedisEnv());
-
-  const explicitRaw = readRedisVar('REDIS_BACKEND') ?? '';
-  let backend: RedisBackendType = core.backend;
-  if (explicitRaw !== '') {
-    const explicit = explicitRaw.trim().toLowerCase();
-    if (explicit === 'sentinel') backend = 'sentinel';
-    else if (explicit === 'standalone') backend = 'standalone';
-    else backend = 'memory';
-  }
+  const explicit = readRedisVar('REDIS_BACKEND')?.trim().toLowerCase();
 
   return {
-    backend,
+    backend: (explicit || core.backend) as RedisBackendType,
     url: core.url ?? '',
     sentinelHosts: core.sentinelHosts ?? '',
     sentinelMaster: core.sentinelMaster ?? 'mymaster',
@@ -176,6 +153,26 @@ function resolveRedisSeed(): BootstrapRedisConfig {
     tls: core.tls ?? false,
     keyPrefix: core.keyPrefix || 'af_rsch:',
   };
+}
+
+/**
+ * The config the service runs with. Sentinel without hosts counts as Redis not
+ * configured; core checks every other backend choice and throws on a bad one.
+ */
+function applyRedisRules(config: BootstrapConfig): BootstrapConfig {
+  const { backend, url, sentinelHosts } = config.redis;
+  if (backend === 'sentinel' && !hasSentinelHosts(sentinelHosts)) {
+    warnOnce(
+      'REDIS_BACKEND is sentinel but REDIS_SENTINELS is empty: Redis is treated as not configured.',
+    );
+    return { ...config, redis: { ...config.redis, backend: 'memory' } };
+  }
+  const core = resolveRedisConfig({
+    REDIS_BACKEND: backend,
+    REDIS_URL: url,
+    REDIS_SENTINELS: sentinelHosts,
+  } as unknown as NodeJS.ProcessEnv);
+  return { ...config, redis: { ...config.redis, backend: core.backend } };
 }
 
 function buildEnvSeedConfig(): BootstrapConfig {
@@ -248,42 +245,163 @@ function deepMergeSeed<T extends Record<string, any>>(
   return out as T;
 }
 
-let cachedBootstrap: BootstrapConfig | null = null;
+/** True for a URL or connection string that carries a password. */
+function urlHasPassword(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return Boolean(url.password) || /password=/i.test(url.search);
+  } catch {
+    // Not parseable, for example a multi-host or key=value connection string.
+    return value.includes('@') || /password=/i.test(value);
+  }
+}
 
-function effectiveBootstrapConfig(seed: BootstrapConfig): BootstrapConfig {
-  if (isInfraConfigLocked()) return seed;
+type SecretField = {
+  section: 'postgres' | 'redis' | 's3';
+  key: string;
+  isSecret?: (value: string) => boolean;
+};
 
-  const filePath = getBootstrapConfigPath();
-  if (fs.existsSync(filePath)) {
+/** The bootstrap.json fields that can hold a password. */
+const SECRET_FIELDS: SecretField[] = [
+  { section: 'postgres', key: 'password' },
+  { section: 'postgres', key: 'url', isSecret: urlHasPassword },
+  { section: 'postgres', key: 'readUrl', isSecret: urlHasPassword },
+  { section: 'redis', key: 'password' },
+  { section: 'redis', key: 'sentinelPassword' },
+  { section: 'redis', key: 'url', isSecret: urlHasPassword },
+  { section: 's3', key: 'secretKey' },
+];
+
+/** Returns a copy of config with `change` applied to each non-empty secret field. */
+function mapSecretFields<T>(
+  config: T,
+  change: (value: string, field: SecretField) => string,
+): T {
+  const out = { ...config } as Record<string, any>;
+  for (const field of SECRET_FIELDS) {
+    const value = out[field.section]?.[field.key];
+    if (typeof value !== 'string' || value === '') continue;
+    out[field.section] = {
+      ...out[field.section],
+      [field.key]: change(value, field),
+    };
+  }
+  return out as T;
+}
+
+function isClearSecret(value: string, field: SecretField): boolean {
+  return !isEncryptedSecret(value) && (field.isSecret?.(value) ?? true);
+}
+
+function holdsClearSecret(config: unknown): boolean {
+  let found = false;
+  mapSecretFields(config, (value, field) => {
+    found ||= isClearSecret(value, field);
+    return value;
+  });
+  return found;
+}
+
+function encryptSecretFields<T>(config: T): T {
+  return mapSecretFields(config, (value, field) =>
+    isClearSecret(value, field)
+      ? encryptString(value)
+      : value,
+  );
+}
+
+function decryptSecretFields<T>(config: T): T {
+  return mapSecretFields(config, (value, field) => {
     try {
-      const saved = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-      return deepMergeSeed(seed, saved);
-    } catch (err) {
-      console.error(
-        `Failed to parse bootstrap config at ${filePath}, using env seeds:`,
-        err,
+      return decryptString(value);
+    } catch {
+      throw new Error(
+        `Cannot decrypt ${field.section}.${field.key} in bootstrap.json: ` +
+          'set APP_ENCRYPTION_KEY (or APP_ENCRYPTION_KEY_FILE) to the key it was saved with.',
       );
     }
+  });
+}
+
+/** Replaces the file in one step, so a reader never sees half of it. */
+function writeBootstrapFile(filePath: string, content: unknown): void {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(content, null, 2));
+  fs.renameSync(tmpPath, filePath);
+}
+
+/** Writes an old clear-text file back with its passwords encrypted. */
+function encryptOldFile(filePath: string, saved: unknown): void {
+  if (!holdsClearSecret(saved)) return;
+  if (!hasEncryptionKey()) {
+    warnOnce(
+      'bootstrap.json holds passwords in clear text: set APP_ENCRYPTION_KEY (or APP_ENCRYPTION_KEY_FILE) to encrypt them.',
+    );
+    return;
   }
-  return seed;
+  try {
+    writeBootstrapFile(filePath, encryptSecretFields(saved));
+  } catch (err) {
+    warnOnce(
+      `Failed to encrypt the passwords in bootstrap.json: ${err instanceof Error ? err.message : err}`,
+    );
+  }
+}
+
+/** Reads the saved file, or undefined when there is none that parses. */
+function readBootstrapFile(): Partial<BootstrapConfig> | undefined {
+  const filePath = getBootstrapConfigPath();
+  if (!fs.existsSync(filePath)) return undefined;
+  let saved: Partial<BootstrapConfig>;
+  try {
+    saved = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  } catch (err) {
+    // The parser's message can quote the file, so log its name only.
+    console.error(
+      `Failed to parse bootstrap config at ${filePath}, using env seeds:`,
+      (err as Error).name,
+    );
+    return undefined;
+  }
+  encryptOldFile(filePath, saved);
+  return saved;
+}
+
+/** Env seeds overlaid with the saved file, before the Redis rules. */
+function readStoredConfig(): BootstrapConfig {
+  const seed = buildEnvSeedConfig();
+  const saved = readBootstrapFile();
+  // A locked service ignores the file, but an old one is still encrypted.
+  if (isInfraConfigLocked() || !saved) return seed;
+  return deepMergeSeed(seed, decryptSecretFields(saved));
+}
+
+type LoadedConfig = { stored: BootstrapConfig; effective: BootstrapConfig };
+
+let cached: LoadedConfig | null = null;
+
+function loadBootstrap(reload: boolean): LoadedConfig {
+  if (cached && !reload) return cached;
+  const stored = readStoredConfig();
+  cached = { stored, effective: applyRedisRules(stored) };
+  return cached;
 }
 
 export function getBootstrapConfig(reload = false): BootstrapConfig {
-  if (cachedBootstrap && !reload) {
-    return cachedBootstrap;
-  }
-
-  const effective = effectiveBootstrapConfig(buildEnvSeedConfig());
-  cachedBootstrap = effective;
-  return effective;
+  return loadBootstrap(reload).effective;
 }
 
+/**
+ * The settings as configured, for the admin UI. It sends them back on save, so
+ * they must not carry the memory fallback of a sentinel setup without hosts.
+ */
 export function getRedactedBootstrapConfig(): BootstrapConfig & {
   locked: boolean;
 } {
-  const cfg = getBootstrapConfig();
   return {
-    ...(redactConfigObject(cfg) as BootstrapConfig),
+    ...(redactConfigObject(loadBootstrap(false).stored) as BootstrapConfig),
     locked: isInfraConfigLocked(),
   };
 }
@@ -297,7 +415,8 @@ export function saveBootstrapConfig(
     );
   }
 
-  const current = getBootstrapConfig(true);
+  // Not the effective config: a save must be able to repair a refused one.
+  const current = readStoredConfig();
   const merged = mergeRedactedConfig(current, {
     ...current,
     ...incoming,
@@ -315,13 +434,17 @@ export function saveBootstrapConfig(
     },
   }) as BootstrapConfig;
 
-  const filePath = getBootstrapConfigPath();
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tmpPath, JSON.stringify(merged, null, 2));
-  fs.renameSync(tmpPath, filePath);
+  // Both checks come before the write, so a refused save changes nothing.
+  const effective = applyRedisRules(merged);
+  if (holdsClearSecret(merged) && !hasEncryptionKey()) {
+    throw new Error(
+      'Cannot save infrastructure settings: APP_ENCRYPTION_KEY (or APP_ENCRYPTION_KEY_FILE) is required to store passwords.',
+    );
+  }
 
-  cachedBootstrap = merged;
+  writeBootstrapFile(getBootstrapConfigPath(), encryptSecretFields(merged));
+
+  cached = { stored: merged, effective };
   return merged;
 }
 

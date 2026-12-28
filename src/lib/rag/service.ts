@@ -11,7 +11,7 @@ import { rerankItems } from '../models/reranker';
 import { extractTextWithOcr, transcribeAudio } from '../models/specialists';
 import Scraper from '../scraper';
 import { getBlobStorage } from '../storage';
-import computeSimilarity from '../utils/computeSimilarity';
+import { computeSimilarity } from '@agent-fabric/core/ai';
 import { validateScrapeUrl } from '../utils/urlSecurity';
 import type { ResearchCitation } from '../db/schema.sqlite';
 import { getEnvInt } from '../config/env';

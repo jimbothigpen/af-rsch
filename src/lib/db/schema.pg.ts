@@ -50,14 +50,6 @@ export const chatsPg = pgTable('chats', {
   tenantId: text('tenant_id').notNull().default('default'),
 });
 
-export const appConfigPg = pgTable('app_config', {
-  key: text('key').primaryKey(),
-  value: jsonb('value').$type<Record<string, any>>().notNull(),
-  version: integer('version').notNull().default(1),
-  updatedAt: text('updated_at').notNull(),
-  tenantId: text('tenant_id').notNull().default('default'),
-});
-
 export const uploadFilesPg = pgTable('upload_files', {
   id: text('id').primaryKey(),
   userId: text('user_id'),
@@ -250,19 +242,6 @@ export const mcpClientServersPg = pgTable('mcp_client_servers', {
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
   tenantId: text('tenant_id').notNull().default('default'),
-});
-
-export const auditLogsPg = pgTable('audit_logs', {
-  id: text('id').primaryKey(),
-  actor: text('actor'),
-  authMethod: text('auth_method'),
-  resourceType: text('resource_type'),
-  resourceId: text('resource_id'),
-  action: text('action').notNull(),
-  summary: text('summary'),
-  detail: text('detail'),
-  tenantId: text('tenant_id').notNull().default('default'),
-  createdAt: text('created_at').notNull(),
 });
 
 export const researchJobsPg = pgTable('research_jobs', {

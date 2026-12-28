@@ -35,19 +35,19 @@ after(async () => {
 test('fe9ce28a: /api/health reports the real app version and image/git revision', async () => {
   const { GET } = await import('../src/app/api/health/route');
 
-  const prevVersion = process.env.APP_VERSION;
+  const prevVersion = process.env.SERVICE_VERSION;
   const prevRevision = process.env.APP_REVISION;
   const prevGitSha = process.env.GIT_SHA;
   const prevCommitSha = process.env.COMMIT_SHA;
 
   const readBody = async () => {
-    const res = GET();
+    const res = await GET();
     assert.equal(res.status, 200);
     return (await res.json()) as Record<string, unknown>;
   };
 
   try {
-    process.env.APP_VERSION = '9.9.9';
+    process.env.SERVICE_VERSION = '9.9.9';
     process.env.APP_REVISION = 'rev-abcd1234';
     let body = await readBody();
     assert.equal(body.version, '9.9.9');
@@ -64,7 +64,7 @@ test('fe9ce28a: /api/health reports the real app version and image/git revision'
     assert.equal(body.revision, 'c0ffee');
 
     delete process.env.COMMIT_SHA;
-    delete process.env.APP_VERSION;
+    delete process.env.SERVICE_VERSION;
 
     const pkg = (await import('../package.json')) as { version: string };
     body = await readBody();
@@ -74,8 +74,8 @@ test('fe9ce28a: /api/health reports the real app version and image/git revision'
     assert.equal(body.service, 'af-rsch');
     assert.ok(typeof body.uptimeSeconds === 'number');
   } finally {
-    if (prevVersion === undefined) delete process.env.APP_VERSION;
-    else process.env.APP_VERSION = prevVersion;
+    if (prevVersion === undefined) delete process.env.SERVICE_VERSION;
+    else process.env.SERVICE_VERSION = prevVersion;
     if (prevRevision === undefined) delete process.env.APP_REVISION;
     else process.env.APP_REVISION = prevRevision;
     if (prevGitSha === undefined) delete process.env.GIT_SHA;
@@ -86,7 +86,7 @@ test('fe9ce28a: /api/health reports the real app version and image/git revision'
 });
 
 test('1ad22afa: placeholder LOCAL_ADMIN_PASSWORD is rejected in production', async () => {
-  const { assertProductionSecrets } = await import('../src/lib/config/crypto');
+  const { assertProductionSecrets } = await import('../src/lib/config/secrets');
 
   const validSecret = 'a'.repeat(64);
   const validKey = 'b'.repeat(64);

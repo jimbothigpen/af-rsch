@@ -174,7 +174,7 @@ test('canonical af-keys scopes expand for local, central, MCP, AG-UI, and A2A au
   assert.equal(a2aResponse.status, 400);
 
   process.env.AF_KEYS_URL = 'https://af-keys.example';
-  process.env.AF_KEYS_INTROSPECT_TOKEN = 'introspect-secret';
+  process.env.AF_KEYS_INTROSPECT_TOKEN = 'introspect-secret-scopes';
   const originalFetch = globalThis.fetch;
   const canonicalScopes = [
     ['rsch:search:read', ['search', 'scrape']],
@@ -346,7 +346,7 @@ test('central killSwitch=true wins over additive local grants', async () => {
     });
 
   process.env.AF_KEYS_URL = 'https://af-keys.example';
-  process.env.AF_KEYS_INTROSPECT_TOKEN = 'introspect-secret';
+  process.env.AF_KEYS_INTROSPECT_TOKEN = 'introspect-secret-killswitch';
 
   const originalFetch = globalThis.fetch;
   globalThis.fetch = (async () =>
@@ -410,7 +410,7 @@ test('Actor tenantId defaults to "default" and propagates through createActor/no
   assert.equal(apiKey.tenantId, 'acme');
 });
 
-test('assertCsrf rejects mismatched Origin for cookie mutations and Bearer API keys bypass', async () => {
+test('assertCsrf rejects mismatched Origin for cookie mutations; Bearer API keys without a cookie bypass', async () => {
   const { SESSION_COOKIE_NAME, enforceCsrf } = await import('../src/lib/auth/session');
 
   const cookieMutation = new Request('http://localhost:3000/api/admin/roles', {
@@ -437,10 +437,20 @@ test('assertCsrf rejects mismatched Origin for cookie mutations and Bearer API k
       authorization: 'Bearer af_rsch_live_xyz123',
     },
   });
-  assert.doesNotThrow(() =>
-    assertCsrf(bearer, { sessionCookieName: SESSION_COOKIE_NAME }),
+  assert.throws(
+    () => assertCsrf(bearer, { sessionCookieName: SESSION_COOKIE_NAME }),
+    CsrfError,
   );
-  assert.equal(enforceCsrf(bearer), null, 'Bearer-authenticated requests bypass CSRF');
+  assert.equal(enforceCsrf(bearer)?.status, 403, 'a session cookie is origin-checked despite Bearer');
+
+  const bearerOnly = new Request('http://localhost:3000/api/admin/roles', {
+    method: 'POST',
+    headers: {
+      origin: 'https://evil.example.com',
+      authorization: 'Bearer af_rsch_live_xyz123',
+    },
+  });
+  assert.equal(enforceCsrf(bearerOnly), null, 'Bearer without a session cookie bypasses CSRF');
 
   const sameOrigin = new Request('http://localhost:3000/api/admin/roles', {
     method: 'POST',
@@ -793,7 +803,7 @@ test('GET /api/health and GET /api/ready return service: af-rsch', async () => {
   const { GET: healthGet } = await import('../src/app/api/health/route');
   const { GET: readyGet } = await import('../src/app/api/ready/route');
 
-  const health = healthGet();
+  const health = await healthGet();
   assert.equal(health.status, 200);
   const healthBody: any = await health.json();
   assert.equal(healthBody.service, 'af-rsch');
@@ -802,11 +812,11 @@ test('GET /api/health and GET /api/ready return service: af-rsch', async () => {
   const ready = await readyGet();
   const readyBody: any = await ready.json();
   assert.equal(readyBody.service, 'af-rsch');
-  assert.ok(['ready', 'not_ready'].includes(readyBody.status));
-  for (const name of ['database', 'redis', 'storage', 'searxng']) {
+  assert.ok(['ready', 'degraded', 'not_ready'].includes(readyBody.status));
+  for (const name of ['database', 'migrations', 'redis', 'storage', 'searxng']) {
     assert.ok(readyBody.checks[name], `missing check: ${name}`);
     assert.ok(
-      ['ok', 'degraded', 'not_configured', 'error'].includes(readyBody.checks[name].status),
+      ['ok', 'error'].includes(readyBody.checks[name].status),
       `bad status for ${name}`,
     );
   }
@@ -824,6 +834,9 @@ test('suite icons exist', () => {
     assert.ok(fs.existsSync(path.join(process.cwd(), file)), `${file} should exist`);
   }
 });
+// af-core keeps one af-keys client (with its cache) per configuration.
+let mockClients = 0;
+
 type IntrospectUpstream = (input: string, init?: any) => Response | Promise<Response>;
 
 async function withIntrospectUpstream<T>(
@@ -831,7 +844,7 @@ async function withIntrospectUpstream<T>(
   fn: () => Promise<T>,
 ): Promise<T> {
   process.env.AF_KEYS_URL = 'https://af-keys.example';
-  process.env.AF_KEYS_INTROSPECT_TOKEN = 'introspect-secret';
+  process.env.AF_KEYS_INTROSPECT_TOKEN = `introspect-secret-${++mockClients}`;
   const originalFetch = globalThis.fetch;
   globalThis.fetch = (async (input: any, init?: any) => {
     if (String(input) !== 'https://af-keys.example/api/keys/introspect') {

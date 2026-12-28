@@ -18,7 +18,9 @@ Run `npm ci`.
 
 Copy `.env.example` to `.env`.
 
-Set production secrets through environment variables or `*_FILE` variables.
+Set production secrets through environment variables or `*_FILE` variables. An unreadable `*_FILE` stops the start.
+
+Settings, audit rows and passwords in `data/bootstrap.json` are encrypted with `APP_ENCRYPTION_KEY`. Database TLS uses `DB_SSL` and `DB_SSL_CA_FILE`; `DATABASE_READ_URL` adds a read replica. See [deployment](docs/DEPLOYMENT.md).
 
 Run `npm run dev`.
 

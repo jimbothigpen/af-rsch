@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { z } from 'zod';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
 import type { McpToolDefinition } from '@agent-fabric/core/mcp';
+import { PublicError } from '@agent-fabric/core/ops';
 import type { ApiKeyScope } from '@/lib/auth/apiKeys';
 import type { RagActor } from '@/lib/rag/types';
 import {
@@ -53,12 +54,6 @@ rsch_rag_create_collection: ['rag:write'],
 
 /** Every MCP tool name starts with `<prefix>_`; enforced by the core handler. */
 export const MCP_TOOL_PREFIX = 'rsch';
-
-/** Maps a former (unprefixed) tool name to its current name. */
-export function currentMcpToolName(name: string): string {
-const prefixed = `${MCP_TOOL_PREFIX}_${name}`;
-return Object.hasOwn(MCP_TOOL_SCOPES, prefixed) ? prefixed : name;
-}
 
 export type McpBaseContext = {
 actor: RagActor;
@@ -154,6 +149,34 @@ tenantId: actor.tenantId,
 });
 }
 
+// Refusals the service layer throws as plain errors. core shows a caller only
+// the text of a PublicError; every other error is answered "Internal error".
+const REFUSALS: ReadonlyArray<[RegExp, number, string]> = [
+  [/^Forbidden\b/, 403, 'forbidden'],
+  [/^(Collection|Document) not found\b/, 404, 'not_found'],
+  [
+    /^(Collection name|Note title|Note markdown|Report markdown content) is required$/,
+    400,
+    'invalid_request',
+  ],
+  [
+    /^(Invalid URL format\.|Disallowed URL protocol |Missing URL hostname\.|Private or internal destination |Private or reserved IP |Hostname "[^"]*" resolves to private|Could not resolve hostname |DNS lookup failed for )/,
+    400,
+    'url_not_allowed',
+  ],
+  [/^Scraped page contained no text$/, 400, 'no_text'],
+];
+
+function asRefusal(err: unknown): unknown {
+  if (!(err instanceof Error)) return err;
+  const match = REFUSALS.find(([pattern]) => pattern.test(err.message));
+  return match ? new PublicError(match[1], match[2], err.message) : err;
+}
+
+function jobNotFound(jobId: string): PublicError {
+  return new PublicError(404, 'not_found', `job not found: ${jobId}`);
+}
+
 type ToolFactory = (base: McpBaseContext) => McpToolDefinition;
 
 function defineTool<Schema extends z.ZodObject<z.ZodRawShape>>(
@@ -166,7 +189,6 @@ const toolFactories: Record<string, ToolFactory> = {
 rsch_research_search: (base) =>
 defineTool({
 name: 'rsch_research_search',
-formerNames: ['research_search'],
 description:
 'Answer a question from the web with citations. For our stored documents use rsch_rag_search.',
 annotations: { readOnlyHint: true },
@@ -227,7 +249,6 @@ domains: z
 .strict(),
 handler: async (args, context) => {
 const actor = withTenant(base, context);
-try {
 if (args.format === undefined && args.responseFormat !== undefined) {
 return await executeSearch({
 query: args.query,
@@ -254,16 +275,12 @@ maxDurationSeconds: args.maxDurationSeconds,
 disableTimeouts: args.disableTimeouts,
 domains: args.domains,
 });
-} catch (err: any) {
-throw new Error(err?.message || 'search failed');
-}
 },
 }),
 
 rsch_web_fetch: (base) =>
 defineTool({
 name: 'rsch_web_fetch',
-formerNames: ['web_fetch'],
 description: 'Read 1-3 web pages (URLs) as Markdown; saves no document.',
 annotations: { readOnlyHint: false },
 scopes: ['scrape'],
@@ -345,7 +362,6 @@ return { results };
 rsch_rag_search: (base) =>
 defineTool({
 name: 'rsch_rag_search',
-formerNames: ['rag_search'],
 description: 'Search our stored documents (Research KB).',
 annotations: { readOnlyHint: true },
 scopes: ['rag:read'],
@@ -366,7 +382,6 @@ topK: z
 .strict(),
 handler: async (args, context) => {
 const actor = withTenant(base, context);
-try {
 return await searchRag(
 {
 query: args.query,
@@ -376,16 +391,12 @@ topK: args.topK,
 },
 actor,
 );
-} catch (err: any) {
-throw new Error(err?.message || 'rag search failed');
-}
 },
 }),
 
 rsch_rag_store: (base) =>
 defineTool({
 name: 'rsch_rag_store',
-formerNames: ['rag_store'],
 description: 'Store Markdown text as a document in the Research KB.',
 annotations: { readOnlyHint: false },
 scopes: ['rag:write'],
@@ -449,7 +460,7 @@ audit(
 `Failed to store "${args.title}"`,
 'failure',
 );
-throw new Error(err?.message || 'store failed');
+throw err;
 }
 },
 }),
@@ -457,7 +468,6 @@ throw new Error(err?.message || 'store failed');
 rsch_rag_ingest_url: (base) =>
 defineTool({
 name: 'rsch_rag_ingest_url',
-formerNames: ['rag_ingest_url'],
 description: 'Crawl a URL and store it as a document in the Research KB.',
 annotations: { readOnlyHint: false },
 scopes: ['rag:write', 'scrape'],
@@ -516,7 +526,7 @@ audit(
 `Failed to ingest "${args.url}"`,
 'failure',
 );
-throw new Error(err?.message || 'ingest failed');
+throw err;
 }
 },
 }),
@@ -524,7 +534,6 @@ throw new Error(err?.message || 'ingest failed');
 rsch_rag_list_collections: (base) =>
 defineTool({
 name: 'rsch_rag_list_collections',
-formerNames: ['rag_list_collections'],
 description: 'List the document collections of the Research KB.',
 annotations: { readOnlyHint: true },
 scopes: ['rag:read'],
@@ -547,7 +556,6 @@ documentCount: c.documentCount ?? 0,
 rsch_rag_get_document: (base) =>
 defineTool({
 name: 'rsch_rag_get_document',
-formerNames: ['rag_get_document'],
 description: 'Read one stored document by ID.',
 annotations: { readOnlyHint: true },
 scopes: ['rag:read'],
@@ -574,7 +582,7 @@ maxChars: z
 handler: async (args, context) => {
 const actor = withTenant(base, context);
 const res = await getAccessibleDocument(args.id, actor);
-if (!res) throw new Error('not found');
+if (!res) throw new PublicError(404, 'not_found', 'not found');
 const full = res.document.markdown;
 const totalChars = full.length;
 const offsetChars = Math.min(args.offsetChars, totalChars);
@@ -608,7 +616,6 @@ updatedAt: res.document.updatedAt,
 rsch_rag_delete_document: (base) =>
 defineTool({
 name: 'rsch_rag_delete_document',
-formerNames: ['rag_delete_document'],
 description: 'Delete one stored document by ID.',
 annotations: { readOnlyHint: false, destructiveHint: true },
 scopes: ['rag:write'],
@@ -636,7 +643,7 @@ audit(
 `Failed to delete "${args.id}"`,
 'failure',
 );
-throw new Error(err?.message || 'delete failed');
+throw err;
 }
 },
 }),
@@ -644,7 +651,6 @@ throw new Error(err?.message || 'delete failed');
 rsch_rag_create_collection: (base) =>
 defineTool({
 name: 'rsch_rag_create_collection',
-formerNames: ['rag_create_collection'],
 description:
 'Create a document collection in the Research KB: private (default), group (allowedGroups) or shared.',
 annotations: { readOnlyHint: false },
@@ -700,7 +706,7 @@ audit(
 `Failed to create collection "${args.name}"`,
 'failure',
 );
-throw new Error(err?.message || 'create collection failed');
+throw err;
 }
 },
 }),
@@ -708,7 +714,6 @@ throw new Error(err?.message || 'create collection failed');
 rsch_research_start: (base) =>
 defineTool({
 name: 'rsch_research_start',
-formerNames: ['research_start'],
 description: 'Start a long research job; returns its jobId at once.',
 annotations: { readOnlyHint: false },
 scopes: ['search'],
@@ -778,7 +783,6 @@ return started;
 rsch_research_status: (base) =>
 defineTool({
 name: 'rsch_research_status',
-formerNames: ['research_status'],
 description: 'Show the progress of a research job (jobId).',
 annotations: { readOnlyHint: true },
 scopes: ['search'],
@@ -799,7 +803,7 @@ if (
 normalizeTenantId(snap.tenantId) !== normalizeTenantId(actor.tenantId) ||
 (actor.role !== 'admin' && (!callerSubject || snap.userId !== callerSubject))
 ) {
-throw new Error(`job not found: ${args.jobId}`);
+throw jobNotFound(args.jobId);
 }
 
 const elapsedMs = Math.max(
@@ -831,7 +835,6 @@ error: snap.error ?? undefined,
 rsch_research_result: (base) =>
 defineTool({
 name: 'rsch_research_result',
-formerNames: ['research_result'],
 description: 'Get the report and citations of a finished research job (jobId).',
 annotations: { readOnlyHint: true },
 scopes: ['search'],
@@ -864,7 +867,7 @@ if (
 normalizeTenantId(snap.tenantId) !== normalizeTenantId(actor.tenantId) ||
 (actor.role !== 'admin' && (!callerSubject || snap.userId !== callerSubject))
 ) {
-throw new Error(`job not found: ${args.jobId}`);
+throw jobNotFound(args.jobId);
 }
 
 if (snap.status !== 'completed') {
@@ -939,7 +942,6 @@ citations: compactCitations(snap.sources),
 rsch_research_cancel: (base) =>
 defineTool({
 name: 'rsch_research_cancel',
-formerNames: ['research_cancel'],
 description: 'Stop a running research job (jobId).',
 annotations: { readOnlyHint: false },
 scopes: ['search'],
@@ -959,7 +961,7 @@ if (
 normalizeTenantId(snap.tenantId) !== normalizeTenantId(actor.tenantId) ||
 (actor.role !== 'admin' && (!callerSubject || snap.userId !== callerSubject))
 ) {
-throw new Error(`job not found: ${args.jobId}`);
+throw jobNotFound(args.jobId);
 }
 
 const res = await dispatchJobControl(args.jobId, {
@@ -979,7 +981,6 @@ return { jobId: args.jobId, cancelled: res.ok };
 rsch_web_search: (base) =>
 defineTool({
 name: 'rsch_web_search',
-formerNames: ['web_search'],
 description:
 'Search the web; returns ranked links. For a written answer use rsch_research_search.',
 annotations: { readOnlyHint: true },
@@ -1037,7 +1038,6 @@ domains: z
 })
 .strict(),
 handler: async (args) => {
-try {
 return await runWebLookup({
 query: args.query,
 limit: args.limit,
@@ -1048,9 +1048,6 @@ rerank: args.rerank,
 summarize: args.summarize,
 domains: args.domains,
 });
-} catch (err: any) {
-throw new Error(err?.message || 'web search failed');
-}
 },
 }),
 };
@@ -1059,5 +1056,17 @@ throw new Error(err?.message || 'web search failed');
 export function createAfRschMcpTools(
 base: McpBaseContext,
 ): McpToolDefinition[] {
-return Object.values(toolFactories).map((factory) => factory(base));
+return Object.values(toolFactories).map((factory) => {
+const tool = factory(base);
+return {
+...tool,
+handler: async (args, context) => {
+try {
+return await tool.handler(args, context);
+} catch (err) {
+throw asRefusal(err);
+}
+},
+};
+});
 }

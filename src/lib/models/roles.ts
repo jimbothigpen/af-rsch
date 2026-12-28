@@ -264,9 +264,9 @@ export function getModelRolesConfig(): ModelRolesConfig {
   return result;
 }
 
-export function saveModelRolesConfig(
+export async function saveModelRolesConfig(
   incoming: Partial<Record<ModelRoleName, Partial<RoleSlotConfig>>>,
-): ModelRolesConfig {
+): Promise<ModelRolesConfig> {
   const current = getModelRolesConfig();
   const next = { ...current };
 
@@ -288,7 +288,7 @@ export function saveModelRolesConfig(
     };
   }
 
-  configManager.updateConfig('modelRoles', next);
+  await configManager.updateConfig('modelRoles', next);
   return getModelRolesConfig();
 }
 

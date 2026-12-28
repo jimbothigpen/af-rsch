@@ -114,9 +114,9 @@ export function getRedactedScrapingConfig(): ScrapingConfig {
   return redactConfigObject(getScrapingConfig()) as ScrapingConfig;
 }
 
-export function saveScrapingConfig(
+export async function saveScrapingConfig(
   incoming: Partial<ScrapingConfig>,
-): ScrapingConfig {
+): Promise<ScrapingConfig> {
   const existing = getScrapingConfig();
   const merged = mergeRedactedConfig(existing, incoming) as ScrapingConfig;
 
@@ -140,6 +140,6 @@ export function saveScrapingConfig(
         : true,
   };
 
-  configManager.updateConfig('scraping', next);
+  await configManager.updateConfig('scraping', next);
   return next;
 }

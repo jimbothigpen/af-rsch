@@ -21,3 +21,5 @@ Serve MCP from `src/app/api/mcp/` and `src/lib/mcp/`.
 Authenticate through `src/lib/auth/`.
 
 Persist state through `src/lib/db/`.
+
+The database client, migrations, settings (`app_config`), audit rows (`audit_logs`), rate limiter, lock, health and ready handlers come from `@agent-fabric/core`.

@@ -49,14 +49,6 @@ export const chats = sqliteTable('chats', {
   tenantId: text('tenant_id').notNull().default('default'),
 });
 
-export const appConfig = sqliteTable('app_config', {
-  key: text('key').primaryKey(),
-  value: text('value', { mode: 'json' }).$type<Record<string, any>>().notNull(),
-  version: integer('version').notNull().default(1),
-  updatedAt: text('updatedAt').notNull(),
-  tenantId: text('tenant_id').notNull().default('default'),
-});
-
 export const uploadFiles = sqliteTable('upload_files', {
   id: text('id').primaryKey(),
   userId: text('userId'),
@@ -256,19 +248,6 @@ export const mcpClientServers = sqliteTable('mcp_client_servers', {
   createdAt: text('createdAt').notNull(),
   updatedAt: text('updatedAt').notNull(),
   tenantId: text('tenant_id').notNull().default('default'),
-});
-
-export const auditLogs = sqliteTable('audit_logs', {
-  id: text('id').primaryKey(),
-  actor: text('actor'),
-  authMethod: text('auth_method'),
-  resourceType: text('resource_type'),
-  resourceId: text('resource_id'),
-  action: text('action').notNull(),
-  summary: text('summary'),
-  detail: text('detail'),
-  tenantId: text('tenant_id').notNull().default('default'),
-  createdAt: text('created_at').notNull(),
 });
 
 export const researchJobs = sqliteTable('research_jobs', {

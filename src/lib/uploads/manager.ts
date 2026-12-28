@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { Mutex } from 'async-mutex';
 import BaseEmbedding from '../models/base/embedding';
-import { splitText } from '../utils/splitText';
+import { splitText } from '@agent-fabric/core/ai';
 import { PDFParse } from 'pdf-parse';
 import { CanvasFactory } from 'pdf-parse/worker';
 import officeParser from 'officeparser';

@@ -9,6 +9,8 @@ export const register = async () => {
     }
 
     try {
+      const { connectDb } = await import('./lib/db/client');
+      await connectDb();
       console.log('Running database migrations...');
       const { runMigrations } = await import('./lib/db/migrate');
       await runMigrations();
@@ -25,7 +27,7 @@ export const register = async () => {
     }
 
     try {
-      const { assertProductionSecrets } = await import('./lib/config/crypto');
+      const { assertProductionSecrets } = await import('./lib/config/secrets');
       assertProductionSecrets();
     } catch (error) {
       console.error('Secret configuration is invalid:', error);
