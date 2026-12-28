@@ -219,8 +219,6 @@ const SESSION: Security = [{ cookieAuth: [] }];
 export const preferencesSchema = z.object({
   /** Free-form, as saved: `systemInstructions` and the like. */
   personalization: z.record(z.string(), z.unknown()),
-  /** Personal on/off choice per global optional MCP server. */
-  mcpDefaultServerIds: z.record(z.string(), z.boolean()),
 });
 const keyOrSession = (...scopes: string[]): Security => [
   { cookieAuth: [] },
