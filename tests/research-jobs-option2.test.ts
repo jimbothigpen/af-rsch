@@ -807,6 +807,7 @@ test('owner access checks use created_by across user, API key, and local admin',
       const callStreamBearer = async (id, token) => {
         const req = new NextRequest(\`http://localhost/api/jobs/\${id}/stream\`, { headers: { authorization: \`Bearer \${token}\` } });
         const res = await streamJob(req, { params: Promise.resolve({ id }) });
+        await res.body?.cancel();
         return res.status;
       };
 
