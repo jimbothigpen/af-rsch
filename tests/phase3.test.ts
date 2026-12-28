@@ -413,10 +413,10 @@ test('stream of a tool call in several parts preserves incremental deltas', asyn
 });
 
 test('usage unknown stays unknown and toolChoice/responseFormat are passed on', async () => {
-  let receivedInput: GenerateTextInput | undefined;
+  const captured: GenerateTextInput[] = [];
   class InspectLLM extends BaseLLM<{ id: string }> {
     async generateText(input: GenerateTextInput) {
-      receivedInput = input;
+      captured.push(input);
       return { content: 'done', toolCalls: [], additionalInfo: {} };
     }
     async *streamText() {
@@ -441,10 +441,9 @@ test('usage unknown stays unknown and toolChoice/responseFormat are passed on', 
     responseFormat: { type: 'json_object' },
   });
   assert.equal(coreRes.usage, undefined);
-  assert.equal(receivedInput?.options?.toolChoice, 'required');
-  assert.deepEqual(receivedInput?.options?.responseFormat, { type: 'json_object' });
+  assert.equal(captured[0]?.options?.toolChoice, 'required');
+  assert.deepEqual(captured[0]?.options?.responseFormat, { type: 'json_object' });
 
-  receivedInput = undefined;
   const router = new FallbackLLM({
     role: 'utility',
     candidates: [{ key: 'p1:inspect', modelKey: 'inspect', load: async () => llm }],
@@ -457,6 +456,6 @@ test('usage unknown stays unknown and toolChoice/responseFormat are passed on', 
     },
   });
   assert.equal(routerRes.additionalInfo?.usage, undefined);
-  assert.equal(receivedInput?.options?.toolChoice, 'auto');
-  assert.deepEqual(receivedInput?.options?.responseFormat, { type: 'text' });
+  assert.equal(captured[1]?.options?.toolChoice, 'auto');
+  assert.deepEqual(captured[1]?.options?.responseFormat, { type: 'text' });
 });

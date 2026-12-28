@@ -1,16 +1,26 @@
-import BaseLLM from './base/llm';
+import z from 'zod';
 import {
+  createFallbackLLM,
+  type ChatMessage,
+  type ChatModel,
+  type ChatRequest,
+  type ChatStreamChunk,
+  type ChatToolDefinition,
+  type FallbackLLM as CoreFallbackLLM,
+} from '@agent-fabric/core/ai';
+import { toChatModel, type BaseModelProvider } from '@agent-fabric/models';
+import BaseLLM from './base/llm';
+import type {
   GenerateObjectInput,
+  GenerateOptions,
   GenerateTextInput,
   GenerateTextOutput,
   StreamTextOutput,
+  Tool,
+  ToolCall,
 } from './types';
-import {
-  isCircuitOpen,
-  prioritizeByLlamaSlotAvailability,
-  recordTargetFailure,
-  recordTargetSuccess,
-} from './roles';
+
+type ModelsMessage = GenerateTextInput['messages'][number];
 
 export interface FallbackCandidate {
   key: string;
@@ -29,21 +39,106 @@ export interface FallbackLLMConfig {
   fallbackLlm?: BaseLLM<any>;
 }
 
+const FALLBACK_DEFAULT_LABEL = '__fallback_default__';
+
+function composeAbortSignal(a?: AbortSignal, b?: AbortSignal): AbortSignal | undefined {
+  if (a && b) return AbortSignal.any([a, b]);
+  return a ?? b;
+}
+
+function toCoreMessages(messages: ModelsMessage[]): ChatMessage[] {
+  return messages.map((msg) => {
+    if (msg.role === 'tool') {
+      return { role: 'tool', toolCallId: msg.id, name: msg.name, content: msg.content };
+    }
+    if (msg.role === 'assistant') {
+      const toolCalls = msg.tool_calls?.map((tc) => ({
+        id: tc.id,
+        name: tc.name,
+        arguments:
+          typeof tc.arguments === 'string'
+            ? tc.arguments
+            : JSON.stringify(tc.arguments ?? {}),
+      }));
+      return {
+        role: 'assistant',
+        content: msg.content,
+        ...(toolCalls && toolCalls.length > 0 ? { toolCalls } : {}),
+      };
+    }
+    return { role: msg.role, content: msg.content };
+  });
+}
+
+function toCoreTools(tools?: Tool[]): ChatToolDefinition[] | undefined {
+  if (!tools || tools.length === 0) return undefined;
+  return tools.map((tool) => ({
+    name: tool.name,
+    description: tool.description,
+    parameters:
+      tool.schema instanceof z.ZodType ||
+      typeof (tool.schema as { safeParse?: unknown })?.safeParse === 'function'
+        ? (z.toJSONSchema(tool.schema as z.ZodTypeAny) as Record<string, unknown>)
+        : (tool.schema as Record<string, unknown>),
+  }));
+}
+
+function parseToolArgs(raw: string): Record<string, any> {
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? parsed
+      : { value: parsed };
+  } catch {
+    return { raw };
+  }
+}
+
 class FallbackLLM extends BaseLLM<FallbackLLMConfig> {
-  private candidates: FallbackCandidate[];
-  private fallbackLlm?: BaseLLM<any>;
-  private role: string;
+  private readonly chain: CoreFallbackLLM;
+  private readonly fallbackLlm?: BaseLLM<any>;
+  private readonly role: string;
+  private readonly candidateLabels = new Set<string>();
+  private readonly pendingObjectInputs = new WeakMap<ChatRequest, GenerateObjectInput>();
+  private readonly pendingStreamObjects = new WeakMap<ChatStreamChunk, unknown>();
   private lastUsedLabel: string | null = null;
 
   constructor(config: FallbackLLMConfig) {
     super(config);
     this.role = config.role;
-    this.candidates = config.candidates;
     this.fallbackLlm = config.fallbackLlm;
+
+    const targets = config.candidates.map((candidate) => {
+      const label = this.formatCandidateLabel(candidate);
+      this.candidateLabels.add(label);
+      return {
+        name: label,
+        model: this.wrapTarget(candidate.load, candidate.modelKey),
+      };
+    });
+
+    this.chain = createFallbackLLM({
+      targets,
+      fallbackLlm: config.fallbackLlm
+        ? {
+            ...this.wrapTarget(async () => config.fallbackLlm!, FALLBACK_DEFAULT_LABEL),
+            model: FALLBACK_DEFAULT_LABEL,
+          }
+        : undefined,
+      onFallback: (event) => {
+        const cooldownSec = event.cooldown
+          ? Math.round(event.cooldown.cooldownMs / 1000)
+          : 0;
+        console.warn(
+          `Role "${this.role}" target "${event.target}" failed (cooldown=${cooldownSec}s), trying fallback:`,
+          event.error,
+        );
+      },
+    });
   }
 
   private formatCandidateLabel(candidate: FallbackCandidate): string {
-    // candidate.key is typically "<providerId>:<modelKey>" or "auto:<modelKey>"
     const sepIdx = candidate.key.indexOf(':');
     const providerPart = sepIdx > 0 ? candidate.key.slice(0, sepIdx) : '';
     const shortProvider =
@@ -55,6 +150,83 @@ class FallbackLLM extends BaseLLM<FallbackLLMConfig> {
     return shortProvider
       ? `${candidate.modelKey} @ ${shortProvider}`
       : candidate.modelKey;
+  }
+
+  private wrapTarget(
+    loadLlm: () => Promise<BaseLLM<any>>,
+    modelKey: string,
+  ): ChatModel {
+    const chatModel = toChatModel(
+      { loadChatModel: loadLlm } as unknown as BaseModelProvider<any>,
+      modelKey,
+    );
+    return {
+      model: modelKey,
+      complete: async (request: ChatRequest) => {
+        const objInput = this.pendingObjectInputs.get(request);
+        if (objInput) {
+          const llm = await loadLlm();
+          const raw = await llm.generateObject(objInput);
+          return {
+            model: modelKey,
+            content: null,
+            toolCalls: [],
+            finishReason: 'stop',
+            raw,
+          };
+        }
+        return chatModel.complete(request);
+      },
+      stream: async function* (this: FallbackLLM, request: ChatRequest) {
+        const objInput = this.pendingObjectInputs.get(request);
+        if (objInput) {
+          const llm = await loadLlm();
+          for await (const part of llm.streamObject(objInput)) {
+            const chunk: ChatStreamChunk = {};
+            this.pendingStreamObjects.set(chunk, part);
+            yield chunk;
+          }
+          return;
+        }
+        yield* chatModel.stream!(request);
+      }.bind(this),
+    };
+  }
+
+  private toChatRequest(input: {
+    messages: ModelsMessage[];
+    tools?: Tool[];
+    options?: GenerateOptions;
+    signal?: AbortSignal;
+  }): ChatRequest {
+    const opts = input.options;
+    const unsupported = (
+      ['topP', 'stopSequences', 'frequencyPenalty', 'presencePenalty'] as const
+    ).filter((k) => opts?.[k] !== undefined);
+    if (unsupported.length > 0) {
+      throw new Error(`Unsupported model option(s): ${unsupported.join(', ')}`);
+    }
+    const signal = composeAbortSignal(input.signal, opts?.signal);
+    const tools = toCoreTools(input.tools);
+    return {
+      messages: toCoreMessages(input.messages),
+      ...(tools ? { tools } : {}),
+      ...(opts?.model !== undefined ? { model: opts.model } : {}),
+      ...(opts?.temperature !== undefined ? { temperature: opts.temperature } : {}),
+      ...(opts?.maxTokens !== undefined ? { maxTokens: opts.maxTokens } : {}),
+      ...(opts?.toolChoice !== undefined ? { toolChoice: opts.toolChoice } : {}),
+      ...(opts?.responseFormat !== undefined
+        ? { responseFormat: opts.responseFormat }
+        : {}),
+      ...(opts?.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
+      ...(signal ? { signal } : {}),
+    };
+  }
+
+  private recordServedBy(target?: string): void {
+    if (target && this.candidateLabels.has(target)) {
+      this.lastUsedLabel = target;
+    }
   }
 
   getLastUsedLabel(): string | null {
@@ -69,138 +241,97 @@ class FallbackLLM extends BaseLLM<FallbackLLMConfig> {
     return cur;
   }
 
-  private async getOrderedCandidates(): Promise<FallbackCandidate[]> {
-    const healthy = this.candidates.filter((c) => !isCircuitOpen(c.key));
-    const base = healthy.length > 0 ? healthy : this.candidates;
-    return prioritizeByLlamaSlotAvailability(base, (c) => c.probeEndpoint || null);
-  }
-
   async generateText(input: GenerateTextInput): Promise<GenerateTextOutput> {
-    let lastError: unknown;
-    for (const candidate of await this.getOrderedCandidates()) {
-      try {
-        const llm = await candidate.load();
-        const res = await llm.generateText(input);
-        recordTargetSuccess(candidate.key);
-        this.lastUsedLabel = this.formatCandidateLabel(candidate);
-        return res;
-      } catch (err) {
-        lastError = err;
-        const cooldownMs = recordTargetFailure(candidate.key, err);
-        console.warn(
-          `Role "${this.role}" target "${candidate.modelKey}" failed (generateText, cooldown=${Math.round(cooldownMs / 1000)}s), trying fallback:`,
-          err instanceof Error ? err.message : err,
-        );
-      }
+    const res = await this.chain.complete(this.toChatRequest(input));
+    this.recordServedBy(res.servedBy?.target);
+
+    const rawInfo =
+      res.raw && typeof res.raw === 'object' && 'additionalInfo' in res.raw
+        ? (res.raw as { additionalInfo?: Record<string, any> }).additionalInfo
+        : undefined;
+    const additionalInfo: Record<string, any> = rawInfo ? { ...rawInfo } : {};
+    if (res.usage !== undefined && additionalInfo.usage === undefined) {
+      additionalInfo.usage = res.usage;
+    }
+    if (res.finishReason !== null && additionalInfo.finishReason === undefined) {
+      additionalInfo.finishReason = res.finishReason;
     }
 
-    if (this.fallbackLlm) {
-      return this.fallbackLlm.generateText(input);
-    }
-    throw lastError instanceof Error
-      ? lastError
-      : new Error(`All targets failed for role "${this.role}"`);
+    const toolCalls: ToolCall[] = res.toolCalls.map((tc) => ({
+      id: tc.id,
+      name: tc.name,
+      arguments: parseToolArgs(tc.arguments),
+    }));
+
+    return {
+      content: res.content ?? '',
+      toolCalls,
+      additionalInfo,
+    };
   }
 
-  async *streamText(
-    input: GenerateTextInput,
-  ): AsyncGenerator<StreamTextOutput> {
-    let lastError: unknown;
-    for (const candidate of await this.getOrderedCandidates()) {
-      let emittedAny = false;
-      try {
-        const llm = await candidate.load();
-        for await (const chunk of llm.streamText(input)) {
-          emittedAny = true;
-          yield chunk;
-        }
-        recordTargetSuccess(candidate.key);
-        this.lastUsedLabel = this.formatCandidateLabel(candidate);
-        return;
-      } catch (err) {
-        lastError = err;
-        const cooldownMs = recordTargetFailure(candidate.key, err);
-        console.warn(
-          `Role "${this.role}" target "${candidate.modelKey}" failed (streamText, cooldown=${Math.round(cooldownMs / 1000)}s), trying fallback:`,
-          err instanceof Error ? err.message : err,
-        );
-        if (emittedAny) {
-          throw err;
-        }
+  async *streamText(input: GenerateTextInput): AsyncGenerator<StreamTextOutput> {
+    for await (const chunk of this.chain.stream(this.toChatRequest(input))) {
+      if (chunk.servedBy) {
+        this.recordServedBy(chunk.servedBy.target);
       }
+      if (
+        chunk.contentDelta === undefined &&
+        chunk.toolCallDeltas === undefined &&
+        chunk.finishReason === undefined &&
+        chunk.usage === undefined
+      ) {
+        continue;
+      }
+      const toolCallChunk: ToolCall[] = (chunk.toolCallDeltas ?? []).map((delta) => ({
+        id: delta.id ?? '',
+        name: delta.name ?? '',
+        arguments: {},
+        index: delta.index,
+        ...(delta.argumentsDelta !== undefined
+          ? { argumentsDelta: delta.argumentsDelta }
+          : {}),
+      }));
+      const additionalInfo =
+        chunk.usage !== undefined || chunk.finishReason !== undefined
+          ? {
+              ...(chunk.usage !== undefined ? { usage: chunk.usage } : {}),
+              ...(chunk.finishReason !== undefined
+                ? { finishReason: chunk.finishReason }
+                : {}),
+            }
+          : undefined;
+      yield {
+        contentChunk: chunk.contentDelta ?? '',
+        toolCallChunk,
+        ...(chunk.finishReason !== undefined ? { done: true } : {}),
+        ...(additionalInfo ? { additionalInfo } : {}),
+      };
     }
-
-    if (this.fallbackLlm) {
-      yield* this.fallbackLlm.streamText(input);
-      return;
-    }
-    throw lastError instanceof Error
-      ? lastError
-      : new Error(`All targets failed for role "${this.role}"`);
   }
 
   async generateObject<T>(input: GenerateObjectInput): Promise<T> {
-    let lastError: unknown;
-    for (const candidate of await this.getOrderedCandidates()) {
-      try {
-        const llm = await candidate.load();
-        const res = await llm.generateObject<T>(input);
-        recordTargetSuccess(candidate.key);
-        this.lastUsedLabel = this.formatCandidateLabel(candidate);
-        return res;
-      } catch (err) {
-        lastError = err;
-        const cooldownMs = recordTargetFailure(candidate.key, err);
-        console.warn(
-          `Role "${this.role}" target "${candidate.modelKey}" failed (generateObject, cooldown=${Math.round(cooldownMs / 1000)}s), trying fallback:`,
-          err instanceof Error ? err.message : err,
-        );
-      }
-    }
-
-    if (this.fallbackLlm) {
-      return this.fallbackLlm.generateObject<T>(input);
-    }
-    throw lastError instanceof Error
-      ? lastError
-      : new Error(`All targets failed for role "${this.role}"`);
+    const req = this.toChatRequest(input);
+    this.pendingObjectInputs.set(req, input);
+    const res = await this.chain.complete(req);
+    this.recordServedBy(res.servedBy?.target);
+    return res.raw as T;
   }
 
   async *streamObject<T>(
     input: GenerateObjectInput,
   ): AsyncGenerator<Partial<T>> {
-    let lastError: unknown;
-    for (const candidate of await this.getOrderedCandidates()) {
-      let emittedAny = false;
-      try {
-        const llm = await candidate.load();
-        for await (const chunk of llm.streamObject<T>(input)) {
-          emittedAny = true;
-          yield chunk;
-        }
-        recordTargetSuccess(candidate.key);
-        this.lastUsedLabel = this.formatCandidateLabel(candidate);
-        return;
-      } catch (err) {
-        lastError = err;
-        const cooldownMs = recordTargetFailure(candidate.key, err);
-        console.warn(
-          `Role "${this.role}" target "${candidate.modelKey}" failed (streamObject, cooldown=${Math.round(cooldownMs / 1000)}s), trying fallback:`,
-          err instanceof Error ? err.message : err,
-        );
-        if (emittedAny) {
-          throw err;
-        }
+    const req = this.toChatRequest(input);
+    this.pendingObjectInputs.set(req, input);
+    for await (const chunk of this.chain.stream(req)) {
+      if (chunk.servedBy) {
+        this.recordServedBy(chunk.servedBy.target);
+        continue;
+      }
+      if (this.pendingStreamObjects.has(chunk)) {
+        yield this.pendingStreamObjects.get(chunk) as Partial<T>;
       }
     }
-
-    if (this.fallbackLlm) {
-      yield* this.fallbackLlm.streamObject<T>(input);
-      return;
-    }
-    throw lastError instanceof Error
-      ? lastError
-      : new Error(`All targets failed for role "${this.role}"`);
   }
 }
 
