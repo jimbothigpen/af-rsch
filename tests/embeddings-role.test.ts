@@ -42,6 +42,7 @@ test('embedding calls the model of the embedding role', async (t) => {
   const out = await embedTextsForRag(['text']);
   assert.equal(out.modelName, 'chosen-embedder');
   assert.deepEqual(out.vectors, [[0.25, 0.5]]);
+  assert.ok(calls[0]);
   assert.equal(calls[0].url, 'http://embed.test/v1/embeddings');
   assert.equal(JSON.parse(calls[0].body).model, 'chosen-embedder');
 });

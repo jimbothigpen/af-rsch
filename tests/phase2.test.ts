@@ -338,8 +338,10 @@ test('dbRepo isolates chats and sessions per OIDC user', async () => {
   const aliceChats = await dbRepo.listChats(alice.id);
   const bobChats = await dbRepo.listChats(bob.id);
   assert.equal(aliceChats.length, 1);
+  assert.ok(aliceChats[0]);
   assert.equal(aliceChats[0].id, 'alice-chat');
   assert.equal(bobChats.length, 1);
+  assert.ok(bobChats[0]);
   assert.equal(bobChats[0].id, 'bob-chat');
 
   // Cross-user lookup & delete must fail

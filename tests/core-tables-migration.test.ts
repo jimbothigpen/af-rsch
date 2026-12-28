@@ -301,6 +301,7 @@ for (const [backend, open, skip] of [
       // Every *_before_core backup table exists with 3 rows
       for (const tbl of ['users_before_core', 'api_keys_before_core', 'audit_logs_before_core', 'user_sessions_before_core']) {
         const cnt = await db.query(`SELECT COUNT(*) AS c FROM ${tbl}`);
+        assert.ok(cnt[0]);
         assert.equal(Number(cnt[0].c), 3, `${tbl} should keep 3 rows`);
       }
 
@@ -311,6 +312,7 @@ for (const [backend, open, skip] of [
       if (backend === 'SQLite') {
         assert.equal(ragIdemExists.length, 0, 'rag_idempotency_keys should be dropped when expired');
       } else {
+        assert.ok(ragIdemExists[0]);
         assert.equal(ragIdemExists[0].name, null, 'rag_idempotency_keys should be dropped when expired');
       }
 
@@ -321,16 +323,19 @@ for (const [backend, open, skip] of [
           : `SELECT id::text AS id, email, display_name, oidc_subject, preferences::text AS preferences, tenant_id, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at FROM users ORDER BY username`,
       );
       assert.equal(userRows.length, 3);
+      assert.ok(userRows[0]);
       assert.equal(userRows[0].id, USER_1);
       assert.equal(userRows[0].display_name, 'Alice');
       assert.equal(userRows[0].oidc_subject, 'sub-1');
       const alicePrefs = typeof userRows[0].preferences === 'string' ? JSON.parse(userRows[0].preferences) : userRows[0].preferences;
       assert.equal(alicePrefs.theme, 'dark');
       assert.deepEqual(alicePrefs.personalization, { systemInstructions: 'be brief' });
+      assert.ok(userRows[1]);
       assert.equal(userRows[1].email, null);
       assert.equal(userRows[1].display_name, null);
       assert.equal(userRows[1].tenant_id, 'tenant-a');
       if (backend === 'PostgreSQL') {
+        assert.ok(userRows[0]);
         assert.equal(userRows[0].created_at, T_MICRO, 'users.created_at should keep microseconds on PG');
       }
 
@@ -341,16 +346,20 @@ for (const [backend, open, skip] of [
           : `SELECT id::text AS id, user_id::text AS user_id, name, created_by, expires_at, to_char(last_used_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS last_used_at, revoked_at, tenant_id FROM api_keys ORDER BY name`,
       );
       assert.equal(keyRows.length, 3);
+      assert.ok(keyRows[0]);
       assert.equal(keyRows[0].id, KEY_1);
       assert.equal(keyRows[0].user_id, USER_1);
       if (backend === 'PostgreSQL') {
+        assert.ok(keyRows[0]);
         assert.equal(keyRows[0].last_used_at, T_MICRO, 'api_keys.last_used_at should keep microseconds on PG');
       }
+      assert.ok(keyRows[1]);
       assert.notEqual(keyRows[1].id, KEY_2_NON_UUID);
       assert.match(keyRows[1].id, UUID_RE, 'non-UUID api_keys.id must become a UUID');
       assert.equal(keyRows[1].user_id, null);
       assert.equal(keyRows[1].created_by, 'env:admin');
       assert.equal(keyRows[1].expires_at, null);
+      assert.ok(keyRows[2]);
       assert.equal(keyRows[2].id, KEY_3);
       assert.equal(keyRows[2].user_id, null);
       assert.equal(keyRows[2].tenant_id, 'tenant-a');
@@ -362,10 +371,13 @@ for (const [backend, open, skip] of [
           : `SELECT id::text AS id, actor, summary, detail, action, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at FROM audit_logs ORDER BY action`,
       );
       assert.equal(auditRows.length, 3);
+      assert.ok(auditRows[1]);
       assert.equal(auditRows[1].id, AUDIT_1);
       if (backend === 'PostgreSQL') {
+        assert.ok(auditRows[1]);
         assert.equal(auditRows[1].created_at, T_MICRO, 'audit_logs.created_at should keep microseconds on PG');
       }
+      assert.ok(auditRows[2]);
       assert.equal(auditRows[2].actor, null);
       assert.equal(auditRows[2].summary, null);
       assert.equal(auditRows[2].detail, null);
@@ -377,11 +389,14 @@ for (const [backend, open, skip] of [
           : `SELECT id, subject, user_id::text AS user_id, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at FROM user_sessions ORDER BY id`,
       );
       assert.equal(sessRows.length, 3);
+      assert.ok(sessRows[0]);
       assert.equal(sessRows[0].subject, USER_1);
       assert.equal(sessRows[0].user_id, USER_1);
+      assert.ok(sessRows[2]);
       assert.equal(sessRows[2].subject, 'env:admin');
       assert.equal(sessRows[2].user_id, null);
       if (backend === 'PostgreSQL') {
+        assert.ok(sessRows[0]);
         assert.equal(sessRows[0].created_at, T_MICRO, 'user_sessions.created_at should keep microseconds on PG');
       }
 
@@ -392,6 +407,7 @@ for (const [backend, open, skip] of [
       assert.deepEqual(ranAfter, ranBefore, 'second start must not change ran_migrations');
       for (const tbl of ['users', 'api_keys', 'audit_logs', 'user_sessions']) {
         const cnt = await db.query(`SELECT COUNT(*) AS c FROM ${tbl}`);
+        assert.ok(cnt[0]);
         assert.equal(Number(cnt[0].c), 3, `${tbl} must still have 3 rows after second start`);
       }
     } finally {
@@ -414,6 +430,7 @@ for (const [backend, open, skip] of [
       );
       const rows = await db.query(`SELECT idempotency_key FROM rag_idempotency_keys`);
       assert.equal(rows.length, 1);
+      assert.ok(rows[0]);
       assert.equal(rows[0].idempotency_key, 'k-fresh');
     } finally {
       await db.close();

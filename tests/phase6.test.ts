@@ -302,10 +302,12 @@ test('Phase 6: External MCP client CRUD, encryption, group ACL, live query, and 
 
     const resEng = await queryExternalMcpServers('patroni setup', engUser);
     assert.equal(resEng.chunks.length, 1);
+    assert.ok(resEng.chunks[0]);
     assert.ok(
       resEng.chunks[0].content.includes('Wiki match for: patroni setup'),
     );
     assert.equal(resEng.errors.length, 1);
+    assert.ok(resEng.errors[0]);
     assert.equal(resEng.errors[0].server, 'dead-mcp');
 
     // Group ACL hides engineering MCP servers from sales user

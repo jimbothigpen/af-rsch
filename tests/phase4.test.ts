@@ -157,8 +157,11 @@ test('Phase 4: Markdown heading-aware chunker & canonical URL normalization', as
 
   const chunks = chunkMarkdown(md, { maxChars: 600, overlapChars: 50 });
   assert.equal(chunks.length, 3);
+  assert.ok(chunks[0]);
   assert.equal(chunks[0].headingPath, 'System Architecture');
+  assert.ok(chunks[1]);
   assert.equal(chunks[1].headingPath, 'System Architecture > Storage');
+  assert.ok(chunks[2]);
   assert.equal(
     chunks[2].headingPath,
     'System Architecture > Storage > Replication',
@@ -284,6 +287,7 @@ test('Phase 4: RAG collections ACLs, ingestion, deduplication, hybrid search, an
   // Hybrid search respects ACLs: Bob must NEVER see Engineering or Alice Private docs
   const aliceSearch = await searchRag({ query: 'Patroni PostgreSQL DCS' }, alice);
   assert.ok(aliceSearch.hits.length >= 1);
+  assert.ok(aliceSearch.hits[0]);
   assert.equal(aliceSearch.hits[0].title, 'Patroni Failover Guide');
 
   const bobSearch = await searchRag({ query: 'Patroni PostgreSQL DCS' }, bob);
@@ -300,6 +304,7 @@ test('Phase 4: RAG collections ACLs, ingestion, deduplication, hybrid search, an
 
   const bobShared = await searchRag({ query: 'Redis Sentinel quorum' }, bob);
   assert.ok(bobShared.hits.length >= 1);
+  assert.ok(bobShared.hits[0]);
   assert.equal(bobShared.hits[0].title, 'Redis Sentinel Notes');
 
   // Bob cannot delete Alice's engineering doc

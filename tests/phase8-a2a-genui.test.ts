@@ -332,6 +332,7 @@ test('Phase 8: Inline UI placeholder extraction and direct Google-like web looku
     () => `ui_test_${++seq}`,
   );
   assert.equal(blocks.length, 1);
+  assert.ok(blocks[0]);
   assert.equal(blocks[0].id, 'ui_test_1');
   assert.ok(cleanedText.includes('<uiblock id="ui_test_1"></uiblock>'));
   assert.ok(cleanedText.indexOf('Intro') < cleanedText.indexOf('<uiblock'));
@@ -387,8 +388,10 @@ test('Phase 8: Inline UI placeholder extraction and direct Google-like web looku
   assert.equal(withSummary.summarized, true);
   assert.ok(withSummary.overview?.includes('pgvector'));
   // Reversed by mock reranker -> Qdrant is now rank 1, pgvector rank 2
+  assert.ok(withSummary.results[0]);
   assert.equal(withSummary.results[0].rank, 1);
   assert.equal(withSummary.results[0].domain, 'qdrant.tech');
+  assert.ok(withSummary.results[1]);
   assert.equal(withSummary.results[1].rank, 2);
   assert.equal(withSummary.results[1].domain, 'github.com');
   assert.ok(withSummary.results[1].summary?.includes('Official pgvector'));
@@ -497,6 +500,7 @@ test('Phase 8: SSE routes preserve frames and clean up quiet subscriptions', asy
             if (scenario === 'heartbeat') {
               assert.equal(ticks.length, 1);
               const heartbeat = reader.read();
+              assert.ok(ticks[0]);
               ticks[0]();
               assert.equal(decoder.decode((await bounded(heartbeat)).value), ': heartbeat\n\n');
               const env = publishJobEvent(jobId, 'status', { status: 'running', text: 'one\ntwo' });

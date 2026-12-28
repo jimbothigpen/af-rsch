@@ -341,7 +341,9 @@ test('local route: sets af_rsch_session cookie with admin role on success', asyn
   assert.match(cookie, /Path=\//);
 
   const { getAuthContext } = await import('../src/lib/auth/session');
-  const raw = cookie.split(';')[0].split('=').slice(1).join('=');
+  const [pair] = cookie.split(';');
+  assert.ok(pair);
+  const raw = pair.split('=').slice(1).join('=');
   const req = new Request('http://localhost/', {
     headers: { cookie: `af_rsch_session=${raw}` },
   });
@@ -398,9 +400,11 @@ test('auth guards: OIDC-off anonymous callers are rejected while a local admin s
   const login = await postLocal({ username, password: 's3cret-pass' }, '192.0.2.8');
   assert.equal(login.status, 200);
   const cookie = login.headers.get('set-cookie') || '';
+  const [pair] = cookie.split(';');
+  assert.ok(pair);
   const session = await requireAdmin(
     new Request('http://localhost/api/config', {
-      headers: { cookie: cookie.split(';')[0] },
+      headers: { cookie: pair },
     }),
   );
   assert.equal(session.ok, true);
@@ -499,7 +503,9 @@ async function localCookie(ip: string): Promise<string> {
   await setAdminEnv(username);
   const res = await postLocal({ username, password: 's3cret-pass' }, ip);
   assert.equal(res.status, 200);
-  return (res.headers.get('set-cookie') || '').split(';')[0];
+  const [pair] = (res.headers.get('set-cookie') || '').split(';');
+  assert.ok(pair);
+  return pair;
 }
 
 async function oidcCookie(): Promise<string> {

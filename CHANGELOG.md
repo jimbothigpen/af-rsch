@@ -3,6 +3,8 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- `91722c5b`: tsconfig.json noUncheckedIndexedAccess off -> on; typecheck rejects unhandled missing entries
+- `rsch-940`: `tsconfig.json`: `noUncheckedIndexedAccess` off -> on; `npx tsc --noEmit` now rejects unhandled missing entries across `src` and `tests` (tests: 205 reports -> 0).
 - `69cee5e3`: rsch-939: src/components: 31 reports under noUncheckedIndexedAccess -> 0, guarded by tests/strict-index-rule.test.ts.
 - `rsch-939`: `src/components`: 31 reports under `noUncheckedIndexedAccess` -> 0, guarded by `tests/strict-index-rule.test.ts` (`tsconfig.json` does not enable the rule yet).
 - `6d6421ef`: rsch-938: src/lib and src/app: 100 reports under noUncheckedIndexedAccess -> 0, guarded by tests/strict-index-rule.test.ts; a saved chat or embedding provider without models now shows the No chat/embedding models found message instead of a browser TypeError

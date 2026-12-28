@@ -412,6 +412,7 @@ test('Phase 9: Tier 2 frontend tools handoff and HITL Plan Approval interrupt + 
     systemInstructions: 'None',
   });
   assert.equal(pass.toolCalls.length, 1);
+  assert.ok(pass.toolCalls[0]);
   assert.equal(pass.toolCalls[0].name, 'set_chart_filter');
   assert.deepEqual(pass.toolCalls[0].arguments, { metric: 'latency' });
 
@@ -684,7 +685,8 @@ test('Phase 9: A2UI v0.8 declarative surfaces over AG-UI and A2A (plans, subagen
     (a) => a.artifactId === 'job_a2ui_1-a2ui-surfaces',
   );
   assert.ok(a2uiArtifact);
-  assert.equal(a2uiArtifact!.parts[0].mimeType, A2UI_MIME_TYPE);
+  assert.ok(a2uiArtifact?.parts[0]);
+  assert.equal(a2uiArtifact.parts[0].mimeType, A2UI_MIME_TYPE);
 
   // 5. AG-UI bridge emits CUSTOM a2ui.messages when enableA2UI is true
   const aguiEvents: BaseEvent[] = [];

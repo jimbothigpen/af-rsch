@@ -33,6 +33,7 @@ test('reranking calls the model of the reranker role', async (t) => {
   const calls = setup(t, 'chosen-ranker');
   const out = await rerankWithStatus('query', DOCS);
   assert.deepEqual(out.results, [{ index: 2, score: 0.9 }]);
+  assert.ok(calls[0]);
   assert.equal(calls[0].url, 'http://rank.test/v1/rerank');
   assert.equal(JSON.parse(calls[0].body).model, 'chosen-ranker');
 });

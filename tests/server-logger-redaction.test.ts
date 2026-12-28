@@ -133,6 +133,7 @@ test('failed database connection writes one JSON line without address and passwo
     assert.equal(errorLines.length, 1, `expected one JSON error line, got: ${JSON.stringify(lines)}`);
 
     const entry = errorLines[0];
+    assert.ok(entry);
     assert.equal(entry.service, 'af-rsch');
     assert.ok(typeof entry.errorKind === 'string' && entry.errorKind.length > 0);
     assert.equal(entry.errorCode, 'ECONNREFUSED');

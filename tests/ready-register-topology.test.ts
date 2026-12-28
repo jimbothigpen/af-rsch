@@ -46,6 +46,7 @@ test('GET /api/ready reports no topology error for a single replica with empty s
   withEnvAsync({ REDIS_BACKEND: 'sentinel', DB_BACKEND: 'sqlite' }, async () => {
     const { GET } = await import('../src/app/api/ready/route');
     const body = (await (await GET()).json()) as { checks: Record<string, { status: string }> };
+    assert.ok(body.checks.ha);
     assert.equal(body.checks.ha.status, 'ok');
   }));
 
@@ -59,6 +60,7 @@ test('GET /api/ready answers 503 with not_ready and ha error for two replicas wi
     };
     assert.equal(res.status, 503);
     assert.equal(body.status, 'not_ready');
+    assert.ok(body.checks.ha);
     assert.equal(body.checks.ha.status, 'error');
     assert.equal(body.checks.ha.critical, true);
   }));

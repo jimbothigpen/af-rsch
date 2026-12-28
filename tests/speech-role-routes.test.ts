@@ -86,6 +86,7 @@ test('api/tts calls the model of the tts role', async (t) => {
   const res = await speak();
   assert.equal(res.status, 200);
   assert.equal(res.headers.get('x-tts-model'), 'chosen-voice-model');
+  assert.ok(server.seen[0]);
   assert.equal(server.seen[0].path, '/v1/audio/speech');
   assert.equal(JSON.parse(server.seen[0].body).model, 'chosen-voice-model');
 });
@@ -101,6 +102,7 @@ for (const role of ['stt', 'audioUnderstanding']) {
     chooseRoles(t, { [role]: 'chosen-ear-model' }, server.baseURL);
     const res = await transcribe();
     assert.deepEqual(await res.json(), { text: 'heard', model: 'chosen-ear-model' });
+    assert.ok(server.seen[0]);
     assert.equal(server.seen[0].path, '/v1/audio/transcriptions');
     assert.match(server.seen[0].body, /chosen-ear-model/);
   });

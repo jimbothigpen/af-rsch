@@ -164,6 +164,7 @@ test('mcp-refinements: runWebLookup applies domain query + post-filter + publish
       { domain: 'docs.github.com', publishedDate: '2026-06-15', engines: undefined },
     ],
   );
+  assert.ok(out.results[1]);
   assert.strictEqual(out.results[1].publishedDate, '2026-06-15');
 });
 
@@ -283,7 +284,9 @@ test('mcp-refinements: runWebLookup omits summary unless the summarizer provided
     summarizerFn: async () => ({ overview: 'o', summaries: ['Summary of A', ''] }),
   });
   assert.deepEqual(partial.results.map((r) => r.snippet), snippets);
+  assert.ok(partial.results[0]);
   assert.strictEqual(partial.results[0].summary, 'Summary of A');
+  assert.ok(partial.results[1]);
   assert.ok(!('summary' in partial.results[1]));
 });
 

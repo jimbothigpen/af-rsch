@@ -239,6 +239,7 @@ test('F15: getLocalUsersHandlers wires auditStore to logAuditEvent for create, r
       username: 'audit-admin',
     });
     const cookieHeader = setCookie.split(';')[0];
+    assert.ok(cookieHeader);
 
     const headers = {
       cookie: cookieHeader,

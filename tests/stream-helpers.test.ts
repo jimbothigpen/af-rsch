@@ -68,6 +68,7 @@ test('createNdjsonResponse & createSseStreamResponse: emit frames, keepalive, er
     );
     assert.equal(ticks.length, 1);
     const keepaliveRead = reader.read();
+    assert.ok(ticks[0]);
     ticks[0]();
     const keepaliveChunk = JSON.parse(
       decoder.decode((await keepaliveRead).value),
@@ -218,6 +219,7 @@ test('POST /api/chat: keepalive and error-handling parity with shared NDJSON hel
   try {
     assert.equal(ticks.length, 1);
     const keepaliveRead = reader.read();
+    assert.ok(ticks[0]);
     ticks[0]();
     const keepalive = JSON.parse(decoder.decode((await keepaliveRead).value));
     assert.equal(keepalive.type, 'keepalive');

@@ -301,6 +301,7 @@ for (const [backend, open, skip] of [
       assert.equal(fake.seen['/all'], '');
 
       const chats = await db.query('SELECT mcp_server_ids FROM chats');
+      assert.ok(chats[0]);
       const ids = chats[0].mcp_server_ids;
       assert.deepEqual(typeof ids === 'string' ? JSON.parse(ids) : ids, [all.id, PERSONAL]);
       const choices = () =>
@@ -309,7 +310,9 @@ for (const [backend, open, skip] of [
         (await choices()).map((r) => [r.subject, r.id, Boolean(r.is_enabled)]),
         [[ALICE, all.id, false], [ALICE, SECURED, false]].sort((a, b) => String(a[1]).localeCompare(String(b[1]))),
       );
-      const prefs = (await db.query(`SELECT preferences FROM users WHERE id = '${ALICE}'`))[0].preferences;
+      const [user] = await db.query(`SELECT preferences FROM users WHERE id = '${ALICE}'`);
+      assert.ok(user);
+      const prefs = user.preferences;
       const parsed = typeof prefs === 'string' ? JSON.parse(prefs) : prefs;
       assert.equal(parsed.theme, 'dark');
       assert.equal('mcpDefaultServerIds' in parsed, false);

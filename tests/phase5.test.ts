@@ -283,16 +283,19 @@ test('Phase 5: formatSearchSources supports full, metadata-only, and summary-onl
   ];
 
   const meta = formatSearchSources(raw, 'metadata-only');
+  assert.ok(meta[0]);
   assert.equal(meta[0].title, 'Doc 1');
   assert.equal(meta[0].snippet?.length, 240);
   assert.equal(meta[0].content, undefined);
 
   const summary = formatSearchSources(raw, 'summary-only');
+  assert.ok(summary[0]);
   assert.equal(summary[0].title, 'Doc 1');
   assert.equal(summary[0].snippet, undefined);
   assert.equal(summary[0].content, undefined);
 
   const full = formatSearchSources(raw, 'full');
+  assert.ok(full[0]);
   assert.equal(full[0].content?.length, 400);
 });
 

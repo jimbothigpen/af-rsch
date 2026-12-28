@@ -218,7 +218,9 @@ test('changes are sent under the same names', async () => {
 
     // The answer masks what was saved, so it is not sent a second time.
     await click('Save Infrastructure Settings');
-    assert.equal('password' in sent()[1][1].redis, false);
+    const [, resent] = sent();
+    assert.ok(resent);
+    assert.equal('password' in resent[1].redis, false);
   });
 });
 
