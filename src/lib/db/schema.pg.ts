@@ -13,15 +13,18 @@ import {
   boolean,
   jsonb,
   uniqueIndex,
+  uuid,
 } from 'drizzle-orm/pg-core';
 import type { Block } from '../types';
 import type { SearchSources } from '../agents/search/types';
 import type { DBFile, ResearchCitation } from './schema.sqlite';
 
 export const messagesPg = pgTable('messages', {
-  id: serial('id').primaryKey(),
-  messageId: text('message_id').notNull(),
-  chatId: text('chat_id').notNull(),
+  id: uuid('id').primaryKey().defaultRandom(),
+  externalId: text('external_id').notNull(),
+  chatId: uuid('chat_id')
+    .notNull()
+    .references(() => chatsPg.id, { onDelete: 'cascade' }),
   backendId: text('backend_id').notNull(),
   query: text('query').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
@@ -33,11 +36,15 @@ export const messagesPg = pgTable('messages', {
   status: text('status', { enum: ['answering', 'completed', 'error'] })
     .notNull()
     .default('answering'),
+  tenantId: text('tenant_id').notNull().default('default'),
 });
 
 export const chatsPg = pgTable('chats', {
-  id: text('id').primaryKey(),
-  userId: text('user_id'),
+  id: uuid('id').primaryKey().defaultRandom(),
+  externalId: text('external_id'),
+  userId: uuid('user_id').references(() => usersPg.id, {
+    onDelete: 'set null',
+  }),
   title: text('title').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
   sources: jsonb('sources')
@@ -178,10 +185,11 @@ export const researchChunksPg = pgTable('research_chunks', {
 export const apiKeysPg = apiKeysExtendedPg;
 
 export const mcpClientServersPg = pgTable('mcp_client_servers', {
-  id: text('id').primaryKey(),
+  id: uuid('id').primaryKey().defaultRandom(),
+  externalId: text('external_id'),
   name: text('name').notNull(),
   url: text('url').notNull(),
-  enabled: boolean('enabled').notNull().default(true),
+  isEnabled: boolean('is_enabled').notNull().default(true),
   authHeaderName: text('auth_header_name').notNull().default('Authorization'),
   authHeaderEnc: text('auth_header_enc'),
   allowedTools: jsonb('allowed_tools')
@@ -194,8 +202,10 @@ export const mcpClientServersPg = pgTable('mcp_client_servers', {
     .default(sql`'[]'::jsonb`),
   timeoutMs: integer('timeout_ms').notNull().default(10000),
   scope: text('scope').notNull().default('global_optional'),
-  ownerUserId: text('owner_user_id'),
-  defaultEnabled: boolean('default_enabled').notNull().default(false),
+  ownerUserId: uuid('owner_user_id').references(() => usersPg.id, {
+    onDelete: 'set null',
+  }),
+  isDefaultEnabled: boolean('is_default_enabled').notNull().default(false),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
   tenantId: text('tenant_id').notNull().default('default'),

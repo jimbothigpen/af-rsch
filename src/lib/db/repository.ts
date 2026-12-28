@@ -1,4 +1,5 @@
-import { and, asc, desc, eq, gt, inArray, sql } from 'drizzle-orm';
+import crypto from 'node:crypto';
+import { and, asc, desc, eq, gt, inArray, or, sql } from 'drizzle-orm';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
 import type { Block } from '../types';
 import type { SearchSources } from '../agents/search/types';
@@ -45,7 +46,7 @@ export interface ChatRecord {
 }
 
 export interface MessageRecord {
-  id: number;
+  id: string;
   messageId: string;
   chatId: string;
   backendId: string;
@@ -238,6 +239,55 @@ function mapUserRow(r: any): UserRecord {
   };
 }
 
+const REPO_UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isUuidString(value: string): boolean {
+  return REPO_UUID_RE.test(value);
+}
+
+async function resolveChatRow(
+  chatIdOrExternalId: string,
+): Promise<{ id: string; externalId: string | null; tenantId: string } | null> {
+  if (getDbBackend() === 'postgres') {
+    const db = getPgReadDb();
+    const cond = isUuidString(chatIdOrExternalId)
+      ? or(
+          eq(chatsPg.id, chatIdOrExternalId),
+          eq(chatsPg.externalId, chatIdOrExternalId),
+        )
+      : eq(chatsPg.externalId, chatIdOrExternalId);
+    const rows = await db
+      .select({
+        id: chatsPg.id,
+        externalId: chatsPg.externalId,
+        tenantId: chatsPg.tenantId,
+      })
+      .from(chatsPg)
+      .where(cond)
+      .limit(1);
+    return rows[0] ?? null;
+  }
+
+  const db = getSqliteDb();
+  const cond = isUuidString(chatIdOrExternalId)
+    ? or(
+        eq(chats.id, chatIdOrExternalId),
+        eq(chats.externalId, chatIdOrExternalId),
+      )
+    : eq(chats.externalId, chatIdOrExternalId);
+  const rows = await db
+    .select({
+      id: chats.id,
+      externalId: chats.externalId,
+      tenantId: chats.tenantId,
+    })
+    .from(chats)
+    .where(cond)
+    .limit(1);
+  return rows[0] ?? null;
+}
+
 export const dbRepo = {
   chatScope(
     userId: ChatUserScope,
@@ -284,7 +334,7 @@ export const dbRepo = {
         .where(and(...conditions))
         .orderBy(desc(chatsPg.createdAt));
       return rows.map((r) => ({
-        id: r.id,
+        id: r.externalId ?? r.id,
         userId: r.userId,
         tenantId: r.tenantId,
         title: r.title,
@@ -302,7 +352,7 @@ export const dbRepo = {
       .where(and(...conditions))
       .orderBy(desc(chats.createdAt));
     return rows.map((r) => ({
-      id: r.id,
+      id: r.externalId ?? r.id,
       userId: r.userId,
       tenantId: r.tenantId,
       title: r.title,
@@ -329,12 +379,15 @@ export const dbRepo = {
 
     if (getDbBackend() === 'postgres') {
       const db = getPgReadDb();
-      const whereClause = and(eq(chatsPg.id, id), ...conditions);
+      const idCond = isUuidString(id)
+        ? or(eq(chatsPg.id, id), eq(chatsPg.externalId, id))
+        : eq(chatsPg.externalId, id);
+      const whereClause = and(idCond, ...conditions);
       const rows = await db.select().from(chatsPg).where(whereClause).limit(1);
       const r = rows[0];
       if (!r) return null;
       return {
-        id: r.id,
+        id: r.externalId ?? r.id,
         userId: r.userId,
         tenantId: r.tenantId,
         title: r.title,
@@ -346,12 +399,15 @@ export const dbRepo = {
     }
 
     const db = getSqliteDb();
-    const whereClause = and(eq(chats.id, id), ...conditions);
+    const idCond = isUuidString(id)
+      ? or(eq(chats.id, id), eq(chats.externalId, id))
+      : eq(chats.externalId, id);
+    const whereClause = and(idCond, ...conditions);
     const rows = await db.select().from(chats).where(whereClause).limit(1);
     const r = rows[0];
     if (!r) return null;
     return {
-      id: r.id,
+      id: r.externalId ?? r.id,
       userId: r.userId,
       tenantId: r.tenantId,
       title: r.title,
@@ -368,12 +424,20 @@ export const dbRepo = {
     const mcpServerIds = Array.isArray(chat.mcpServerIds)
       ? chat.mcpServerIds
       : [];
+    const existing = await resolveChatRow(chat.id);
+    if (existing) return;
+
+    const isUuid = isUuidString(chat.id);
+    const internalId = isUuid ? chat.id : crypto.randomUUID();
+    const externalId = isUuid ? null : chat.id;
+
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       await db
         .insert(chatsPg)
         .values({
-          id: chat.id,
+          id: internalId,
+          externalId,
           userId: chat.userId ?? null,
           tenantId,
           title: chat.title,
@@ -390,7 +454,8 @@ export const dbRepo = {
     await db
       .insert(chats)
       .values({
-        id: chat.id,
+        id: internalId,
+        externalId,
         userId: chat.userId ?? null,
         tenantId,
         title: chat.title,
@@ -408,13 +473,15 @@ export const dbRepo = {
     mcpServerIds?: string[],
   ): Promise<void> {
     await connectDb();
+    const resolved = await resolveChatRow(id);
+    if (!resolved) return;
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       const setObj: Record<string, any> = { sources };
       if (mcpServerIds !== undefined) {
         setObj.mcpServerIds = mcpServerIds;
       }
-      await db.update(chatsPg).set(setObj).where(eq(chatsPg.id, id));
+      await db.update(chatsPg).set(setObj).where(eq(chatsPg.id, resolved.id));
       return;
     }
 
@@ -423,7 +490,7 @@ export const dbRepo = {
     if (mcpServerIds !== undefined) {
       setObj.mcpServerIds = mcpServerIds;
     }
-    await db.update(chats).set(setObj).where(eq(chats.id, id));
+    await db.update(chats).set(setObj).where(eq(chats.id, resolved.id));
   },
 
   async deleteChatWithMessages(
@@ -438,35 +505,43 @@ export const dbRepo = {
       tenantId,
     );
     if (!existing) return false;
+    const resolved = await resolveChatRow(id);
+    if (!resolved) return false;
 
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       await db.transaction(async (tx) => {
-        await tx.delete(messagesPg).where(eq(messagesPg.chatId, id));
-        await tx.delete(chatsPg).where(eq(chatsPg.id, id));
+        await tx
+          .delete(messagesPg)
+          .where(eq(messagesPg.chatId, resolved.id));
+        await tx.delete(chatsPg).where(eq(chatsPg.id, resolved.id));
       });
       return true;
     }
 
     const db = getSqliteDb();
-    await db.delete(messages).where(eq(messages.chatId, id)).execute();
-    await db.delete(chats).where(eq(chats.id, id)).execute();
+    await db.delete(messages).where(eq(messages.chatId, resolved.id)).execute();
+    await db.delete(chats).where(eq(chats.id, resolved.id)).execute();
     return true;
   },
 
   async listMessagesByChatId(chatId: string): Promise<MessageRecord[]> {
     await connectDb();
+    const resolved = await resolveChatRow(chatId);
+    if (!resolved) return [];
+    const publicChatId = resolved.externalId ?? resolved.id;
+
     if (getDbBackend() === 'postgres') {
       const db = getPgReadDb();
       const rows = await db
         .select()
         .from(messagesPg)
-        .where(eq(messagesPg.chatId, chatId))
-        .orderBy(asc(messagesPg.id));
+        .where(eq(messagesPg.chatId, resolved.id))
+        .orderBy(asc(messagesPg.createdAt), asc(messagesPg.id));
       return rows.map((r) => ({
         id: r.id,
-        messageId: r.messageId,
-        chatId: r.chatId,
+        messageId: r.externalId,
+        chatId: publicChatId,
         backendId: r.backendId,
         query: r.query,
         createdAt: toIsoString(r.createdAt),
@@ -480,12 +555,12 @@ export const dbRepo = {
     const rows = await db
       .select()
       .from(messages)
-      .where(eq(messages.chatId, chatId))
-      .orderBy(asc(messages.id));
+      .where(eq(messages.chatId, resolved.id))
+      .orderBy(asc(messages.createdAt), asc(messages.id));
     return rows.map((r) => ({
       id: r.id,
-      messageId: r.messageId,
-      chatId: r.chatId,
+      messageId: r.externalId,
+      chatId: publicChatId,
       backendId: r.backendId,
       query: r.query,
       createdAt: toIsoString(r.createdAt),
@@ -500,6 +575,10 @@ export const dbRepo = {
     messageId: string,
   ): Promise<MessageRecord | null> {
     await connectDb();
+    const resolved = await resolveChatRow(chatId);
+    if (!resolved) return null;
+    const publicChatId = resolved.externalId ?? resolved.id;
+
     if (getDbBackend() === 'postgres') {
       const db = getPgReadDb();
       const rows = await db
@@ -507,8 +586,8 @@ export const dbRepo = {
         .from(messagesPg)
         .where(
           and(
-            eq(messagesPg.chatId, chatId),
-            eq(messagesPg.messageId, messageId),
+            eq(messagesPg.chatId, resolved.id),
+            eq(messagesPg.externalId, messageId),
           ),
         )
         .limit(1);
@@ -516,8 +595,8 @@ export const dbRepo = {
       if (!r) return null;
       return {
         id: r.id,
-        messageId: r.messageId,
-        chatId: r.chatId,
+        messageId: r.externalId,
+        chatId: publicChatId,
         backendId: r.backendId,
         query: r.query,
         createdAt: toIsoString(r.createdAt),
@@ -532,15 +611,18 @@ export const dbRepo = {
       .select()
       .from(messages)
       .where(
-        and(eq(messages.chatId, chatId), eq(messages.messageId, messageId)),
+        and(
+          eq(messages.chatId, resolved.id),
+          eq(messages.externalId, messageId),
+        ),
       )
       .limit(1);
     const r = rows[0];
     if (!r) return null;
     return {
       id: r.id,
-      messageId: r.messageId,
-      chatId: r.chatId,
+      messageId: r.externalId,
+      chatId: publicChatId,
       backendId: r.backendId,
       query: r.query,
       createdAt: toIsoString(r.createdAt),
@@ -557,23 +639,46 @@ export const dbRepo = {
     expected?: { humanAnswer: string; backendId?: string },
   ): Promise<void> {
     await connectDb();
+    const resolved = await resolveChatRow(chatId);
+    if (!resolved) return;
+
     const isPostgres = getDbBackend() === 'postgres';
     const table = isPostgres ? messagesPg : messages;
     let guard: ReturnType<typeof and> = undefined;
     if (expected) {
       const rows = isPostgres
-        ? await getPgDb().select().from(messagesPg).where(
-            and(eq(messagesPg.chatId, chatId), eq(messagesPg.messageId, messageId)),
-          ).limit(1)
-        : await getSqliteDb().select().from(messages).where(
-            and(eq(messages.chatId, chatId), eq(messages.messageId, messageId)),
-          ).limit(1);
+        ? await getPgDb()
+            .select()
+            .from(messagesPg)
+            .where(
+              and(
+                eq(messagesPg.chatId, resolved.id),
+                eq(messagesPg.externalId, messageId),
+              ),
+            )
+            .limit(1)
+        : await getSqliteDb()
+            .select()
+            .from(messages)
+            .where(
+              and(
+                eq(messages.chatId, resolved.id),
+                eq(messages.externalId, messageId),
+              ),
+            )
+            .limit(1);
       const current = rows[0];
       if (
-        !current || current.status !== 'completed' ||
-        (expected.backendId !== undefined && current.backendId !== expected.backendId) ||
-        (current.responseBlocks || []).filter((b) => b.type === 'text').map((b) => b.data).join('') !== expected.humanAnswer
-      ) return;
+        !current ||
+        current.status !== 'completed' ||
+        (expected.backendId !== undefined &&
+          current.backendId !== expected.backendId) ||
+        (current.responseBlocks || [])
+          .filter((b) => b.type === 'text')
+          .map((b) => b.data)
+          .join('') !== expected.humanAnswer
+      )
+        return;
       const snapshotBlocks = JSON.stringify(current.responseBlocks || []);
       guard = and(
         eq(table.status, 'completed'),
@@ -590,8 +695,8 @@ export const dbRepo = {
         .set({ agenticDigest: digest })
         .where(
           and(
-            eq(messagesPg.chatId, chatId),
-            eq(messagesPg.messageId, messageId),
+            eq(messagesPg.chatId, resolved.id),
+            eq(messagesPg.externalId, messageId),
             guard,
           ),
         );
@@ -604,8 +709,8 @@ export const dbRepo = {
       .set({ agenticDigest: digest })
       .where(
         and(
-          eq(messages.chatId, chatId),
-          eq(messages.messageId, messageId),
+          eq(messages.chatId, resolved.id),
+          eq(messages.externalId, messageId),
           guard,
         ),
       )
@@ -641,6 +746,11 @@ export const dbRepo = {
     query: string;
   }): Promise<void> {
     await connectDb();
+    const resolved = await resolveChatRow(input.chatId);
+    if (!resolved) {
+      throw new Error(`Chat not found for message: ${input.chatId}`);
+    }
+
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       const existingRows = await db
@@ -648,22 +758,34 @@ export const dbRepo = {
         .from(messagesPg)
         .where(
           and(
-            eq(messagesPg.chatId, input.chatId),
-            eq(messagesPg.messageId, input.messageId),
+            eq(messagesPg.chatId, resolved.id),
+            eq(messagesPg.externalId, input.messageId),
           ),
         )
         .limit(1);
       const exists = existingRows[0];
 
       if (!exists) {
+        const latestRows = await db
+          .select({ createdAt: messagesPg.createdAt })
+          .from(messagesPg)
+          .where(eq(messagesPg.chatId, resolved.id))
+          .orderBy(desc(messagesPg.createdAt))
+          .limit(1);
+        const nowMs = Date.now();
+        const prevMs = latestRows[0]?.createdAt
+          ? new Date(latestRows[0].createdAt).getTime()
+          : 0;
+        const createdAt = new Date(Math.max(nowMs, prevMs + 1));
         await db.insert(messagesPg).values({
-          chatId: input.chatId,
-          messageId: input.messageId,
+          chatId: resolved.id,
+          externalId: input.messageId,
           backendId: input.backendId,
           query: input.query,
-          createdAt: new Date(),
+          createdAt,
           status: 'answering',
           responseBlocks: [],
+          tenantId: resolved.tenantId,
         });
       } else {
         await db.transaction(async (tx) => {
@@ -671,8 +793,8 @@ export const dbRepo = {
             .delete(messagesPg)
             .where(
               and(
-                eq(messagesPg.chatId, input.chatId),
-                gt(messagesPg.id, exists.id),
+                eq(messagesPg.chatId, resolved.id),
+                gt(messagesPg.createdAt, exists.createdAt),
               ),
             );
           await tx
@@ -685,8 +807,8 @@ export const dbRepo = {
             })
             .where(
               and(
-                eq(messagesPg.chatId, input.chatId),
-                eq(messagesPg.messageId, input.messageId),
+                eq(messagesPg.chatId, resolved.id),
+                eq(messagesPg.externalId, input.messageId),
               ),
             );
         });
@@ -697,26 +819,42 @@ export const dbRepo = {
     const db = getSqliteDb();
     const exists = await db.query.messages.findFirst({
       where: and(
-        eq(messages.chatId, input.chatId),
-        eq(messages.messageId, input.messageId),
+        eq(messages.chatId, resolved.id),
+        eq(messages.externalId, input.messageId),
       ),
     });
 
     if (!exists) {
+      const latestRows = await db
+        .select({ createdAt: messages.createdAt })
+        .from(messages)
+        .where(eq(messages.chatId, resolved.id))
+        .orderBy(desc(messages.createdAt))
+        .limit(1);
+      const nowMs = Date.now();
+      const prevMs = latestRows[0]?.createdAt
+        ? new Date(latestRows[0].createdAt).getTime()
+        : 0;
+      const createdAt = new Date(Math.max(nowMs, prevMs + 1));
       await db.insert(messages).values({
-        chatId: input.chatId,
-        messageId: input.messageId,
+        id: crypto.randomUUID(),
+        chatId: resolved.id,
+        externalId: input.messageId,
         backendId: input.backendId,
         query: input.query,
-        createdAt: new Date(),
+        createdAt,
         status: 'answering',
         responseBlocks: [],
+        tenantId: resolved.tenantId,
       });
     } else {
       await db
         .delete(messages)
         .where(
-          and(eq(messages.chatId, input.chatId), gt(messages.id, exists.id)),
+          and(
+            eq(messages.chatId, resolved.id),
+            gt(messages.createdAt, exists.createdAt),
+          ),
         )
         .execute();
       await db
@@ -729,8 +867,8 @@ export const dbRepo = {
         })
         .where(
           and(
-            eq(messages.chatId, input.chatId),
-            eq(messages.messageId, input.messageId),
+            eq(messages.chatId, resolved.id),
+            eq(messages.externalId, input.messageId),
           ),
         )
         .execute();
@@ -744,6 +882,9 @@ export const dbRepo = {
     responseBlocks: Block[];
   }): Promise<void> {
     await connectDb();
+    const resolved = await resolveChatRow(input.chatId);
+    if (!resolved) return;
+
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       await db
@@ -754,8 +895,8 @@ export const dbRepo = {
         })
         .where(
           and(
-            eq(messagesPg.chatId, input.chatId),
-            eq(messagesPg.messageId, input.messageId),
+            eq(messagesPg.chatId, resolved.id),
+            eq(messagesPg.externalId, input.messageId),
           ),
         );
       return;
@@ -770,8 +911,8 @@ export const dbRepo = {
       })
       .where(
         and(
-          eq(messages.chatId, input.chatId),
-          eq(messages.messageId, input.messageId),
+          eq(messages.chatId, resolved.id),
+          eq(messages.externalId, input.messageId),
         ),
       )
       .execute();
