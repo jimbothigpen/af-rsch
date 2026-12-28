@@ -7,7 +7,18 @@ import path from 'node:path';
 // Own file: the config cache is module state, so these run in a fresh process
 // and are not answered from a config cached by an earlier test.
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-ready-topo-'));
-const RESET_KEYS = ['HA_MODE', 'REPLICAS', 'DATA_DIR', 'INFRA_CONFIG_LOCKED', 'AUTH_MODE', 'HOSTNAME', 'SEARXNG_URL', 'NEXT_RUNTIME'];
+const RESET_KEYS = [
+  'HA_MODE',
+  'REPLICAS',
+  'DATA_DIR',
+  'INFRA_CONFIG_LOCKED',
+  'AUTH_MODE',
+  'HOSTNAME',
+  'SEARXNG_URL',
+  'SEARXNG_API_URL',
+  'SERVICE_VERSION',
+  'NEXT_RUNTIME',
+];
 
 function clearEnv(): void {
   for (const key of Object.keys(process.env)) {
@@ -67,3 +78,168 @@ test('register() rejects with HaTopologyError for two replicas with empty sentin
       console.error = originalError;
     }
   }));
+
+// ---- 6. Readiness degraded, DB recovery, and unified resolveVersion() ---
+
+test('GET /api/ready answers 200 with status degraded when an optional dependency is down', () =>
+  withEnvAsync(
+    { DB_BACKEND: 'sqlite', SEARXNG_API_URL: 'http://127.0.0.1:1' },
+    async () => {
+      const { closeDbConnections } = await import('../src/lib/db/client');
+      const { resetMigrationsState } = await import('../src/lib/db/migrate');
+      const { GET } = await import('../src/app/api/ready/route');
+      try {
+        const res = await GET();
+        const body = (await res.json()) as {
+          status: string;
+          checks: Record<string, { status: string; critical?: boolean }>;
+        };
+        assert.equal(res.status, 200);
+        assert.equal(body.status, 'degraded');
+        assert.equal(body.checks.searxng?.status, 'error');
+        assert.equal(body.checks.searxng?.critical, false);
+        assert.equal(body.checks.database?.status, 'ok');
+        assert.equal(body.checks.migrations?.status, 'ok');
+      } finally {
+        await closeDbConnections();
+        resetMigrationsState();
+      }
+    },
+  ));
+
+test('GET /api/ready recovers without a restart when database is away at start and then comes back', async () => {
+  const blockedDataDir = path.join(tmpDir, `db-away-${Date.now()}`);
+  fs.writeFileSync(blockedDataDir, 'not-a-directory');
+
+  const saved = { ...process.env };
+  clearEnv();
+  Object.assign(process.env, {
+    DB_BACKEND: 'sqlite',
+    DATA_DIR: blockedDataDir,
+  });
+
+  const { closeDbConnections } = await import('../src/lib/db/client');
+  const { resetMigrationsState } = await import('../src/lib/db/migrate');
+  const { GET } = await import('../src/app/api/ready/route');
+
+  try {
+    await closeDbConnections();
+    resetMigrationsState();
+
+    const firstRes = await GET();
+    const firstBody = (await firstRes.json()) as {
+      status: string;
+      checks: Record<string, { status: string; critical?: boolean }>;
+    };
+    assert.equal(firstRes.status, 503);
+    assert.equal(firstBody.status, 'not_ready');
+    assert.equal(firstBody.checks.database?.status, 'error');
+    assert.equal(firstBody.checks.migrations?.status, 'error');
+
+    // Bring the database back without restarting the process.
+    fs.unlinkSync(blockedDataDir);
+    fs.mkdirSync(blockedDataDir, { recursive: true });
+
+    const secondRes = await GET();
+    const secondBody = (await secondRes.json()) as {
+      status: string;
+      checks: Record<string, { status: string; critical?: boolean }>;
+    };
+    assert.equal(secondRes.status, 200);
+    assert.equal(secondBody.status, 'ready');
+    assert.equal(secondBody.checks.database?.status, 'ok');
+    assert.equal(secondBody.checks.migrations?.status, 'ok');
+  } finally {
+    await closeDbConnections();
+    resetMigrationsState();
+    clearEnv();
+    Object.assign(process.env, saved);
+  }
+});
+
+test('resolveVersion() drives the same version across health, capabilities, openapi, and mcp replies', () =>
+  withEnvAsync(
+    { DB_BACKEND: 'sqlite', SERVICE_VERSION: '2.4.6-test' },
+    async () => {
+      const { closeDbConnections } = await import('../src/lib/db/client');
+      const { resetMigrationsState, runMigrations } = await import(
+        '../src/lib/db/migrate'
+      );
+      try {
+        await runMigrations();
+        const { createApiKey } = await import('../src/lib/auth/apiKeys');
+        const { token } = await createApiKey(
+          {
+            name: 'version-check',
+            scopes: ['rag:read'],
+          },
+          {
+            userId: 'version-check-user',
+            role: 'admin',
+            tenantId: 'default',
+            groups: [],
+            oidcEnabled: false,
+          },
+        );
+
+        const { GET: healthGet } = await import('../src/app/api/health/route');
+        const { GET: capsGet } = await import(
+          '../src/app/api/capabilities/route'
+        );
+        const { GET: openapiGet } = await import(
+          '../src/app/api/openapi.json/route'
+        );
+        const { POST: mcpPost } = await import('../src/app/api/mcp/route');
+
+        const healthBody = (await (await healthGet()).json()) as {
+          version: string;
+        };
+        const capsBody = (await (await capsGet()).json()) as {
+          version: string;
+        };
+        const openapiBody = (await (await openapiGet()).json()) as {
+          info: { version: string };
+        };
+
+        const mcpRes = await mcpPost(
+          new Request('http://localhost/api/mcp', {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              accept: 'application/json, text/event-stream',
+              authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              jsonrpc: '2.0',
+              id: 1,
+              method: 'initialize',
+              params: {
+                protocolVersion: '2025-03-26',
+                capabilities: {},
+                clientInfo: { name: 'test-client', version: '1.0.0' },
+              },
+            }),
+          }),
+        );
+        assert.equal(mcpRes.status, 200);
+        const mcpText = await mcpRes.text();
+        const mcpJsonLine = mcpText.startsWith('{')
+          ? mcpText
+          : mcpText
+              .split('\n')
+              .find((line) => line.startsWith('data: '))
+              ?.slice(6) ?? '';
+        const mcpBody = JSON.parse(mcpJsonLine) as {
+          result: { serverInfo: { version: string } };
+        };
+
+        assert.equal(healthBody.version, '2.4.6-test');
+        assert.equal(capsBody.version, '2.4.6-test');
+        assert.equal(openapiBody.info.version, '2.4.6-test');
+        assert.equal(mcpBody.result.serverInfo.version, '2.4.6-test');
+      } finally {
+        await closeDbConnections();
+        resetMigrationsState();
+      }
+    },
+  ));
