@@ -19,26 +19,30 @@ export interface DBFile {
 }
 
 export const messages = sqliteTable('messages', {
-  id: integer('id').primaryKey(),
-  messageId: text('messageId').notNull(),
-  chatId: text('chatId').notNull(),
-  backendId: text('backendId').notNull(),
+  id: text('id').primaryKey(),
+  externalId: text('external_id').notNull(),
+  chatId: text('chat_id')
+    .notNull()
+    .references(() => chats.id, { onDelete: 'cascade' }),
+  backendId: text('backend_id').notNull(),
   query: text('query').notNull(),
-  createdAt: integer('createdAt', { mode: 'timestamp_ms' }).notNull(),
-  responseBlocks: text('responseBlocks', { mode: 'json' })
+  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+  responseBlocks: text('response_blocks', { mode: 'json' })
     .$type<Block[]>()
     .default(sql`'[]'`),
-  agenticDigest: text('agenticDigest'),
-  status: text('status', { enum: ['answering', 'completed', 'error'] }).default(
-    'answering',
-  ),
+  agenticDigest: text('agentic_digest'),
+  status: text('status', { enum: ['answering', 'completed', 'error'] })
+    .notNull()
+    .default('answering'),
+  tenantId: text('tenant_id').notNull().default('default'),
 });
 
 export const chats = sqliteTable('chats', {
   id: text('id').primaryKey(),
-  userId: text('userId'),
+  externalId: text('external_id'),
+  userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
   title: text('title').notNull(),
-  createdAt: integer('createdAt', { mode: 'timestamp_ms' }).notNull(),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
   sources: text('sources', {
     mode: 'json',
   })
@@ -47,7 +51,7 @@ export const chats = sqliteTable('chats', {
   files: text('files', { mode: 'json' })
     .$type<DBFile[]>()
     .default(sql`'[]'`),
-  mcpServerIds: text('mcpServerIds', { mode: 'json' })
+  mcpServerIds: text('mcp_server_ids', { mode: 'json' })
     .$type<string[]>()
     .default(sql`'[]'`),
   tenantId: text('tenant_id').notNull().default('default'),
@@ -182,27 +186,30 @@ export const apiKeys = apiKeysExtendedSqlite;
 
 export const mcpClientServers = sqliteTable('mcp_client_servers', {
   id: text('id').primaryKey(),
+  externalId: text('external_id'),
   name: text('name').notNull(),
   url: text('url').notNull(),
-  enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
-  authHeaderName: text('authHeaderName').notNull().default('Authorization'),
-  authHeaderEnc: text('authHeaderEnc'),
-  allowedTools: text('allowedTools', { mode: 'json' })
+  isEnabled: integer('is_enabled', { mode: 'boolean' }).notNull().default(true),
+  authHeaderName: text('auth_header_name').notNull().default('Authorization'),
+  authHeaderEnc: text('auth_header_enc'),
+  allowedTools: text('allowed_tools', { mode: 'json' })
     .$type<string[]>()
     .notNull()
     .default(sql`'[]'`),
-  allowedGroups: text('allowedGroups', { mode: 'json' })
+  allowedGroups: text('allowed_groups', { mode: 'json' })
     .$type<string[]>()
     .notNull()
     .default(sql`'[]'`),
-  timeoutMs: integer('timeoutMs').notNull().default(10000),
+  timeoutMs: integer('timeout_ms').notNull().default(10000),
   scope: text('scope').notNull().default('global_optional'),
-  ownerUserId: text('ownerUserId'),
-  defaultEnabled: integer('defaultEnabled', { mode: 'boolean' })
+  ownerUserId: text('owner_user_id').references(() => users.id, {
+    onDelete: 'set null',
+  }),
+  isDefaultEnabled: integer('is_default_enabled', { mode: 'boolean' })
     .notNull()
     .default(false),
-  createdAt: integer('createdAt', { mode: 'timestamp_ms' }).notNull(),
-  updatedAt: integer('updatedAt', { mode: 'timestamp_ms' }).notNull(),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+  updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
   tenantId: text('tenant_id').notNull().default('default'),
 });
 

@@ -445,6 +445,17 @@ test('F03: null-userId API keys do not share jobs via A2A/MCP, AG-UI rejects cro
   );
 
   // 3. API key cannot append to another user's chat (or a null-owner chat) via /api/ag-ui
+  const { getSqliteDb } = await import('../src/lib/db/client');
+  const { users } = await import('../src/lib/db/schema.sqlite');
+  await getSqliteDb()
+    .insert(users)
+    .values({
+      id: 'victim-user',
+      username: 'victim-user',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    })
+    .onConflictDoNothing();
   await dbRepo.ensureChatExists({
     id: 'f03-victim-chat',
     userId: 'victim-user',

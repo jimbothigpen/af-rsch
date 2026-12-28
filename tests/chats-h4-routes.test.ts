@@ -8,7 +8,7 @@ import configManager from '../src/lib/config';
 import { closeDbConnections, getSqliteDb } from '../src/lib/db/client';
 import { resetMigrationsState, runMigrations } from '../src/lib/db/migrate';
 import { dbRepo } from '../src/lib/db/repository';
-import { apiKeys } from '../src/lib/db/schema.sqlite';
+import { apiKeys, users } from '../src/lib/db/schema.sqlite';
 import { generateApiKeyToken, hashApiKey } from '../src/lib/auth/apiKeys';
 
 const tmpDir = fs.mkdtempSync('/var/tmp/af-rsch-h4-routes-');
@@ -40,6 +40,18 @@ function withOidc(t: { mock: { method: Function } }, enabled: boolean): void {
   t.mock.method(configManager, 'getConfig', (key: string, fallback?: unknown) =>
     key === 'auth.oidc' ? { enabled } : fallback,
   );
+}
+
+async function seedUser(id: string): Promise<void> {
+  await getSqliteDb()
+    .insert(users)
+    .values({
+      id,
+      username: id,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    })
+    .onConflictDoNothing();
 }
 
 async function seedKey(userId: string | null, tenantId = 'default'): Promise<string> {
@@ -76,6 +88,7 @@ test('H4: null-userId API key cannot list, read or delete another tenant user\'s
   resetMigrationsState();
   await closeDbConnections();
   await ensureDb();
+  await seedUser('victim-user');
 
   await dbRepo.ensureChatExists({
     id: 'victim-chat',
@@ -127,6 +140,7 @@ test('H4: production creation paths forward trusted tenant IDs', () => {
 
 test('H4: a user-scoped API key still sees only its own chats', async (t) => {
   await ensureDb();
+  await seedUser('owner-user');
   await dbRepo.ensureChatExists({
     id: 'owner-chat',
     userId: 'owner-user',
@@ -150,6 +164,7 @@ test('H4: a user-scoped API key still sees only its own chats', async (t) => {
 
 test('H4: real user key A cannot list, read, or delete key B chat', async (t) => {
   await ensureDb();
+  await seedUser('key-b-user');
   await dbRepo.ensureChatExists({
     id: 'key-b-chat',
     userId: 'key-b-user',
@@ -193,6 +208,7 @@ test('H4: real user key A cannot list, read, or delete key B chat', async (t) =>
 
 test('H4: non-default tenant owner can complete chat lifecycle', async (t) => {
   await ensureDb();
+  await seedUser('tenant-owner');
   await dbRepo.ensureChatExists({
     id: 'tenant-owner-chat',
     userId: 'tenant-owner',
@@ -238,6 +254,7 @@ test('H4: non-default tenant owner can complete chat lifecycle', async (t) => {
 
 test('H4: with no authentication configured, anonymous callers are rejected', async () => {
   await ensureDb();
+  await seedUser('someone-else');
   await dbRepo.ensureChatExists({
     id: 'operator-chat',
     userId: 'someone-else',

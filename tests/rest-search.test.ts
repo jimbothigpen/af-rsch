@@ -287,6 +287,17 @@ test('POST /api/v1/chat/completions supports brief and rejects brief streaming',
 
 test('GET /api/chats/[id] exposes nullable agenticDigest on messages', async () => {
   const { GET } = await import('../src/app/api/chats/[id]/route');
+  const { getSqliteDb } = await import('../src/lib/db/client');
+  const { users } = await import('../src/lib/db/schema.sqlite');
+  await getSqliteDb()
+    .insert(users)
+    .values({
+      id: 'rest-user',
+      username: 'rest-user',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    })
+    .onConflictDoNothing();
 
   await dbRepo.ensureChatExists({
     id: 'chat-rest',

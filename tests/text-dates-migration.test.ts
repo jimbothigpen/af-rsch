@@ -555,14 +555,14 @@ const SEED_SQL_PG = `
 `;
 
 const TABLE_COLS_SQLITE: Record<string, string[]> = {
-  chats: ['createdAt'],
-  messages: ['createdAt'],
+  chats: ['created_at'],
+  messages: ['created_at'],
   upload_files: ['createdAt'],
   upload_chunks: ['createdAt'],
   research_collections: ['createdAt', 'updatedAt'],
   research_documents: ['lastCrawledAt', 'nextCrawlAt', 'createdAt', 'updatedAt'],
   research_chunks: ['createdAt'],
-  mcp_client_servers: ['createdAt', 'updatedAt'],
+  mcp_client_servers: ['created_at', 'updated_at'],
   research_jobs: ['createdAt', 'updatedAt', 'completedAt'],
   research_job_subagents: ['startedAt', 'finishedAt'],
   research_job_artifacts: ['createdAt'],

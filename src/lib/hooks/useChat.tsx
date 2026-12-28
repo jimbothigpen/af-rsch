@@ -708,7 +708,7 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
     } else if (!chatId) {
       setNewChatCreated(true);
       setIsMessagesLoaded(true);
-      setChatId(crypto.randomBytes(20).toString('hex'));
+      setChatId(globalThis.crypto?.randomUUID?.() ?? crypto.randomBytes(20).toString('hex'));
     }
   }, [chatId, isMessagesLoaded, newChatCreated, messages.length]);
 
