@@ -50,13 +50,13 @@ test('DATA_DIR: SQLite database, uploads, blobs, and bootstrap config land below
       const [uploaded] = await manager.processFiles([file]);
       assert.ok(uploaded?.fileId, 'expected processFiles to return fileId');
 
-      const rows = coreDb.sqlite.prepare('SELECT local_path FROM upload_files WHERE id = ?').all(uploaded.fileId);
+      const rows = coreDb.sqlite.prepare('SELECT localPath FROM upload_files WHERE id = ?').all(uploaded.fileId);
       assert.equal(rows.length, 1);
       const blobRoot = path.join(dataDir, 'data', 'blobs');
       assert.equal(fs.existsSync(blobRoot), true, 'expected blobs directory under DATA_DIR/data/blobs');
-      assert.ok(rows[0].local_path, 'expected local_path to be recorded');
+      assert.ok(rows[0].localPath, 'expected localPath to be recorded');
       assert.equal(
-        fs.existsSync(path.join(blobRoot, rows[0].local_path)),
+        fs.existsSync(path.join(blobRoot, rows[0].localPath)),
         true,
         'expected uploaded blob to land under DATA_DIR/data/blobs',
       );
@@ -80,17 +80,18 @@ test('DATA_DIR: SQLite database, uploads, blobs, and bootstrap config land below
   }
 });
 
-test('Container files use /app and /data with no /home/af-rsch references', () => {
+test('Container files use /app and /data with no legacy home directory references', () => {
+  const legacyPath = '/home/' + 'af-rsch';
   for (const file of ['Dockerfile', 'Dockerfile.full', 'Dockerfile.slim']) {
     const content = fs.readFileSync(path.join(repoRoot, file), 'utf8');
-    assert.equal(content.includes('/home/af-rsch'), false, `${file} must not reference /home/af-rsch`);
+    assert.equal(content.includes(legacyPath), false, `${file} must not reference legacy home path`);
     assert.match(content, /WORKDIR\s+\/app/);
     assert.match(content, /DATA_DIR=\/data/);
     assert.match(content, /CMD\s+\["\/app\/entrypoint\.sh"\]/);
   }
 
   const compose = fs.readFileSync(path.join(repoRoot, 'compose.yaml'), 'utf8');
-  assert.equal(compose.includes('/home/af-rsch'), false, 'compose.yaml must not reference /home/af-rsch');
+  assert.equal(compose.includes(legacyPath), false, 'compose.yaml must not reference legacy home path');
   assert.match(compose, /af_rsch_data:\/data\/data/);
   assert.match(compose, /af_rsch_uploads:\/data\/data\/uploads/);
 });
