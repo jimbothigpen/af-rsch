@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { ConfirmDialog } from '@agent-fabric/core/ui';
+import { EmptyState, RequestState } from '@agent-fabric/core/ui';
 import {
   BookMarked,
   FileText,
@@ -65,6 +66,8 @@ export default function ResearchLibraryPage() {
   const [selectedCollection, setSelectedCollection] = useState<string>('');
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [collectionsError, setCollectionsError] = useState<string | null>(null);
+  const [documentsError, setDocumentsError] = useState<string | null>(null);
   const [pendingDeletion, setPendingDeletion] = useState<
     { kind: 'collection'; item: Collection } | { kind: 'document'; item: DocumentItem } | null
   >(null);
@@ -97,25 +100,33 @@ export default function ResearchLibraryPage() {
   const [recrawlingId, setRecrawlingId] = useState<string | null>(null);
 
   const loadCollections = async () => {
-    const res = await fetch('/api/rag/collections');
-    if (res.ok) {
+    try {
+      const res = await fetch('/api/rag/collections');
+      if (!res.ok) throw new Error();
       const data = await res.json();
       const cols: Collection[] = data.collections || [];
       setCollections(cols);
+      setCollectionsError(null);
       if (!selectedCollection && cols.length > 0) {
         setSelectedCollection(cols[0].id);
       }
       return cols;
+    } catch {
+      setCollectionsError('Failed to load collections.');
+      return [];
     }
-    return [];
   };
 
   const loadDocuments = async (colId?: string) => {
     const qs = colId ? `?collectionId=${encodeURIComponent(colId)}` : '';
-    const res = await fetch(`/api/rag/documents${qs}`);
-    if (res.ok) {
+    try {
+      const res = await fetch(`/api/rag/documents${qs}`);
+      if (!res.ok) throw new Error();
       const data = await res.json();
       setDocuments(data.documents || []);
+      setDocumentsError(null);
+    } catch {
+      setDocumentsError('Failed to load documents.');
     }
   };
 
@@ -635,9 +646,7 @@ export default function ResearchLibraryPage() {
                 Search Results ({searchHits.length})
               </h3>
               {searchHits.length === 0 ? (
-                <div className="text-xs text-af-dark-primary/50 dark:text-af-light-primary/50 p-4 rounded-lg border border-light-200 dark:border-dark-200">
-                  No matching passages found.
-                </div>
+                <EmptyState title="No matching passages found." />
               ) : (
                 searchHits.map((hit, i) => (
                   <div
@@ -668,16 +677,17 @@ export default function ResearchLibraryPage() {
             <h3 className="text-xs font-medium text-af-dark-primary/70 dark:text-af-light-primary/70">
               Documents ({documents.length})
             </h3>
-            {loading ? (
-              <div className="flex items-center gap-2 text-xs text-af-dark-primary/50 dark:text-af-light-primary/50 py-6">
-                <Loader2 size={14} className="animate-spin" />
-                Loading Research Library...
-              </div>
+            {loading || collectionsError || documentsError ? (
+              <RequestState
+                loading={loading}
+                error={collectionsError || documentsError}
+                loadingLabel="Loading Research Library..."
+              />
             ) : documents.length === 0 ? (
-              <div className="rounded-xl border border-light-200 dark:border-dark-200 p-8 text-center text-xs text-af-dark-primary/50 dark:text-af-light-primary/50">
-                No documents yet. Crawl a URL, upload a file, write a note, or
-                click &ldquo;Save to Research KB&rdquo; on any af-rsch answer.
-              </div>
+              <EmptyState
+                title="No documents yet."
+                description="Crawl a URL, upload a file, write a note, or click “Save to Research KB” on any af-rsch answer."
+              />
             ) : (
               documents.map((doc) => (
                 <div

@@ -5,6 +5,7 @@ import {
   ApiKeysApiError,
   ApiKeysPanel,
   AuthenticationSection,
+  RequestState,
   SettingsPage,
   standardSettingsSections,
   type ApiKeyItem,
@@ -22,7 +23,6 @@ import {
 } from 'lucide-react';
 import { Switch } from '@headlessui/react';
 import { toast } from 'sonner';
-import Loader from '../ui/Loader';
 import ExternalMcp from './Sections/ExternalMcp';
 import Infrastructure from './Sections/Infrastructure';
 import ModelRoles from './Sections/ModelRoles';
@@ -602,7 +602,6 @@ const RschSettings = () => {
     };
     load().catch((error) => {
       console.error('Error fetching config:', error);
-      toast.error('Failed to load configuration.');
       setFailed(true);
     });
   }, []);
@@ -613,18 +612,10 @@ const RschSettings = () => {
   );
 
   if (failed) {
-    return (
-      <p role="alert" className="p-6 text-sm text-af-status-error">
-        Failed to load configuration.
-      </p>
-    );
+    return <RequestState error="Failed to load configuration." />;
   }
   if (!sections) {
-    return (
-      <div className="flex items-center justify-center p-10">
-        <Loader />
-      </div>
-    );
+    return <RequestState loading />;
   }
   return <SettingsPage sections={sections} />;
 };
