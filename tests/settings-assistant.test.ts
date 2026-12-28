@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
+import type { AddressInfo } from 'node:net';
 import path from 'node:path';
-import test, { mock } from 'node:test';
+import test from 'node:test';
+import { ThemeProvider } from '@agent-fabric/core/ui';
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-assistant-'));
 process.env.DATA_DIR = tmpDir;
@@ -21,10 +24,6 @@ process.env.REDIS_ENABLED = process.env.REDIS_URL ? 'true' : 'false';
 process.env.S3_ENABLED = 'false';
 process.env.APP_ENCRYPTION_KEY =
   '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
-// The scripted model never calls out; the address only has to resolve a target.
-process.env.OPENAI_BASE_URL = 'http://127.0.0.1:1/v1';
-process.env.OPENAI_API_KEY = 'scripted';
-
 const BASE = 'http://localhost:3000';
 const PROPOSED = 'http://proposed.test:4000';
 
@@ -76,17 +75,64 @@ async function decide(action: 'apply' | 'reject', id: string, key: string) {
   );
 }
 
+/** The scripted model: one proposal by tool call, then a closing answer. */
+const model = http.createServer((req, res) => {
+  let text = '';
+  req.on('data', (chunk) => (text += chunk));
+  req.on('end', () => {
+    modelCalls++;
+    const answered = JSON.parse(text).messages.some(
+      (m: { role: string }) => m.role === 'tool',
+    );
+    const call = {
+      id: 'call-1',
+      type: 'function',
+      function: {
+        name: 'propose_config_diff',
+        arguments: JSON.stringify({
+          diffs: [
+            { key: 'search', after: JSON.stringify({ searxngURL: PROPOSED }) },
+          ],
+        }),
+      },
+    };
+    res.setHeader('content-type', 'application/json');
+    res.end(
+      JSON.stringify({
+        id: 'scripted',
+        object: 'chat.completion',
+        created: 0,
+        model: 'scripted',
+        choices: [
+          {
+            index: 0,
+            finish_reason: answered ? 'stop' : 'tool_calls',
+            message: answered
+              ? { role: 'assistant', content: 'Proposed.' }
+              : { role: 'assistant', content: null, tool_calls: [call] },
+          },
+        ],
+      }),
+    );
+  });
+});
+
 test.before(async () => {
+  // Set before the app is imported: it builds a provider from these.
+  await new Promise<void>((done) => model.listen(0, '127.0.0.1', done));
+  const { port } = model.address() as AddressInfo;
+  process.env.OPENAI_BASE_URL = `http://127.0.0.1:${port}/v1`;
+  process.env.OPENAI_API_KEY = 'scripted';
   const { runMigrations } = await import('../src/lib/db/migrate');
   await runMigrations();
   const { createApiKey } = await import('../src/lib/auth/apiKeys');
   const { SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
   adminKey = (
     await createApiKey({ name: 'admin', scopes: ['admin'] }, SYSTEM_ADMIN_ACTOR)
-  ).key;
+  ).token;
   viewerKey = (
     await createApiKey({ name: 'viewer', scopes: ['search'] }, SYSTEM_ADMIN_ACTOR)
-  ).key;
+  ).token;
 
   const { default: configManager } = await import('../src/lib/config');
   await configManager.hydrateFromDatabase(true);
@@ -98,36 +144,12 @@ test.before(async () => {
     },
   });
 
-  // Each run: one proposal by tool call, then a closing answer.
-  const { OpenAILLM } = await import('@agent-fabric/models/providers');
-  mock.method(OpenAILLM.prototype, 'generateText', async (input: any) => {
-    modelCalls++;
-    const answered = input.messages.some((m: any) => m.role === 'tool');
-    return answered
-      ? { content: 'Proposed.', toolCalls: [] }
-      : {
-          content: '',
-          toolCalls: [
-            {
-              id: 'call-1',
-              name: 'propose_config_diff',
-              arguments: {
-                diffs: [
-                  {
-                    key: 'search',
-                    after: JSON.stringify({ searxngURL: PROPOSED }),
-                  },
-                ],
-              },
-            },
-          ],
-        };
-  });
 });
 
 test.after(async () => {
   const { getRedisClient } = await import('../src/lib/cache');
   const { closeDbConnections } = await import('../src/lib/db/client');
+  model.close();
   getRedisClient()?.disconnect();
   await closeDbConnections();
   fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -228,17 +250,20 @@ test('the chat reports a missing model for the agent role', async () => {
 test('the menu has the assistant and /assistant is core\'s page', async () => {
   const React = await import('react');
   const { renderToStaticMarkup } = await import('react-dom/server');
-  const { AssistantPage } = await import('@agent-fabric/core/ui');
   const { default: Page } = await import('../src/app/assistant/page');
   const { default: RschShell } = await import('../src/components/RschShell');
-  const element = Page() as unknown as { type: unknown };
-  assert.equal(element.type, AssistantPage);
+  const element = Page() as unknown as { type: { name: string } };
+  assert.equal(element.type.name, 'AssistantPage');
   const html = renderToStaticMarkup(
-    React.createElement(RschShell, {
-      serviceName: 'af-rsch',
+    React.createElement(
+      ThemeProvider,
+      null,
+      React.createElement(RschShell, {
+      service: { slug: 'af-rsch', name: 'af-rsch', version: '0' },
       nav: [{ id: 'home', label: 'Home', href: '/' }],
       user: null,
-    } as any),
+      } as any),
+    ),
   );
   assert.ok(html.includes('href="/assistant"'), html);
 });
