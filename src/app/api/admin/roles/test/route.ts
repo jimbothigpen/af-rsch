@@ -9,8 +9,7 @@ import {
 } from '@/lib/models/roles';
 import { rerankDocuments } from '@/lib/models/reranker';
 import { scrubPii } from '@/lib/models/piiGuard';
-import { safeSystemOneFetch } from '@/lib/models/systemOne';
-import { askSystemOne } from '@agent-fabric/models';
+import { askDecisionModel } from '@/lib/models/systemOne';
 import { synthesizeSpeech } from '@/lib/models/specialists';
 import { safeFetchService } from '@/lib/utils/urlSecurity';
 
@@ -132,23 +131,15 @@ export const POST = async (req: NextRequest) => {
 
     if (role === 'decision') {
       try {
-        const data = await askSystemOne(
+        const data = await askDecisionModel(
+          { ...endpoint, timeoutMs: 10000 },
+          'User query: What is the latest Linux kernel LTS release?',
           {
-            model: endpoint.modelKey,
-            state: 'User query: What is the latest Linux kernel LTS release?',
-            questions: {
-              skipSearch: {
-                type: 'noul',
-                instructions:
-                  'Can this query be answered reliably without web search?',
-              },
+            skipSearch: {
+              type: 'noul',
+              instructions:
+                'Can this query be answered reliably without web search?',
             },
-          },
-          {
-            baseUrl: endpoint.baseURL,
-            headers: endpoint.headers,
-            timeoutMs: 10000,
-            fetch: safeSystemOneFetch,
           },
         );
         if (data?.answers && Object.keys(data.answers).length > 0) {
