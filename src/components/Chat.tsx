@@ -48,8 +48,9 @@ const Chat = () => {
       messageEnd.current?.scrollIntoView({ behavior: 'auto' });
     };
 
-    if (messages.length === 1) {
-      document.title = `${messages[0].query.substring(0, 30)} - af-rsch`;
+    const [firstMessage] = messages;
+    if (messages.length === 1 && firstMessage) {
+      document.title = `${firstMessage.query.substring(0, 30)} - af-rsch`;
     }
 
     if (sections.length > lastScrolledRef.current) {

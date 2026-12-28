@@ -16,7 +16,7 @@ function encodeWavMono16k(samples: Float32Array, sampleRate: number): Blob {
     mono = new Float32Array(outLen);
     for (let i = 0; i < outLen; i++) {
       const idx = Math.min(samples.length - 1, Math.floor(i * ratio));
-      mono[i] = samples[idx];
+      mono[i] = samples[idx] ?? 0; // no samples: silence
     }
   }
 
@@ -45,8 +45,8 @@ function encodeWavMono16k(samples: Float32Array, sampleRate: number): Blob {
   view.setUint32(40, dataBytes, true);
 
   let offset = 44;
-  for (let i = 0; i < mono.length; i++) {
-    const clamped = Math.max(-1, Math.min(1, mono[i]));
+  for (const sample of mono) {
+    const clamped = Math.max(-1, Math.min(1, sample));
     view.setInt16(
       offset,
       clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff,
@@ -76,7 +76,7 @@ async function convertBlobToWav(
       for (let ch = 0; ch < channels; ch++) {
         const data = decoded.getChannelData(ch);
         for (let i = 0; i < length; i++) {
-          mono[i] += data[i] / channels;
+          mono[i] = (mono[i] ?? 0) + (data[i] ?? 0) / channels;
         }
       }
       return {

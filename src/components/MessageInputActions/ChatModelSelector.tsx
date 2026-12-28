@@ -40,20 +40,18 @@ const ModelSelector = () => {
   const orderedProviders = useMemo(() => {
     if (!chatModelProvider?.providerId) return providers;
 
-    const currentProviderIndex = providers.findIndex(
+    const selectedProvider = providers.find(
       (p) => p.id === chatModelProvider.providerId,
     );
 
-    if (currentProviderIndex === -1) {
+    if (!selectedProvider) {
       return providers;
     }
 
-    const selectedProvider = providers[currentProviderIndex];
-    const remainingProviders = providers.filter(
-      (_, index) => index !== currentProviderIndex,
-    );
-
-    return [selectedProvider, ...remainingProviders];
+    return [
+      selectedProvider,
+      ...providers.filter((p) => p !== selectedProvider),
+    ];
   }, [providers, chatModelProvider]);
 
   const handleModelSelect = (providerId: string, modelKey: string) => {

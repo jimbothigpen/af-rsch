@@ -30,7 +30,7 @@ const downloadFile = (filename: string, content: string, type: string) => {
 
 const exportAsMarkdown = (sections: Section[], title: string) => {
   const date = new Date(
-    sections[0].message.createdAt || Date.now(),
+    sections[0]?.message?.createdAt || Date.now(),
   ).toLocaleString();
   let md = `# 💬 Chat Export: ${title}\n\n`;
   md += `*Exported on: ${date}*\n\n---\n`;
@@ -204,28 +204,24 @@ const Navbar = () => {
   const { sections, chatId } = useChat();
 
   useEffect(() => {
-    if (sections.length > 0 && sections[0].message) {
+    const message = sections[0]?.message;
+    if (message) {
       const newTitle =
-        sections[0].message.query.length > 30
-          ? `${sections[0].message.query.substring(0, 30).trim()}...`
-          : sections[0].message.query || 'New Conversation';
+        message.query.length > 30
+          ? `${message.query.substring(0, 30).trim()}...`
+          : message.query || 'New Conversation';
 
       setTitle(newTitle);
-      const newTimeAgo = formatTimeDifference(
-        new Date(),
-        sections[0].message.createdAt,
-      );
+      const newTimeAgo = formatTimeDifference(new Date(), message.createdAt);
       setTimeAgo(newTimeAgo);
     }
   }, [sections]);
 
   useEffect(() => {
     const intervalId = setInterval(() => {
-      if (sections.length > 0 && sections[0].message) {
-        const newTimeAgo = formatTimeDifference(
-          new Date(),
-          sections[0].message.createdAt,
-        );
+      const message = sections[0]?.message;
+      if (message) {
+        const newTimeAgo = formatTimeDifference(new Date(), message.createdAt);
         setTimeAgo(newTimeAgo);
       }
     }, 1000);

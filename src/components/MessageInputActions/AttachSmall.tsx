@@ -25,8 +25,8 @@ const AttachSmall = () => {
     try {
       const data = new FormData();
 
-      for (let i = 0; i < selectedFiles.length; i++) {
-        data.append('files', selectedFiles[i]);
+      for (const file of selectedFiles) {
+        data.append('files', file);
       }
 
       const embeddingModelProvider = localStorage.getItem(
