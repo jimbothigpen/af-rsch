@@ -150,6 +150,9 @@ test.after(async () => {
   const { getRedisClient } = await import('../src/lib/cache');
   const { closeDbConnections } = await import('../src/lib/db/client');
   model.close();
+  // With Redis the settings listen for changes on their own connection.
+  const { default: configManager } = await import('../src/lib/config');
+  (configManager as any).unsubscribeInvalidation?.();
   getRedisClient()?.disconnect();
   await closeDbConnections();
   fs.rmSync(tmpDir, { recursive: true, force: true });
