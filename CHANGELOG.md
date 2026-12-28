@@ -22,6 +22,8 @@ Rerank latency of the `0.3.2-412abbb` code, measured live 2026-12-24 with `/api/
 | 8 | 29.7 s | 47.1 s | 7 of 8 reranked. The eighth returned `busy` at 47.1 s. |
 
 ## [Unreleased]
+- `18f04f74`: Research plan and subagent cards show the server's refusal message instead of the error code.
+- rsch-310b: research plan and subagent cards show the server's refusal message instead of the error code when a job control action is refused.
 - `a47faf0a`: jobs, chats, downloads/android refusals: text in error -> {error:code,message}; control payload issues removed; failed control action no longer returns ok/delivery/deliveredLocally/subagentId; chats add error beside message
 - `cb9d8f8f`: API refusals on /api/chat, /api/web-search, /api/v1/chat/completions, /api/suggestions, /api/images, /api/videos, /api/stt, /api/tts, /api/reconnect/[id], and /api/ag-ui* now return core { error, message } with Cache-Control: no-store instead of ad-hoc { message } / { error: { message, type } } / {
 - `128d17dc`: Non-breaking: web search keeps the overview and the summaries that arrived whole when the model's JSON is cut off or has unescaped quotes, and a failing summarizer no longer fails the search.
