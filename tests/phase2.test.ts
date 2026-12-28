@@ -138,7 +138,7 @@ async function signedInUser(res: Response) {
 
 async function userRows(sub: string) {
   const rows = await getSqliteDb().select().from(users);
-  return rows.filter((row) => row.oidcSub === sub);
+  return rows.filter((row) => row.oidcSubject === sub);
 }
 
 test('sign-in returns to the asked page', async (t) => {

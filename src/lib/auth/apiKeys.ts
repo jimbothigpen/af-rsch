@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { desc, eq } from 'drizzle-orm';
+import { desc, eq, or } from 'drizzle-orm';
 import {
 authenticateApiKey as coreAuthenticateApiKey,
 generateApiKey as coreGenerateApiKey,
@@ -19,8 +19,8 @@ import {
   getPgReadDb,
   getSqliteDb,
 } from '../db/client';
-import { apiKeys } from '../db/schema.sqlite';
-import { apiKeysPg } from '../db/schema.pg';
+import { apiKeys, users } from '../db/schema.sqlite';
+import { apiKeysPg, usersPg } from '../db/schema.pg';
 import { dbRepo } from '../db/repository';
 import { checkRateLimit } from '../cache';
 import { getAuthContext } from './session';
@@ -118,21 +118,59 @@ function toPublicKey(rec: ApiKeyRecord): PublicApiKey {
   return pub;
 }
 
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function toNullableIso(value: Date | string | null | undefined): string | null {
+  if (value === null || value === undefined) return null;
+  if (value instanceof Date) return value.toISOString();
+  return String(value);
+}
+
 function mapKeyRow(row: any): ApiKeyRecord {
   return {
     id: row.id,
-    userId: row.userId ?? null,
+    userId: row.userId ?? row.createdBy ?? null,
     name: row.name,
     keyPrefix: row.keyPrefix,
     keyHash: row.keyHash,
     scopes: (Array.isArray(row.scopes) ? row.scopes : []) as ApiKeyScope[],
     rateLimitRpm: Number(row.rateLimitRpm ?? 60),
-    expiresAt: row.expiresAt ?? null,
-    lastUsedAt: row.lastUsedAt ?? null,
-    revokedAt: row.revokedAt ?? null,
-    createdAt: row.createdAt,
+    expiresAt: toNullableIso(row.expiresAt),
+    lastUsedAt: toNullableIso(row.lastUsedAt),
+    revokedAt: toNullableIso(row.revokedAt),
+    createdAt: toNullableIso(row.createdAt) ?? new Date().toISOString(),
     tenantId: normalizeTenantId(row.tenantId),
   };
+}
+
+async function resolveStoredUserId(
+  actorUserId: string | null,
+): Promise<{ userId: string | null; createdBy: string | null }> {
+  if (!actorUserId) return { userId: null, createdBy: null };
+  if (getDbBackend() === 'postgres') {
+    if (!UUID_RE.test(actorUserId)) {
+      return { userId: null, createdBy: actorUserId };
+    }
+    const db = getPgReadDb();
+    const found = await db
+      .select({ id: usersPg.id })
+      .from(usersPg)
+      .where(eq(usersPg.id, actorUserId))
+      .limit(1);
+    return found[0]
+      ? { userId: actorUserId, createdBy: actorUserId }
+      : { userId: null, createdBy: actorUserId };
+  }
+  const db = getSqliteDb();
+  const found = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.id, actorUserId))
+    .limit(1);
+  return found[0]
+    ? { userId: actorUserId, createdBy: actorUserId }
+    : { userId: null, createdBy: actorUserId };
 }
 
 export function extractApiKeyFromRequest(req: Request): string | null {
@@ -169,6 +207,7 @@ async function findByHash(keyHash: string): Promise<ApiKeyRecord | null> {
 async function findById(id: string): Promise<ApiKeyRecord | null> {
   await connectDb();
   if (getDbBackend() === 'postgres') {
+    if (!UUID_RE.test(id)) return null;
     const db = getPgReadDb();
     const rows = await db
       .select()
@@ -192,20 +231,20 @@ async function touchLastUsed(id: string): Promise<void> {
   if (nowMs - prev < LAST_USED_TOUCH_INTERVAL_MS) return;
   lastTouchedMap.set(id, nowMs);
 
-  const nowIso = new Date(nowMs).toISOString();
+  const nowDate = new Date(nowMs);
   try {
     await connectDb();
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       await db
         .update(apiKeysPg)
-        .set({ lastUsedAt: nowIso })
+        .set({ lastUsedAt: nowDate, updatedAt: nowDate })
         .where(eq(apiKeysPg.id, id));
     } else {
       const db = getSqliteDb();
       await db
         .update(apiKeys)
-        .set({ lastUsedAt: nowIso })
+        .set({ lastUsedAt: nowDate, updatedAt: nowDate })
         .where(eq(apiKeys.id, id));
     }
   } catch {
@@ -263,10 +302,17 @@ export async function createApiKey(
   const token = generateApiKeyToken();
   const keyHash = hashApiKey(token);
   const keyPrefix = coreKeyPrefix(token, 18);
-  const nowIso = new Date().toISOString();
+  const nowDate = new Date();
+  const nowIso = nowDate.toISOString();
+  const expiresDate = expiresAt ? new Date(expiresAt) : null;
+  const { userId: storedUserId, createdBy } = await resolveStoredUserId(
+    actor.userId,
+  );
+  const tenantId = normalizeTenantId(actor.tenantId);
+  const id = crypto.randomUUID();
 
   const rec: ApiKeyRecord = {
-    id: crypto.randomUUID(),
+    id,
     userId: actor.userId,
     name,
     keyPrefix,
@@ -277,15 +323,33 @@ export async function createApiKey(
     lastUsedAt: null,
     revokedAt: null,
     createdAt: nowIso,
-    tenantId: normalizeTenantId(actor.tenantId),
+    tenantId,
+  };
+
+  const dbValues = {
+    id,
+    userId: storedUserId,
+    name,
+    keyPrefix,
+    keyHash,
+    scopes,
+    rateLimitRpm,
+    expiresAt: expiresDate,
+    createdBy,
+    hashKind: 'sha256',
+    lastUsedAt: null,
+    revokedAt: null,
+    createdAt: nowDate,
+    updatedAt: nowDate,
+    tenantId,
   };
 
   if (getDbBackend() === 'postgres') {
     const db = getPgDb();
-    await db.insert(apiKeysPg).values(rec);
+    await db.insert(apiKeysPg).values(dbValues);
   } else {
     const db = getSqliteDb();
-    await db.insert(apiKeys).values(rec);
+    await db.insert(apiKeys).values(dbValues);
   }
 
   return {
@@ -303,25 +367,37 @@ export async function listApiKeys(
   if (getDbBackend() === 'postgres') {
     const db = getPgReadDb();
     rows =
-      (actor.role === 'admin' && includeAllForAdmin)
+      actor.role === 'admin' && includeAllForAdmin
         ? await db.select().from(apiKeysPg).orderBy(desc(apiKeysPg.createdAt))
         : actor.userId
           ? await db
               .select()
               .from(apiKeysPg)
-              .where(eq(apiKeysPg.userId, actor.userId))
+              .where(
+                UUID_RE.test(actor.userId)
+                  ? or(
+                      eq(apiKeysPg.userId, actor.userId),
+                      eq(apiKeysPg.createdBy, actor.userId),
+                    )
+                  : eq(apiKeysPg.createdBy, actor.userId),
+              )
               .orderBy(desc(apiKeysPg.createdAt))
           : [];
   } else {
     const db = getSqliteDb();
     rows =
-      (actor.role === 'admin' && includeAllForAdmin)
+      actor.role === 'admin' && includeAllForAdmin
         ? await db.select().from(apiKeys).orderBy(desc(apiKeys.createdAt))
         : actor.userId
           ? await db
               .select()
               .from(apiKeys)
-              .where(eq(apiKeys.userId, actor.userId))
+              .where(
+                or(
+                  eq(apiKeys.userId, actor.userId),
+                  eq(apiKeys.createdBy, actor.userId),
+                ),
+              )
               .orderBy(desc(apiKeys.createdAt))
           : [];
   }
@@ -345,7 +421,7 @@ export async function revokeOrDeleteApiKey(
     throw new Error('Forbidden');
   }
 
-  const nowIso = new Date().toISOString();
+  const nowDate = new Date();
   if (getDbBackend() === 'postgres') {
     const db = getPgDb();
     if (hardDelete) {
@@ -353,7 +429,7 @@ export async function revokeOrDeleteApiKey(
     } else {
       await db
         .update(apiKeysPg)
-        .set({ revokedAt: nowIso })
+        .set({ revokedAt: nowDate, updatedAt: nowDate })
         .where(eq(apiKeysPg.id, id));
     }
   } else {
@@ -363,7 +439,7 @@ export async function revokeOrDeleteApiKey(
     } else {
       await db
         .update(apiKeys)
-        .set({ revokedAt: nowIso })
+        .set({ revokedAt: nowDate, updatedAt: nowDate })
         .where(eq(apiKeys.id, id));
     }
   }

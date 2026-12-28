@@ -54,7 +54,8 @@ async function seedApiKey(
     .insert(apiKeys)
     .values({
       id: `key-${crypto.randomUUID()}`,
-      userId,
+      userId: null,
+      createdBy: userId,
       name: `test-${scopes.join(',')}`,
       keyPrefix: token.slice(0, 18),
       keyHash: hashApiKey(token),
@@ -63,7 +64,8 @@ async function seedApiKey(
       expiresAt: null,
       lastUsedAt: null,
       revokedAt: null,
-      createdAt: new Date().toISOString(),
+      createdAt: new Date(),
+      updatedAt: new Date(),
       tenantId,
     });
   return token;
@@ -501,7 +503,7 @@ test('F10 & F11: OIDC login sets httpOnly SameSite=Lax state cookie, callback en
   const [provisioned] = await getSqliteDb()
     .select()
     .from(users)
-    .where(eq(users.oidcSub, 'oidc-first-user'));
+    .where(eq(users.oidcSubject, 'oidc-first-user'));
   assert.ok(provisioned);
   assert.equal(provisioned?.role, 'user');
 });

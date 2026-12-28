@@ -1,5 +1,9 @@
 import { sql } from 'drizzle-orm';
-import { coreSqliteTables } from '@agent-fabric/core/db';
+import {
+  apiKeysExtendedSqlite,
+  coreSqliteTables,
+  usersExtendedSqlite,
+} from '@agent-fabric/core/db';
 import {
   text,
   integer,
@@ -71,32 +75,7 @@ export const uploadChunks = sqliteTable('upload_chunks', {
   createdAt: text('createdAt').notNull(),
 });
 
-export const users = sqliteTable('users', {
-  id: text('id').primaryKey(),
-  oidcSub: text('oidcSub').notNull(),
-  issuer: text('issuer').notNull(),
-  username: text('username').notNull(),
-  email: text('email'),
-  name: text('name'),
-  groups: text('groups', { mode: 'json' })
-    .$type<string[]>()
-    .notNull()
-    .default(sql`'[]'`),
-  role: text('role', { enum: ['admin', 'user'] })
-    .notNull()
-    .default('user'),
-  preferences: text('preferences', { mode: 'json' })
-    .$type<Record<string, any>>()
-    .notNull()
-    .default(sql`'{}'`),
-  personalization: text('personalization', { mode: 'json' })
-    .$type<Record<string, any>>()
-    .notNull()
-    .default(sql`'{}'`),
-  createdAt: text('createdAt').notNull(),
-  lastLoginAt: text('lastLoginAt').notNull(),
-  tenantId: text('tenant_id').notNull().default('default'),
-});
+export const users = usersExtendedSqlite;
 
 export interface ResearchCitation {
   title: string;
@@ -199,23 +178,7 @@ export const researchChunks = sqliteTable('research_chunks', {
   createdAt: text('createdAt').notNull(),
 });
 
-export const apiKeys = sqliteTable('api_keys', {
-  id: text('id').primaryKey(),
-  userId: text('userId'),
-  name: text('name').notNull(),
-  keyPrefix: text('keyPrefix').notNull(),
-  keyHash: text('keyHash').notNull(),
-  scopes: text('scopes', { mode: 'json' })
-    .$type<string[]>()
-    .notNull()
-    .default(sql`'[]'`),
-  rateLimitRpm: integer('rateLimitRpm').notNull().default(60),
-  expiresAt: text('expiresAt'),
-  lastUsedAt: text('lastUsedAt'),
-  revokedAt: text('revokedAt'),
-  createdAt: text('createdAt').notNull(),
-  tenantId: text('tenant_id').notNull().default('default'),
-});
+export const apiKeys = apiKeysExtendedSqlite;
 
 export const mcpClientServers = sqliteTable('mcp_client_servers', {
   id: text('id').primaryKey(),

@@ -64,7 +64,8 @@ test('af_live_* keys introspect centrally, merge additive local grants, and inhe
       expiresAt: null,
       lastUsedAt: null,
       revokedAt: null,
-      createdAt: new Date().toISOString(),
+      createdAt: new Date(),
+      updatedAt: new Date(),
       tenantId: 'default',
     });
 
@@ -142,7 +143,8 @@ test('canonical af-keys scopes expand for local, central, MCP, AG-UI, and A2A au
     expiresAt: null,
     lastUsedAt: null,
     revokedAt: null,
-    createdAt: new Date().toISOString(),
+    createdAt: new Date(),
+    updatedAt: new Date(),
     tenantId: 'default',
   });
 
@@ -305,7 +307,8 @@ test('POST /api/mcp accepts an admin and rsch:config:write key on rsch_research_
         expiresAt: null,
         lastUsedAt: null,
         revokedAt: null,
-        createdAt: new Date().toISOString(),
+        createdAt: new Date(),
+        updatedAt: new Date(),
         tenantId: 'default',
       });
 
@@ -341,7 +344,8 @@ test('central killSwitch=true wins over additive local grants', async () => {
       expiresAt: null,
       lastUsedAt: null,
       revokedAt: null,
-      createdAt: new Date().toISOString(),
+      createdAt: new Date(),
+      updatedAt: new Date(),
       tenantId: 'default',
     });
 
@@ -957,7 +961,8 @@ test('local per-key rate limit at MCP is unchanged: 401, no Retry-After, not for
       expiresAt: null,
       lastUsedAt: null,
       revokedAt: null,
-      createdAt: new Date().toISOString(),
+      createdAt: new Date(),
+      updatedAt: new Date(),
       tenantId: 'default',
     });
 
@@ -1061,7 +1066,8 @@ test('disabled central identity (bound local user inactive) gives 403 at MCP and
     .insert(apiKeys)
     .values({
       id: 'localkey-disabled-identity',
-      userId: user.id,
+      userId: null,
+      createdBy: user.id,
       name: 'disabled-identity',
       keyPrefix: token.slice(0, 18),
       keyHash: hashApiKey(token),
@@ -1070,7 +1076,8 @@ test('disabled central identity (bound local user inactive) gives 403 at MCP and
       expiresAt: null,
       lastUsedAt: null,
       revokedAt: null,
-      createdAt: new Date().toISOString(),
+      createdAt: new Date(),
+      updatedAt: new Date(),
       tenantId: 'default',
     });
 

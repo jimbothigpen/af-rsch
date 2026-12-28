@@ -1,5 +1,9 @@
 import { sql } from 'drizzle-orm';
-import { corePgTables } from '@agent-fabric/core/db';
+import {
+  apiKeysExtendedPg,
+  corePgTables,
+  usersExtendedPg,
+} from '@agent-fabric/core/db';
 import {
   pgTable,
   serial,
@@ -72,32 +76,7 @@ export const uploadChunksPg = pgTable('upload_chunks', {
   createdAt: text('created_at').notNull(),
 });
 
-export const usersPg = pgTable('users', {
-  id: text('id').primaryKey(),
-  oidcSub: text('oidc_sub').notNull(),
-  issuer: text('issuer').notNull(),
-  username: text('username').notNull(),
-  email: text('email'),
-  name: text('name'),
-  groups: jsonb('groups')
-    .$type<string[]>()
-    .notNull()
-    .default(sql`'[]'::jsonb`),
-  role: text('role', { enum: ['admin', 'user'] })
-    .notNull()
-    .default('user'),
-  preferences: jsonb('preferences')
-    .$type<Record<string, any>>()
-    .notNull()
-    .default(sql`'{}'::jsonb`),
-  personalization: jsonb('personalization')
-    .$type<Record<string, any>>()
-    .notNull()
-    .default(sql`'{}'::jsonb`),
-  createdAt: text('created_at').notNull(),
-  lastLoginAt: text('last_login_at').notNull(),
-  tenantId: text('tenant_id').notNull().default('default'),
-});
+export const usersPg = usersExtendedPg;
 
 export const researchCollectionsPg = pgTable(
   'research_collections',
@@ -195,23 +174,7 @@ export const researchChunksPg = pgTable('research_chunks', {
   createdAt: text('created_at').notNull(),
 });
 
-export const apiKeysPg = pgTable('api_keys', {
-  id: text('id').primaryKey(),
-  userId: text('user_id'),
-  name: text('name').notNull(),
-  keyPrefix: text('key_prefix').notNull(),
-  keyHash: text('key_hash').notNull(),
-  scopes: jsonb('scopes')
-    .$type<string[]>()
-    .notNull()
-    .default(sql`'[]'::jsonb`),
-  rateLimitRpm: integer('rate_limit_rpm').notNull().default(60),
-  expiresAt: text('expires_at'),
-  lastUsedAt: text('last_used_at'),
-  revokedAt: text('revoked_at'),
-  createdAt: text('created_at').notNull(),
-  tenantId: text('tenant_id').notNull().default('default'),
-});
+export const apiKeysPg = apiKeysExtendedPg;
 
 export const mcpClientServersPg = pgTable('mcp_client_servers', {
   id: text('id').primaryKey(),

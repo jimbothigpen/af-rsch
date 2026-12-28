@@ -1,19 +1,18 @@
+import crypto from 'node:crypto';
 import type BetterSqlite3 from 'better-sqlite3';
 import path from 'path';
 import fs from 'fs';
 import {
-  auditMigrations,
   convertTable,
   coreMigrations,
   isoTextToTimestamp,
   runAdvisoryMigrations,
-  sessionMigrations,
-  settingsMigrations,
+  toJsonText,
   type DbClient,
   type Migration,
   type TransactionClient,
 } from '@agent-fabric/core/db';
-import { getEnvOrFile } from '../config/env';
+import { getEnvInt, getEnvOrFile } from '../config/env';
 import { connectDb, getCoreDbClient, getDbBackend, getPgPool, getSqliteInstance } from './client';
 
 export const PGVECTOR_HALFVEC_DIMS = 2560;
@@ -97,8 +96,6 @@ function columnStep(table: string, column: string, sql: string): Migration {
 
 const TENANT_TABLES = [
   'chats',
-  'users',
-  'api_keys',
   'research_collections',
   'research_documents',
   'upload_files',
@@ -463,20 +460,6 @@ function sqliteSteps(): Migration[] {
       embedding TEXT NOT NULL,
       createdAt TEXT NOT NULL
     );
-    CREATE TABLE IF NOT EXISTS users (
-      id TEXT PRIMARY KEY,
-      oidcSub TEXT NOT NULL,
-      issuer TEXT NOT NULL,
-      username TEXT NOT NULL,
-      email TEXT,
-      name TEXT,
-      groups TEXT NOT NULL DEFAULT '[]',
-      role TEXT NOT NULL DEFAULT 'user',
-      preferences TEXT NOT NULL DEFAULT '{}',
-      personalization TEXT NOT NULL DEFAULT '{}',
-      createdAt TEXT NOT NULL,
-      lastLoginAt TEXT NOT NULL
-    );
     CREATE TABLE IF NOT EXISTS research_collections (
       id TEXT PRIMARY KEY,
       slug TEXT NOT NULL,
@@ -515,13 +498,6 @@ function sqliteSteps(): Migration[] {
       createdAt TEXT NOT NULL,
       updatedAt TEXT NOT NULL
     );
-    CREATE TABLE IF NOT EXISTS rag_idempotency_keys (
-      tenant_id TEXT NOT NULL DEFAULT 'default',
-      actor_key TEXT NOT NULL,
-      idempotency_key TEXT NOT NULL,
-      document_id TEXT NOT NULL,
-      created_at TEXT NOT NULL
-    );
     CREATE TABLE IF NOT EXISTS research_chunks (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       documentId TEXT NOT NULL,
@@ -530,19 +506,6 @@ function sqliteSteps(): Migration[] {
       headingPath TEXT NOT NULL DEFAULT '',
       content TEXT NOT NULL,
       embedding TEXT NOT NULL,
-      createdAt TEXT NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS api_keys (
-      id TEXT PRIMARY KEY,
-      userId TEXT,
-      name TEXT NOT NULL,
-      keyPrefix TEXT NOT NULL,
-      keyHash TEXT NOT NULL UNIQUE,
-      scopes TEXT NOT NULL DEFAULT '[]',
-      rateLimitRpm INTEGER NOT NULL DEFAULT 60,
-      expiresAt TEXT,
-      lastUsedAt TEXT,
-      revokedAt TEXT,
       createdAt TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS mcp_client_servers (
@@ -679,7 +642,6 @@ function sqliteSteps(): Migration[] {
     CREATE INDEX IF NOT EXISTS idx_messages_chat_msg ON messages(chatId, messageId);
     CREATE INDEX IF NOT EXISTS idx_upload_files_user_id ON upload_files(userId);
     CREATE INDEX IF NOT EXISTS idx_upload_chunks_file_id ON upload_chunks(fileId);
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_users_issuer_sub ON users(issuer, oidcSub);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_research_collections_tenant_slug ON research_collections(tenant_id, slug);
     CREATE INDEX IF NOT EXISTS idx_research_collections_owner ON research_collections(ownerUserId);
     CREATE INDEX IF NOT EXISTS idx_research_documents_collection ON research_documents(collectionId);
@@ -687,15 +649,12 @@ function sqliteSteps(): Migration[] {
     CREATE INDEX IF NOT EXISTS idx_research_documents_next_crawl ON research_documents(nextCrawlAt);
     CREATE INDEX IF NOT EXISTS idx_research_chunks_doc ON research_chunks(documentId);
     CREATE INDEX IF NOT EXISTS idx_research_chunks_collection ON research_chunks(collectionId);
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_api_keys_hash ON api_keys(keyHash);
-    CREATE INDEX IF NOT EXISTS idx_api_keys_user ON api_keys(userId);
     CREATE INDEX IF NOT EXISTS idx_research_jobs_chat ON research_jobs(chatId);
     CREATE INDEX IF NOT EXISTS idx_research_jobs_user ON research_jobs(userId);
     CREATE INDEX IF NOT EXISTS idx_research_jobs_status ON research_jobs(status);
     CREATE INDEX IF NOT EXISTS idx_research_job_subagents_job ON research_job_subagents(jobId);
     CREATE INDEX IF NOT EXISTS idx_research_job_artifacts_job ON research_job_artifacts(jobId);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_research_job_artifacts_job_key ON research_job_artifacts(jobId, key);
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_rag_idempotency_keys_unique ON rag_idempotency_keys(tenant_id, actor_key, idempotency_key);
   `),
   ];
 }
@@ -834,23 +793,6 @@ function postgresSteps(): Migration[] {
         created_at TEXT NOT NULL
       );
 
-      CREATE TABLE IF NOT EXISTS users (
-        id TEXT PRIMARY KEY,
-        oidc_sub TEXT NOT NULL,
-        issuer TEXT NOT NULL,
-        username TEXT NOT NULL,
-        email TEXT,
-        name TEXT,
-        groups JSONB NOT NULL DEFAULT '[]'::jsonb,
-        role TEXT NOT NULL DEFAULT 'user',
-        preferences JSONB NOT NULL DEFAULT '{}'::jsonb,
-        personalization JSONB NOT NULL DEFAULT '{}'::jsonb,
-        created_at TEXT NOT NULL,
-        last_login_at TEXT NOT NULL,
-        UNIQUE (issuer, oidc_sub)
-      );
-
-
       CREATE TABLE IF NOT EXISTS research_collections (
         id TEXT PRIMARY KEY,
         slug TEXT NOT NULL,
@@ -891,14 +833,6 @@ function postgresSteps(): Migration[] {
         updated_at TEXT NOT NULL
       );
 
-      CREATE TABLE IF NOT EXISTS rag_idempotency_keys (
-        tenant_id TEXT NOT NULL DEFAULT 'default',
-        actor_key TEXT NOT NULL,
-        idempotency_key TEXT NOT NULL,
-        document_id TEXT NOT NULL,
-        created_at TEXT NOT NULL
-      );
-
       CREATE TABLE IF NOT EXISTS research_chunks (
         id SERIAL PRIMARY KEY,
         document_id TEXT NOT NULL REFERENCES research_documents(id) ON DELETE CASCADE,
@@ -910,20 +844,6 @@ function postgresSteps(): Migration[] {
         tsv TSVECTOR GENERATED ALWAYS AS (
           to_tsvector('english', coalesce(heading_path, '') || ' ' || content)
         ) STORED,
-        created_at TEXT NOT NULL
-      );
-
-      CREATE TABLE IF NOT EXISTS api_keys (
-        id TEXT PRIMARY KEY,
-        user_id TEXT,
-        name TEXT NOT NULL,
-        key_prefix TEXT NOT NULL,
-        key_hash TEXT NOT NULL UNIQUE,
-        scopes JSONB NOT NULL DEFAULT '[]'::jsonb,
-        rate_limit_rpm INTEGER NOT NULL DEFAULT 60,
-        expires_at TEXT,
-        last_used_at TEXT,
-        revoked_at TEXT,
         created_at TEXT NOT NULL
       );
 
@@ -1001,14 +921,12 @@ function postgresSteps(): Migration[] {
       CREATE INDEX IF NOT EXISTS idx_research_chunks_doc ON research_chunks(document_id);
       CREATE INDEX IF NOT EXISTS idx_research_chunks_collection ON research_chunks(collection_id);
       CREATE INDEX IF NOT EXISTS idx_research_chunks_tsv ON research_chunks USING GIN (tsv);
-      CREATE INDEX IF NOT EXISTS idx_api_keys_user ON api_keys(user_id);
       CREATE INDEX IF NOT EXISTS idx_research_jobs_chat ON research_jobs(chat_id);
       CREATE INDEX IF NOT EXISTS idx_research_jobs_user ON research_jobs(user_id);
       CREATE INDEX IF NOT EXISTS idx_research_jobs_status ON research_jobs(status);
       CREATE INDEX IF NOT EXISTS idx_research_job_subagents_job ON research_job_subagents(job_id);
       CREATE INDEX IF NOT EXISTS idx_research_job_artifacts_job ON research_job_artifacts(job_id);
       CREATE UNIQUE INDEX IF NOT EXISTS idx_research_job_artifacts_job_key ON research_job_artifacts(job_id, key);
-      CREATE UNIQUE INDEX IF NOT EXISTS idx_rag_idempotency_keys_unique ON rag_idempotency_keys(tenant_id, actor_key, idempotency_key);
     `),
     // Add pg_trgm GIN index for fuzzy/substring lexical RAG search
     optionalStep('research_chunks_content_trgm', {
@@ -1135,7 +1053,7 @@ export async function migrateLegacyLocalAdminOwnership(
     const client = await pool.connect();
     try {
       const res = await client.query<{ id: string }>(
-        "SELECT id FROM users WHERE issuer = 'local' AND oidc_sub = $1 LIMIT 1",
+        "SELECT id FROM users WHERE issuer = 'local' AND oidc_subject = $1 LIMIT 1",
         [legacyOidcSub],
       );
       const legacyId = res.rows[0]?.id;
@@ -1150,7 +1068,6 @@ export async function migrateLegacyLocalAdminOwnership(
           ['research_documents', 'owner_user_id'],
           ['research_jobs', 'user_id'],
           ['upload_files', 'user_id'],
-          ['api_keys', 'user_id'],
         ];
         for (const [table, col] of updates) {
           await client.query(
@@ -1158,6 +1075,10 @@ export async function migrateLegacyLocalAdminOwnership(
             [targetOwnerId, legacyId],
           );
         }
+        await client.query(
+          'UPDATE api_keys SET user_id = NULL, created_by = $1 WHERE user_id::text = $2',
+          [targetOwnerId, legacyId],
+        );
         await client.query('COMMIT');
       } catch (err) {
         await client.query('ROLLBACK').catch(() => undefined);
@@ -1172,7 +1093,7 @@ export async function migrateLegacyLocalAdminOwnership(
   const db = getSqliteInstance();
   const row = db
     .prepare(
-      "SELECT id FROM users WHERE issuer = 'local' AND oidcSub = ? LIMIT 1",
+      "SELECT id FROM users WHERE issuer = 'local' AND oidc_subject = ? LIMIT 1",
     )
     .get(legacyOidcSub) as { id?: string } | undefined;
   const legacyId = row?.id;
@@ -1185,7 +1106,6 @@ export async function migrateLegacyLocalAdminOwnership(
     ['research_documents', 'ownerUserId'],
     ['research_jobs', 'userId'],
     ['upload_files', 'userId'],
-    ['api_keys', 'userId'],
   ];
   db.transaction(() => {
     for (const [table, col] of updates) {
@@ -1194,6 +1114,9 @@ export async function migrateLegacyLocalAdminOwnership(
         legacyId,
       );
     }
+    db.prepare(
+      'UPDATE api_keys SET user_id = NULL, created_by = ? WHERE user_id = ?',
+    ).run(targetOwnerId, legacyId);
   })();
 }
 
@@ -1242,29 +1165,211 @@ function convertOwnAppConfig(tx: TransactionClient): unknown {
     : undefined;
 }
 
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function validUuidOrNew(value: unknown): string {
+  return typeof value === 'string' && UUID_RE.test(value)
+    ? value
+    : crypto.randomUUID();
+}
+
+function parseJsonObject(value: unknown): Record<string, unknown> {
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    return value as Record<string, unknown>;
+  }
+  if (typeof value === 'string') {
+    try {
+      const parsed = JSON.parse(value);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {
+      return {};
+    }
+  }
+  return {};
+}
+
+function mergePreferencesAndPersonalization(
+  preferencesRaw: unknown,
+  personalizationRaw: unknown,
+): string {
+  const prefs = parseJsonObject(preferencesRaw);
+  const pers = parseJsonObject(personalizationRaw);
+  if (Object.keys(pers).length > 0) {
+    return JSON.stringify({ ...prefs, personalization: pers });
+  }
+  return JSON.stringify(prefs);
+}
+
+/**
+ * Moves af-rsch's former `users` table to core's `users` table, folding
+ * `personalization` into `preferences` and keeping `users_before_core`.
+ */
+function convertOwnUsers(tx: TransactionClient): unknown {
+  if (tx.backend === 'postgres') {
+    return tx.client
+      .query(
+        `SELECT column_name, data_type FROM information_schema.columns
+         WHERE table_schema = current_schema() AND table_name = 'users'`,
+      )
+      .then(({ rows }: { rows: { column_name: string; data_type: string }[] }) => {
+        if (rows.length === 0) return undefined;
+        const cols = new Set(rows.map((r) => r.column_name));
+        if (!cols.has('oidc_sub') && !cols.has('personalization')) return undefined;
+        return convertTable(tx, {
+          table: 'users',
+          rewireForeignKeys: true,
+          columns: {
+            id: (row) => validUuidOrNew(row.id),
+            email: 'email',
+            username: 'username',
+            display_name: 'name',
+            password_hash: () => null,
+            issuer: 'issuer',
+            oidc_subject: 'oidc_sub',
+            groups: (row) => toJsonText(row.groups ?? []),
+            session_version: () => 1,
+            preferences: (row) =>
+              mergePreferencesAndPersonalization(row.preferences, row.personalization),
+            last_login_at: 'last_login_at',
+            role: 'role',
+            is_active: () => true,
+            tenant_id: (row) => row.tenant_id ?? 'default',
+            created_at: 'created_at',
+            updated_at: 'last_login_at',
+          },
+        });
+      });
+  }
+  const cols = new Set(
+    (
+      tx.sqlite.prepare('PRAGMA table_info(users)').all() as { name: string }[]
+    ).map((c) => c.name),
+  );
+  if (cols.size === 0 || (!cols.has('oidcSub') && !cols.has('personalization'))) {
+    return undefined;
+  }
+  return convertTable(tx, {
+    table: 'users',
+    rewireForeignKeys: true,
+    columns: {
+      id: (row) => validUuidOrNew(row.id),
+      email: 'email',
+      username: 'username',
+      display_name: 'name',
+      password_hash: () => null,
+      issuer: 'issuer',
+      oidc_subject: 'oidcSub',
+      groups: (row) => toJsonText(row.groups ?? []),
+      session_version: () => 1,
+      preferences: (row) =>
+        mergePreferencesAndPersonalization(row.preferences, row.personalization),
+      last_login_at: (row) => isoTextToTimestamp(row.lastLoginAt),
+      role: 'role',
+      is_active: () => true,
+      tenant_id: (row) => row.tenant_id ?? 'default',
+      created_at: (row) => isoTextToTimestamp(row.createdAt),
+      updated_at: (row) => isoTextToTimestamp(row.lastLoginAt ?? row.createdAt),
+    },
+  });
+}
+
+/**
+ * Moves af-rsch's former `api_keys` table to core's `api_keys` table,
+ * replacing non-UUID ids with new UUIDs and keeping `api_keys_before_core`.
+ */
+function convertOwnApiKeys(tx: TransactionClient): unknown {
+  if (tx.backend === 'postgres') {
+    return tx.client
+      .query(
+        `SELECT column_name, data_type FROM information_schema.columns
+         WHERE table_schema = current_schema() AND table_name = 'api_keys'`,
+      )
+      .then(async ({ rows }: { rows: { column_name: string; data_type: string }[] }) => {
+        if (rows.length === 0) return undefined;
+        const created = rows.find((r) => r.column_name === 'created_at');
+        if (!created || created.data_type !== 'text') return undefined;
+        const { rows: userRows } = await tx.client.query<{ id: string }>(
+          'SELECT id::text AS id FROM users',
+        );
+        const existingUsers = new Set(userRows.map((u) => u.id));
+        return convertTable(tx, {
+          table: 'api_keys',
+          columns: {
+            id: (row) => validUuidOrNew(row.id),
+            user_id: (row) => {
+              const uid = row.user_id;
+              return typeof uid === 'string' && existingUsers.has(uid) ? uid : null;
+            },
+            name: 'name',
+            key_hash: 'key_hash',
+            key_prefix: 'key_prefix',
+            rate_limit_rpm: 'rate_limit_rpm',
+            last_used_at: 'last_used_at',
+            revoked_at: 'revoked_at',
+            scopes: (row) => toJsonText(row.scopes ?? []),
+            expires_at: 'expires_at',
+            created_by: (row) => {
+              const uid = row.user_id;
+              return typeof uid === 'string' && !existingUsers.has(uid) ? uid : null;
+            },
+            hash_kind: () => null,
+            tenant_id: (row) => row.tenant_id ?? 'default',
+            created_at: 'created_at',
+            updated_at: (row) =>
+              row.revoked_at ?? row.last_used_at ?? row.created_at,
+          },
+        });
+      });
+  }
+  const cols = new Set(
+    (
+      tx.sqlite.prepare('PRAGMA table_info(api_keys)').all() as { name: string }[]
+    ).map((c) => c.name),
+  );
+  if (cols.size === 0 || !cols.has('createdAt')) return undefined;
+  const existingUsers = new Set(
+    (tx.sqlite.prepare('SELECT id FROM users').all() as { id: string }[]).map(
+      (u) => u.id,
+    ),
+  );
+  return convertTable(tx, {
+    table: 'api_keys',
+    columns: {
+      id: (row) => validUuidOrNew(row.id),
+      user_id: (row) => {
+        const uid = row.userId;
+        return typeof uid === 'string' && existingUsers.has(uid) ? uid : null;
+      },
+      name: 'name',
+      key_hash: 'keyHash',
+      key_prefix: 'keyPrefix',
+      rate_limit_rpm: 'rateLimitRpm',
+      last_used_at: (row) => isoTextToTimestamp(row.lastUsedAt),
+      revoked_at: (row) => isoTextToTimestamp(row.revokedAt),
+      scopes: (row) => toJsonText(row.scopes ?? []),
+      expires_at: (row) => isoTextToTimestamp(row.expiresAt),
+      created_by: (row) => {
+        const uid = row.userId;
+        return typeof uid === 'string' && !existingUsers.has(uid) ? uid : null;
+      },
+      hash_kind: () => null,
+      tenant_id: (row) => row.tenant_id ?? 'default',
+      created_at: (row) => isoTextToTimestamp(row.createdAt),
+      updated_at: (row) =>
+        isoTextToTimestamp(row.revokedAt ?? row.lastUsedAt ?? row.createdAt),
+    },
+  });
+}
+
 /**
  * Moves the service's own `audit_logs` (times as text) to core's table. The old
  * table stays as `audit_logs_before_core`; `revertTable(tx, 'audit_logs')`
  * brings it back. A converted table is left alone.
  */
 function convertOwnAuditLogs(tx: TransactionClient): unknown {
-  const convert = () =>
-    convertTable(tx, {
-      table: 'audit_logs',
-      columns: {
-        id: 'id',
-        actor: 'actor',
-        auth_method: 'auth_method',
-        resource_type: 'resource_type',
-        resource_id: 'resource_id',
-        action: 'action',
-        summary: 'summary',
-        detail: 'detail',
-        tenant_id: 'tenant_id',
-        created_at: (row) => isoTextToTimestamp(row.created_at),
-      },
-    });
-
   if (tx.backend === 'postgres') {
     return tx.client
       .query(
@@ -1273,7 +1378,23 @@ function convertOwnAuditLogs(tx: TransactionClient): unknown {
            AND column_name = 'created_at'`,
       )
       .then(({ rows }: { rows: { data_type: string }[] }) =>
-        rows[0]?.data_type === 'text' ? convert() : undefined,
+        rows[0]?.data_type === 'text'
+          ? convertTable(tx, {
+              table: 'audit_logs',
+              columns: {
+                id: (row) => validUuidOrNew(row.id),
+                actor: 'actor',
+                auth_method: 'auth_method',
+                resource_type: 'resource_type',
+                resource_id: 'resource_id',
+                action: 'action',
+                summary: 'summary',
+                detail: 'detail',
+                tenant_id: 'tenant_id',
+                created_at: 'created_at',
+              },
+            })
+          : undefined,
       );
   }
   const created = (
@@ -1282,15 +1403,30 @@ function convertOwnAuditLogs(tx: TransactionClient): unknown {
       type: string;
     }[]
   ).find((c) => c.name === 'created_at');
-  return created?.type.toUpperCase() === 'TEXT' ? convert() : undefined;
+  return created?.type.toUpperCase() === 'TEXT'
+    ? convertTable(tx, {
+        table: 'audit_logs',
+        columns: {
+          id: (row) => validUuidOrNew(row.id),
+          actor: 'actor',
+          auth_method: 'auth_method',
+          resource_type: 'resource_type',
+          resource_id: 'resource_id',
+          action: 'action',
+          summary: 'summary',
+          detail: 'detail',
+          tenant_id: 'tenant_id',
+          created_at: (row) => isoTextToTimestamp(row.created_at),
+        },
+      })
+    : undefined;
 }
 
 /**
- * Moves af-rsch's former `user_sessions` table aside so core can create its own.
- * Its rows are kept but no longer read: users sign in once more.
+ * Moves af-rsch's former `user_sessions` table to core's `user_sessions`
+ * table, keeping `user_sessions_before_core`.
  */
-function setAsideOwnUserSessions(tx: TransactionClient): void | Promise<void> {
-  const rename = 'ALTER TABLE user_sessions RENAME TO user_sessions_before_core';
+function convertOwnUserSessions(tx: TransactionClient): unknown {
   const isOwnShape = (columns: string[]) =>
     columns.length > 0 && !columns.includes('subject');
   if (tx.backend === 'postgres') {
@@ -1299,16 +1435,77 @@ function setAsideOwnUserSessions(tx: TransactionClient): void | Promise<void> {
         `SELECT column_name FROM information_schema.columns
          WHERE table_schema = current_schema() AND table_name = 'user_sessions'`,
       )
-      .then(async (res) => {
-        if (isOwnShape(res.rows.map((row) => row.column_name as string))) {
-          await tx.client.query(rename);
-        }
-      });
+      .then((res) =>
+        isOwnShape(res.rows.map((row) => row.column_name as string))
+          ? convertTable(tx, {
+              table: 'user_sessions',
+              columns: {
+                id: 'id',
+                subject: 'user_id',
+                data: () => null,
+                expires_at: 'expires_at',
+                tenant_id: () => 'default',
+                created_at: 'created_at',
+                updated_at: 'created_at',
+              },
+            })
+          : undefined,
+      );
   }
   const columns = tx.sqlite.prepare('PRAGMA table_info(user_sessions)').all() as {
     name: string;
   }[];
-  if (isOwnShape(columns.map((c) => c.name))) tx.sqlite.exec(rename);
+  return isOwnShape(columns.map((c) => c.name))
+    ? convertTable(tx, {
+        table: 'user_sessions',
+        columns: {
+          id: 'id',
+          subject: 'userId',
+          data: () => null,
+          expires_at: (row) => isoTextToTimestamp(row.expiresAt),
+          tenant_id: () => 'default',
+          created_at: (row) => isoTextToTimestamp(row.createdAt),
+          updated_at: (row) => isoTextToTimestamp(row.createdAt),
+        },
+      })
+    : undefined;
+}
+
+/** Drops `rag_idempotency_keys` once all of its rows have expired. */
+async function dropExpiredRagIdempotencyKeys(client: DbClient): Promise<void> {
+  const ttlSeconds = Math.max(
+    1,
+    getEnvInt('RAG_IDEMPOTENCY_TTL_SECONDS', 86_400) ?? 86_400,
+  );
+  const cutoff = new Date(Date.now() - ttlSeconds * 1000).toISOString();
+
+  if (client.backend === 'postgres') {
+    const { rows } = await client.pool.query<{ exists: string | null }>(
+      "SELECT to_regclass('rag_idempotency_keys')::text AS exists",
+    );
+    if (!rows[0]?.exists) return;
+    const { rows: active } = await client.pool.query(
+      'SELECT 1 FROM rag_idempotency_keys WHERE created_at > $1 LIMIT 1',
+      [cutoff],
+    );
+    if (active.length === 0) {
+      await client.pool.query('DROP TABLE IF EXISTS rag_idempotency_keys');
+    }
+    return;
+  }
+
+  const exists = client.sqlite
+    .prepare(
+      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'rag_idempotency_keys'",
+    )
+    .get();
+  if (!exists) return;
+  const active = client.sqlite
+    .prepare('SELECT 1 FROM rag_idempotency_keys WHERE created_at > ? LIMIT 1')
+    .get(cutoff);
+  if (!active) {
+    client.sqlite.exec('DROP TABLE IF EXISTS rag_idempotency_keys');
+  }
 }
 
 /** Runs `steps` under one lock; an unavailable optional step is left out and stays open. */
@@ -1337,10 +1534,6 @@ export async function runMigrations(): Promise<void> {
     migrationsPromise = (async () => {
       const client = getCoreDbClient();
       if (client.backend === 'sqlite') moveLegacyLedger(client.sqlite);
-      const localUserMigrations = coreMigrations.filter(
-        (m) =>
-          m.id === '0002_local_users' || m.id === '0003_local_user_revocation',
-      );
       await runSteps(client, [
         ...(client.backend === 'postgres' ? postgresSteps() : sqliteSteps()),
         {
@@ -1349,23 +1542,40 @@ export async function runMigrations(): Promise<void> {
           sqlite: [],
           run: convertOwnAppConfig,
         },
-        ...settingsMigrations,
-        ...localUserMigrations,
+        {
+          id: 'af_rsch_0004_users_to_core',
+          pg: [],
+          sqlite: [],
+          sqliteForeignKeysOff: true,
+          run: convertOwnUsers,
+        },
+        {
+          id: 'af_rsch_0005_api_keys_to_core',
+          pg: [],
+          sqlite: [],
+          sqliteForeignKeysOff: true,
+          run: convertOwnApiKeys,
+        },
         {
           id: 'af_rsch_0002_audit_logs_to_core',
           pg: [],
           sqlite: [],
           run: convertOwnAuditLogs,
         },
-        ...auditMigrations,
         {
-          id: 'af_rsch_0003_user_sessions_aside',
+          id: 'af_rsch_0003_user_sessions_to_core',
           pg: [],
           sqlite: [],
-          run: setAsideOwnUserSessions,
+          sqliteForeignKeysOff: true,
+          run: convertOwnUserSessions,
         },
-        ...sessionMigrations,
+        ...coreMigrations,
+        createStep(
+          'users_issuer_sub_idx',
+          'CREATE UNIQUE INDEX IF NOT EXISTS idx_users_issuer_sub ON users(issuer, oidc_subject);',
+        ),
       ]);
+      await dropExpiredRagIdempotencyKeys(client);
       await migrateLegacyLocalAdminOwnership();
     })().catch((err) => {
       migrationsPromise = null;

@@ -508,42 +508,54 @@ export const ragRepo = {
   ): Promise<ResearchDocumentRecord | null> {
     await connectDb();
     const resolvedTenant = normalizeTenantId(tenantId);
-    if (getDbBackend() === 'postgres') {
-      const db = getPgReadDb();
+    try {
+      if (getDbBackend() === 'postgres') {
+        const db = getPgReadDb();
+        const rows = await db
+          .select({
+            documentId: researchIdempotencyKeysPg.documentId,
+          })
+          .from(researchIdempotencyKeysPg)
+          .where(
+            and(
+              eq(researchIdempotencyKeysPg.tenantId, resolvedTenant),
+              eq(researchIdempotencyKeysPg.actorKey, actorKey),
+              eq(researchIdempotencyKeysPg.idempotencyKey, idempotencyKey),
+            ),
+          )
+          .limit(1);
+        const docId = rows[0]?.documentId;
+        if (!docId) return null;
+        return this.getDocumentById(docId, resolvedTenant);
+      }
+      const db = getSqliteDb();
       const rows = await db
         .select({
-          documentId: researchIdempotencyKeysPg.documentId,
+          documentId: researchIdempotencyKeys.documentId,
         })
-        .from(researchIdempotencyKeysPg)
+        .from(researchIdempotencyKeys)
         .where(
           and(
-            eq(researchIdempotencyKeysPg.tenantId, resolvedTenant),
-            eq(researchIdempotencyKeysPg.actorKey, actorKey),
-            eq(researchIdempotencyKeysPg.idempotencyKey, idempotencyKey),
+            eq(researchIdempotencyKeys.tenantId, resolvedTenant),
+            eq(researchIdempotencyKeys.actorKey, actorKey),
+            eq(researchIdempotencyKeys.idempotencyKey, idempotencyKey),
           ),
         )
         .limit(1);
       const docId = rows[0]?.documentId;
       if (!docId) return null;
       return this.getDocumentById(docId, resolvedTenant);
+    } catch (err: any) {
+      const msg = String(err?.message || '');
+      if (
+        err?.code === '42P01' ||
+        msg.includes('no such table') ||
+        msg.includes('does not exist')
+      ) {
+        return null;
+      }
+      throw err;
     }
-    const db = getSqliteDb();
-    const rows = await db
-      .select({
-        documentId: researchIdempotencyKeys.documentId,
-      })
-      .from(researchIdempotencyKeys)
-      .where(
-        and(
-          eq(researchIdempotencyKeys.tenantId, resolvedTenant),
-          eq(researchIdempotencyKeys.actorKey, actorKey),
-          eq(researchIdempotencyKeys.idempotencyKey, idempotencyKey),
-        ),
-      )
-      .limit(1);
-    const docId = rows[0]?.documentId;
-    if (!docId) return null;
-    return this.getDocumentById(docId, resolvedTenant);
   },
 
   async getIdempotencyStore(): Promise<ReturnType<typeof createSqlIdempotencyStore>> {
