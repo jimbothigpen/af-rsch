@@ -679,3 +679,64 @@ function assertNoPrivateValues(obj: unknown) {
     );
   }
   }
+
+test('mcp-refinements: rsch_rag_get_document lowers default and large maxChars to fit core budget', async (t) => {
+  const { createAfRschMcpTools } = await import('../src/lib/mcp/server');
+  const { applyOutputBudget, DEFAULT_MAX_OUTPUT_CHARS } = await import(
+    '@agent-fabric/core/mcp'
+  );
+  const { ragRepo } = await import('../src/lib/rag/repository');
+
+  const full = '"quote"\n'.repeat(6000);
+  t.mock.method(ragRepo, 'getDocumentById', async () => ({
+    id: 'doc-1',
+    collectionId: 'col-1',
+    kind: 'note',
+    title: 'Long Escaped Document',
+    sourceUrl: null,
+    tags: ['mcp', 'paging'],
+    citations: [],
+    markdown: full,
+    chunkCount: 1,
+    updatedAt: '2026-12-28T00:00:00.000Z',
+  }) as any);
+  t.mock.method(ragRepo, 'getCollectionById', async () => ({
+    id: 'col-1',
+    tenantId: 't-default',
+    slug: 'general',
+    name: 'General',
+    visibility: 'shared',
+    documentCount: 1,
+  }) as any);
+
+  const tools = createAfRschMcpTools({
+    actor: FAKE_ACTOR,
+    authMethod: 'api_key',
+  });
+  const tool = tools.find((tt) => tt.name === 'rsch_rag_get_document');
+  assert.ok(tool, 'rsch_rag_get_document tool not found');
+
+  const defaultArgs = tool.inputSchema.parse({ id: 'doc-1' });
+  const page0 = (await tool.handler(defaultArgs, {
+    tenantId: 't-default',
+  })) as Record<string, unknown>;
+  const budgeted0 = applyOutputBudget(page0, DEFAULT_MAX_OUTPUT_CHARS);
+  assert.equal(budgeted0.truncated, false);
+  assert.equal(page0.hasMore, true);
+  assert.equal(page0.nextOffsetChars, page0.returnedChars);
+
+  const largeArgs = tool.inputSchema.parse({
+    id: 'doc-1',
+    offsetChars: page0.nextOffsetChars,
+    maxChars: 200000,
+  });
+  const page1 = (await tool.handler(largeArgs, {
+    tenantId: 't-default',
+  })) as Record<string, unknown>;
+  const budgeted1 = applyOutputBudget(page1, DEFAULT_MAX_OUTPUT_CHARS);
+  assert.equal(budgeted1.truncated, false);
+  assert.equal(
+    page1.nextOffsetChars,
+    (page0.nextOffsetChars as number) + (page1.returnedChars as number),
+  );
+});
