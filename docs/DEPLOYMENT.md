@@ -6,15 +6,25 @@ Run the primary image as user `node` on port `3000`.
 
 Pass `--build-arg GIT_COMMIT=<full sha>` to the image build so `/api/health` reports it as `revision`; without it `revision` is empty.
 
-Set `AUTH_SESSION_SECRET` or `AUTH_SESSION_SECRET_FILE`.
+Set `AUTH_SESSION_SECRET` or `AUTH_SESSION_SECRET_FILE`. Local and OIDC users share one server-side session system; set `AUTH_SESSION_MAX_AGE_SECONDS` (default `3600`) for the session lifetime. The old `AUTH_SESSION_TTL_SECONDS` is no longer read.
+
+The image keeps the program in `/app` and data in `/data` (`DATA_DIR=/data`, so files live in `/data/data`). `compose.yaml` mounts `af_rsch_data` at `/data/data` and `af_rsch_uploads` at `/data/data/uploads`; point custom bind mounts there. `DATA_DIR` also locates the `drizzle` migration files and defaults to the working directory outside the image.
 
 Set `APP_ENCRYPTION_KEY` or `APP_ENCRYPTION_KEY_FILE`.
 
 Configure OIDC, local administration, or loopback-only open development authentication.
 
+OIDC sign-in and token checks run through core. Group names match exactly; a user without a mapped group gets no role unless `OIDC_DEFAULT_ROLE` is set; `offline_access` is not requested; the public address comes from `PUBLIC_URL` only.
+
+Local administration needs `LOCAL_ADMIN_USERNAME` and `LOCAL_ADMIN_PASSWORD_HASH` (or `_FILE`). **Breaking:** a set `LOCAL_ADMIN_PASSWORD` stops the start; replace it with the hash. Users in the database also count as a local user source.
+
+API keys (local and `af_live_*`) are checked by core's `authenticateApiKey`. Set `AF_KEYS_URL` and `AF_KEYS_INTROSPECT_TOKEN` to check central keys at an af-keys service. Set `MCP_ENABLED=false` to refuse all `POST /api/mcp` calls.
+
 Set `DB_BACKEND=postgres` for PostgreSQL.
 
 Set `DB_SSL` to `disable`, `require` or `verify-full` for PostgreSQL TLS; it wins over the stored `sslMode` and cannot be combined with `sslmode` parameters in the URLs. Set `DB_SSL_CA_FILE` to the CA file to verify against. An invalid value or unreadable CA file stops the start.
+
+Database settings use core names: `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_POOL_MAX` and `DB_SSL` (the `DATABASE_*` names are no longer read). Set `S3_ENABLED` and the `S3_*` settings the same way. `GIT_COMMIT` and `BUILD_VERSION` replace `APP_REVISION`/`GIT_SHA`/`COMMIT_SHA` and `NEXT_PUBLIC_VERSION`.
 
 Set `DATABASE_READ_URL` for a read replica; it serves reads only, writes always use the primary.
 
@@ -22,7 +32,7 @@ The database client, migrations (core's `runAdvisoryMigrations`, safe with paral
 
 Runtime settings live in the `app_config` table as encrypted documents, one per top-level key, and are encrypted with `APP_ENCRYPTION_KEY`. A save is awaited; a failed write returns an error and leaves the running settings unchanged. On the first start of this version the old table is kept as `app_config_before_core` and the SQLite `data/config.json` as `data/config.json.before-core`.
 
-Audit rows live in core's `audit_logs` table. The old table is kept as `audit_logs_before_core`. **Breaking:** rollback to an earlier version needs the `*_before_core` tables restored.
+Audit rows live in core's `audit_logs` table; `users`, `api_keys` and `user_sessions` are converted to core's form too. Old tables are kept as `audit_logs_before_core`, `users_before_core`, `api_keys_before_core` and `user_sessions_before_core`. The expired `rag_idempotency_keys` table is dropped; RAG note writes use core's SQL idempotency store. **Breaking:** rollback to an earlier version needs the `*_before_core` tables restored.
 
 The infrastructure file `data/bootstrap.json` stores passwords encrypted with `APP_ENCRYPTION_KEY`; an old clear-text file is rewritten when read. Redis settings are resolved by core's `resolveRedisConfig` from `REDIS_URL`, `REDIS_SENTINELS`, `REDIS_MASTER_NAME`, `REDIS_USERNAME`, `REDIS_PASSWORD`, `REDIS_SENTINEL_USERNAME`, `REDIS_SENTINEL_PASSWORD`, `REDIS_DB`, `REDIS_TLS` and `REDIS_KEY_PREFIX` (default `af_rsch:`); older Redis variable names are no longer read.
 
@@ -63,3 +73,5 @@ Probe `GET /api/health` for liveness. It answers core's health shape with `servi
 Probe `GET /api/ready` for readiness. It answers core's ready shape. Critical checks `secrets`, `ha`, `database` and `migrations` answer 503 on failure; `redis`, `storage` and `searxng` are optional and only degrade the answer.
 
 MCP tools are listed and called by their `rsch_` names only.
+
+API errors answer `{ error, message }` with `Cache-Control: no-store`. `/api/openapi.json` lists every route once.

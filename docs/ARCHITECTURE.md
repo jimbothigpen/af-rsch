@@ -22,4 +22,4 @@ Authenticate through `src/lib/auth/`.
 
 Persist state through `src/lib/db/`.
 
-The database client, migrations, settings (`app_config`), audit rows (`audit_logs`), rate limiter, lock, health and ready handlers come from `@agent-fabric/core`.
+The database client, migrations, settings (`app_config`), audit rows (`audit_logs`), sessions, API key checks, OIDC, MCP handler and client, idempotency, rate limiter, lock, health and ready handlers come from `@agent-fabric/core`.

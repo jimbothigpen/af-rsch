@@ -21,3 +21,9 @@ Require `rag:write` for RAG writes.
 Require `scrape` in addition for `rsch_rag_ingest_url`.
 
 Use `format: "brief"` or `format: "full"` with `rsch_research_search` and `rsch_research_result`.
+
+Scopes are enforced by core's MCP handler. Set `MCP_ENABLED=false` to refuse every call.
+
+`rsch_rag_get_document` returns pages sized to fit the output budget (`MCP_MAX_OUTPUT_CHARS`); read the next page with the returned offset.
+
+External MCP servers are called through core's guarded MCP client: private egress mode, URLs checked first, and tool schemas converted by core's shared converter.
