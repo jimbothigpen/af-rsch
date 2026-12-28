@@ -200,7 +200,7 @@ test('audit logger: structured JSON via console.info without secrets', async () 
     logAuditEvent({
       actor: { id: 'user-1', username: 'alice', role: 'admin' },
       authMethod: 'oidc_session',
-      resource: '/api/admin/roles',
+      resource: '/api/model-roles',
       action: 'update',
       summary: 'Updated model role configuration',
       outcome: 'success',
@@ -248,19 +248,10 @@ test('audit logger: structured JSON via console.info without secrets', async () 
   assert.equal(parsed[1].outcome, 'failure');
 });
 
-test('admin roles test route passes >= 4 docs to reranker', async () => {
+test('model-roles test route delegates to core createModelRoleRoutes', async () => {
   const src = fs.readFileSync(
-    path.join(process.cwd(), 'src/app/api/admin/roles/test/route.ts'),
+    path.join(process.cwd(), 'src/app/api/model-roles/test/route.ts'),
     'utf8',
   );
-  const start = src.indexOf("role === 'reranker'");
-  assert.ok(start > 0);
-  const end = src.indexOf("role === 'pii_guard'");
-  const body = src.slice(start, end);
-  assert.match(body, /rerankDocuments\(/);
-  const call = body.slice(body.indexOf('rerankDocuments('));
-  assert.match(call, /'relevant doc'/);
-  assert.match(call, /'other doc'/);
-  assert.match(call, /'third candidate'/);
-  assert.match(call, /'fourth candidate'/);
+  assert.match(src, /createModelRoleRoutes\(/);
 });

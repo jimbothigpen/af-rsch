@@ -8,6 +8,7 @@ import {
   type OpenApiDocumentOptions,
   type OpenApiRoute,
 } from '@agent-fabric/core/ops';
+import { buildModelRoleOpenApiRoutes } from '@agent-fabric/models';
 import { z } from 'zod';
 import { resolvePublicBaseUrl } from './auth/config';
 
@@ -804,22 +805,7 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
     returns: 'Test result.',
     errors: [404, 500],
   }),
-  route('get', '/api/admin/roles', 'admin', {
-    summary: 'Get model role assignments',
-    security: SESSION,
-    returns: 'Role assignments.',
-  }),
-  route('post', '/api/admin/roles', 'admin', {
-    summary: 'Save model role assignments',
-    security: SESSION,
-    returns: 'Saved.',
-    errors: [500],
-  }),
-  route('post', '/api/admin/roles/test', 'admin', {
-    summary: 'Test a model role',
-    security: SESSION,
-    returns: 'Test result.',
-  }),
+  ...buildModelRoleOpenApiRoutes(),
   route('get', '/api/admin/scraping', 'admin', {
     summary: 'Get scraping settings',
     security: SESSION,
@@ -881,6 +867,7 @@ function getOpenApiOptions(): OpenApiDocumentOptions {
       { name: 'ag-ui', description: 'AG-UI streaming agent endpoints.' },
       { name: 'auth', description: 'Session, local/OIDC auth, and API key management.' },
       { name: 'admin', description: 'Administration, configuration, outbound MCP servers, and audit logs.' },
+      { name: 'model-roles', description: 'Model role definitions, assignments, and connection tests.' },
       { name: 'Operations', description: 'Liveness and readiness probes.' },
       { name: 'Discovery', description: 'Runtime flags, scopes, MCP tools and config schema.' },
       { name: 'MCP', description: 'MCP endpoint and its protected resource metadata.' },

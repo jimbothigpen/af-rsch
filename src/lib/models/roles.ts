@@ -1,6 +1,7 @@
 import {
   defineModelRoles,
-  parseRoleTargets,
+  type ModelRoleCategory,
+  type RoleCatalogueEntry,
   type StandardModelRoleKey,
 } from '@agent-fabric/core/ai';
 import configManager from '../config';
@@ -38,13 +39,7 @@ export type OwnModelRoleName =
 
 export type ModelRoleName = StandardModelRoleKey | OwnModelRoleName;
 
-export type RoleCategory =
-  | 'core'
-  | 'deep'
-  | 'retrieval'
-  | 'vision'
-  | 'audio'
-  | 'privacy';
+export type RoleCategory = ModelRoleCategory;
 
 export type ModelRolesConfig = Record<ModelRoleName, RoleSlotConfig>;
 
@@ -55,22 +50,20 @@ export type {
   RoleTarget,
 };
 
-export interface RoleDefinition {
-  key: ModelRoleName;
-  name: string;
+export interface RoleDefinition extends RoleCatalogueEntry<ModelRoleName> {
   category: RoleCategory;
   env: string;
-  description: string;
   defaultFailOpen: boolean;
   placeholder: string;
 }
 
-const OWN_ROLE_DEFINITIONS: (RoleDefinition & { key: OwnModelRoleName })[] = [
+const OWN_ROLE_DEFINITIONS: (RoleCatalogueEntry<OwnModelRoleName> & {
+  category: RoleCategory;
+})[] = [
   {
     key: 'writerQuality',
     name: 'Writer (Quality Mode)',
-    category: 'core',
-    env: 'AF_RSCH_ROLE_WRITER_QUALITY',
+    category: 'chat',
     description:
       'Primary synthesis model for Quality mode and complex reasoning.',
     defaultFailOpen: true,
@@ -79,8 +72,7 @@ const OWN_ROLE_DEFINITIONS: (RoleDefinition & { key: OwnModelRoleName })[] = [
   {
     key: 'writerBalanced',
     name: 'Writer (Balanced Mode)',
-    category: 'core',
-    env: 'AF_RSCH_ROLE_WRITER_BALANCED',
+    category: 'chat',
     description: 'Primary synthesis model for Balanced mode.',
     defaultFailOpen: true,
     placeholder: 'medium-local, small-local',
@@ -88,8 +80,7 @@ const OWN_ROLE_DEFINITIONS: (RoleDefinition & { key: OwnModelRoleName })[] = [
   {
     key: 'writerSpeed',
     name: 'Writer (Fast Mode)',
-    category: 'core',
-    env: 'AF_RSCH_ROLE_WRITER_SPEED',
+    category: 'chat',
     description:
       'Fast synthesis model for Fast mode (also accepts AF_RSCH_ROLE_WRITER_FAST).',
     defaultFailOpen: true,
@@ -98,8 +89,7 @@ const OWN_ROLE_DEFINITIONS: (RoleDefinition & { key: OwnModelRoleName })[] = [
   {
     key: 'researcher',
     name: 'Researcher Agent Planner',
-    category: 'core',
-    env: 'AF_RSCH_ROLE_RESEARCHER',
+    category: 'chat',
     description: 'Tool-calling planner for multi-step research iterations.',
     defaultFailOpen: true,
     placeholder: 'medium-local, small-local',
@@ -107,8 +97,7 @@ const OWN_ROLE_DEFINITIONS: (RoleDefinition & { key: OwnModelRoleName })[] = [
   {
     key: 'extractor',
     name: 'Chunk Fact Extractor',
-    category: 'core',
-    env: 'AF_RSCH_ROLE_EXTRACTOR',
+    category: 'chat',
     description: 'Distills scraped web chunks in parallel.',
     defaultFailOpen: true,
     placeholder: 'small-local, tiny-local',
@@ -116,8 +105,7 @@ const OWN_ROLE_DEFINITIONS: (RoleDefinition & { key: OwnModelRoleName })[] = [
   {
     key: 'deepPlanner',
     name: 'Deep Research Planner',
-    category: 'deep',
-    env: 'AF_RSCH_ROLE_DEEP_PLANNER',
+    category: 'chat',
     description:
       'Lead orchestrator for task decomposition, async subagent dispatch, and gap analysis. Falls back to Writer (Balanced) -> Researcher.',
     defaultFailOpen: true,
@@ -126,8 +114,7 @@ const OWN_ROLE_DEFINITIONS: (RoleDefinition & { key: OwnModelRoleName })[] = [
   {
     key: 'deepSubagent',
     name: 'Deep Research Subagent',
-    category: 'deep',
-    env: 'AF_RSCH_ROLE_DEEP_SUBAGENT',
+    category: 'chat',
     description:
       'Tool-calling leaf researcher for parallel subagent loops (web, academic, scrape, KB/MCP). Falls back to Researcher -> Extractor.',
     defaultFailOpen: true,
@@ -136,8 +123,7 @@ const OWN_ROLE_DEFINITIONS: (RoleDefinition & { key: OwnModelRoleName })[] = [
   {
     key: 'deepVerifier',
     name: 'Deep Research Fact Verifier',
-    category: 'deep',
-    env: 'AF_RSCH_ROLE_DEEP_VERIFIER',
+    category: 'chat',
     description:
       'Cross-checks claims, spots contradictions, and verifies citations before final synthesis. Falls back to Writer (Balanced) -> Researcher.',
     defaultFailOpen: true,
@@ -146,16 +132,31 @@ const OWN_ROLE_DEFINITIONS: (RoleDefinition & { key: OwnModelRoleName })[] = [
   {
     key: 'audioUnderstanding',
     name: 'Audio Understanding / STT Fallback',
-    category: 'audio',
-    env: 'AF_RSCH_ROLE_AUDIO',
+    category: 'speech',
     description: 'Audio understanding and fallback transcription.',
     defaultFailOpen: true,
     placeholder: 'audio-local',
   },
 ];
 
-const roleCatalogue = defineModelRoles('rsch', {
+const roleEnv = new Proxy(process.env, {
+  get(target, prop) {
+    if (prop === 'AF_RSCH_ROLE_WRITER_SPEED') {
+      return target.AF_RSCH_ROLE_WRITER_SPEED ?? target.AF_RSCH_ROLE_WRITER_FAST;
+    }
+    if (prop === 'AF_RSCH_ROLE_WRITER_SPEED_FILE') {
+      return (
+        target.AF_RSCH_ROLE_WRITER_SPEED_FILE ??
+        target.AF_RSCH_ROLE_WRITER_FAST_FILE
+      );
+    }
+    return Reflect.get(target, prop);
+  },
+});
+
+export const roleCatalogue = defineModelRoles('rsch', {
   own: OWN_ROLE_DEFINITIONS,
+  env: roleEnv,
   settings: {
     get(key) {
       const role = key.slice('ai.roles.'.length) as ModelRoleName;
@@ -163,18 +164,7 @@ const roleCatalogue = defineModelRoles('rsch', {
         Record<ModelRoleName, Partial<RoleSlotConfig>>
       >;
       const slot = saved?.[role];
-      const def = ROLE_DEFINITIONS.find((entry) => entry.key === role)!;
-      const raw =
-        getEnvOrFile(def.env) ??
-        (role === 'writerSpeed'
-          ? getEnvOrFile('AF_RSCH_ROLE_WRITER_FAST')
-          : undefined);
-      const targets = parseRoleTargets(raw);
-      return JSON.stringify({
-        enabled: slot?.enabled ?? targets.length > 0,
-        targets: slot?.targets?.length ? slot.targets : targets,
-        failOpen: slot?.failOpen ?? true,
-      });
+      return slot !== undefined ? JSON.stringify(slot) : undefined;
     },
     async set(key, value) {
       const role = key.slice('ai.roles.'.length);
@@ -188,30 +178,13 @@ const roleCatalogue = defineModelRoles('rsch', {
 });
 
 export const ROLE_DEFINITIONS: RoleDefinition[] = roleCatalogue.definitions.map(
-  (entry) => {
-    const own = OWN_ROLE_DEFINITIONS.find((def) => def.key === entry.key);
-    return {
-      ...entry,
-      category:
-        own?.category ??
-        (
-          {
-            agent: 'core',
-            utility: 'core',
-            decision: 'core',
-            embedding: 'retrieval',
-            reranker: 'retrieval',
-            ocr: 'vision',
-            stt: 'audio',
-            tts: 'audio',
-            pii_guard: 'privacy',
-          } as const
-        )[entry.key as StandardModelRoleKey],
-      env: own?.env ?? roleCatalogue.envVar(entry.key),
-      defaultFailOpen: true,
-      placeholder: entry.placeholder ?? '',
-    };
-  },
+  (entry) => ({
+    ...entry,
+    category: entry.category as RoleCategory,
+    env: roleCatalogue.envVar(entry.key),
+    defaultFailOpen: Boolean(entry.defaultFailOpen ?? true),
+    placeholder: entry.placeholder ?? '',
+  }),
 );
 
 export function getModelRolesConfig(): ModelRolesConfig {

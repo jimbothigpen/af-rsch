@@ -5,6 +5,8 @@ import { Loader2, Play, Sparkles } from 'lucide-react';
 import { Switch } from '@headlessui/react';
 import { toast } from 'sonner';
 
+import type { ModelRoleCategory } from '@agent-fabric/core/ai';
+
 type RoleTarget = {
   providerId?: string;
   modelKey: string;
@@ -20,28 +22,27 @@ type RoleSlot = {
 type RoleDef = {
   key: string;
   name: string;
-  category: 'core' | 'deep' | 'retrieval' | 'vision' | 'audio' | 'privacy';
-  env: string;
+  category: ModelRoleCategory;
+  env?: string;
+  envVar?: string;
   description: string;
   placeholder: string;
 };
 
-const CATEGORY_LABELS: Record<RoleDef['category'], string> = {
-  core: 'Core Search & Synthesis Pipeline',
-  deep: 'Deep Research & Subagent Orchestration',
-  retrieval: 'Embeddings & Cross-Encoder Reranking',
-  vision: 'OCR & Document Vision',
-  audio: 'Voice (STT / Audio / TTS)',
-  privacy: 'Privacy & PII Firewall',
+const CATEGORY_LABELS: Record<ModelRoleCategory, string> = {
+  chat: 'Chat & Synthesis',
+  retrieval: 'Embeddings & Reranking',
+  decision: 'Decision & Routing',
+  speech: 'Voice (STT / Audio / TTS)',
+  document: 'Document & OCR',
 };
 
-const CATEGORY_ORDER: RoleDef['category'][] = [
-  'core',
-  'deep',
+const CATEGORY_ORDER: ModelRoleCategory[] = [
+  'chat',
   'retrieval',
-  'vision',
-  'audio',
-  'privacy',
+  'decision',
+  'speech',
+  'document',
 ];
 
 const inputCls =
@@ -77,7 +78,7 @@ const ModelRoles = (_props: { fields?: any; values?: any }) => {
   const [testingRole, setTestingRole] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch('/api/admin/roles')
+    fetch('/api/model-roles')
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error('Failed'))))
       .then((data) => {
         setDefinitions(data.definitions || []);
@@ -108,8 +109,8 @@ const ModelRoles = (_props: { fields?: any; values?: any }) => {
         };
       }
 
-      const res = await fetch('/api/admin/roles', {
-        method: 'POST',
+      const res = await fetch('/api/model-roles', {
+        method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ roles: payload }),
       });
@@ -128,7 +129,7 @@ const ModelRoles = (_props: { fields?: any; values?: any }) => {
     setTestingRole(roleKey);
     try {
       const targets = parseTargets(rawInputs[roleKey] || '');
-      const res = await fetch('/api/admin/roles/test', {
+      const res = await fetch('/api/model-roles/test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ role: roleKey, targets }),
@@ -195,7 +196,7 @@ const ModelRoles = (_props: { fields?: any; values?: any }) => {
                       </h4>
                       <p className="text-xs text-af-dark-primary/50 dark:text-af-light-primary/50">
                         {def.description}{' '}
-                        <span className="opacity-70">({def.env})</span>
+                        <span className="opacity-70">({def.envVar ?? def.env})</span>
                       </p>
                     </div>
                     <Switch
