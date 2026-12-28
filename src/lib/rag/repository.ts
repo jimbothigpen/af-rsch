@@ -4,6 +4,7 @@ import { normalizeTenantId } from '@agent-fabric/core/auth';
 import {
   idempotencyMigrations,
   runAdvisoryMigrations,
+  searchFullText,
   type DbClient,
   type TransactionClient,
 } from '@agent-fabric/core/db';
@@ -1112,56 +1113,130 @@ export const ragRepo = {
     ) {
       return null;
     }
+    if (topK <= 0) {
+      return [];
+    }
 
     try {
+      const client = getCoreDbClient();
       const pool = getPgPool();
-      // Combine full-text ts_rank_cd with pg_trgm similarity (gracefully falling back to tsvector-only if pg_trgm absent)
-      try {
-        const res = await pool.query(
-          `SELECT id, document_id, collection_id, chunk_index, heading_path, content,
-                  (ts_rank_cd(tsv, websearch_to_tsquery('english', $1)) * 2.0 +
-                   COALESCE(similarity(content, $1), 0)) AS score
-           FROM research_chunks
-           WHERE collection_id = ANY($2::text[])
-             AND (tsv @@ websearch_to_tsquery('english', $1) OR content % $1)
-           ORDER BY score DESC
-           LIMIT $3`,
-          [query, collectionIds, topK],
-        );
-        return res.rows.map((r) => ({
-          chunkId: Number(r.id),
-          documentId: r.document_id,
-          collectionId: r.collection_id,
-          chunkIndex: Number(r.chunk_index),
-          headingPath: r.heading_path || '',
-          content: r.content,
-          score: Number(r.score),
-        }));
-      } catch {
-        const res = await pool.query(
-          `SELECT id, document_id, collection_id, chunk_index, heading_path, content,
-                  ts_rank_cd(tsv, websearch_to_tsquery('english', $1)) AS score
-           FROM research_chunks
-           WHERE collection_id = ANY($2::text[])
-             AND tsv @@ websearch_to_tsquery('english', $1)
-           ORDER BY score DESC
-           LIMIT $3`,
-          [query, collectionIds, topK],
-        );
-        return res.rows.map((r) => ({
-          chunkId: Number(r.id),
-          documentId: r.document_id,
-          collectionId: r.collection_id,
-          chunkIndex: Number(r.chunk_index),
-          headingPath: r.heading_path || '',
-          content: r.content,
-          score: Number(r.score),
-        }));
+      const trimmedQuery = query.trim();
+      const fetchLimit = Math.max(4, Math.floor(topK) * 4);
+
+      const fullTextHits = await searchFullText(client, {
+        table: 'research_chunks',
+        query: trimmedQuery,
+        where: {
+          sql: 'collection_id = ANY($1::text[])',
+          params: [collectionIds],
+        },
+        limit: fetchLimit,
+      });
+
+      const trgmRes = await pool.query(
+        `SELECT 1 FROM pg_extension WHERE extname = 'pg_trgm'`,
+      );
+      const hasPgTrgm = (trgmRes.rowCount ?? trgmRes.rows.length) > 0;
+
+      type ChunkRow = {
+        id: number | string;
+        document_id: string;
+        collection_id: string;
+        chunk_index: number | string;
+        heading_path: string | null;
+        content: string;
+        similarity?: number | string;
+      };
+
+      const trgmRows: ChunkRow[] = hasPgTrgm
+        ? (
+            await pool.query<ChunkRow>(
+              `SELECT id, document_id, collection_id, chunk_index, heading_path, content,
+                      similarity(content, $1) AS similarity
+               FROM research_chunks
+               WHERE collection_id = ANY($2::text[])
+                 AND content % $1
+               ORDER BY similarity DESC
+               LIMIT $3`,
+              [trimmedQuery, collectionIds, fetchLimit],
+            )
+          ).rows
+        : [];
+
+      const rankById = new Map<number, number>();
+      for (const hit of fullTextHits) {
+        rankById.set(Number(hit.id), Number(hit.rank));
       }
+
+      const simById = new Map<number, number>();
+      const rowById = new Map<number, DenseOrLexicalChunkHit>();
+      for (const r of trgmRows) {
+        const chunkId = Number(r.id);
+        simById.set(chunkId, Number(r.similarity ?? 0));
+        rowById.set(chunkId, {
+          chunkId,
+          documentId: r.document_id,
+          collectionId: r.collection_id,
+          chunkIndex: Number(r.chunk_index),
+          headingPath: r.heading_path || '',
+          content: r.content,
+          score: 0,
+        });
+      }
+
+      const allIds = new Set<number>([...rankById.keys(), ...simById.keys()]);
+      if (allIds.size === 0) {
+        return [];
+      }
+
+      const scored = Array.from(allIds, (chunkId) => ({
+        chunkId,
+        score: 2 * (rankById.get(chunkId) ?? 0) + (simById.get(chunkId) ?? 0),
+      }))
+        .sort((a, b) => b.score - a.score)
+        .slice(0, topK);
+
+      const missingIds = scored
+        .map((s) => s.chunkId)
+        .filter((id) => !rowById.has(id));
+
+      if (missingIds.length > 0) {
+        const missingRes = await pool.query<ChunkRow>(
+          `SELECT id, document_id, collection_id, chunk_index, heading_path, content
+           FROM research_chunks
+           WHERE id = ANY($1::int[])`,
+          [missingIds],
+        );
+        for (const r of missingRes.rows) {
+          const chunkId = Number(r.id);
+          rowById.set(chunkId, {
+            chunkId,
+            documentId: r.document_id,
+            collectionId: r.collection_id,
+            chunkIndex: Number(r.chunk_index),
+            headingPath: r.heading_path || '',
+            content: r.content,
+            score: 0,
+          });
+        }
+      }
+
+      const results: DenseOrLexicalChunkHit[] = [];
+      for (const { chunkId, score } of scored) {
+        const row = rowById.get(chunkId);
+        if (row) {
+          results.push({ ...row, score });
+        }
+      }
+      return results;
     } catch (err) {
+      const kind = err instanceof Error ? err.name : typeof err;
+      const code =
+        err && typeof err === 'object' && 'code' in err && err.code !== undefined
+          ? String(err.code)
+          : 'none';
       console.warn(
-        'Postgres lexical RAG search failed, falling back to in-memory lexical:',
-        err instanceof Error ? err.message : err,
+        `Postgres lexical RAG search failed (kind=${kind}, code=${code}), falling back to in-memory lexical`,
       );
       return null;
     }
