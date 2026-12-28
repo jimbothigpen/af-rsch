@@ -73,7 +73,7 @@ export async function POST(
     return NextResponse.json({ error: 'Research job not found' }, { status: 404 });
   }
 
-  const ownerId = active?.userId ?? jobRecord?.userId ?? null;
+  const ownerId = active?.createdBy ?? active?.userId ?? jobRecord?.createdBy ?? null;
   const ownerTenantId = normalizeTenantId(active?.tenantId ?? jobRecord?.tenantId);
   const callerTenantId = normalizeTenantId(auth.user?.tenantId);
   const callerUserId = auth.user?.id ?? null;

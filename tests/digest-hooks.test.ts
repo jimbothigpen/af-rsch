@@ -313,10 +313,9 @@ test('deep jobRunner persists the digest on the completed job only, with no mess
       job = await dbRepo.getResearchJob(started.jobId);
     }
     assert.equal(job?.agenticDigest, 'Job digest [1]');
-    assert.equal(job?.messageId, `msg_${started.jobId}`);
+    assert.equal(job?.chatId, null);
+    assert.equal(job?.messageId, null);
     assert.equal(updateSpy.mock.callCount(), 0);
-    const messages = await dbRepo.listMessagesByChatId(`async_${started.jobId}`);
-    assert.equal(messages.length, 0);
     assert.equal(llm.calls.text, 1);
   } finally {
     await closeDbConnections();

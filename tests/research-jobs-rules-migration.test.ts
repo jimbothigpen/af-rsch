@@ -283,7 +283,8 @@ for (const [backend, open, skip] of [
 
       const first = await runInChild(db.env, inspectScript);
       assert.equal(first.j1?.id, 'job_legacy_1');
-      assert.equal(first.j1?.userId, U1);
+      assert.equal(first.j1?.userId, null);
+      assert.equal(first.j1?.createdBy, U1);
       assert.deepEqual(first.j1?.configJson, { sources: ['web'] });
       assert.deepEqual(first.j1?.planJson, { title: 'P1' });
       assert.deepEqual(first.j1?.sourceRegistryJson, [{ url: 'https://a.example' }]);
@@ -294,7 +295,8 @@ for (const [backend, open, skip] of [
       assert.equal(first.j2?.planJson, null);
       assert.equal(first.j2?.completedAt, null);
       assert.equal(first.j3?.id, 'job_legacy_3');
-      assert.equal(first.j3?.userId, 'key:k1');
+      assert.equal(first.j3?.userId, null);
+      assert.equal(first.j3?.createdBy, 'key:k1');
       assert.equal(first.j3?.error, 'boom');
 
       assert.equal(first.s1.length, 1);
@@ -377,12 +379,11 @@ for (const [backend, open, skip] of [
       }
       const targetFindings = verifyOutput
         .split(/\r?\n/)
-        .filter((line) => /^\s*rule \d+: (research_jobs|research_job_subagents|research_job_artifacts)\b/.test(line))
-        .filter((line) => !/^(\s*)rule 3: research_jobs\.(chat_id|message_id|user_id):/.test(line));
+        .filter((line) => /^\s*rule \d+: (research_jobs|research_job_subagents|research_job_artifacts)\b/.test(line));
       assert.deepEqual(
         targetFindings,
         [],
-        `Expected 0 unexpected strict-db findings for target tables, got:\n${targetFindings.join('\n')}`,
+        `Expected 0 strict-db findings for target tables, got:\n${targetFindings.join('\n')}`,
       );
 
       // Second start changes nothing

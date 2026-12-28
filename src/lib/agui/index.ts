@@ -1405,7 +1405,8 @@ export async function handleAgUiRunPost(
       );
     }
     const jobTenantId = normalizeTenantId(active?.tenantId ?? jobRecord?.tenantId);
-    const ownerSubject = active?.userId ?? jobRecord?.userId ?? null;
+    const ownerSubject =
+      active?.createdBy ?? active?.userId ?? jobRecord?.createdBy ?? null;
     if (
       jobTenantId !== callerTenantId ||
       (auth.actor.role !== 'admin' &&

@@ -95,9 +95,10 @@ export interface UserRecord {
 
 export interface ResearchJobRecord {
   id: string;
-  chatId: string;
-  messageId: string;
+  chatId?: string | null;
+  messageId?: string | null;
   userId?: string | null;
+  createdBy?: string;
   tenantId?: string;
   status: string;
   effort: string;
@@ -334,6 +335,66 @@ async function resolveResearchJobRow(
     .where(researchJobSqliteWhere(idOrExternalId))
     .limit(1);
   return rows[0] ?? null;
+}
+
+async function resolveMessageRow(
+  idOrExternalId: string,
+  chatId?: string | null,
+): Promise<{ id: string } | null> {
+  if (getDbBackend() === 'postgres') {
+    const db = getPgReadDb();
+    const idCond = isUuidString(idOrExternalId)
+      ? or(
+          eq(messagesPg.id, idOrExternalId),
+          eq(messagesPg.externalId, idOrExternalId),
+        )
+      : eq(messagesPg.externalId, idOrExternalId);
+    const cond = chatId ? and(idCond, eq(messagesPg.chatId, chatId)) : idCond;
+    const rows = await db
+      .select({ id: messagesPg.id })
+      .from(messagesPg)
+      .where(cond)
+      .limit(1);
+    return rows[0] ?? null;
+  }
+
+  const db = getSqliteDb();
+  const idCond = isUuidString(idOrExternalId)
+    ? or(
+        eq(messages.id, idOrExternalId),
+        eq(messages.externalId, idOrExternalId),
+      )
+    : eq(messages.externalId, idOrExternalId);
+  const cond = chatId ? and(idCond, eq(messages.chatId, chatId)) : idCond;
+  const rows = await db
+    .select({ id: messages.id })
+    .from(messages)
+    .where(cond)
+    .limit(1);
+  return rows[0] ?? null;
+}
+
+async function resolveResearchJobUserId(
+  candidate: string | null | undefined,
+): Promise<string | null> {
+  if (!candidate) return null;
+  if (getDbBackend() === 'postgres') {
+    if (!isUuidString(candidate)) return null;
+    const db = getPgReadDb();
+    const rows = await db
+      .select({ id: usersPg.id })
+      .from(usersPg)
+      .where(eq(usersPg.id, candidate))
+      .limit(1);
+    return rows[0]?.id ?? null;
+  }
+  const db = getSqliteDb();
+  const rows = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.id, candidate))
+    .limit(1);
+  return rows[0]?.id ?? null;
 }
 
 export const dbRepo = {
@@ -1523,6 +1584,16 @@ export const dbRepo = {
     const isUuid = isUuidString(job.id);
     const id = isUuid ? job.id : crypto.randomUUID();
     const externalId = isUuid ? null : job.id;
+    const rawSubject = job.createdBy ?? job.userId ?? null;
+    const createdBy = rawSubject ?? '';
+    const resolvedChat = job.chatId ? await resolveChatRow(job.chatId) : null;
+    const resolvedMsg = job.messageId
+      ? await resolveMessageRow(job.messageId, resolvedChat?.id ?? null)
+      : null;
+    const resolvedUserId = await resolveResearchJobUserId(
+      job.userId !== undefined ? job.userId : rawSubject,
+    );
+
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       await db
@@ -1530,9 +1601,10 @@ export const dbRepo = {
         .values({
           id,
           externalId,
-          chatId: job.chatId,
-          messageId: job.messageId,
-          userId: job.userId ?? null,
+          chatId: resolvedChat?.id ?? null,
+          messageId: resolvedMsg?.id ?? null,
+          userId: resolvedUserId,
+          createdBy,
           tenantId: normalizeTenantId(job.tenantId),
           status: job.status,
           effort: job.effort,
@@ -1556,9 +1628,10 @@ export const dbRepo = {
       .values({
         id,
         externalId,
-        chatId: job.chatId,
-        messageId: job.messageId,
-        userId: job.userId ?? null,
+        chatId: resolvedChat?.id ?? null,
+        messageId: resolvedMsg?.id ?? null,
+        userId: resolvedUserId,
+        createdBy,
         tenantId: normalizeTenantId(job.tenantId),
         status: job.status,
         effort: job.effort,
@@ -1628,9 +1701,10 @@ export const dbRepo = {
       if (!r) return null;
       return {
         id: r.externalId ?? r.id,
-        chatId: r.chatId,
-        messageId: r.messageId,
-        userId: r.userId,
+        chatId: r.chatId ?? null,
+        messageId: r.messageId ?? null,
+        userId: r.userId ?? null,
+        createdBy: r.createdBy,
         tenantId: normalizeTenantId(r.tenantId),
         status: r.status,
         effort: r.effort,
@@ -1653,9 +1727,10 @@ export const dbRepo = {
     if (!r) return null;
     return {
       id: r.externalId ?? r.id,
-      chatId: r.chatId,
-      messageId: r.messageId,
-      userId: r.userId,
+      chatId: r.chatId ?? null,
+      messageId: r.messageId ?? null,
+      userId: r.userId ?? null,
+      createdBy: r.createdBy,
       tenantId: normalizeTenantId(r.tenantId),
       status: r.status,
       effort: r.effort,
@@ -1673,18 +1748,21 @@ export const dbRepo = {
 
   async listResearchJobsByChat(chatId: string): Promise<ResearchJobRecord[]> {
     await connectDb();
+    const resolvedChat = await resolveChatRow(chatId);
+    if (!resolvedChat) return [];
     if (getDbBackend() === 'postgres') {
       const db = getPgReadDb();
       const rows = await db
         .select()
         .from(researchJobsPg)
-        .where(eq(researchJobsPg.chatId, chatId))
+        .where(eq(researchJobsPg.chatId, resolvedChat.id))
         .orderBy(desc(researchJobsPg.createdAt));
       return rows.map((r) => ({
         id: r.externalId ?? r.id,
-        chatId: r.chatId,
-        messageId: r.messageId,
-        userId: r.userId,
+        chatId: r.chatId ?? null,
+        messageId: r.messageId ?? null,
+        userId: r.userId ?? null,
+        createdBy: r.createdBy,
         tenantId: normalizeTenantId(r.tenantId),
         status: r.status,
         effort: r.effort,
@@ -1704,13 +1782,14 @@ export const dbRepo = {
     const rows = await db
       .select()
       .from(researchJobs)
-      .where(eq(researchJobs.chatId, chatId))
+      .where(eq(researchJobs.chatId, resolvedChat.id))
       .orderBy(desc(researchJobs.createdAt));
     return rows.map((r) => ({
       id: r.externalId ?? r.id,
-      chatId: r.chatId,
-      messageId: r.messageId,
-      userId: r.userId,
+      chatId: r.chatId ?? null,
+      messageId: r.messageId ?? null,
+      userId: r.userId ?? null,
+      createdBy: r.createdBy,
       tenantId: normalizeTenantId(r.tenantId),
       status: r.status,
       effort: r.effort,

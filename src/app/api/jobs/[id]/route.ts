@@ -29,7 +29,7 @@ export async function GET(
 
   if (
     jobTenantId !== callerTenantId ||
-    (callerRole !== 'admin' && (!callerUserId || job.userId !== callerUserId))
+    (callerRole !== 'admin' && (!callerUserId || job.createdBy !== callerUserId))
   ) {
     return NextResponse.json({ error: 'forbidden' }, { status: 403 });
   }
