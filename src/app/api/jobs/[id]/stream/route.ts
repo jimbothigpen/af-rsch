@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
 import { apiError } from '@agent-fabric/core/ops';
-import { createSseResponse, type SseEvent } from '@agent-fabric/core/agent';
+import { createSseStreamResponse } from '@/lib/utils/stream';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
 import { getActorOwnerSubject } from '@/lib/rag/service';
 import dbRepo from '@/lib/db/repository';
@@ -45,58 +45,36 @@ export async function GET(
   }
 
   const snapshot = await getResearchJobSnapshot(id);
-  let controller: ReadableStreamDefaultController<SseEvent>;
-  let closed = false;
-  let unsub = () => {};
-  const stream = new ReadableStream<SseEvent>({
-    start(value) { controller = value; },
-  });
-  const cleanup = () => {
-    if (closed) return;
-    closed = true;
-    unsub();
-    controller.close();
-  };
-
-  const sendSse = (event: string, data: unknown) => {
-    if (closed) return;
-    controller.enqueue({ event, data: JSON.stringify(data) });
-  };
-
-  sendSse('snapshot', snapshot);
-
-  if (!snapshot || TERMINAL_STATUSES.has(snapshot.status)) {
-    sendSse('done', { jobId: id, status: snapshot?.status || 'unknown' });
-    cleanup();
-  } else {
-    unsub = subscribeJobEvents(id, (env) => {
-      if (closed) return;
-      sendSse(env.type, env);
-      if (
-        env.type === 'completed' ||
-        env.type === 'failed' ||
-        env.type === 'cancelled'
-      ) {
-        sendSse('done', { jobId: id, status: env.type });
-        cleanup();
-      }
-    });
-  }
-
-  const reader = stream.getReader();
-  return createSseResponse({
-    [Symbol.asyncIterator]() {
-      return {
-        next: () => reader.read(),
-        return: async () => {
-          cleanup();
-          await reader.cancel();
-          return { done: true as const, value: undefined };
-        },
+  return createSseStreamResponse(
+    (stream) => {
+      const sendSse = (event: string, data: unknown) => {
+        stream.send({ event, data: JSON.stringify(data) });
       };
+
+      sendSse('snapshot', snapshot);
+
+      if (!snapshot || TERMINAL_STATUSES.has(snapshot.status)) {
+        sendSse('done', { jobId: id, status: snapshot?.status || 'unknown' });
+        stream.close();
+        return;
+      }
+
+      return subscribeJobEvents(id, (env) => {
+        if (stream.closed) return;
+        sendSse(env.type, env);
+        if (
+          env.type === 'completed' ||
+          env.type === 'failed' ||
+          env.type === 'cancelled'
+        ) {
+          sendSse('done', { jobId: id, status: env.type });
+          stream.close();
+        }
+      });
     },
-  }, {
-    signal: req.signal,
-    headers: { 'Content-Type': 'text/event-stream' },
-  });
+    {
+      signal: req.signal,
+      headers: { 'Content-Type': 'text/event-stream' },
+    },
+  );
 }

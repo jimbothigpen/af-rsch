@@ -26,21 +26,21 @@ function normalizeMarkdownMode(raw: string | undefined): Crawl4AIMarkdownMode {
 }
 
 export function getEnvScrapingDefaults(): ScrapingConfig {
-  const crawl4aiUrl = (getEnvOrFile('CRAWL4AI_URL') || '').trim().replace(/\/+$/, '');
-  const crawl4aiApiToken = (getEnvOrFile('CRAWL4AI_API_TOKEN') || '').trim();
-  const backend = normalizeBackend(getEnvOrFile('SCRAPER_BACKEND'), crawl4aiUrl);
+  const crawl4aiUrl = (getEnvOrFile('AF_RSCH_CRAWL4AI_URL') || '').trim().replace(/\/+$/, '');
+  const crawl4aiApiToken = (getEnvOrFile('AF_RSCH_CRAWL4AI_API_TOKEN') || '').trim();
+  const backend = normalizeBackend(getEnvOrFile('AF_RSCH_SCRAPER_BACKEND'), crawl4aiUrl);
   const markdownMode = normalizeMarkdownMode(
-    getEnvOrFile('CRAWL4AI_MARKDOWN_MODE'),
+    getEnvOrFile('AF_RSCH_CRAWL4AI_MARKDOWN_MODE'),
   );
   const timeoutMs = Math.max(
     3000,
-    Math.min(120000, getEnvInt('CRAWL4AI_TIMEOUT_MS', 30000) ?? 30000),
+    Math.min(120000, getEnvInt('AF_RSCH_CRAWL4AI_TIMEOUT_MS', 30000) ?? 30000),
   );
   const cacheTtlSeconds = Math.max(
     0,
-    Math.min(86400, getEnvInt('SCRAPER_CACHE_TTL_SECONDS', 900) ?? 900),
+    Math.min(86400, getEnvInt('AF_RSCH_SCRAPER_CACHE_TTL_SECONDS', 900) ?? 900),
   );
-  const failOpenFallback = getEnvBool('SCRAPER_FAIL_OPEN', true);
+  const failOpenFallback = getEnvBool('AF_RSCH_SCRAPER_FAIL_OPEN', true);
 
   return {
     backend,

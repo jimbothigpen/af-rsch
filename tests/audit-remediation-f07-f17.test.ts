@@ -531,10 +531,10 @@ test('F12: OIDC_SESSION_TTL_SECONDS defaults to 3600 and falls back to AUTH_SESS
 
 test('F16: multipart upload routes return 413 payload_too_large when exceeding MAX_UPLOAD_BYTES', async () => {
   await ensureDb();
-  const prevMax = process.env.MAX_UPLOAD_BYTES;
+  const prevMax = process.env.AF_RSCH_MAX_UPLOAD_BYTES;
   const prevAuthMode = process.env.AUTH_MODE;
   const prevHostname = process.env.HOSTNAME;
-  process.env.MAX_UPLOAD_BYTES = '64';
+  process.env.AF_RSCH_MAX_UPLOAD_BYTES = '64';
   process.env.AUTH_MODE = 'open-dev';
   process.env.HOSTNAME = '127.0.0.1';
   try {
@@ -580,8 +580,8 @@ test('F16: multipart upload routes return 413 payload_too_large when exceeding M
     assert.equal(sttRes.status, 413);
     assert.equal((await sttRes.json()).error, 'payload_too_large');
   } finally {
-    if (prevMax === undefined) delete process.env.MAX_UPLOAD_BYTES;
-    else process.env.MAX_UPLOAD_BYTES = prevMax;
+    if (prevMax === undefined) delete process.env.AF_RSCH_MAX_UPLOAD_BYTES;
+    else process.env.AF_RSCH_MAX_UPLOAD_BYTES = prevMax;
     if (prevAuthMode === undefined) delete process.env.AUTH_MODE;
     else process.env.AUTH_MODE = prevAuthMode;
     if (prevHostname === undefined) delete process.env.HOSTNAME;

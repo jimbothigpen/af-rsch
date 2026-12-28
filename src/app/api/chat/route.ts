@@ -11,6 +11,10 @@ import { logAuditEvent } from '@/lib/audit/logger';
 import { actorFromAuth } from '@/lib/rag/service';
 import UploadManager from '@/lib/uploads/manager';
 import { parseJsonBody } from '@/lib/utils/parseJsonBody';
+import {
+  createNdjsonResponse,
+  subscribeSessionNdjson,
+} from '@/lib/utils/stream';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
 import { apiError } from '@agent-fabric/core/ops';
 
@@ -228,125 +232,42 @@ export const POST = async (req: Request) => {
       query: body.message.content,
     });
 
-    let controller: ReadableStreamDefaultController<Uint8Array>;
-    const encoder = new TextEncoder();
-    let streamClosed = false;
-    let disconnect: (() => void) | undefined;
-    let keepaliveTimer: ReturnType<typeof setInterval> | null = null;
+    return createNdjsonResponse(
+      (stream) => {
+        const disconnect = subscribeSessionNdjson(session, stream);
 
-    const cleanup = () => {
-      streamClosed = true;
-      disconnect?.();
-      disconnect = undefined;
-      if (keepaliveTimer) {
-        clearInterval(keepaliveTimer);
-        keepaliveTimer = null;
-      }
-      req.signal.removeEventListener('abort', closeStream);
-    };
-    const safeWrite = (payload: Record<string, any>) => {
-      if (streamClosed) return;
-      controller.enqueue(encoder.encode(JSON.stringify(payload) + '\n'));
-    };
-    const closeStream = () => {
-      if (streamClosed) return;
-      cleanup();
-      controller.close();
-    };
-    const responseStream = new ReadableStream<Uint8Array>({
-      start(streamController) {
-        controller = streamController;
+        if (!stream.closed) {
+          agent.searchAsync(session, {
+            chatHistory: history,
+            followUp: message.content,
+            chatId: body.message.chatId,
+            messageId: body.message.messageId,
+            config: {
+              llm,
+              embedding: embedding,
+              sources: body.sources as SearchSources[],
+              mcpServerIds: body.mcpServerIds,
+              mode: body.optimizationMode,
+              fileIds: body.files,
+              systemInstructions: body.systemInstructions || 'None',
+              ragActor: actorFromAuth(auth),
+              userId: auth.user?.id ?? null,
+              reviewPlanFirst: body.reviewPlanFirst,
+              disableTimeouts: body.disableTimeouts,
+              maxDurationSeconds: body.maxDurationSeconds,
+              piiScrub: body.piiScrub,
+              thinkingLevel: body.thinkingLevel,
+            },
+          });
+        }
+
+        return disconnect;
       },
-      cancel() {
-        cleanup();
+      {
+        signal: req.signal,
+        keepaliveMs: 15_000,
       },
-    });
-
-    if (req.signal.aborted) {
-      closeStream();
-    } else {
-      req.signal.addEventListener('abort', closeStream, { once: true });
-      keepaliveTimer = setInterval(() => {
-        safeWrite({ type: 'keepalive', ts: Date.now() });
-      }, 15_000);
-      keepaliveTimer.unref?.();
-    }
-
-    const unsubscribe = streamClosed
-      ? undefined
-      : session.subscribe((event: string, data: any) => {
-          if (streamClosed) return;
-          if (event === 'data') {
-            if (data.type === 'block') {
-              safeWrite({
-                type: 'block',
-                block: data.block,
-              });
-            } else if (data.type === 'updateBlock') {
-              safeWrite({
-                type: 'updateBlock',
-                blockId: data.blockId,
-                patch: data.patch,
-              });
-            } else if (data.type === 'researchComplete') {
-              safeWrite({
-                type: 'researchComplete',
-              });
-            }
-          } else if (event === 'end') {
-            safeWrite({
-              type: 'messageEnd',
-            });
-            closeStream();
-            session.removeAllListeners();
-          } else if (event === 'error') {
-            safeWrite({
-              type: 'error',
-              data: data.data,
-            });
-            closeStream();
-            session.removeAllListeners();
-          }
-        });
-
-    disconnect = unsubscribe;
-    if (streamClosed) {
-      disconnect?.();
-      disconnect = undefined;
-    }
-
-    if (!streamClosed)
-      agent.searchAsync(session, {
-        chatHistory: history,
-        followUp: message.content,
-        chatId: body.message.chatId,
-        messageId: body.message.messageId,
-        config: {
-          llm,
-          embedding: embedding,
-          sources: body.sources as SearchSources[],
-          mcpServerIds: body.mcpServerIds,
-          mode: body.optimizationMode,
-          fileIds: body.files,
-          systemInstructions: body.systemInstructions || 'None',
-          ragActor: actorFromAuth(auth),
-          userId: auth.user?.id ?? null,
-          reviewPlanFirst: body.reviewPlanFirst,
-          disableTimeouts: body.disableTimeouts,
-          maxDurationSeconds: body.maxDurationSeconds,
-          piiScrub: body.piiScrub,
-          thinkingLevel: body.thinkingLevel,
-        },
-      });
-
-    return new Response(responseStream, {
-      headers: {
-        'Content-Type': 'application/x-ndjson',
-        Connection: 'keep-alive',
-        'Cache-Control': 'no-cache, no-transform',
-        'X-Accel-Buffering': 'no',
-      },
-    });
+    );
   } catch (err) {
     console.error('An error occurred while processing chat request:', err);
     return apiError(

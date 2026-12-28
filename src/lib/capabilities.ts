@@ -40,9 +40,9 @@ export const RSCH_CONFIG_SCHEMA = z.object({
   DATA_DIR: z.string().default('/data'),
   DATABASE_URL: z.string().optional(),
   REDIS_URL: z.string().optional(),
-  SEARXNG_API_URL: z.string().url().optional(),
-  SCRAPER_BACKEND: z.enum(['auto', 'fetch', 'crawl4ai', 'playwright']).default('auto'),
-  CRAWL4AI_URL: z.string().url().optional(),
+  AF_RSCH_SEARXNG_API_URL: z.string().url().optional(),
+  AF_RSCH_SCRAPER_BACKEND: z.enum(['auto', 'fetch', 'crawl4ai', 'playwright']).default('auto'),
+  AF_RSCH_CRAWL4AI_URL: z.string().url().optional(),
   OIDC_ENABLED: z.boolean().default(false),
   OIDC_ISSUER: z.string().optional(),
   OIDC_CLIENT_ID: z.string().optional(),
@@ -130,29 +130,29 @@ export const RSCH_CONFIG_UI_HINTS: Record<string, ConfigUiHint> = {
     restartRequired: true,
     order: 70,
   },
-  SEARXNG_API_URL: {
+  AF_RSCH_SEARXNG_API_URL: {
     label: 'SearXNG URL',
     description: 'Base URL for the SearXNG metasearch backend.',
     section: 'search',
     widgetHint: 'text',
-    envVar: 'SEARXNG_API_URL',
+    envVar: 'AF_RSCH_SEARXNG_API_URL',
     order: 80,
   },
-  SCRAPER_BACKEND: {
+  AF_RSCH_SCRAPER_BACKEND: {
     label: 'Scraper Backend',
     description: 'Preferred web scraping backend (auto, fetch, crawl4ai, or playwright).',
     section: 'search',
     widgetHint: 'select',
     options: ['auto', 'fetch', 'crawl4ai', 'playwright'],
-    envVar: 'SCRAPER_BACKEND',
+    envVar: 'AF_RSCH_SCRAPER_BACKEND',
     order: 90,
   },
-  CRAWL4AI_URL: {
+  AF_RSCH_CRAWL4AI_URL: {
     label: 'Crawl4AI URL',
     description: 'Base URL for the optional Crawl4AI scraping service.',
     section: 'search',
     widgetHint: 'text',
-    envVar: 'CRAWL4AI_URL',
+    envVar: 'AF_RSCH_CRAWL4AI_URL',
     order: 100,
   },
   OIDC_ENABLED: {

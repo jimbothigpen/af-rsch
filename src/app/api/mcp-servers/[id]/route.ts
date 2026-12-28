@@ -1,4 +1,5 @@
 import { normalizeTenantId } from '@agent-fabric/core/auth';
+import { apiError } from '@agent-fabric/core/ops';
 import { enforceCsrf } from '@/lib/auth/session';
 import { NextResponse } from 'next/server';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
@@ -38,10 +39,7 @@ export async function PATCH(
       !existing ||
       normalizeTenantId(existing.tenantId) !== normalizeTenantId(auth.actor.tenantId)
     ) {
-      return NextResponse.json(
-        { error: 'MCP server not found' },
-        { status: 404 },
-      );
+      return apiError(404, 'not_found', 'MCP server not found');
     }
 
     const body = parsed.data || {};
@@ -105,7 +103,7 @@ export async function PATCH(
     }
 
     if (!canEdit) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      return apiError(403, 'forbidden', 'Forbidden');
     }
 
     const patch: Record<string, any> = {};
@@ -161,10 +159,7 @@ export async function PATCH(
       outcome: 'failure',
       tenantId: auth.actor.tenantId,
     });
-    return NextResponse.json(
-      { error: err?.message || 'Failed to update MCP server' },
-      { status: 400 },
-    );
+    return apiError(400, 'invalid_request', 'Failed to update MCP server');
   }
 }
 
@@ -184,10 +179,7 @@ export async function DELETE(
     !existing ||
     normalizeTenantId(existing.tenantId) !== normalizeTenantId(auth.actor.tenantId)
   ) {
-    return NextResponse.json(
-      { error: 'MCP server not found' },
-      { status: 404 },
-    );
+    return apiError(404, 'not_found', 'MCP server not found');
   }
 
   const admin = isActorAdmin(auth.actor);
@@ -196,7 +188,7 @@ export async function DELETE(
     Boolean(auth.actor.userId && existing.ownerUserId === auth.actor.userId);
 
   if (!admin && !isOwner) {
-    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    return apiError(403, 'forbidden', 'Forbidden');
   }
 
   await deleteMcpClientServer(id);

@@ -1,3 +1,4 @@
+import { apiError } from '@agent-fabric/core/ops';
 import configManager from '@/lib/config';
 import { NextRequest } from 'next/server';
 import { requireAdmin, enforceCsrf } from '@/lib/auth/session';
@@ -37,9 +38,6 @@ export const POST = async (req: NextRequest) => {
     );
   } catch (err) {
     console.error('Error marking setup as complete: ', err);
-    return Response.json(
-      { message: 'An error has occurred.' },
-      { status: 500 },
-    );
+    return apiError(500, 'internal_error', 'An error has occurred.');
   }
 };

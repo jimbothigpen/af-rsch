@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { apiError } from '@agent-fabric/core/ops';
 import { requireAdmin, enforceCsrf } from '@/lib/auth/session';
 import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 import { getOidcConfig, OidcRuntimeConfig } from '@/lib/auth/config';
@@ -67,9 +68,10 @@ export const POST = async (req: NextRequest) => {
       outcome: 'failure',
     });
     console.error('Error saving OIDC config:', err);
-    return NextResponse.json(
-      { error: 'failed_to_save_oidc_config' },
-      { status: 500 },
+    return apiError(
+      500,
+      'failed_to_save_oidc_config',
+      'Failed to save OIDC configuration',
     );
   }
 };

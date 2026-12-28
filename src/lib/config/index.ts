@@ -185,7 +185,7 @@ class ConfigManager {
         placeholder: 'http://localhost:4000',
         default: '',
         scope: 'server',
-        env: 'SEARXNG_API_URL',
+        env: 'AF_RSCH_SEARXNG_API_URL',
       },
     ],
   };

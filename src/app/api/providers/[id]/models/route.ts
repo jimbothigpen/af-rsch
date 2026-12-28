@@ -1,3 +1,4 @@
+import { apiError } from '@agent-fabric/core/ops';
 import ModelRegistry from '@/lib/models/registry';
 import { Model } from '@/lib/models/types';
 import { NextRequest } from 'next/server';
@@ -23,14 +24,7 @@ export const POST = async (
     const body = parsed.data;
 
     if (!body.key || !body.name) {
-      return Response.json(
-        {
-          message: 'Key and name must be provided',
-        },
-        {
-          status: 400,
-        },
-      );
+      return apiError(400, 'invalid_request', 'Key and name must be provided');
     }
 
     const registry = new ModelRegistry();
@@ -65,14 +59,7 @@ export const POST = async (
     );
   } catch (err) {
     console.error('An error occurred while adding provider model', err);
-    return Response.json(
-      {
-        message: 'An error has occurred.',
-      },
-      {
-        status: 500,
-      },
-    );
+    return apiError(500, 'internal_error', 'An error has occurred.');
   }
 };
 
@@ -94,14 +81,7 @@ export const DELETE = async (
     const body = parsed.data;
 
     if (!body.key) {
-      return Response.json(
-        {
-          message: 'Key and name must be provided',
-        },
-        {
-          status: 400,
-        },
-      );
+      return apiError(400, 'invalid_request', 'Key and name must be provided');
     }
 
     const registry = new ModelRegistry();
@@ -132,13 +112,6 @@ export const DELETE = async (
     );
   } catch (err) {
     console.error('An error occurred while deleting provider model', err);
-    return Response.json(
-      {
-        message: 'An error has occurred.',
-      },
-      {
-        status: 500,
-      },
-    );
+    return apiError(500, 'internal_error', 'An error has occurred.');
   }
 };

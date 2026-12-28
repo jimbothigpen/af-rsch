@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { apiError } from '@agent-fabric/core/ops';
 import { requireAdmin, enforceCsrf } from '@/lib/auth/session';
 import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 import { logAuditEvent } from '@/lib/audit/logger';
@@ -51,9 +52,6 @@ export async function POST(req: Request) {
       summary: 'Failed to update scraping configuration',
       outcome: 'failure',
     });
-    return NextResponse.json(
-      { error: err?.message || 'Failed to save scraping config' },
-      { status: 400 },
-    );
+    return apiError(400, 'invalid_request', 'Failed to save scraping config');
   }
 }

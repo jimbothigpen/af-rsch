@@ -145,7 +145,6 @@ const authorizationServer = resolveOAuthAuthorizationServer();
 if (!authorizationServer) return undefined;
 const publicBase = (
 process.env.PUBLIC_URL?.trim() ||
-process.env.AF_RSCH_PUBLIC_URL?.trim() ||
 ''
 ).replace(/\/+$/, '');
 return {

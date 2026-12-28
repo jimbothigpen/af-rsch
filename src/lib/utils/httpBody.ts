@@ -21,20 +21,20 @@ export class ResponseTooLargeError extends Error {
 }
 
 export function getTextMaxBytes(): number {
-  return Math.max(64 * 1024, getEnvInt('SCRAPER_MAX_BYTES', DEFAULT_TEXT_MAX_BYTES) ?? DEFAULT_TEXT_MAX_BYTES);
+  return Math.max(64 * 1024, getEnvInt('AF_RSCH_SCRAPER_MAX_BYTES', DEFAULT_TEXT_MAX_BYTES) ?? DEFAULT_TEXT_MAX_BYTES);
 }
 
 export function getPdfMaxBytes(): number {
   return Math.max(
     64 * 1024,
-    getEnvInt('SCRAPER_MAX_PDF_BYTES', DEFAULT_PDF_MAX_BYTES) ?? DEFAULT_PDF_MAX_BYTES,
+    getEnvInt('AF_RSCH_SCRAPER_MAX_PDF_BYTES', DEFAULT_PDF_MAX_BYTES) ?? DEFAULT_PDF_MAX_BYTES,
   );
 }
 
 export function getJsonMaxBytes(): number {
   return Math.max(
     16 * 1024,
-    getEnvInt('SEARCH_MAX_RESPONSE_BYTES', DEFAULT_JSON_MAX_BYTES) ?? DEFAULT_JSON_MAX_BYTES,
+    getEnvInt('AF_RSCH_SEARCH_MAX_RESPONSE_BYTES', DEFAULT_JSON_MAX_BYTES) ?? DEFAULT_JSON_MAX_BYTES,
   );
 }
 
@@ -45,7 +45,7 @@ export function getJsonMaxBytes(): number {
 export function getScraperJsonMaxBytes(): number {
   return Math.max(
     64 * 1024,
-    getEnvInt('SCRAPER_MAX_RESPONSE_BYTES', DEFAULT_TEXT_MAX_BYTES) ??
+    getEnvInt('AF_RSCH_SCRAPER_MAX_RESPONSE_BYTES', DEFAULT_TEXT_MAX_BYTES) ??
       DEFAULT_TEXT_MAX_BYTES,
   );
 }

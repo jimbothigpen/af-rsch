@@ -11,7 +11,7 @@ import type {
 const SEARCH_TIMEOUT_MS = 10000;
 
 /**
- * Self-hosted SearXNG JSON API. Requires `SEARXNG_API_URL` (or the
+ * Self-hosted SearXNG JSON API. Requires `AF_RSCH_SEARXNG_API_URL` (or the
  * `search.searxngURL` runtime config); responses are passed through unchanged.
  */
 export function createSearxngProvider(): SearchProvider {
@@ -20,7 +20,7 @@ export function createSearxngProvider(): SearchProvider {
     async search(query: string, opts?: SearchQueryOptions) {
       const searxngURL = getSearxngURL();
       if (!searxngURL) {
-        throw new Error('SearXNG is not configured (SEARXNG_API_URL is empty)');
+        throw new Error('SearXNG is not configured (AF_RSCH_SEARXNG_API_URL is empty)');
       }
 
       const url = new URL(`${searxngURL}/search?format=json`);

@@ -108,7 +108,7 @@ class Scraper {
     for (let i = 0; i < providers.length; i++) {
       const provider = providers[i];
       if (provider.name === 'crawl4ai' && !cfg.crawl4aiUrl) {
-        errors.push('crawl4ai: CRAWL4AI_URL not configured');
+        errors.push('crawl4ai: AF_RSCH_CRAWL4AI_URL not configured');
         continue;
       }
 

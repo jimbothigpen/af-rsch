@@ -120,7 +120,7 @@ export default function ResearchPlanCard({
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        toast.error(json.error || 'Failed to update research job');
+        toast.error((json.message ?? json.error) || 'Failed to update research job');
         return false;
       }
       return true;

@@ -1,4 +1,5 @@
 import { normalizeTenantId } from '@agent-fabric/core/auth';
+import { apiError } from '@agent-fabric/core/ops';
 import { enforceCsrf } from '@/lib/auth/session';
 import { NextResponse } from 'next/server';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
@@ -38,10 +39,7 @@ export async function POST(req: Request) {
         !existing ||
         normalizeTenantId(existing.tenantId) !== normalizeTenantId(auth.actor.tenantId)
       ) {
-        return NextResponse.json(
-          { ok: false, error: 'MCP server not found' },
-          { status: 404 },
-        );
+        return apiError(404, 'not_found', 'MCP server not found');
       }
       const admin = isActorAdmin(auth.actor);
       const isOwner =
@@ -50,10 +48,7 @@ export async function POST(req: Request) {
           auth.actor.userId && existing.ownerUserId === auth.actor.userId,
         );
       if (!admin && !isOwner) {
-        return NextResponse.json(
-          { ok: false, error: 'Forbidden' },
-          { status: 403 },
-        );
+        return apiError(403, 'forbidden', 'Forbidden');
       }
       const callerUrl = url ? String(url).trim() : '';
       const urlChanged = Boolean(callerUrl && callerUrl !== existing.url);
@@ -66,17 +61,15 @@ export async function POST(req: Request) {
     }
 
     if (!url || !/^https?:\/\//i.test(String(url))) {
-      return NextResponse.json(
-        { ok: false, error: 'Valid http(s) URL required' },
-        { status: 400 },
-      );
+      return apiError(400, 'invalid_request', 'Valid http(s) URL required');
     }
 
     const urlCheck = await validateScrapeUrl(String(url));
     if (!urlCheck.allowed) {
-      return NextResponse.json(
-        { ok: false, error: urlCheck.reason || 'MCP server URL is not allowed' },
-        { status: 400 },
+      return apiError(
+        400,
+        'blocked_address',
+        urlCheck.reason || 'MCP server URL is not allowed',
       );
     }
 
@@ -89,9 +82,6 @@ export async function POST(req: Request) {
     });
     return NextResponse.json(result, { status: result.ok ? 200 : 400 });
   } catch (err: any) {
-    return NextResponse.json(
-      { ok: false, error: err?.message || 'Test failed' },
-      { status: 400 },
-    );
+    return apiError(400, 'invalid_request', 'Test failed');
   }
 }

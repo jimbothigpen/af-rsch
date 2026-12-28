@@ -87,7 +87,7 @@ test('Container files use /app and /data with no legacy home directory reference
     assert.equal(content.includes(legacyPath), false, `${file} must not reference legacy home path`);
     assert.match(content, /WORKDIR\s+\/app/);
     assert.match(content, /DATA_DIR=\/data/);
-    assert.match(content, /CMD\s+\["\/app\/entrypoint\.sh"\]/);
+    assert.match(content, /ENTRYPOINT\s+\["\/entrypoint\.sh"\]/);
   }
 
   const compose = fs.readFileSync(path.join(repoRoot, 'compose.yaml'), 'utf8');

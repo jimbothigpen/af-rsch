@@ -1,8 +1,13 @@
 import crypto from 'node:crypto';
 import { and, asc, desc, eq, inArray, lte, or } from 'drizzle-orm';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
-import { idempotencyMigrations, runAdvisoryMigrations } from '@agent-fabric/core/db';
-import { createSqlIdempotencyStore } from '@agent-fabric/core/ops';
+import {
+  idempotencyMigrations,
+  runAdvisoryMigrations,
+  searchFullText,
+  type DbClient,
+  type TransactionClient,
+} from '@agent-fabric/core/db';
 import {
   connectDb,
   getCoreDbClient,
@@ -32,10 +37,7 @@ import type {
   ResearchDocumentRecord,
 } from './types';
 
-const idempotencyStores = new WeakMap<
-  object,
-  Promise<ReturnType<typeof createSqlIdempotencyStore>>
->();
+const idempotencyTables = new WeakMap<object, Promise<void>>();
 
 function toIso(value: Date | string): string {
   return value instanceof Date ? value.toISOString() : String(value);
@@ -130,11 +132,20 @@ async function resolveCollectionInternalIds(
   return rows.map((r) => r.id);
 }
 
+/** The transaction's drizzle handle, else the given default. */
+function pgDbOf(
+  tx: TransactionClient | undefined,
+  fallback: () => ReturnType<typeof getPgDb>,
+): ReturnType<typeof getPgDb> {
+  return tx ? (tx.db as unknown as ReturnType<typeof getPgDb>) : fallback();
+}
+
 async function resolveDocumentInternalId(
   idOrExternalId: string,
+  tx?: TransactionClient,
 ): Promise<string> {
   if (getDbBackend() === 'postgres') {
-    const db = getPgReadDb();
+    const db = pgDbOf(tx, getPgReadDb);
     const rows = await db
       .select({ id: researchDocumentsPg.id })
       .from(researchDocumentsPg)
@@ -725,25 +736,32 @@ export const ragRepo = {
     }
   },
 
-  async getIdempotencyStore(): Promise<ReturnType<typeof createSqlIdempotencyStore>> {
+  /** The database for core's idempotency records, their table in place. */
+  async getIdempotencyClient(): Promise<DbClient> {
     await connectDb();
     const client = getCoreDbClient();
     const connection = client.backend === 'postgres' ? client.pool : client.sqlite;
-    let pending = idempotencyStores.get(connection);
+    let pending = idempotencyTables.get(connection);
     if (!pending) {
-      pending = (async () => {
-        await runAdvisoryMigrations(client, { migrations: idempotencyMigrations });
-        return createSqlIdempotencyStore(client);
-      })().catch((err) => {
-        idempotencyStores.delete(connection);
-        throw err;
-      });
-      idempotencyStores.set(connection, pending);
+      pending = runAdvisoryMigrations(client, {
+        migrations: idempotencyMigrations,
+      }).then(
+        () => undefined,
+        (err) => {
+          idempotencyTables.delete(connection);
+          throw err;
+        },
+      );
+      idempotencyTables.set(connection, pending);
     }
-    return pending;
+    await pending;
+    return client;
   },
 
-  async upsertDocument(doc: ResearchDocumentRecord): Promise<void> {
+  async upsertDocument(
+    doc: ResearchDocumentRecord,
+    tx?: TransactionClient,
+  ): Promise<void> {
     await connectDb();
     const internalColId = await resolveCollectionInternalId(doc.collectionId);
     const isUuid = isUuidString(doc.id);
@@ -753,7 +771,7 @@ export const ragRepo = {
     const updatedAt = toDbDate(doc.updatedAt);
 
     if (getDbBackend() === 'postgres') {
-      const db = getPgDb();
+      const db = pgDbOf(tx, getPgDb);
       const idCond = isUuid
         ? or(
             eq(researchDocumentsPg.id, doc.id),
@@ -873,17 +891,19 @@ export const ragRepo = {
     documentId: string,
     collectionId: string,
     chunks: ResearchChunkRecord[],
+    tx?: TransactionClient,
   ): Promise<void> {
     await connectDb();
-    const internalDocId = await resolveDocumentInternalId(documentId);
+    const internalDocId = await resolveDocumentInternalId(documentId, tx);
     const internalColId = await resolveCollectionInternalId(collectionId);
     const now = new Date();
 
     if (getDbBackend() === 'postgres') {
-      const pool = getPgPool();
-      const client = await pool.connect();
+      // A caller's transaction brings its own connection and commits itself.
+      const own = tx?.backend === 'postgres' ? undefined : await getPgPool().connect();
+      const client = tx?.backend === 'postgres' ? tx.client : own!;
       try {
-        await client.query('BEGIN');
+        if (own) await client.query('BEGIN');
         await client.query(
           'DELETE FROM research_chunks WHERE document_id = $1',
           [internalDocId],
@@ -911,12 +931,12 @@ export const ragRepo = {
             ],
           );
         }
-        await client.query('COMMIT');
+        if (own) await client.query('COMMIT');
       } catch (err) {
-        await client.query('ROLLBACK');
+        if (own) await client.query('ROLLBACK');
         throw err;
       } finally {
-        client.release();
+        own?.release();
       }
       return;
     }
@@ -1093,56 +1113,130 @@ export const ragRepo = {
     ) {
       return null;
     }
+    if (topK <= 0) {
+      return [];
+    }
 
     try {
+      const client = getCoreDbClient();
       const pool = getPgPool();
-      // Combine full-text ts_rank_cd with pg_trgm similarity (gracefully falling back to tsvector-only if pg_trgm absent)
-      try {
-        const res = await pool.query(
-          `SELECT id, document_id, collection_id, chunk_index, heading_path, content,
-                  (ts_rank_cd(tsv, websearch_to_tsquery('english', $1)) * 2.0 +
-                   COALESCE(similarity(content, $1), 0)) AS score
-           FROM research_chunks
-           WHERE collection_id = ANY($2::text[])
-             AND (tsv @@ websearch_to_tsquery('english', $1) OR content % $1)
-           ORDER BY score DESC
-           LIMIT $3`,
-          [query, collectionIds, topK],
-        );
-        return res.rows.map((r) => ({
-          chunkId: Number(r.id),
-          documentId: r.document_id,
-          collectionId: r.collection_id,
-          chunkIndex: Number(r.chunk_index),
-          headingPath: r.heading_path || '',
-          content: r.content,
-          score: Number(r.score),
-        }));
-      } catch {
-        const res = await pool.query(
-          `SELECT id, document_id, collection_id, chunk_index, heading_path, content,
-                  ts_rank_cd(tsv, websearch_to_tsquery('english', $1)) AS score
-           FROM research_chunks
-           WHERE collection_id = ANY($2::text[])
-             AND tsv @@ websearch_to_tsquery('english', $1)
-           ORDER BY score DESC
-           LIMIT $3`,
-          [query, collectionIds, topK],
-        );
-        return res.rows.map((r) => ({
-          chunkId: Number(r.id),
-          documentId: r.document_id,
-          collectionId: r.collection_id,
-          chunkIndex: Number(r.chunk_index),
-          headingPath: r.heading_path || '',
-          content: r.content,
-          score: Number(r.score),
-        }));
+      const trimmedQuery = query.trim();
+      const fetchLimit = Math.max(4, Math.floor(topK) * 4);
+
+      const fullTextHits = await searchFullText(client, {
+        table: 'research_chunks',
+        query: trimmedQuery,
+        where: {
+          sql: 'collection_id = ANY($1::text[])',
+          params: [collectionIds],
+        },
+        limit: fetchLimit,
+      });
+
+      const trgmRes = await pool.query(
+        `SELECT 1 FROM pg_extension WHERE extname = 'pg_trgm'`,
+      );
+      const hasPgTrgm = (trgmRes.rowCount ?? trgmRes.rows.length) > 0;
+
+      type ChunkRow = {
+        id: number | string;
+        document_id: string;
+        collection_id: string;
+        chunk_index: number | string;
+        heading_path: string | null;
+        content: string;
+        similarity?: number | string;
+      };
+
+      const trgmRows: ChunkRow[] = hasPgTrgm
+        ? (
+            await pool.query<ChunkRow>(
+              `SELECT id, document_id, collection_id, chunk_index, heading_path, content,
+                      similarity(content, $1) AS similarity
+               FROM research_chunks
+               WHERE collection_id = ANY($2::text[])
+                 AND content % $1
+               ORDER BY similarity DESC
+               LIMIT $3`,
+              [trimmedQuery, collectionIds, fetchLimit],
+            )
+          ).rows
+        : [];
+
+      const rankById = new Map<number, number>();
+      for (const hit of fullTextHits) {
+        rankById.set(Number(hit.id), Number(hit.rank));
       }
+
+      const simById = new Map<number, number>();
+      const rowById = new Map<number, DenseOrLexicalChunkHit>();
+      for (const r of trgmRows) {
+        const chunkId = Number(r.id);
+        simById.set(chunkId, Number(r.similarity ?? 0));
+        rowById.set(chunkId, {
+          chunkId,
+          documentId: r.document_id,
+          collectionId: r.collection_id,
+          chunkIndex: Number(r.chunk_index),
+          headingPath: r.heading_path || '',
+          content: r.content,
+          score: 0,
+        });
+      }
+
+      const allIds = new Set<number>([...rankById.keys(), ...simById.keys()]);
+      if (allIds.size === 0) {
+        return [];
+      }
+
+      const scored = Array.from(allIds, (chunkId) => ({
+        chunkId,
+        score: 2 * (rankById.get(chunkId) ?? 0) + (simById.get(chunkId) ?? 0),
+      }))
+        .sort((a, b) => b.score - a.score)
+        .slice(0, topK);
+
+      const missingIds = scored
+        .map((s) => s.chunkId)
+        .filter((id) => !rowById.has(id));
+
+      if (missingIds.length > 0) {
+        const missingRes = await pool.query<ChunkRow>(
+          `SELECT id, document_id, collection_id, chunk_index, heading_path, content
+           FROM research_chunks
+           WHERE id = ANY($1::int[])`,
+          [missingIds],
+        );
+        for (const r of missingRes.rows) {
+          const chunkId = Number(r.id);
+          rowById.set(chunkId, {
+            chunkId,
+            documentId: r.document_id,
+            collectionId: r.collection_id,
+            chunkIndex: Number(r.chunk_index),
+            headingPath: r.heading_path || '',
+            content: r.content,
+            score: 0,
+          });
+        }
+      }
+
+      const results: DenseOrLexicalChunkHit[] = [];
+      for (const { chunkId, score } of scored) {
+        const row = rowById.get(chunkId);
+        if (row) {
+          results.push({ ...row, score });
+        }
+      }
+      return results;
     } catch (err) {
+      const kind = err instanceof Error ? err.name : typeof err;
+      const code =
+        err && typeof err === 'object' && 'code' in err && err.code !== undefined
+          ? String(err.code)
+          : 'none';
       console.warn(
-        'Postgres lexical RAG search failed, falling back to in-memory lexical:',
-        err instanceof Error ? err.message : err,
+        `Postgres lexical RAG search failed (kind=${kind}, code=${code}), falling back to in-memory lexical`,
       );
       return null;
     }
