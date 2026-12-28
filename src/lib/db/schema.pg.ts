@@ -224,9 +224,16 @@ export const mcpClientServersPg = pgTable('mcp_client_servers', {
 export const researchJobsPg = pgTable('research_jobs', {
   id: uuid('id').primaryKey().defaultRandom(),
   externalId: text('external_id'),
-  chatId: text('chat_id').notNull(),
-  messageId: text('message_id').notNull(),
-  userId: text('user_id'),
+  chatId: uuid('chat_id').references(() => chatsPg.id, {
+    onDelete: 'set null',
+  }),
+  messageId: uuid('message_id').references(() => messagesPg.id, {
+    onDelete: 'set null',
+  }),
+  userId: uuid('user_id').references(() => usersPg.id, {
+    onDelete: 'set null',
+  }),
+  createdBy: text('created_by').notNull().default(''),
   status: text('status', {
     enum: [
       'queued',

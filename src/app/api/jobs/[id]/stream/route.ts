@@ -36,7 +36,8 @@ export async function GET(
 
   if (
     jobTenantId !== callerTenantId ||
-    (callerRole !== 'admin' && (!callerSubject || job.userId !== callerSubject))
+    (callerRole !== 'admin' &&
+      (!callerSubject || job.createdBy !== callerSubject))
   ) {
     return Response.json({ error: 'forbidden' }, { status: 403 });
   }

@@ -123,18 +123,20 @@ const PRE_OPTION2_SQLITE = `
     issuer TEXT NOT NULL,
     username TEXT NOT NULL,
     email TEXT,
-    name TEXT,
+    display_name TEXT,
+    password_hash TEXT,
     groups TEXT NOT NULL DEFAULT '[]',
     role TEXT NOT NULL DEFAULT 'user',
+    is_active INTEGER NOT NULL DEFAULT 1,
+    session_version INTEGER NOT NULL DEFAULT 1,
     preferences TEXT NOT NULL DEFAULT '{}',
-    personalization TEXT NOT NULL DEFAULT '{}',
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL DEFAULT 0,
     last_login_at INTEGER NOT NULL,
     tenant_id TEXT NOT NULL DEFAULT 'default'
   );
   INSERT INTO users (id, oidc_subject, issuer, username, role, created_at, updated_at, last_login_at)
-  VALUES ('${U1}', 'sub-u1', 'https://idp.example', 'alice', 'user', '2026-01-15T10:20:30.123Z', '2026-01-15T10:20:30.123Z', '2026-01-15T10:20:30.123Z');
+  VALUES ('${U1}', 'sub-u1', 'https://idp.example', 'alice', 'user', 1768472430123, 1768472430123, 1768472430123);
 
   CREATE TABLE chats (
     id TEXT PRIMARY KEY,
@@ -232,29 +234,51 @@ const PRE_OPTION2_SQLITE = `
     tenant_id TEXT NOT NULL DEFAULT 'default'
   );
 
+  CREATE TABLE upload_chunks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    file_id TEXT NOT NULL REFERENCES upload_files(id) ON DELETE CASCADE,
+    chunk_index INTEGER NOT NULL,
+    content TEXT NOT NULL,
+    embedding_json TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+
   CREATE INDEX IF NOT EXISTS chats_user_id_idx ON chats(user_id);
+  CREATE INDEX IF NOT EXISTS messages_chat_id_idx ON messages(chat_id);
+  CREATE INDEX IF NOT EXISTS messages_chat_id_external_id_idx ON messages(chat_id, external_id);
   CREATE INDEX IF NOT EXISTS upload_files_user_id_idx ON upload_files(user_id);
   CREATE UNIQUE INDEX IF NOT EXISTS research_job_artifacts_job_id_key_key ON research_job_artifacts(job_id, key);
 `;
 
 const PRE_OPTION2_PG = `
+  CREATE TABLE IF NOT EXISTS ran_migrations (
+    id text PRIMARY KEY,
+    applied_at timestamptz NOT NULL DEFAULT now(),
+    tenant_id text NOT NULL DEFAULT 'default',
+    created_at timestamptz NOT NULL DEFAULT now()
+  );
+  INSERT INTO ran_migrations (id) VALUES ('af_rsch_schema_tables') ON CONFLICT DO NOTHING;
+
   CREATE TABLE users (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     oidc_subject TEXT NOT NULL,
     issuer TEXT NOT NULL,
     username TEXT NOT NULL,
     email TEXT,
-    name TEXT,
+    display_name TEXT,
+    password_hash TEXT,
     groups JSONB NOT NULL DEFAULT '[]'::jsonb,
     role TEXT NOT NULL DEFAULT 'user',
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    session_version INTEGER NOT NULL DEFAULT 1,
     preferences JSONB NOT NULL DEFAULT '{}'::jsonb,
-    personalization JSONB NOT NULL DEFAULT '{}'::jsonb,
     created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     last_login_at TIMESTAMPTZ NOT NULL,
     tenant_id TEXT NOT NULL DEFAULT 'default'
   );
-  INSERT INTO users (id, oidc_subject, issuer, username, role, created_at, last_login_at)
-  VALUES ('${U1}', 'sub-u1', 'https://idp.example', 'alice', 'user', NOW(), NOW());
+  INSERT INTO users (id, oidc_subject, issuer, username, role, created_at, updated_at, last_login_at)
+  VALUES ('${U1}', 'sub-u1', 'https://idp.example', 'alice', 'user', NOW(), NOW(), NOW());
 
   CREATE TABLE chats (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -352,9 +376,92 @@ const PRE_OPTION2_PG = `
     tenant_id TEXT NOT NULL DEFAULT 'default'
   );
 
+  CREATE TABLE upload_chunks (
+    id SERIAL PRIMARY KEY,
+    file_id UUID NOT NULL REFERENCES upload_files(id) ON DELETE CASCADE,
+    chunk_index INTEGER NOT NULL,
+    content TEXT NOT NULL,
+    embedding_json JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL
+  );
+
   CREATE INDEX IF NOT EXISTS chats_user_id_idx ON chats(user_id);
+  CREATE INDEX IF NOT EXISTS messages_chat_id_idx ON messages(chat_id);
+  CREATE INDEX IF NOT EXISTS messages_chat_id_external_id_idx ON messages(chat_id, external_id);
   CREATE INDEX IF NOT EXISTS upload_files_user_id_idx ON upload_files(user_id);
   CREATE UNIQUE INDEX IF NOT EXISTS research_job_artifacts_job_id_key_key ON research_job_artifacts(job_id, key);
+`;
+
+const SEED_USERS_CHATS_JOBS_SQL = `
+  INSERT INTO users (id, oidc_subject, issuer, username, role, created_at, updated_at, last_login_at, tenant_id)
+  VALUES ('${U1}', 'sub-u1', 'https://idp.example', 'alice', 'user', 1768472430123, 1768472430123, 1768472430123, 'default');
+
+  INSERT INTO chats (id, external_id, user_id, title, created_at, tenant_id)
+  VALUES ('${CHAT_UUID}', 'chat_ext_1', '${U1}', 'Real Chat', 1768472430123, 'default');
+
+  INSERT INTO messages (id, external_id, chat_id, backend_id, query, created_at, status, tenant_id)
+  VALUES ('${MSG_UUID}', 'msg_ext_1', '${CHAT_UUID}', 'b1', 'Real Msg', 1768472430123, 'completed', 'default');
+
+  CREATE TABLE _af_rj_pre17 (
+    id TEXT PRIMARY KEY,
+    external_id TEXT,
+    chat_id TEXT NOT NULL,
+    message_id TEXT NOT NULL,
+    user_id TEXT,
+    status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'planning', 'awaiting_approval', 'running', 'verifying', 'synthesizing', 'completed', 'failed', 'cancelled')),
+    effort TEXT NOT NULL DEFAULT 'deep',
+    query TEXT NOT NULL,
+    config TEXT NOT NULL DEFAULT '{}',
+    plan TEXT,
+    source_registry TEXT NOT NULL DEFAULT '[]',
+    agentic_digest TEXT,
+    error TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    completed_at INTEGER,
+    tenant_id TEXT NOT NULL DEFAULT 'default'
+  );
+  DROP TABLE research_jobs;
+  ALTER TABLE _af_rj_pre17 RENAME TO research_jobs;
+
+  INSERT INTO research_jobs (id, external_id, chat_id, message_id, user_id, status, effort, query, created_at, updated_at) VALUES
+    ('${JOB1_UUID}', 'job_real', '${CHAT_UUID}', '${MSG_UUID}', '${U1}', 'completed', 'deep', 'q1', 1768472430123, 1768472430123),
+    ('${JOB2_UUID}', 'job_key', 'async_job_key', 'msg_job_key', 'key:k1', 'completed', 'deep', 'q2', 1768472430123, 1768472430123),
+    ('${JOB3_UUID}', 'job_env', 'async_job_env', 'msg_job_env', 'env:admin', 'completed', 'deep', 'q3', 1768472430123, 1768472430123),
+    ('${JOB4_UUID}', 'job_null', 'async_job_null', 'msg_job_null', NULL, 'queued', 'fast', 'q4', 1768472430123, 1768472430123),
+    ('${JOB5_UUID}', 'job_ext_ref', 'chat_ext_1', 'msg_ext_1', '${U_MISSING}', 'completed', 'deep', 'q5', 1768472430123, 1768472430123);
+
+  DELETE FROM ran_migrations WHERE id = 'af_rsch_0017_research_jobs_option2';
+`;
+
+const SEED_PG_PRE17_SQL = `
+  INSERT INTO users (id, oidc_subject, issuer, username, role, created_at, updated_at, last_login_at, tenant_id)
+  VALUES ('${U1}', 'sub-u1', 'https://idp.example', 'alice', 'user', NOW(), NOW(), NOW(), 'default');
+
+  INSERT INTO chats (id, external_id, user_id, title, created_at, tenant_id)
+  VALUES ('${CHAT_UUID}', 'chat_ext_1', '${U1}', 'Real Chat', NOW(), 'default');
+
+  INSERT INTO messages (id, external_id, chat_id, backend_id, query, created_at, status, tenant_id)
+  VALUES ('${MSG_UUID}', 'msg_ext_1', '${CHAT_UUID}', 'b1', 'Real Msg', NOW(), 'completed', 'default');
+
+  ALTER TABLE research_jobs DROP CONSTRAINT IF EXISTS research_jobs_chat_id_fkey;
+  ALTER TABLE research_jobs DROP CONSTRAINT IF EXISTS research_jobs_message_id_fkey;
+  ALTER TABLE research_jobs DROP CONSTRAINT IF EXISTS research_jobs_user_id_fkey;
+  ALTER TABLE research_jobs DROP COLUMN IF EXISTS created_by;
+  ALTER TABLE research_jobs ALTER COLUMN chat_id TYPE text USING chat_id::text;
+  ALTER TABLE research_jobs ALTER COLUMN chat_id SET NOT NULL;
+  ALTER TABLE research_jobs ALTER COLUMN message_id TYPE text USING message_id::text;
+  ALTER TABLE research_jobs ALTER COLUMN message_id SET NOT NULL;
+  ALTER TABLE research_jobs ALTER COLUMN user_id TYPE text USING user_id::text;
+
+  INSERT INTO research_jobs (id, external_id, chat_id, message_id, user_id, status, effort, query, created_at, updated_at) VALUES
+    ('${JOB1_UUID}', 'job_real', '${CHAT_UUID}', '${MSG_UUID}', '${U1}', 'completed', 'deep', 'q1', NOW(), NOW()),
+    ('${JOB2_UUID}', 'job_key', 'async_job_key', 'msg_job_key', 'key:k1', 'completed', 'deep', 'q2', NOW(), NOW()),
+    ('${JOB3_UUID}', 'job_env', 'async_job_env', 'msg_job_env', 'env:admin', 'completed', 'deep', 'q3', NOW(), NOW()),
+    ('${JOB4_UUID}', 'job_null', 'async_job_null', 'msg_job_null', NULL, 'queued', 'fast', 'q4', NOW(), NOW()),
+    ('${JOB5_UUID}', 'job_ext_ref', 'chat_ext_1', 'msg_ext_1', '${U_MISSING}', 'completed', 'deep', 'q5', NOW(), NOW());
+
+  DELETE FROM ran_migrations WHERE id = 'af_rsch_0017_research_jobs_option2';
 `;
 
 for (const [backend, open, skip] of [
@@ -364,7 +471,12 @@ for (const [backend, open, skip] of [
   test(`${backend}: Option 2 migration preserves all 5 rows, sets nullable FKs + created_by, passes strict-db, and preserves ON DELETE SET NULL`, { skip }, async () => {
     const db = await open();
     try {
-      await db.exec(backend === 'SQLite' ? PRE_OPTION2_SQLITE : PRE_OPTION2_PG);
+      await runInChild(db.env, `
+        import { runMigrations } from ${repoImport('src/lib/db/migrate.ts')};
+        await runMigrations();
+        console.log('true');
+      `);
+      await db.exec(backend === 'SQLite' ? SEED_USERS_CHATS_JOBS_SQL : SEED_PG_PRE17_SQL);
 
       const inspectScript = `
         import { runMigrations } from ${repoImport('src/lib/db/migrate.ts')};
@@ -547,7 +659,12 @@ test('startAsyncResearchJob stores null chatId/messageId and resolves createdBy 
 
       console.log(JSON.stringify({ rUser, rKey, rAdmin }));
     `;
-    const res = await runInChild(db.env, script);
+    const res = await runInChild({
+      ...db.env,
+      AUTH_MODE: 'local',
+      LOCAL_ADMIN_USERNAME: 'admin',
+      LOCAL_ADMIN_PASSWORD: 'admin-password-123456',
+    }, script);
     assert.equal(res.rUser?.chatId, null);
     assert.equal(res.rUser?.messageId, null);
     assert.equal(res.rUser?.userId, U1);
@@ -576,7 +693,9 @@ test('owner access checks use created_by across user, API key, and local admin',
       import { dbRepo } from ${repoImport('src/lib/db/repository.ts')};
       import { getSqliteInstance } from ${repoImport('src/lib/db/index.ts')};
       import { createApiKey } from ${repoImport('src/lib/auth/apiKeys.ts')};
+      import { hashPassword } from '@agent-fabric/core/auth';
       import { createAuthSession, SESSION_COOKIE_NAME } from ${repoImport('src/lib/auth/session.ts')};
+      import { POST as localLogin } from ${repoImport('src/app/api/auth/local/route.ts')};
       import { GET as getJob } from ${repoImport('src/app/api/jobs/[id]/route.ts')};
       import { GET as streamJob } from ${repoImport('src/app/api/jobs/[id]/stream/route.ts')};
       import { POST as a2aPost } from ${repoImport('src/app/api/a2a/route.ts')};
@@ -664,13 +783,20 @@ test('owner access checks use created_by across user, API key, and local admin',
         id: U2, oidcSub: 'sub-u2', issuer: 'https://idp.example', username: 'bob',
         groups: [], role: 'user', preferences: {}, personalization: {}, createdAt: now, lastLoginAt: now, tenantId: 'default',
       });
-      const adminSession = await createAuthSession({
-        id: 'env:admin', oidcSub: 'local:admin', issuer: 'local', username: 'admin',
-        groups: [], role: 'admin', preferences: {}, personalization: {}, createdAt: now, lastLoginAt: now, tenantId: 'default',
-      });
-      const u1Cookie = u1Session.token;
-      const u2Cookie = u2Session.token;
-      const adminCookie = adminSession.token;
+      process.env.LOCAL_ADMIN_PASSWORD_HASH = await hashPassword('admin-password-123456');
+      const loginRes = await localLogin(new Request('http://localhost/api/auth/local', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          origin: 'http://localhost',
+          host: 'localhost',
+        },
+        body: JSON.stringify({ username: 'admin', password: 'admin-password-123456' }),
+      }));
+      const setCookie = loginRes.headers.get('set-cookie') || '';
+      const adminCookie = setCookie.split(';')[0].split('=').slice(1).join('=');
+      const u1Cookie = u1Session.rawToken;
+      const u2Cookie = u2Session.rawToken;
 
       const callGetJob = async (id, cookie) => {
         const req = new NextRequest(\`http://localhost/api/jobs/\${id}\`, { headers: { cookie: \`\${cookieName}=\${cookie}\` } });
@@ -708,7 +834,12 @@ test('owner access checks use created_by across user, API key, and local admin',
         k1OnK1A2A: await callA2AGet('job_own_k1', { authorization: \`Bearer \${k1.token}\` }),
       }));
     `;
-    const res = await runInChild(db.env, script);
+    const res = await runInChild({
+      ...db.env,
+      AUTH_MODE: 'local',
+      LOCAL_ADMIN_USERNAME: 'admin',
+      LOCAL_ADMIN_PASSWORD: 'admin-password-123456',
+    }, script);
     assert.equal(res.u1Own, 200);
     assert.equal(res.u2OnU1, 403);
     assert.equal(res.u1OnK1, 403);

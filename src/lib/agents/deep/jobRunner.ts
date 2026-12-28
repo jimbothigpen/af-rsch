@@ -55,6 +55,7 @@ export interface StartAsyncResearchJobInput {
 export interface AsyncJobSnapshot {
   jobId: string;
   userId?: string | null;
+  createdBy?: string | null;
   tenantId: string;
   status: string;
   effort: string;
@@ -106,15 +107,17 @@ export async function startAsyncResearchJob(
         ? ['web', 'academic']
         : ['web'];
   const jobId = `job_${crypto.randomBytes(6).toString('hex')}`;
-  const chatId = `async_${jobId}`;
-  const messageId = `msg_${jobId}`;
+  const chatId: string | null = null;
+  const messageId: string | null = null;
+  const ownerSubject = input.userId ?? getActorOwnerSubject(input.ragActor);
   const now = new Date().toISOString();
 
   await dbRepo.createResearchJob({
     id: jobId,
     chatId,
     messageId,
-    userId: input.userId ?? getActorOwnerSubject(input.ragActor),
+    userId: ownerSubject,
+    createdBy: ownerSubject ?? '',
     tenantId: input.ragActor?.tenantId ?? 'default',
     status: 'queued',
     effort,
@@ -147,8 +150,8 @@ export async function startAsyncResearchJob(
 
 async function runAsyncJobInBackground(
   jobId: string,
-  chatId: string,
-  messageId: string,
+  chatId: string | null,
+  messageId: string | null,
   effort: EffortMode,
   sources: SearchSources[],
   input: StartAsyncResearchJobInput,
@@ -518,6 +521,7 @@ export async function getResearchJobSnapshot(
   return {
     jobId: job.id,
     userId: job.userId ?? null,
+    createdBy: job.createdBy ?? '',
     tenantId: job.tenantId ?? 'default',
     status: job.status,
     effort: job.effort,

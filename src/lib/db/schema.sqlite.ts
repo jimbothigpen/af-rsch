@@ -222,9 +222,16 @@ export const mcpClientServers = sqliteTable('mcp_client_servers', {
 export const researchJobs = sqliteTable('research_jobs', {
   id: text('id').primaryKey(),
   externalId: text('external_id'),
-  chatId: text('chat_id').notNull(),
-  messageId: text('message_id').notNull(),
-  userId: text('user_id'),
+  chatId: text('chat_id').references(() => chats.id, {
+    onDelete: 'set null',
+  }),
+  messageId: text('message_id').references(() => messages.id, {
+    onDelete: 'set null',
+  }),
+  userId: text('user_id').references(() => users.id, {
+    onDelete: 'set null',
+  }),
+  createdBy: text('created_by').notNull().default(''),
   status: text('status', {
     enum: [
       'queued',

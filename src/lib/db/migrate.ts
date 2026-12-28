@@ -1149,7 +1149,6 @@ export async function migrateLegacyLocalAdminOwnership(
         const updates: ReadonlyArray<[string, string]> = [
           ['research_collections', 'owner_user_id'],
           ['research_documents', 'owner_user_id'],
-          ['research_jobs', 'user_id'],
           ['upload_files', 'user_id'],
         ];
         const { rows: targetUserRows } = await client.query(
@@ -1169,6 +1168,10 @@ export async function migrateLegacyLocalAdminOwnership(
             [targetOwnerId, legacyId],
           );
         }
+        await client.query(
+          'UPDATE research_jobs SET user_id = NULL, created_by = $1 WHERE user_id::text = $2 OR created_by = $2',
+          [targetOwnerId, legacyId],
+        );
         await client.query(
           'UPDATE api_keys SET user_id = NULL, created_by = $1 WHERE user_id::text = $2',
           [targetOwnerId, legacyId],
@@ -1200,7 +1203,6 @@ export async function migrateLegacyLocalAdminOwnership(
   const updates: ReadonlyArray<[string, string]> = [
     ['research_collections', 'owner_user_id'],
     ['research_documents', 'owner_user_id'],
-    ['research_jobs', 'user_id'],
     ['upload_files', 'user_id'],
   ];
   const targetUserExists = Boolean(
@@ -1220,6 +1222,9 @@ export async function migrateLegacyLocalAdminOwnership(
         legacyId,
       );
     }
+    db.prepare(
+      'UPDATE research_jobs SET user_id = NULL, created_by = ? WHERE user_id = ? OR created_by = ?',
+    ).run(targetOwnerId, legacyId, legacyId);
     db.prepare(
       'UPDATE api_keys SET user_id = NULL, created_by = ? WHERE user_id = ?',
     ).run(targetOwnerId, legacyId);
@@ -3654,6 +3659,270 @@ function migrateRagIdempotencyKeysTableSqlite(tx: TransactionClient): void {
   `);
 }
 
+async function migrateResearchJobsOption2Pg(
+  tx: TransactionClient,
+): Promise<void> {
+  if (tx.backend !== 'postgres') return;
+
+  const { rows: colRows } = await tx.client.query<{
+    column_name: string;
+    udt_name: string;
+  }>(
+    `SELECT a.attname AS column_name, t.typname::text AS udt_name
+     FROM pg_attribute a
+     JOIN pg_type t ON t.oid = a.atttypid
+     WHERE a.attrelid = to_regclass('research_jobs')
+       AND a.attnum > 0
+       AND NOT a.attisdropped`,
+  );
+  const colType = new Map(colRows.map((c) => [c.column_name, c.udt_name]));
+
+  if (!colType.has('created_by')) {
+    await tx.client.query(
+      'ALTER TABLE research_jobs ADD COLUMN created_by TEXT',
+    );
+    await tx.client.query(
+      `UPDATE research_jobs SET created_by = COALESCE(user_id::text, '') WHERE created_by IS NULL`,
+    );
+    await tx.client.query(
+      `ALTER TABLE research_jobs ALTER COLUMN created_by SET DEFAULT ''`,
+    );
+    await tx.client.query(
+      'ALTER TABLE research_jobs ALTER COLUMN created_by SET NOT NULL',
+    );
+  }
+
+  await tx.client.query(
+    'ALTER TABLE research_jobs ALTER COLUMN chat_id DROP NOT NULL',
+  );
+  await tx.client.query(
+    'ALTER TABLE research_jobs ALTER COLUMN message_id DROP NOT NULL',
+  );
+
+  const { rows: regRows } = await tx.client.query<{
+    has_chats: boolean;
+    has_messages: boolean;
+    has_users: boolean;
+  }>(
+    `SELECT
+       to_regclass('chats') IS NOT NULL AS has_chats,
+       to_regclass('messages') IS NOT NULL AS has_messages,
+       to_regclass('users') IS NOT NULL AS has_users`,
+  );
+  const { has_chats, has_messages, has_users } = regRows[0] ?? {
+    has_chats: false,
+    has_messages: false,
+    has_users: false,
+  };
+
+  if (colType.get('chat_id') !== 'uuid') {
+    if (has_chats) {
+      await tx.client.query(
+        `UPDATE research_jobs r
+         SET chat_id = c.id::text
+         FROM chats c
+         WHERE r.chat_id IS NOT NULL
+           AND c.external_id IS NOT NULL
+           AND r.chat_id = c.external_id
+           AND r.chat_id NOT IN (SELECT id::text FROM chats)`,
+      );
+      await tx.client.query(
+        `UPDATE research_jobs
+         SET chat_id = NULL
+         WHERE chat_id IS NOT NULL
+           AND chat_id NOT IN (SELECT id::text FROM chats)`,
+      );
+    } else {
+      await tx.client.query('UPDATE research_jobs SET chat_id = NULL');
+    }
+    await tx.client.query(
+      'ALTER TABLE research_jobs ALTER COLUMN chat_id TYPE uuid USING chat_id::uuid',
+    );
+  }
+
+  if (colType.get('message_id') !== 'uuid') {
+    if (has_messages) {
+      await tx.client.query(
+        `UPDATE research_jobs r
+         SET message_id = (
+           SELECT m.id::text
+           FROM messages m
+           WHERE m.external_id = r.message_id
+             AND (r.chat_id IS NULL OR m.chat_id = r.chat_id)
+           LIMIT 1
+         )
+         WHERE r.message_id IS NOT NULL
+           AND r.message_id NOT IN (SELECT id::text FROM messages)
+           AND EXISTS (
+             SELECT 1
+             FROM messages m
+             WHERE m.external_id = r.message_id
+               AND (r.chat_id IS NULL OR m.chat_id = r.chat_id)
+           )`,
+      );
+      await tx.client.query(
+        `UPDATE research_jobs
+         SET message_id = NULL
+         WHERE message_id IS NOT NULL
+           AND message_id NOT IN (SELECT id::text FROM messages)`,
+      );
+    } else {
+      await tx.client.query('UPDATE research_jobs SET message_id = NULL');
+    }
+    await tx.client.query(
+      'ALTER TABLE research_jobs ALTER COLUMN message_id TYPE uuid USING message_id::uuid',
+    );
+  }
+
+  if (colType.get('user_id') !== 'uuid') {
+    if (has_users) {
+      await tx.client.query(
+        `UPDATE research_jobs
+         SET user_id = NULL
+         WHERE user_id IS NOT NULL
+           AND user_id NOT IN (SELECT id::text FROM users)`,
+      );
+    } else {
+      await tx.client.query('UPDATE research_jobs SET user_id = NULL');
+    }
+    await tx.client.query(
+      'ALTER TABLE research_jobs ALTER COLUMN user_id TYPE uuid USING user_id::uuid',
+    );
+  }
+
+  const { rows: fkRows } = await tx.client.query<{ col: string }>(
+    `SELECT a.attname AS col
+     FROM pg_constraint c
+     JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey)
+     WHERE c.conrelid = to_regclass('research_jobs')
+       AND c.contype = 'f'`,
+  );
+  const existingFks = new Set(fkRows.map((r) => r.col));
+
+  if (has_chats && !existingFks.has('chat_id')) {
+    await tx.client.query(
+      `ALTER TABLE research_jobs ADD CONSTRAINT research_jobs_chat_id_fkey FOREIGN KEY (chat_id) REFERENCES chats(id) ON DELETE SET NULL`,
+    );
+  }
+  if (has_messages && !existingFks.has('message_id')) {
+    await tx.client.query(
+      `ALTER TABLE research_jobs ADD CONSTRAINT research_jobs_message_id_fkey FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE SET NULL`,
+    );
+  }
+  if (has_users && !existingFks.has('user_id')) {
+    await tx.client.query(
+      `ALTER TABLE research_jobs ADD CONSTRAINT research_jobs_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL`,
+    );
+  }
+
+  await tx.client.query(
+    'CREATE INDEX IF NOT EXISTS research_jobs_created_by_idx ON research_jobs(created_by)',
+  );
+}
+
+function migrateResearchJobsOption2Sqlite(tx: TransactionClient): void {
+  if (tx.backend !== 'sqlite') return;
+  const cols = tx.sqlite
+    .prepare('PRAGMA table_info(research_jobs)')
+    .all() as Array<{ name: string; notnull: number }>;
+  const colByName = new Map(cols.map((c) => [c.name, c]));
+  const fks = tx.sqlite
+    .prepare('PRAGMA foreign_key_list(research_jobs)')
+    .all() as Array<{ from: string; table: string }>;
+
+  const hasCreatedBy = colByName.has('created_by');
+  const chatNullable = colByName.get('chat_id')?.notnull === 0;
+  const msgNullable = colByName.get('message_id')?.notnull === 0;
+  const hasChatFk = fks.some(
+    (fk) => fk.from === 'chat_id' && fk.table === 'chats',
+  );
+  const hasMsgFk = fks.some(
+    (fk) => fk.from === 'message_id' && fk.table === 'messages',
+  );
+  const hasUserFk = fks.some(
+    (fk) => fk.from === 'user_id' && fk.table === 'users',
+  );
+
+  if (
+    !hasCreatedBy ||
+    !chatNullable ||
+    !msgNullable ||
+    !hasChatFk ||
+    !hasMsgFk ||
+    !hasUserFk
+  ) {
+    const hasTable = (name: string) =>
+      Boolean(
+        tx.sqlite
+          .prepare(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1",
+          )
+          .get(name),
+      );
+    const hasChats = hasTable('chats');
+    const hasMessages = hasTable('messages');
+    const hasUsers = hasTable('users');
+
+    const createdByExpr = hasCreatedBy
+      ? "COALESCE(created_by, user_id, '')"
+      : "COALESCE(user_id, '')";
+    const chatExpr = hasChats
+      ? `CASE
+           WHEN chat_id IN (SELECT id FROM chats) THEN chat_id
+           WHEN chat_id IN (SELECT external_id FROM chats WHERE external_id IS NOT NULL)
+             THEN (SELECT id FROM chats WHERE external_id = research_jobs.chat_id LIMIT 1)
+           ELSE NULL
+         END`
+      : 'NULL';
+    const msgExpr = hasMessages
+      ? `CASE
+           WHEN message_id IN (SELECT id FROM messages) THEN message_id
+           WHEN message_id IN (SELECT external_id FROM messages)
+             THEN (SELECT id FROM messages WHERE external_id = research_jobs.message_id LIMIT 1)
+           ELSE NULL
+         END`
+      : 'NULL';
+    const userExpr = hasUsers
+      ? `CASE WHEN user_id IN (SELECT id FROM users) THEN user_id ELSE NULL END`
+      : 'NULL';
+
+    tx.sqlite.exec(`
+      CREATE TABLE _af_research_jobs_new (
+        id TEXT PRIMARY KEY,
+        external_id TEXT,
+        chat_id TEXT REFERENCES chats(id) ON DELETE SET NULL,
+        message_id TEXT REFERENCES messages(id) ON DELETE SET NULL,
+        user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+        created_by TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'planning', 'awaiting_approval', 'running', 'verifying', 'synthesizing', 'completed', 'failed', 'cancelled')),
+        effort TEXT NOT NULL DEFAULT 'deep',
+        query TEXT NOT NULL,
+        config TEXT NOT NULL DEFAULT '{}',
+        plan TEXT,
+        source_registry TEXT NOT NULL DEFAULT '[]',
+        agentic_digest TEXT,
+        error TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        completed_at INTEGER,
+        tenant_id TEXT NOT NULL DEFAULT 'default'
+      );
+      INSERT INTO _af_research_jobs_new (id, external_id, chat_id, message_id, user_id, created_by, status, effort, query, config, plan, source_registry, agentic_digest, error, created_at, updated_at, completed_at, tenant_id)
+      SELECT id, external_id, ${chatExpr}, ${msgExpr}, ${userExpr}, ${createdByExpr}, status, effort, query, COALESCE(config, '{}'), plan, COALESCE(source_registry, '[]'), agentic_digest, error, created_at, updated_at, completed_at, COALESCE(tenant_id, 'default') FROM research_jobs;
+      DROP TABLE research_jobs;
+      ALTER TABLE _af_research_jobs_new RENAME TO research_jobs;
+    `);
+  }
+
+  tx.sqlite.exec(`
+    CREATE INDEX IF NOT EXISTS research_jobs_chat_id_idx ON research_jobs(chat_id);
+    CREATE INDEX IF NOT EXISTS research_jobs_user_id_idx ON research_jobs(user_id);
+    CREATE INDEX IF NOT EXISTS research_jobs_created_by_idx ON research_jobs(created_by);
+    CREATE INDEX IF NOT EXISTS research_jobs_status_idx ON research_jobs(status);
+    CREATE UNIQUE INDEX IF NOT EXISTS research_jobs_external_id_key ON research_jobs(external_id);
+  `);
+}
+
 /** Runs `steps` under one lock; an unavailable optional step is left out and stays open. */
 async function runSteps(client: DbClient, steps: Migration[]): Promise<void> {
   let migrations = steps;
@@ -3822,6 +4091,16 @@ export async function runMigrations(): Promise<void> {
             tx.backend === 'postgres'
               ? migrateRagIdempotencyKeysTablePg(tx)
               : migrateRagIdempotencyKeysTableSqlite(tx),
+        },
+        {
+          id: 'af_rsch_0017_research_jobs_option2',
+          pg: [],
+          sqlite: [],
+          sqliteForeignKeysOff: true,
+          run: (tx) =>
+            tx.backend === 'postgres'
+              ? migrateResearchJobsOption2Pg(tx)
+              : migrateResearchJobsOption2Sqlite(tx),
         },
         createStep(
           'users_issuer_sub_idx',

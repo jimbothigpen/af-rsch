@@ -47,7 +47,7 @@ function rpcError(
 }
 
 function canAccessResearchJob(
-  snap: { userId?: string | null; tenantId: string },
+  snap: { userId?: string | null; createdBy?: string | null; tenantId: string },
   actor: RagActor,
 ): boolean {
   if (normalizeTenantId(snap.tenantId) !== normalizeTenantId(actor.tenantId)) {
@@ -55,7 +55,8 @@ function canAccessResearchJob(
   }
   if (actor.role === 'admin') return true;
   const callerSubject = getActorOwnerSubject(actor);
-  return Boolean(callerSubject && snap.userId === callerSubject);
+  const ownerSubject = snap.createdBy ?? snap.userId ?? null;
+  return Boolean(callerSubject && ownerSubject === callerSubject);
 }
 
 export async function POST(req: Request) {

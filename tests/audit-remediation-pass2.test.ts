@@ -147,8 +147,9 @@ test('F31: migrateLegacyLocalAdminOwnership migrates legacy 04782d2 local-admin 
   await db.insert(researchJobs).values({
     id: jobId,
     chatId,
-    messageId: `msg-${crypto.randomUUID()}`,
+    messageId: null,
     userId: legacyId,
+    createdBy: legacyId,
     query: 'test',
     effort: 'fast',
     status: 'completed',
@@ -213,7 +214,8 @@ test('F31: migrateLegacyLocalAdminOwnership migrates legacy 04782d2 local-admin 
   assert.equal(chatRow?.userId, null);
   assert.equal(mcpRow?.ownerUserId, null);
   assert.equal(colRow?.ownerUserId, targetId);
-  assert.equal(jobRow?.userId, targetId);
+  assert.equal(jobRow?.userId, null);
+  assert.equal(jobRow?.createdBy, targetId);
   assert.equal(fileRow?.userId, targetId);
   assert.equal(keyRow?.userId, null);
   assert.equal(keyRow?.createdBy, targetId);

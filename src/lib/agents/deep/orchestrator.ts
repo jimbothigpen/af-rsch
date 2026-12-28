@@ -313,9 +313,10 @@ export class DeepResearchOrchestrator {
       await dbRepo
         .createResearchJob({
           id: jobId,
-          chatId: input.chatId,
-          messageId: input.messageId,
+          chatId: input.chatId ?? null,
+          messageId: input.messageId ?? null,
           userId: ownerSubject,
+          createdBy: ownerSubject ?? '',
           tenantId,
           status: 'planning',
           effort: profile.effort,
@@ -343,6 +344,7 @@ export class DeepResearchOrchestrator {
     registerActiveJob({
       jobId,
       userId: ownerSubject,
+      createdBy: ownerSubject ?? '',
       tenantId,
       cancelJob: (reason) => {
         cancelled = true;

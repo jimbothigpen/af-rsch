@@ -181,9 +181,10 @@ test('Phase 8: A2A Agent Card, state mapping, message parsing, and /api/a2a + /a
     const now = new Date().toISOString();
     await dbRepo.createResearchJob({
       id: jobId,
-      chatId: 'chat_a2a',
-      messageId: 'msg_a2a',
-      userId: 'u_a2a_owner',
+      chatId: null,
+      messageId: null,
+      userId: null,
+      createdBy: 'u_a2a_owner',
       status: 'completed',
       effort: 'deep',
       query: 'Raft vs Paxos',

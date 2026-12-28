@@ -204,8 +204,8 @@ export interface ScratchpadEntry {
 
 export interface DeepResearchOrchestratorInput {
   jobId?: string;
-  chatId: string;
-  messageId: string;
+  chatId?: string | null;
+  messageId?: string | null;
   userId?: string | null;
   query: string;
   standaloneQuery: string;
