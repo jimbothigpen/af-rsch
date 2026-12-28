@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { createSseResponse } from '@agent-fabric/core/agent';
+import { createSseStreamResponse } from '@/lib/utils/stream';
 import { apiError } from '@agent-fabric/core/ops';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
 import {
@@ -231,28 +231,8 @@ export async function POST(req: Request) {
     );
   }
 
-  let closed = false;
-  let disconnect: (() => void) | undefined;
-  let onAbort: (() => void) | undefined;
-  const cleanup = () => {
-    closed = true;
-    disconnect?.();
-    disconnect = undefined;
-    if (onAbort) req.signal.removeEventListener('abort', onAbort);
-  };
-  const stream = new ReadableStream<string>({
-    start(controller) {
-      const close = () => {
-        if (closed) return;
-        cleanup();
-        controller.close();
-      };
-      onAbort = close;
-      if (req.signal.aborted) {
-        close();
-        return;
-      }
-      req.signal.addEventListener('abort', onAbort, { once: true });
+  return createSseStreamResponse(
+    (stream) => {
       let foundSources: any[] = [];
       let sentRole = false;
 
@@ -267,12 +247,12 @@ export async function POST(req: Request) {
           model: modelName,
           choices: [{ index: 0, delta, finish_reason: finishReason }],
         };
-        controller.enqueue(JSON.stringify(payload));
+        stream.send(JSON.stringify(payload));
       };
 
       const unsubscribe = session.subscribe(
         (event: string, data: Record<string, any>) => {
-          if (closed) return;
+          if (stream.closed) return;
           try {
             if (event === 'data') {
               if (data.type === 'searchResults') {
@@ -291,49 +271,28 @@ export async function POST(req: Request) {
                 sendChunk({ content: footer });
               }
               sendChunk({}, 'stop');
-              controller.enqueue('[DONE]');
-              close();
+              stream.send('[DONE]');
+              stream.close();
             } else if (event === 'error') {
               sendChunk(
                 { content: `\n[Error: ${data?.data || 'search failed'}]` },
                 'stop',
               );
-              controller.enqueue('[DONE]');
-              close();
+              stream.send('[DONE]');
+              stream.close();
             }
           } catch {
-            close();
+            stream.close();
           }
         },
       );
-      disconnect = unsubscribe;
-      if (closed) {
-        disconnect();
-        disconnect = undefined;
-      } else {
+
+      if (!stream.closed) {
         runSearch();
       }
-    },
-    cancel() {
-      cleanup();
-    },
-  });
-  const reader = stream.getReader();
-  const source: AsyncIterableIterator<string> = {
-    [Symbol.asyncIterator]() {
-      return this;
-    },
-    async next() {
-      const result = await reader.read();
-      return result.done
-        ? { value: undefined, done: true }
-        : { value: result.value, done: false };
-    },
-    async return() {
-      await reader.cancel();
-      return { value: undefined, done: true };
-    },
-  };
 
-  return createSseResponse(source, { signal: req.signal });
+      return unsubscribe;
+    },
+    { signal: req.signal },
+  );
 }

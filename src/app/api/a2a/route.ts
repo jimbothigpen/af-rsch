@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
-import { createSseResponse, type SseEvent } from '@agent-fabric/core/agent';
+import { createSseStreamResponse } from '@/lib/utils/stream';
 import { apiError } from '@agent-fabric/core/ops';
 import {
   hasScopes,
@@ -214,155 +214,142 @@ export async function POST(req: Request) {
       }
     }
 
-    let controller: ReadableStreamDefaultController<SseEvent>;
-    let closed = false;
-    let unsub = () => {};
-    const stream = new ReadableStream<SseEvent>({
-      start(value) { controller = value; },
-    });
-    const cleanup = () => {
-      if (closed) return;
-      closed = true;
-      unsub();
-      controller.close();
-    };
-
-    const writeEvent = (resultPayload: Record<string, any>) => {
-      if (closed) return;
-      controller.enqueue({ data: JSON.stringify({
-        jsonrpc: '2.0',
-        id,
-        result: resultPayload,
-      }) });
-    };
-
     const initialSnap = await getResearchJobSnapshot(taskId);
-    if (initialSnap) {
-      writeEvent(snapshotToA2ATask(initialSnap, { includeA2UI }));
-    }
-
-    if (
-      !initialSnap ||
-      ['completed', 'failed', 'cancelled'].includes(initialSnap.status)
-    ) {
-      cleanup();
-    } else {
-      unsub = subscribeJobEvents(taskId, async (env) => {
-        if (closed) return;
-        const ts = env.timestamp || new Date().toISOString();
-
-        if (env.type === 'status' || env.type === 'plan' || env.type === 'subagent') {
-          const rawStatus =
-            env.data?.status || (env.type === 'plan' && env.data?.awaitingApproval ? 'awaiting_approval' : 'running');
-          writeEvent({
-            kind: 'status-update',
-            taskId,
-            contextId: taskId,
-            final: false,
-            status: {
-              state: mapJobStatusToA2AState(rawStatus),
-              timestamp: ts,
-              message: {
-                kind: 'message',
-                role: 'agent',
-                parts: [
-                  {
-                    kind: 'data',
-                    data: { event: env.type, ...env.data },
-                    mimeType: 'application/json',
-                  },
-                ],
-              },
-            },
+    return createSseStreamResponse(
+      (stream) => {
+        const writeEvent = (resultPayload: Record<string, any>) => {
+          stream.send({
+            data: JSON.stringify({
+              jsonrpc: '2.0',
+              id,
+              result: resultPayload,
+            }),
           });
-          return;
-        }
+        };
 
-        if (env.type === 'ui_block' && env.data?.block) {
-          const uiParts: Record<string, any>[] = [
-            {
-              kind: 'data',
-              data: env.data.block.data,
-              mimeType: 'application/json',
-            },
-          ];
-          if (includeA2UI && env.data.block.data) {
-            const surface = richUIBlockToA2UISurface(
-              env.data.block.id,
-              env.data.block.data as RichUIBlockData,
-            );
-            uiParts.push(toA2ADataPart(surface.surfaceId, surface.messages));
-          }
-          writeEvent({
-            kind: 'artifact-update',
-            taskId,
-            contextId: taskId,
-            artifact: {
-              artifactId: env.data.block.id,
-              name: `${env.data.block.data?.kind || 'ui'}.json`,
-              parts: uiParts,
-            },
-          });
-          return;
+        if (initialSnap) {
+          writeEvent(snapshotToA2ATask(initialSnap, { includeA2UI }));
         }
 
         if (
-          env.type === 'completed' ||
-          env.type === 'failed' ||
-          env.type === 'cancelled'
+          !initialSnap ||
+          ['completed', 'failed', 'cancelled'].includes(initialSnap.status)
         ) {
-          const finalSnap = await getResearchJobSnapshot(taskId);
-          if (finalSnap) {
-            const task = snapshotToA2ATask(finalSnap, { includeA2UI });
-            for (const artifact of task.artifacts || []) {
-              writeEvent({
-                kind: 'artifact-update',
-                taskId,
-                contextId: taskId,
-                lastChunk: true,
-                artifact,
-              });
-            }
+          stream.close();
+          return;
+        }
+
+        return subscribeJobEvents(taskId, async (env) => {
+          if (stream.closed) return;
+          const ts = env.timestamp || new Date().toISOString();
+
+          if (
+            env.type === 'status' ||
+            env.type === 'plan' ||
+            env.type === 'subagent'
+          ) {
+            const rawStatus =
+              env.data?.status ||
+              (env.type === 'plan' && env.data?.awaitingApproval
+                ? 'awaiting_approval'
+                : 'running');
             writeEvent({
               kind: 'status-update',
               taskId,
               contextId: taskId,
-              final: true,
-              status: task.status,
-            });
-          } else {
-            writeEvent({
-              kind: 'status-update',
-              taskId,
-              contextId: taskId,
-              final: true,
+              final: false,
               status: {
-                state: mapJobStatusToA2AState(env.type),
+                state: mapJobStatusToA2AState(rawStatus),
                 timestamp: ts,
+                message: {
+                  kind: 'message',
+                  role: 'agent',
+                  parts: [
+                    {
+                      kind: 'data',
+                      data: { event: env.type, ...env.data },
+                      mimeType: 'application/json',
+                    },
+                  ],
+                },
               },
             });
+            return;
           }
-          cleanup();
-        }
-      });
-    }
 
-    const reader = stream.getReader();
-    return createSseResponse({
-      [Symbol.asyncIterator]() {
-        return {
-          next: () => reader.read(),
-          return: async () => {
-            cleanup();
-            await reader.cancel();
-            return { done: true as const, value: undefined };
-          },
-        };
+          if (env.type === 'ui_block' && env.data?.block) {
+            const uiParts: Record<string, any>[] = [
+              {
+                kind: 'data',
+                data: env.data.block.data,
+                mimeType: 'application/json',
+              },
+            ];
+            if (includeA2UI && env.data.block.data) {
+              const surface = richUIBlockToA2UISurface(
+                env.data.block.id,
+                env.data.block.data as RichUIBlockData,
+              );
+              uiParts.push(toA2ADataPart(surface.surfaceId, surface.messages));
+            }
+            writeEvent({
+              kind: 'artifact-update',
+              taskId,
+              contextId: taskId,
+              artifact: {
+                artifactId: env.data.block.id,
+                name: `${env.data.block.data?.kind || 'ui'}.json`,
+                parts: uiParts,
+              },
+            });
+            return;
+          }
+
+          if (
+            env.type === 'completed' ||
+            env.type === 'failed' ||
+            env.type === 'cancelled'
+          ) {
+            const finalSnap = await getResearchJobSnapshot(taskId);
+            if (finalSnap) {
+              const task = snapshotToA2ATask(finalSnap, { includeA2UI });
+              for (const artifact of task.artifacts || []) {
+                writeEvent({
+                  kind: 'artifact-update',
+                  taskId,
+                  contextId: taskId,
+                  lastChunk: true,
+                  artifact,
+                });
+              }
+              writeEvent({
+                kind: 'status-update',
+                taskId,
+                contextId: taskId,
+                final: true,
+                status: task.status,
+              });
+            } else {
+              writeEvent({
+                kind: 'status-update',
+                taskId,
+                contextId: taskId,
+                final: true,
+                status: {
+                  state: mapJobStatusToA2AState(env.type),
+                  timestamp: ts,
+                },
+              });
+            }
+            stream.close();
+          }
+        });
       },
-    }, {
-      signal: req.signal,
-      headers: { 'Content-Type': 'text/event-stream' },
-    });
+      {
+        signal: req.signal,
+        headers: { 'Content-Type': 'text/event-stream' },
+      },
+    );
   }
 
   if (method === 'tasks/get') {
