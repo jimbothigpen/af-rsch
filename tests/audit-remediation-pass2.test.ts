@@ -115,7 +115,7 @@ test('F31: migrateLegacyLocalAdminOwnership migrates legacy 04782d2 local-admin 
   await db.insert(chats).values({
     id: chatId,
     title: 'Legacy Chat',
-    createdAt: now,
+    createdAt: nowDate,
     sources: [],
     files: [],
     userId: legacyId,
@@ -127,8 +127,8 @@ test('F31: migrateLegacyLocalAdminOwnership migrates legacy 04782d2 local-admin 
     name: 'Legacy MCP',
     url: 'https://mcp.example.com',
     ownerUserId: legacyId,
-    createdAt: now,
-    updatedAt: now,
+    createdAt: nowDate,
+    updatedAt: nowDate,
     tenantId: 'default',
   });
 
@@ -139,8 +139,8 @@ test('F31: migrateLegacyLocalAdminOwnership migrates legacy 04782d2 local-admin 
     ownerUserId: legacyId,
     visibility: 'private',
     allowedGroups: [],
-    createdAt: now,
-    updatedAt: now,
+    createdAt: nowDate,
+    updatedAt: nowDate,
     tenantId: 'default',
   });
 
@@ -152,8 +152,8 @@ test('F31: migrateLegacyLocalAdminOwnership migrates legacy 04782d2 local-admin 
     query: 'test',
     effort: 'fast',
     status: 'completed',
-    createdAt: now,
-    updatedAt: now,
+    createdAt: nowDate,
+    updatedAt: nowDate,
     tenantId: 'default',
   });
 
@@ -161,7 +161,7 @@ test('F31: migrateLegacyLocalAdminOwnership migrates legacy 04782d2 local-admin 
     id: fileId,
     name: 'legacy.txt',
     userId: legacyId,
-    createdAt: now,
+    createdAt: nowDate,
     tenantId: 'default',
   });
 

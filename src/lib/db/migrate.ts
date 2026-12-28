@@ -6,6 +6,7 @@ import {
   convertTable,
   coreMigrations,
   isoTextToTimestamp,
+  normalizeColumns,
   runAdvisoryMigrations,
   toJsonText,
   type DbClient,
@@ -1508,6 +1509,70 @@ async function dropExpiredRagIdempotencyKeys(client: DbClient): Promise<void> {
   }
 }
 
+const TEXT_DATE_TABLES_PG: Array<{ table: string; columns: string[] }> = [
+  { table: 'chats', columns: ['created_at'] },
+  { table: 'messages', columns: ['created_at'] },
+  { table: 'upload_files', columns: ['created_at'] },
+  { table: 'upload_chunks', columns: ['created_at'] },
+  { table: 'research_collections', columns: ['created_at', 'updated_at'] },
+  {
+    table: 'research_documents',
+    columns: ['last_crawled_at', 'next_crawl_at', 'created_at', 'updated_at'],
+  },
+  { table: 'research_chunks', columns: ['created_at'] },
+  { table: 'mcp_client_servers', columns: ['created_at', 'updated_at'] },
+  {
+    table: 'research_jobs',
+    columns: ['created_at', 'updated_at', 'completed_at'],
+  },
+  { table: 'research_job_subagents', columns: ['started_at', 'finished_at'] },
+  { table: 'research_job_artifacts', columns: ['created_at'] },
+];
+
+const TEXT_DATE_TABLES_SQLITE: Array<{ table: string; columns: string[] }> = [
+  { table: 'chats', columns: ['createdAt'] },
+  { table: 'messages', columns: ['createdAt'] },
+  { table: 'upload_files', columns: ['createdAt'] },
+  { table: 'upload_chunks', columns: ['createdAt'] },
+  { table: 'research_collections', columns: ['createdAt', 'updatedAt'] },
+  {
+    table: 'research_documents',
+    columns: ['lastCrawledAt', 'nextCrawlAt', 'createdAt', 'updatedAt'],
+  },
+  { table: 'research_chunks', columns: ['createdAt'] },
+  { table: 'mcp_client_servers', columns: ['createdAt', 'updatedAt'] },
+  {
+    table: 'research_jobs',
+    columns: ['createdAt', 'updatedAt', 'completedAt'],
+  },
+  { table: 'research_job_subagents', columns: ['startedAt', 'finishedAt'] },
+  { table: 'research_job_artifacts', columns: ['createdAt'] },
+];
+
+function normalizeTextDateColumns(tx: TransactionClient): void | Promise<void> {
+  if (tx.backend === 'postgres') {
+    return (async () => {
+      for (const { table, columns } of TEXT_DATE_TABLES_PG) {
+        await normalizeColumns(tx, {
+          table,
+          columns: Object.fromEntries(
+            columns.map((col) => [col, { to: 'timestamptz' as const }]),
+          ),
+        });
+      }
+    })();
+  }
+
+  for (const { table, columns } of TEXT_DATE_TABLES_SQLITE) {
+    normalizeColumns(tx, {
+      table,
+      columns: Object.fromEntries(
+        columns.map((col) => [col, { to: 'timestamptz' as const }]),
+      ),
+    });
+  }
+}
+
 /** Runs `steps` under one lock; an unavailable optional step is left out and stays open. */
 async function runSteps(client: DbClient, steps: Migration[]): Promise<void> {
   let migrations = steps;
@@ -1570,6 +1635,13 @@ export async function runMigrations(): Promise<void> {
           run: convertOwnUserSessions,
         },
         ...coreMigrations,
+        {
+          id: 'af_rsch_0006_normalize_text_dates',
+          pg: [],
+          sqlite: [],
+          sqliteForeignKeysOff: true,
+          run: normalizeTextDateColumns,
+        },
         createStep(
           'users_issuer_sub_idx',
           'CREATE UNIQUE INDEX IF NOT EXISTS idx_users_issuer_sub ON users(issuer, oidc_subject);',

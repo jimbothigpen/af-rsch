@@ -24,7 +24,7 @@ export const messages = sqliteTable('messages', {
   chatId: text('chatId').notNull(),
   backendId: text('backendId').notNull(),
   query: text('query').notNull(),
-  createdAt: text('createdAt').notNull(),
+  createdAt: integer('createdAt', { mode: 'timestamp_ms' }).notNull(),
   responseBlocks: text('responseBlocks', { mode: 'json' })
     .$type<Block[]>()
     .default(sql`'[]'`),
@@ -38,7 +38,7 @@ export const chats = sqliteTable('chats', {
   id: text('id').primaryKey(),
   userId: text('userId'),
   title: text('title').notNull(),
-  createdAt: text('createdAt').notNull(),
+  createdAt: integer('createdAt', { mode: 'timestamp_ms' }).notNull(),
   sources: text('sources', {
     mode: 'json',
   })
@@ -62,7 +62,7 @@ export const uploadFiles = sqliteTable('upload_files', {
   s3Key: text('s3Key'),
   localPath: text('localPath'),
   embeddingModel: text('embeddingModel'),
-  createdAt: text('createdAt').notNull(),
+  createdAt: integer('createdAt', { mode: 'timestamp_ms' }).notNull(),
   tenantId: text('tenant_id').notNull().default('default'),
 });
 
@@ -72,7 +72,7 @@ export const uploadChunks = sqliteTable('upload_chunks', {
   chunkIndex: integer('chunkIndex').notNull(),
   content: text('content').notNull(),
   embedding: text('embedding', { mode: 'json' }).$type<number[]>().notNull(),
-  createdAt: text('createdAt').notNull(),
+  createdAt: integer('createdAt', { mode: 'timestamp_ms' }).notNull(),
 });
 
 export const users = usersExtendedSqlite;
@@ -97,8 +97,8 @@ export const researchCollections = sqliteTable(
       .$type<string[]>()
       .notNull()
       .default(sql`'[]'`),
-    createdAt: text('createdAt').notNull(),
-    updatedAt: text('updatedAt').notNull(),
+    createdAt: integer('createdAt', { mode: 'timestamp_ms' }).notNull(),
+    updatedAt: integer('updatedAt', { mode: 'timestamp_ms' }).notNull(),
     tenantId: text('tenant_id').notNull().default('default'),
   },
   (table) => [
@@ -136,16 +136,16 @@ export const researchDocuments = sqliteTable('research_documents', {
   embeddingModel: text('embeddingModel'),
   chunkCount: integer('chunkCount').notNull().default(0),
   refreshIntervalHours: integer('refreshIntervalHours'),
-  lastCrawledAt: text('lastCrawledAt'),
-  nextCrawlAt: text('nextCrawlAt'),
+  lastCrawledAt: integer('lastCrawledAt', { mode: 'timestamp_ms' }),
+  nextCrawlAt: integer('nextCrawlAt', { mode: 'timestamp_ms' }),
   crawlStatus: text('crawlStatus', {
     enum: ['idle', 'ok', 'unchanged', 'error'],
   })
     .notNull()
     .default('idle'),
   crawlError: text('crawlError'),
-  createdAt: text('createdAt').notNull(),
-  updatedAt: text('updatedAt').notNull(),
+  createdAt: integer('createdAt', { mode: 'timestamp_ms' }).notNull(),
+  updatedAt: integer('updatedAt', { mode: 'timestamp_ms' }).notNull(),
   tenantId: text('tenant_id').notNull().default('default'),
 });
 
@@ -175,7 +175,7 @@ export const researchChunks = sqliteTable('research_chunks', {
   headingPath: text('headingPath').notNull().default(''),
   content: text('content').notNull(),
   embedding: text('embedding', { mode: 'json' }).$type<number[]>().notNull(),
-  createdAt: text('createdAt').notNull(),
+  createdAt: integer('createdAt', { mode: 'timestamp_ms' }).notNull(),
 });
 
 export const apiKeys = apiKeysExtendedSqlite;
@@ -201,8 +201,8 @@ export const mcpClientServers = sqliteTable('mcp_client_servers', {
   defaultEnabled: integer('defaultEnabled', { mode: 'boolean' })
     .notNull()
     .default(false),
-  createdAt: text('createdAt').notNull(),
-  updatedAt: text('updatedAt').notNull(),
+  createdAt: integer('createdAt', { mode: 'timestamp_ms' }).notNull(),
+  updatedAt: integer('updatedAt', { mode: 'timestamp_ms' }).notNull(),
   tenantId: text('tenant_id').notNull().default('default'),
 });
 
@@ -225,9 +225,9 @@ export const researchJobs = sqliteTable('research_jobs', {
     .default(sql`'[]'`),
   agenticDigest: text('agenticDigest'),
   error: text('error'),
-  createdAt: text('createdAt').notNull(),
-  updatedAt: text('updatedAt').notNull(),
-  completedAt: text('completedAt'),
+  createdAt: integer('createdAt', { mode: 'timestamp_ms' }).notNull(),
+  updatedAt: integer('updatedAt', { mode: 'timestamp_ms' }).notNull(),
+  completedAt: integer('completedAt', { mode: 'timestamp_ms' }),
   tenantId: text('tenant_id').notNull().default('default'),
 });
 
@@ -244,8 +244,8 @@ export const researchJobSubagents = sqliteTable('research_job_subagents', {
   maxSteps: integer('maxSteps').notNull().default(5),
   summary: text('summary'),
   scratchpadKey: text('scratchpadKey'),
-  startedAt: text('startedAt'),
-  finishedAt: text('finishedAt'),
+  startedAt: integer('startedAt', { mode: 'timestamp_ms' }),
+  finishedAt: integer('finishedAt', { mode: 'timestamp_ms' }),
   error: text('error'),
 });
 
@@ -257,5 +257,5 @@ export const researchJobArtifacts = sqliteTable('research_job_artifacts', {
   contentText: text('contentText'),
   s3Key: text('s3Key'),
   createdBy: text('createdBy').notNull().default('orchestrator'),
-  createdAt: text('createdAt').notNull(),
+  createdAt: integer('createdAt', { mode: 'timestamp_ms' }).notNull(),
 });

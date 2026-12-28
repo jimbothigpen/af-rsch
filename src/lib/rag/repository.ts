@@ -36,6 +36,26 @@ const idempotencyStores = new WeakMap<
   Promise<ReturnType<typeof createSqlIdempotencyStore>>
 >();
 
+function toIso(value: Date | string): string {
+  return value instanceof Date ? value.toISOString() : String(value);
+}
+
+function toNullableIso(value: Date | string | null | undefined): string | null {
+  if (value === null || value === undefined) return null;
+  return toIso(value);
+}
+
+function toDbDate(value: Date | string): Date {
+  return value instanceof Date ? value : new Date(value);
+}
+
+function toNullableDbDate(
+  value: Date | string | null | undefined,
+): Date | null {
+  if (value === null || value === undefined) return null;
+  return toDbDate(value);
+}
+
 function mapCollection(row: any): ResearchCollectionRecord {
   return {
     id: row.id,
@@ -46,8 +66,8 @@ function mapCollection(row: any): ResearchCollectionRecord {
     visibility: row.visibility || 'private',
     allowedGroups: Array.isArray(row.allowedGroups) ? row.allowedGroups : [],
     tenantId: normalizeTenantId(row.tenantId),
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
+    createdAt: toIso(row.createdAt),
+    updatedAt: toIso(row.updatedAt),
   };
 }
 
@@ -74,13 +94,13 @@ function mapDocument(row: any): ResearchDocumentRecord {
       row.refreshIntervalHours !== null && row.refreshIntervalHours !== undefined
         ? Number(row.refreshIntervalHours)
         : null,
-    lastCrawledAt: row.lastCrawledAt ?? null,
-    nextCrawlAt: row.nextCrawlAt ?? null,
+    lastCrawledAt: toNullableIso(row.lastCrawledAt),
+    nextCrawlAt: toNullableIso(row.nextCrawlAt),
     crawlStatus: row.crawlStatus || 'idle',
     crawlError: row.crawlError ?? null,
     tenantId: normalizeTenantId(row.tenantId),
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
+    createdAt: toIso(row.createdAt),
+    updatedAt: toIso(row.updatedAt),
   };
 }
 
@@ -247,8 +267,8 @@ export const ragRepo = {
         visibility: col.visibility,
         allowedGroups: col.allowedGroups,
         tenantId: normalizeTenantId(col.tenantId),
-        createdAt: col.createdAt,
-        updatedAt: col.updatedAt,
+        createdAt: toDbDate(col.createdAt),
+        updatedAt: toDbDate(col.updatedAt),
       });
       return col;
     }
@@ -262,8 +282,8 @@ export const ragRepo = {
       visibility: col.visibility,
       allowedGroups: col.allowedGroups,
       tenantId: normalizeTenantId(col.tenantId),
-      createdAt: col.createdAt,
-      updatedAt: col.updatedAt,
+      createdAt: toDbDate(col.createdAt),
+      updatedAt: toDbDate(col.updatedAt),
     });
     return col;
   },
@@ -278,18 +298,23 @@ export const ragRepo = {
     >,
   ): Promise<void> {
     await connectDb();
+    const { updatedAt, ...rest } = patch;
+    const values = {
+      ...rest,
+      ...(updatedAt !== undefined ? { updatedAt: toDbDate(updatedAt) } : {}),
+    };
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       await db
         .update(researchCollectionsPg)
-        .set(patch)
+        .set(values)
         .where(eq(researchCollectionsPg.id, id));
       return;
     }
     const db = getSqliteDb();
     await db
       .update(researchCollections)
-      .set(patch)
+      .set(values)
       .where(eq(researchCollections.id, id));
   },
 
@@ -578,6 +603,11 @@ export const ragRepo = {
 
   async upsertDocument(doc: ResearchDocumentRecord): Promise<void> {
     await connectDb();
+    const lastCrawledAt = toNullableDbDate(doc.lastCrawledAt);
+    const nextCrawlAt = toNullableDbDate(doc.nextCrawlAt);
+    const createdAt = toDbDate(doc.createdAt);
+    const updatedAt = toDbDate(doc.updatedAt);
+
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       const existing = await db
@@ -605,22 +635,26 @@ export const ragRepo = {
             embeddingModel: doc.embeddingModel,
             chunkCount: doc.chunkCount,
             refreshIntervalHours: doc.refreshIntervalHours,
-            lastCrawledAt: doc.lastCrawledAt,
-            nextCrawlAt: doc.nextCrawlAt,
+            lastCrawledAt,
+            nextCrawlAt,
             crawlStatus: doc.crawlStatus,
             crawlError: doc.crawlError,
-            updatedAt: doc.updatedAt,
+            updatedAt,
           })
           .where(eq(researchDocumentsPg.id, doc.id));
       } else {
         await db.insert(researchDocumentsPg).values({
           ...doc,
+          lastCrawledAt,
+          nextCrawlAt,
+          createdAt,
+          updatedAt,
           tenantId: normalizeTenantId(doc.tenantId),
         });
       }
       await db
         .update(researchCollectionsPg)
-        .set({ updatedAt: doc.updatedAt })
+        .set({ updatedAt })
         .where(eq(researchCollectionsPg.id, doc.collectionId));
       return;
     }
@@ -651,22 +685,26 @@ export const ragRepo = {
           embeddingModel: doc.embeddingModel,
           chunkCount: doc.chunkCount,
           refreshIntervalHours: doc.refreshIntervalHours,
-          lastCrawledAt: doc.lastCrawledAt,
-          nextCrawlAt: doc.nextCrawlAt,
+          lastCrawledAt,
+          nextCrawlAt,
           crawlStatus: doc.crawlStatus,
           crawlError: doc.crawlError,
-          updatedAt: doc.updatedAt,
+          updatedAt,
         })
         .where(eq(researchDocuments.id, doc.id));
     } else {
       await db.insert(researchDocuments).values({
         ...doc,
+        lastCrawledAt,
+        nextCrawlAt,
+        createdAt,
+        updatedAt,
         tenantId: normalizeTenantId(doc.tenantId),
       });
     }
     await db
       .update(researchCollections)
-      .set({ updatedAt: doc.updatedAt })
+      .set({ updatedAt })
       .where(eq(researchCollections.id, doc.collectionId));
   },
 
@@ -676,7 +714,7 @@ export const ragRepo = {
     chunks: ResearchChunkRecord[],
   ): Promise<void> {
     await connectDb();
-    const now = new Date().toISOString();
+    const now = new Date();
 
     if (getDbBackend() === 'postgres') {
       const pool = getPgPool();
@@ -756,6 +794,7 @@ export const ragRepo = {
     limit = 5,
   ): Promise<ResearchDocumentRecord[]> {
     await connectDb();
+    const nowDate = toDbDate(nowIso);
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       const rows = await db
@@ -764,7 +803,7 @@ export const ragRepo = {
         .where(
           and(
             eq(researchDocumentsPg.kind, 'url'),
-            lte(researchDocumentsPg.nextCrawlAt, nowIso),
+            lte(researchDocumentsPg.nextCrawlAt, nowDate),
           ),
         )
         .orderBy(asc(researchDocumentsPg.nextCrawlAt))
@@ -779,7 +818,7 @@ export const ragRepo = {
       .where(
         and(
           eq(researchDocuments.kind, 'url'),
-          lte(researchDocuments.nextCrawlAt, nowIso),
+          lte(researchDocuments.nextCrawlAt, nowDate),
         ),
       )
       .orderBy(asc(researchDocuments.nextCrawlAt))
@@ -806,7 +845,7 @@ export const ragRepo = {
         headingPath: r.headingPath || '',
         content: r.content,
         embedding: r.embeddingJson || [],
-        createdAt: r.createdAt,
+        createdAt: toIso(r.createdAt),
       }));
     }
 
@@ -823,7 +862,7 @@ export const ragRepo = {
       headingPath: r.headingPath || '',
       content: r.content,
       embedding: r.embedding || [],
-      createdAt: r.createdAt,
+      createdAt: toIso(r.createdAt),
     }));
   },
 
