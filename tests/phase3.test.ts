@@ -7,6 +7,8 @@ import assert from 'node:assert/strict';
 
 import BaseLLM from '../src/lib/models/base/llm';
 import FallbackLLM from '../src/lib/models/fallbackLLM';
+import { toChatModel, type BaseModelProvider } from '@agent-fabric/models';
+import type { GenerateTextInput } from '../src/lib/models/types';
 import {
   getModelRolesConfig,
   ROLE_DEFINITIONS,
@@ -245,4 +247,216 @@ test('scrubPii fails open by default when piiGuard target is unreachable', async
     else process.env.OPENAI_BASE_URL = prevUrl;
     resetCircuitBreakers();
   }
+});
+
+test('FallbackLLM fails over when first target fails and second answers in streamText and generateText', async () => {
+  const failingPrimary = new MockLLM({ id: 'primary', shouldFail: true });
+  const healthySecondary = new MockLLM({ id: 'secondary' });
+
+  const router = new FallbackLLM({
+    role: 'writerQuality',
+    candidates: [
+      { key: 'p1:primary', modelKey: 'primary', load: async () => failingPrimary },
+      { key: 'p2:secondary', modelKey: 'secondary', load: async () => healthySecondary },
+    ],
+  });
+
+  const textRes = await router.generateText({
+    messages: [{ role: 'user', content: 'hi' }],
+  });
+  assert.equal(textRes.content, 'ok:secondary');
+  assert.equal(router.getLastUsedLabel(), 'secondary @ p2');
+
+  const chunks: string[] = [];
+  for await (const chunk of router.streamText({
+    messages: [{ role: 'user', content: 'hi' }],
+  })) {
+    if (chunk.contentChunk) chunks.push(chunk.contentChunk);
+  }
+  assert.deepEqual(chunks, ['stream:secondary']);
+});
+
+test('abort ends the FallbackLLM call without falling back to secondary', async () => {
+  let secondaryCalled = false;
+  class HangingLLM extends BaseLLM<{ id: string }> {
+    async generateText() {
+      return await new Promise<never>(() => {});
+    }
+    async *streamText() {
+      yield { contentChunk: '', toolCallChunk: [] };
+    }
+    async generateObject<T>() {
+      return {} as T;
+    }
+    async *streamObject<T>() {
+      yield {} as T;
+    }
+  }
+  class TrackingSecondaryLLM extends MockLLM {
+    override async generateText() {
+      secondaryCalled = true;
+      return super.generateText();
+    }
+  }
+
+  const router = new FallbackLLM({
+    role: 'writerQuality',
+    candidates: [
+      { key: 'p1:hang', modelKey: 'hang', load: async () => new HangingLLM({ id: 'hang' }) },
+      {
+        key: 'p2:secondary',
+        modelKey: 'secondary',
+        load: async () => new TrackingSecondaryLLM({ id: 'secondary' }),
+      },
+    ],
+  });
+
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(new DOMException('Cancelled', 'AbortError')), 25);
+
+  await assert.rejects(
+    () =>
+      Promise.race([
+        router.generateText({
+          messages: [{ role: 'user', content: 'hi' }],
+          signal: controller.signal,
+        }),
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new Error('timed out waiting for abort')), 500),
+        ),
+      ]),
+    (err: unknown) => err instanceof Error && err.name === 'AbortError',
+  );
+  assert.equal(secondaryCalled, false);
+});
+
+test('stream of a tool call in several parts preserves incremental deltas', async () => {
+  class MultiPartToolLLM extends BaseLLM<{ id: string }> {
+    async generateText() {
+      return { content: '', toolCalls: [], additionalInfo: {} };
+    }
+    async *streamText() {
+      yield {
+        contentChunk: '',
+        toolCallChunk: [
+          {
+            index: 0,
+            id: 'call_1',
+            name: 'search_web',
+            arguments: {},
+            argumentsDelta: '{"query":',
+          },
+        ],
+      };
+      yield {
+        contentChunk: '',
+        toolCallChunk: [
+          {
+            index: 0,
+            id: '',
+            name: '',
+            arguments: {},
+            argumentsDelta: '"af-rsch"}',
+          },
+        ],
+      };
+      yield {
+        contentChunk: '',
+        toolCallChunk: [],
+        done: true,
+        additionalInfo: { finishReason: 'tool_calls' },
+      };
+    }
+    async generateObject<T>() {
+      return {} as T;
+    }
+    async *streamObject<T>() {
+      yield {} as T;
+    }
+  }
+
+  const llm = new MultiPartToolLLM({ id: 'tool-stream' });
+  const chatModel = toChatModel(
+    { loadChatModel: async () => llm } as unknown as BaseModelProvider<any>,
+    'tool-stream',
+  );
+  const coreDeltas: Array<{ index: number; id?: string; name?: string; argumentsDelta?: string }> = [];
+  for await (const chunk of chatModel.stream!({
+    messages: [{ role: 'user', content: 'search' }],
+  })) {
+    if (chunk.toolCallDeltas) coreDeltas.push(...chunk.toolCallDeltas);
+  }
+  assert.deepEqual(coreDeltas, [
+    { index: 0, id: 'call_1', name: 'search_web', argumentsDelta: '{"query":' },
+    { index: 0, argumentsDelta: '"af-rsch"}' },
+  ]);
+
+  const router = new FallbackLLM({
+    role: 'researcher',
+    candidates: [{ key: 'p1:tool', modelKey: 'tool-stream', load: async () => llm }],
+  });
+  let rawArgs = '';
+  let seenId = '';
+  let seenName = '';
+  for await (const chunk of router.streamText({
+    messages: [{ role: 'user', content: 'search' }],
+  })) {
+    for (const tc of chunk.toolCallChunk) {
+      if (tc.id) seenId = tc.id;
+      if (tc.name) seenName = tc.name;
+      if (tc.argumentsDelta) rawArgs += tc.argumentsDelta;
+    }
+  }
+  assert.equal(seenId, 'call_1');
+  assert.equal(seenName, 'search_web');
+  assert.deepEqual(JSON.parse(rawArgs), { query: 'af-rsch' });
+});
+
+test('usage unknown stays unknown and toolChoice/responseFormat are passed on', async () => {
+  let receivedInput: GenerateTextInput | undefined;
+  class InspectLLM extends BaseLLM<{ id: string }> {
+    async generateText(input: GenerateTextInput) {
+      receivedInput = input;
+      return { content: 'done', toolCalls: [], additionalInfo: {} };
+    }
+    async *streamText() {
+      yield { contentChunk: 'done', toolCallChunk: [], done: true, additionalInfo: {} };
+    }
+    async generateObject<T>() {
+      return {} as T;
+    }
+    async *streamObject<T>() {
+      yield {} as T;
+    }
+  }
+
+  const llm = new InspectLLM({ id: 'inspect' });
+  const chatModel = toChatModel(
+    { loadChatModel: async () => llm } as unknown as BaseModelProvider<any>,
+    'inspect',
+  );
+  const coreRes = await chatModel.complete({
+    messages: [{ role: 'user', content: 'hi' }],
+    toolChoice: 'required',
+    responseFormat: { type: 'json_object' },
+  });
+  assert.equal(coreRes.usage, undefined);
+  assert.equal(receivedInput?.options?.toolChoice, 'required');
+  assert.deepEqual(receivedInput?.options?.responseFormat, { type: 'json_object' });
+
+  receivedInput = undefined;
+  const router = new FallbackLLM({
+    role: 'utility',
+    candidates: [{ key: 'p1:inspect', modelKey: 'inspect', load: async () => llm }],
+  });
+  const routerRes = await router.generateText({
+    messages: [{ role: 'user', content: 'hi' }],
+    options: {
+      toolChoice: 'auto',
+      responseFormat: { type: 'text' },
+    },
+  });
+  assert.equal(routerRes.additionalInfo?.usage, undefined);
+  assert.equal(receivedInput?.options?.toolChoice, 'auto');
+  assert.deepEqual(receivedInput?.options?.responseFormat, { type: 'text' });
 });
