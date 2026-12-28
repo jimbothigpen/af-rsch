@@ -5,10 +5,13 @@ import {
   ApiKeysApiError,
   ApiKeysPanel,
   AuthenticationSection,
+  Button,
+  Input,
   mcpServersApi,
   RequestState,
   SettingsPage,
   standardSettingsSections,
+  Switch,
   type ApiKeyItem,
   type ApiKeysApi,
   type AuditApi,
@@ -22,7 +25,6 @@ import {
   Shield,
   Smartphone,
 } from 'lucide-react';
-import { Switch } from '@headlessui/react';
 import { toast } from 'sonner';
 import type { UIConfigField } from '@/lib/config/types';
 import Infrastructure from './Sections/Infrastructure';
@@ -44,9 +46,6 @@ type OidcForm = {
   publicUrl: string;
   sessionTtlSeconds: number;
 };
-
-const inputCls =
-  'w-full rounded-lg border border-light-200 dark:border-dark-200 bg-light-primary dark:bg-dark-primary px-3 py-2 !text-xs text-af-dark-primary/80 dark:text-af-light-primary/80 placeholder:text-af-dark-primary/40 dark:placeholder:text-af-light-primary/40 focus-visible:outline-none focus-visible:border-light-300 dark:focus-visible:border-dark-300 disabled:cursor-not-allowed disabled:opacity-60';
 
 const OidcSettings = () => {
   const [oidc, setOidc] = useState<OidcForm | null>(null);
@@ -138,105 +137,60 @@ const OidcSettings = () => {
           </div>
           <Switch
             checked={oidc.enabled}
-            onChange={(enabled) => setOidc({ ...oidc, enabled })}
-            className="group relative flex h-6 w-12 shrink-0 cursor-pointer rounded-full bg-light-200 dark:bg-af-light-primary/10 p-1 transition-colors data-[checked]:bg-af-accent-500"
-          >
-            <span className="pointer-events-none inline-block size-4 translate-x-0 rounded-full bg-af-light-primary shadow-lg transition group-data-[checked]:translate-x-6" />
-          </Switch>
+            onCheckedChange={(enabled) => setOidc({ ...oidc, enabled })}
+            aria-label="Enable OpenID Connect (OIDC) Multi-User Auth"
+          />
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
           <div className="md:col-span-2">
-            <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-              OIDC Issuer URL
-            </label>
-            <input
-              className={inputCls}
+            <Input
+              label="OIDC Issuer URL"
               value={oidc.issuer}
               placeholder="https://auth.example.com"
               onChange={(e) => setOidc({ ...oidc, issuer: e.target.value })}
             />
           </div>
-          <div>
-            <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-              Client ID
-            </label>
-            <input
-              className={inputCls}
-              value={oidc.clientId}
-              placeholder="af-rsch"
-              onChange={(e) => setOidc({ ...oidc, clientId: e.target.value })}
-            />
-          </div>
-          <div>
-            <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-              Client Secret
-            </label>
-            <input
-              className={inputCls}
-              type="password"
-              autoComplete="off"
-              value={oidc.clientSecret}
-              onChange={(e) =>
-                setOidc({ ...oidc, clientSecret: e.target.value })
-              }
-            />
-          </div>
-          <div>
-            <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-              Public App URL (Callback Base)
-            </label>
-            <input
-              className={inputCls}
-              value={oidc.publicUrl}
-              placeholder="https://search.example.com"
-              onChange={(e) => setOidc({ ...oidc, publicUrl: e.target.value })}
-            />
-          </div>
-          <div>
-            <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-              Scopes
-            </label>
-            <input
-              className={inputCls}
-              value={oidc.scopes}
-              placeholder="openid profile groups email offline_access"
-              onChange={(e) => setOidc({ ...oidc, scopes: e.target.value })}
-            />
-          </div>
-          <div>
-            <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-              Groups Claim
-            </label>
-            <input
-              className={inputCls}
-              value={oidc.groupsClaim}
-              placeholder="groups"
-              onChange={(e) =>
-                setOidc({ ...oidc, groupsClaim: e.target.value })
-              }
-            />
-          </div>
-          <div>
-            <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-              Role Mapping (group:role, comma-separated)
-            </label>
-            <input
-              className={inputCls}
-              value={oidc.roleMapping}
-              placeholder="admins:admin"
-              onChange={(e) =>
-                setOidc({ ...oidc, roleMapping: e.target.value })
-              }
-            />
-          </div>
+          <Input
+            label="Client ID"
+            value={oidc.clientId}
+            placeholder="af-rsch"
+            onChange={(e) => setOidc({ ...oidc, clientId: e.target.value })}
+          />
+          <Input
+            label="Client Secret"
+            type="password"
+            autoComplete="off"
+            value={oidc.clientSecret}
+            onChange={(e) => setOidc({ ...oidc, clientSecret: e.target.value })}
+          />
+          <Input
+            label="Public App URL (Callback Base)"
+            value={oidc.publicUrl}
+            placeholder="https://search.example.com"
+            onChange={(e) => setOidc({ ...oidc, publicUrl: e.target.value })}
+          />
+          <Input
+            label="Scopes"
+            value={oidc.scopes}
+            placeholder="openid profile groups email offline_access"
+            onChange={(e) => setOidc({ ...oidc, scopes: e.target.value })}
+          />
+          <Input
+            label="Groups Claim"
+            value={oidc.groupsClaim}
+            placeholder="groups"
+            onChange={(e) => setOidc({ ...oidc, groupsClaim: e.target.value })}
+          />
+          <Input
+            label="Role Mapping (group:role, comma-separated)"
+            value={oidc.roleMapping}
+            placeholder="admins:admin"
+            onChange={(e) => setOidc({ ...oidc, roleMapping: e.target.value })}
+          />
           <div className="md:col-span-2">
-            <label className="block text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 mb-1">
-              Allowed Groups (optional, comma-separated; empty = any
-              authenticated user)
-            </label>
-            <input
-              className={inputCls}
+            <Input
+              label="Allowed Groups (optional, comma-separated; empty = any authenticated user)"
               value={oidc.allowedGroups}
               placeholder="users,admins"
               onChange={(e) =>
@@ -247,25 +201,25 @@ const OidcSettings = () => {
         </div>
 
         <div className="flex items-center justify-between pt-2">
-          <button
+          <Button
             type="button"
-            disabled={testing}
+            variant="secondary"
+            size="sm"
+            busy={testing}
             onClick={handleTestDiscovery}
-            className="px-3 py-1.5 rounded-lg text-xs border border-light-200 dark:border-dark-200 hover:bg-light-200 dark:hover:bg-dark-200 transition flex items-center gap-1.5"
           >
-            {testing && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             Test OIDC Discovery
-          </button>
+          </Button>
 
-          <button
+          <Button
             type="button"
-            disabled={saving}
+            variant="primary"
+            size="sm"
+            busy={saving}
             onClick={handleSave}
-            className="px-4 py-2 rounded-lg text-xs bg-af-accent-500 text-af-light-primary font-medium disabled:opacity-70 hover:opacity-90 active:scale-95 transition flex items-center gap-1.5"
           >
-            {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             Save Authentication Settings
-          </button>
+          </Button>
         </div>
       </section>
     </div>
@@ -426,14 +380,16 @@ const McpClientExtras = () => {
               Windsurf, and OpenAI MCP clients.
             </p>
           </div>
-          <button
+          <Button
             type="button"
+            variant="secondary"
+            size="sm"
             onClick={copySnippet}
-            className="px-2.5 py-1.5 rounded-lg text-xs border border-light-200 dark:border-dark-200 hover:bg-light-200 dark:hover:bg-dark-200 flex items-center gap-1"
+            className="gap-1"
           >
             {copiedSnippet ? <Check size={13} /> : <Copy size={13} />}
             Copy JSON
-          </button>
+          </Button>
         </div>
         <pre className="text-xs p-3 rounded-lg bg-light-secondary dark:bg-dark-secondary border border-light-200 dark:border-dark-200 overflow-x-auto text-af-dark-primary/80 dark:text-af-light-primary/80">
           {mcpSnippet}

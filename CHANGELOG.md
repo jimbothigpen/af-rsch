@@ -3,6 +3,7 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- `25909608`: Settings, setup, and PII toggle controls now use core UI parts (Button, Input, Switch, Textarea) instead of raw HTML elements, Headless UI Switch, and the local Select wrapper.
 - `5f521e7d`: Search page, media search triggers, sources, navbar export menu, chat delete button, and assistant steps now use @agent-fabric/core/ui controls instead of raw HTML buttons, inputs, and selects.
 - `8bb35c4d`: Research page, Save to Research KB modal, ResearchPlanCard, and SubagentBoard now use core @agent-fabric/core/ui Button, Input, Select, Textarea, and Dialog components instead of raw HTML controls and custom modals.
 - `baaab238`: Custom root HTML/SuiteShell/Tailwind/CSS framing -> @agent-fabric/core ServiceDocument, ServiceShell, serviceMetadata, serviceViewport, serviceTailwindConfig, and core icon generator
