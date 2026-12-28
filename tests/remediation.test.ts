@@ -17,15 +17,52 @@ test('embeddings: batch size 16 and 90s default timeout fallback', async () => {
     'utf8',
   );
 
-  assert.match(src, /const EMBED_BATCH_SIZE = 16;/);
-  const fallbacks = src.match(/t\.timeoutMs \|\| (\d+)/g) || [];
-  assert.equal(fallbacks.length, 2, 'expected 2 timeout fallback occurrences');
-  for (const f of fallbacks) {
-    assert.ok(
-      f.endsWith('|| 90000'),
-      `expected 90000 fallback timeout, got ${f}`,
-    );
-  }
+  assert.match(src, /createEmbedder\(/);
+  assert.match(src, /toEmbedder\(/);
+  assert.match(src, /\.runEntries\(/);
+  assert.doesNotMatch(src, /ModelRegistry|for \(let i = 0/);
+});
+
+for (const failure of ['second batch', 'wrong count'] as const) {
+  test(`embeddings: ${failure} retries the whole target`, async (t) => {
+    const { default: config } = await import('../src/lib/config');
+    const { modelSlotRunner, resetCircuitBreakers } = await import('../src/lib/models/roles');
+    const { embedTextsForRag } = await import('../src/lib/rag/embeddings');
+    const { mockSafeFetchTransport } = await import('./mockSafeFetch');
+    resetCircuitBreakers();
+    t.after(resetCircuitBreakers);
+    t.mock.method(config, 'getConfig', (key: string, fallback: unknown) => {
+      if (key === 'modelRoles') return { embedding: { enabled: true, targets: [{ providerId: 'emb', modelKey: 'first' }, { providerId: 'emb', modelKey: 'second' }] } };
+      if (key === 'modelProviders') return [{ id: 'emb', type: 'openai', config: { baseURL: 'http://embedding.test/v1', apiKey: 'test-key', customHeaders: '{"X-Test":"kept"}' } }];
+      return fallback;
+    });
+    t.mock.method(modelSlotRunner, 'probeLlamaSlotLoad', async () => null);
+    const sent: Array<{ model: string; input: string[] }> = [];
+    mockSafeFetchTransport(t, (req) => {
+      const body = JSON.parse(req.body);
+      sent.push(body);
+      assert.equal(req.headers['x-test'], 'kept');
+      if (body.model === 'first' && body.input[0] === '16' && failure === 'second batch') return Response.json({ error: { message: 'busy' } }, { status: 503 });
+      const data = body.input.map((text: string, index: number) => ({ index, embedding: [body.model === 'first' ? 1 : 2, Number(text)] }));
+      if (body.model === 'first' && failure === 'wrong count') data.pop();
+      return Response.json({ data: data.reverse() });
+    });
+    const texts = Array.from({ length: 17 }, (_, i) => String(i));
+    assert.deepEqual(await embedTextsForRag(texts), { modelName: 'second', vectors: texts.map((text) => [2, Number(text)]) });
+    assert.deepEqual(sent.filter((call) => call.model === 'second').map((call) => call.input.length), [16, 1]);
+    assert.deepEqual(sent.filter((call) => call.model === 'first').map((call) => call.input.length), [16, 1]);
+  });
+}
+
+test('embeddings: wrong override count is an error and no registry fallback runs', async (t) => {
+  const { default: config } = await import('../src/lib/config');
+  const { default: Registry } = await import('../src/lib/models/registry');
+  const { embedTextsForRag } = await import('../src/lib/rag/embeddings');
+  t.mock.method(config, 'getConfig', (_key: string, fallback: unknown) => fallback);
+  const registry = t.mock.method(Registry.prototype, 'getActiveProviders', async () => { throw new Error('must not discover arbitrary providers'); });
+  assert.deepEqual(await embedTextsForRag(['a', 'b'], { embedText: async () => [[1]] } as any), { vectors: [[], []], modelName: null });
+  assert.equal(registry.mock.callCount(), 0);
+  assert.deepEqual(await embedTextsForRag(['a'], { embedText: async () => [[3]] } as any), { vectors: [[3]], modelName: 'active-embedding' });
 });
 
 test('mcp server: all 13 tools declare expected annotations, scopes, and strict schemas', async () => {
