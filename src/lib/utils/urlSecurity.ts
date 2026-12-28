@@ -93,7 +93,7 @@ function stripBrackets(ip: string): string {
  */
 function hasUncoveredNat64Prefix(bare: string): boolean {
   if (!net.isIPv6(bare)) return false;
-  const lower = bare.toLowerCase().split('%')[0];
+  const [lower = ''] = bare.toLowerCase().split('%');
   return (
     lower.startsWith('64:ff9b:') &&
     !lower.startsWith('64:ff9b::') &&

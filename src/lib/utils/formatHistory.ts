@@ -57,8 +57,7 @@ const formatChatHistoryAsString = (
   // (e.g. System-1 classifiers and tiny utility models) never overflow.
   const kept: string[] = [];
   let total = 0;
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const line = lines[i];
+  for (const line of [...lines].reverse()) {
     if (kept.length > 0 && total + line.length + 1 > maxTotalChars) {
       break;
     }

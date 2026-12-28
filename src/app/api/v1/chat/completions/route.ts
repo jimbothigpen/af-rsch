@@ -91,12 +91,12 @@ export async function POST(req: Request) {
     }
   }
 
-  const lastUserIdx = [...turns].reverse().findIndex((t) => t.role === 'user');
-  if (lastUserIdx === -1) {
+  const actualIdx = turns.map((t) => t.role).lastIndexOf('user');
+  const userTurn = turns[actualIdx];
+  if (!userTurn) {
     return apiError(400, 'invalid_request', 'user message required');
   }
-  const actualIdx = turns.length - 1 - lastUserIdx;
-  const followUp = turns[actualIdx].content;
+  const followUp = userTurn.content;
   const history = turns.slice(0, actualIdx);
 
   const modelName =

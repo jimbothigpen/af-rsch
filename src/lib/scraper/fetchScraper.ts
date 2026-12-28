@@ -125,7 +125,7 @@ export class FetchScraper implements ScraperProvider {
 
       if (
         contentType.includes('application/pdf') ||
-        url.toLowerCase().split('?')[0].endsWith('.pdf')
+        /^[^?]*\.pdf(\?|$)/i.test(url)
       ) {
         const pdfBuffer = await readBufferCapped(res, getPdfMaxBytes(), 'PDF');
         const { title, text } = await extractPdfFromBuffer(pdfBuffer, canonicalUrl);
