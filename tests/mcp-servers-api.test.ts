@@ -132,3 +132,82 @@ test('add, change, test and remove by API key with UI_ENABLED=false', async (t) 
 test('the admin addresses are gone', () => {
   assert.equal(fs.existsSync(path.join(process.cwd(), 'src/app/api/admin/mcp-servers')), false);
 });
+
+test('returns 503 without internal driver text when connectDb() fails', async (t) => {
+  const { closeDbConnections } = await import('../src/lib/db/client');
+  const { resetMigrationsState } = await import('../src/lib/db/migrate');
+  const list = await import('../src/app/api/mcp-servers/route');
+  const one = await import('../src/app/api/mcp-servers/[id]/route');
+  const probe = await import('../src/app/api/mcp-servers/test/route');
+
+  const badDir = path.join(os.tmpdir(), `af-rsch-mcp-bad-dir-${process.pid}-${Date.now()}`);
+  fs.writeFileSync(badDir, 'not a directory');
+  const prevDataDir = process.env.DATA_DIR;
+  process.env.DATA_DIR = badDir;
+  await closeDbConnections();
+  resetMigrationsState();
+
+  t.after(async () => {
+    process.env.DATA_DIR = prevDataDir;
+    await closeDbConnections();
+    resetMigrationsState();
+    fs.rmSync(badDir, { force: true });
+  });
+
+  const at = (id: string) => ({ params: Promise.resolve({ id }) });
+  const calls: Array<[string, () => Promise<Response>]> = [
+    ['GET /api/mcp-servers', () => list.GET(new NextRequest(ORIGIN + '/api/mcp-servers', { method: 'GET' }))],
+    [
+      'POST /api/mcp-servers',
+      () =>
+        list.POST(
+          new NextRequest(ORIGIN + '/api/mcp-servers', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ name: 'x', url: 'http://127.0.0.1:1/mcp' }),
+          }),
+        ),
+    ],
+    [
+      'PATCH /api/mcp-servers/[id]',
+      () =>
+        one.PATCH(
+          new NextRequest(ORIGIN + '/api/mcp-servers/id-1', {
+            method: 'PATCH',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ name: 'y' }),
+          }),
+          at('id-1'),
+        ),
+    ],
+    [
+      'DELETE /api/mcp-servers/[id]',
+      () => one.DELETE(new NextRequest(ORIGIN + '/api/mcp-servers/id-1', { method: 'DELETE' }), at('id-1')),
+    ],
+    [
+      'POST /api/mcp-servers/test',
+      () =>
+        probe.POST(
+          new NextRequest(ORIGIN + '/api/mcp-servers/test', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ id: 'id-1' }),
+          }),
+        ),
+    ],
+  ];
+
+  for (const [label, invoke] of calls) {
+    const res = await invoke();
+    assert.equal(res.status, 503, `${label} should return 503`);
+    const bodyText = await res.text();
+    assert.equal(bodyText.includes(badDir), false, `${label} leaked path`);
+    assert.equal(
+      /SQLITE|ENOTDIR|ENOENT|EACCES|stack|at \//i.test(bodyText),
+      false,
+      `${label} leaked driver text: ${bodyText}`,
+    );
+    const parsed = JSON.parse(bodyText);
+    assert.ok(parsed && typeof parsed === 'object', `${label} should return JSON`);
+  }
+});
