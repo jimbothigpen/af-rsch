@@ -5,6 +5,7 @@ import fs from 'fs';
 import {
   convertTable,
   coreMigrations,
+  fullTextMigrations,
   isoTextToTimestamp,
   normalizeColumns,
   runAdvisoryMigrations,
@@ -906,9 +907,6 @@ function postgresSteps(): Migration[] {
         heading_path TEXT NOT NULL DEFAULT '',
         content TEXT NOT NULL,
         embedding_json JSONB NOT NULL,
-        tsv TSVECTOR GENERATED ALWAYS AS (
-          to_tsvector('english', coalesce(heading_path, '') || ' ' || content)
-        ) STORED,
         created_at TEXT NOT NULL
       );
 
@@ -985,7 +983,6 @@ function postgresSteps(): Migration[] {
       CREATE INDEX IF NOT EXISTS idx_research_documents_next_crawl ON research_documents(next_crawl_at);
       CREATE INDEX IF NOT EXISTS idx_research_chunks_doc ON research_chunks(document_id);
       CREATE INDEX IF NOT EXISTS idx_research_chunks_collection ON research_chunks(collection_id);
-      CREATE INDEX IF NOT EXISTS idx_research_chunks_tsv ON research_chunks USING GIN (tsv);
       CREATE INDEX IF NOT EXISTS idx_research_jobs_chat ON research_jobs(chat_id);
       CREATE INDEX IF NOT EXISTS idx_research_jobs_user ON research_jobs(user_id);
       CREATE INDEX IF NOT EXISTS idx_research_jobs_status ON research_jobs(status);
@@ -993,6 +990,19 @@ function postgresSteps(): Migration[] {
       CREATE INDEX IF NOT EXISTS idx_research_job_artifacts_job ON research_job_artifacts(job_id);
       CREATE UNIQUE INDEX IF NOT EXISTS idx_research_job_artifacts_job_key ON research_job_artifacts(job_id, key);
     `),
+    ...fullTextMigrations({
+      table: 'research_chunks',
+      idColumn: 'id',
+      columns: ['heading_path', 'content'],
+    }),
+    {
+      id: 'af_rsch_schema_drop_research_chunks_tsv',
+      pg: [
+        'DROP INDEX IF EXISTS idx_research_chunks_tsv',
+        'ALTER TABLE research_chunks DROP COLUMN IF EXISTS tsv',
+      ],
+      sqlite: [],
+    },
     // Add pg_trgm GIN index for fuzzy/substring lexical RAG search
     optionalStep('research_chunks_content_trgm', {
       needs: 'pg_trgm',
