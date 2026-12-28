@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { ESLint } from 'eslint';
 import typescript from 'eslint-config-next/typescript';

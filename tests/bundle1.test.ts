@@ -1,4 +1,4 @@
-import test, { after } from 'node:test';
+import { afterAll, test } from 'vitest';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
@@ -33,7 +33,7 @@ async function ensureDb(): Promise<void> {
   await migrations;
 }
 
-after(async () => {
+afterAll(async () => {
   await closeDbConnections();
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
@@ -664,7 +664,7 @@ test('rsch-108: SQLite audit rows move to core\'s table, the old table is kept',
 
 test(
   'rsch-108: PostgreSQL audit rows move to core\'s table, a refused one fails its transaction',
-  { skip: process.env.TEST_POSTGRES_URL ? false : 'set TEST_POSTGRES_URL to run' },
+  { skip: !process.env.TEST_POSTGRES_URL },
   async () => {
     const name = `rsch108_${crypto.randomBytes(4).toString('hex')}`;
     const admin = new Client({ connectionString: process.env.TEST_POSTGRES_URL });

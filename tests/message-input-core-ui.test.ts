@@ -1,7 +1,9 @@
-import test from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+// Native require cannot load this app's TypeScript sources; tsx's can.
+import { require as tsxRequire } from 'tsx/cjs/api';
 import ts from 'typescript';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
@@ -43,7 +45,9 @@ function load(
       if (id === '@/lib/hooks/useChat') return { useChat: () => chat };
       if (id.startsWith('./MessageInputActions/'))
         return { __esModule: true, default: () => null };
-      return require(id);
+      return id.startsWith('@/')
+        ? tsxRequire(`${process.cwd()}/src/${id.slice(2)}`, import.meta.url)
+        : require(id);
     },
     compiled,
     compiled.exports,

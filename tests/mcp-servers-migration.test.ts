@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -275,7 +275,7 @@ const CORE_COLUMNS = [
 
 for (const [backend, open, skip] of [
   ['SQLite', openSqlite, false],
-  ['PostgreSQL', openPostgres, process.env.TEST_POSTGRES_URL ? false : 'set TEST_POSTGRES_URL to run'],
+  ['PostgreSQL', openPostgres, !process.env.TEST_POSTGRES_URL],
 ] as const) {
   test(`${backend}: the old MCP servers work from core's table`, { skip }, async () => {
     const db = await open();

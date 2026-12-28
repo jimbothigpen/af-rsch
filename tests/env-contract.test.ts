@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import { afterAll, test } from 'vitest';
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-env-contract-'));
 process.env.DATA_DIR = tmpDir;
@@ -11,7 +11,7 @@ process.env.REDIS_ENABLED = 'false';
 process.env.S3_ENABLED = 'false';
 process.env.SEED_DEFAULTS = 'false';
 
-test.after(() => {
+afterAll(() => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 

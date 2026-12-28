@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -270,7 +270,7 @@ const SEED_SQL = `
 
 for (const [backend, open, skip] of [
   ['SQLite', openSqlite, false],
-  ['PostgreSQL', openPostgres, process.env.TEST_POSTGRES_URL ? false : 'set TEST_POSTGRES_URL to run'],
+  ['PostgreSQL', openPostgres, !process.env.TEST_POSTGRES_URL],
 ] as const) {
   test(`${backend}: converts present-form shared tables (3 rows + nulls) to core form, drops expired rag_idempotency_keys, and second start changes nothing`, { skip }, async () => {
     const db = await open();

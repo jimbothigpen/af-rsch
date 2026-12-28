@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { afterAll, afterEach, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,6 +10,10 @@ import { resetMigrationsState, runMigrations } from '../src/lib/db/migrate';
 import { dbRepo } from '../src/lib/db/repository';
 import { apiKeys, users } from '../src/lib/db/schema.sqlite';
 import { generateApiKeyToken, hashApiKey } from '../src/lib/auth/apiKeys';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const tmpDir = fs.mkdtempSync('/var/tmp/af-rsch-h4-routes-');
 process.env.DATA_DIR = tmpDir;
@@ -36,10 +40,9 @@ function ensureDb(): Promise<void> {
   return migrated;
 }
 
-function withOidc(t: { mock: { method: Function } }, enabled: boolean): void {
-  t.mock.method(configManager, 'getConfig', (key: string, fallback?: unknown) =>
-    key === 'auth.oidc' ? { enabled } : fallback,
-  );
+function withOidc(enabled: boolean): void {
+  vi.spyOn(configManager, 'getConfig').mockImplementation((key: string, fallback?: unknown) =>
+    key === 'auth.oidc' ? { enabled } : fallback);
 }
 
 async function seedUser(id: string): Promise<void> {
@@ -81,7 +84,7 @@ function authHeaders(token: string): Record<string, string> {
   return { authorization: `Bearer ${token}` };
 }
 
-test('H4: null-userId API key cannot list, read or delete another tenant user\'s chats', async (t) => {
+test('H4: null-userId API key cannot list, read or delete another tenant user\'s chats', async () => {
   process.env.DATA_DIR = tmpDir;
   process.env.DB_BACKEND = 'sqlite';
   getBootstrapConfig(true);
@@ -100,7 +103,7 @@ test('H4: null-userId API key cannot list, read or delete another tenant user\'s
   });
   const nullKey = await seedKey(null);
 
-  withOidc(t, true);
+  withOidc(true);
 
   const listRoute = await import('../src/app/api/chats/route');
   const byIdRoute = await import('../src/app/api/chats/[id]/route');
@@ -138,7 +141,7 @@ test('H4: production creation paths forward trusted tenant IDs', () => {
   assert.match(aguiSource, /tenantId: auth\.actor\.tenantId/);
 });
 
-test('H4: a user-scoped API key still sees only its own chats', async (t) => {
+test('H4: a user-scoped API key still sees only its own chats', async () => {
   await ensureDb();
   await seedUser('owner-user');
   await dbRepo.ensureChatExists({
@@ -151,7 +154,7 @@ test('H4: a user-scoped API key still sees only its own chats', async (t) => {
   });
   const ownerKey = await seedKey('owner-user');
 
-  withOidc(t, true);
+  withOidc(true);
 
   const listRoute = await import('../src/app/api/chats/route');
   const res = await listRoute.GET(
@@ -162,7 +165,7 @@ test('H4: a user-scoped API key still sees only its own chats', async (t) => {
   assert.deepEqual(ids, ['owner-chat']);
 });
 
-test('H4: real user key A cannot list, read, or delete key B chat', async (t) => {
+test('H4: real user key A cannot list, read, or delete key B chat', async () => {
   await ensureDb();
   await seedUser('key-b-user');
   await dbRepo.ensureChatExists({
@@ -176,7 +179,7 @@ test('H4: real user key A cannot list, read, or delete key B chat', async (t) =>
   });
   const keyA = await seedKey('key-a-user', 'shared-tenant');
   const keyB = await seedKey('key-b-user', 'shared-tenant');
-  withOidc(t, true);
+  withOidc(true);
 
   const listRoute = await import('../src/app/api/chats/route');
   const byIdRoute = await import('../src/app/api/chats/[id]/route');
@@ -206,7 +209,7 @@ test('H4: real user key A cannot list, read, or delete key B chat', async (t) =>
   assert.equal(getB.status, 200);
 });
 
-test('H4: non-default tenant owner can complete chat lifecycle', async (t) => {
+test('H4: non-default tenant owner can complete chat lifecycle', async () => {
   await ensureDb();
   await seedUser('tenant-owner');
   await dbRepo.ensureChatExists({
@@ -222,7 +225,7 @@ test('H4: non-default tenant owner can complete chat lifecycle', async (t) => {
   const ownerKey = await seedKey('tenant-owner', 'tenant-owner-scope');
   const defaultKey = await seedKey('tenant-owner', 'default');
   const otherKey = await seedKey('tenant-owner', 'other-tenant');
-  withOidc(t, true);
+  withOidc(true);
 
   const listRoute = await import('../src/app/api/chats/route');
   const byIdRoute = await import('../src/app/api/chats/[id]/route');
@@ -290,7 +293,7 @@ test('H4: explicit open-dev retains the single-operator tenant-wide chat view', 
     delete process.env.AUTH_MODE;
   }
 });
-test.after(async () => {
+afterAll(async () => {
   await closeDbConnections();
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });

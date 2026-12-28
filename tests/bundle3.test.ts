@@ -1,4 +1,4 @@
-import test, { after } from 'node:test';
+import { afterAll, test } from 'vitest';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -27,7 +27,7 @@ async function ensureDb(): Promise<void> {
   await migrations;
 }
 
-after(async () => {
+afterAll(async () => {
   await closeDbConnections();
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });

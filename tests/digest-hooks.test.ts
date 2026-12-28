@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { afterEach, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -16,6 +16,10 @@ import { getBootstrapConfig } from '../src/lib/config/bootstrap';
 import { closeDbConnections } from '../src/lib/db/client';
 import { resetMigrationsState, runMigrations } from '../src/lib/db/migrate';
 import { dbRepo } from '../src/lib/db/repository';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const sources: Chunk[] = [
   { content: 'chunk', metadata: { title: 'Docs', url: 'https://example.com/a' } },
@@ -88,11 +92,11 @@ function baseConfig(llm: BaseLLM<any>) {
   };
 }
 
-test('APISearchAgent ephemeral digest is non-blocking and fail-open without DB persistence', async (t) => {
+test('APISearchAgent ephemeral digest is non-blocking and fail-open without DB persistence', async () => {
   const { default: APISearchAgent } = await import(
     '../src/lib/agents/search/api'
   );
-  const updateSpy = t.mock.method(dbRepo, 'updateMessageAgenticDigest');
+  const updateSpy = vi.spyOn(dbRepo, 'updateMessageAgenticDigest');
   const session = SessionManager.createSession();
   const llm = new PipelineMockLLM({ digest: 'Ephemeral digest [1]' });
   const delivered: string[] = [];
@@ -121,7 +125,7 @@ test('APISearchAgent ephemeral digest is non-blocking and fail-open without DB p
 
   assert.equal(delivered.length, 0);
   assert.deepEqual(settled, []);
-  assert.equal(updateSpy.mock.callCount(), 0);
+  assert.equal(updateSpy.mock.calls.length, 0);
   assert.equal(sessionText.join('').trim(), 'Answer [1]');
   await new Promise((resolve) => setImmediate(resolve));
   await new Promise((resolve) => setTimeout(resolve, 20));
@@ -129,8 +133,8 @@ test('APISearchAgent ephemeral digest is non-blocking and fail-open without DB p
   assert.deepEqual(settled, ['Ephemeral digest [1]']);
   assert.equal(llm.calls.text, 1);
   assert.match(llm.lastDigestInput, /Answer \[1\]/);
-  assert.equal(updateSpy.mock.callCount(), 0);
-  updateSpy.mock.restore();
+  assert.equal(updateSpy.mock.calls.length, 0);
+  updateSpy.mockRestore();
 });
 
 test('APISearchAgent digest failure never rejects or blocks the human turn', async () => {
@@ -270,7 +274,7 @@ class JobRunnerMockLLM extends PipelineMockLLM {
   }
 }
 
-test('deep jobRunner persists the digest on the completed job only, with no message row', async (t) => {
+test('deep jobRunner persists the digest on the completed job only, with no message row', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-digest-job-'));
   const prevDataDir = process.env.DATA_DIR;
   process.env.DATA_DIR = tmpDir;
@@ -281,17 +285,17 @@ test('deep jobRunner persists the digest on the completed job only, with no mess
   await runMigrations();
 
   const llm = new JobRunnerMockLLM({ digest: 'Job digest [1]' });
-  t.mock.method(ModelRegistry.prototype, 'getActiveProviders', async () => [
+  vi.spyOn(ModelRegistry.prototype, 'getActiveProviders').mockImplementation(async () => [
     { id: 'mock', name: 'mock', chatModels: [{ key: 'm' }], embeddingModels: [{ key: 'e' }] },
-  ]);
-  t.mock.method(ModelRegistry.prototype, 'loadChatModel', async () => llm);
-  t.mock.method(ModelRegistry.prototype, 'loadEmbeddingModel', async () => new MockEmbedding({}));
+  ] as never);
+  vi.spyOn(ModelRegistry.prototype, 'loadChatModel').mockImplementation(async () => llm);
+  vi.spyOn(ModelRegistry.prototype, 'loadEmbeddingModel').mockImplementation(async () => new MockEmbedding({}));
 
   try {
     const { startAsyncResearchJob, getResearchJobSnapshot } = await import(
       '../src/lib/agents/deep/jobRunner'
     );
-    const updateSpy = t.mock.method(dbRepo, 'updateMessageAgenticDigest');
+    const updateSpy = vi.spyOn(dbRepo, 'updateMessageAgenticDigest');
     const started = await startAsyncResearchJob({
       query: 'background q',
       mode: 'fast',
@@ -315,7 +319,7 @@ test('deep jobRunner persists the digest on the completed job only, with no mess
     assert.equal(job?.agenticDigest, 'Job digest [1]');
     assert.equal(job?.chatId, null);
     assert.equal(job?.messageId, null);
-    assert.equal(updateSpy.mock.callCount(), 0);
+    assert.equal(updateSpy.mock.calls.length, 0);
     assert.equal(llm.calls.text, 1);
   } finally {
     await closeDbConnections();

@@ -1,9 +1,21 @@
-import test from 'node:test';
+import { afterAll, afterEach, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { mockSafeFetchTransport } from './mockSafeFetch';
+
+// The shape tests/mockSafeFetch.ts takes, while node:test files still share it (rsch-941).
+const transportMock = {
+  mock: {
+    method: (target: any, name: string, impl: (...args: any[]) => any) =>
+      vi.spyOn(target, name as never).mockImplementation(impl as never),
+  },
+};
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-body-caps-'));
 process.env.DATA_DIR = tmpDir;
@@ -88,14 +100,14 @@ test('httpBody: oversized JSON bodies are rejected', async () => {
   );
 });
 
-test('fetchScraper: oversized HTML is truncated, not buffered whole', async (t) => {
+test('fetchScraper: oversized HTML is truncated, not buffered whole', async () => {
   const saved = saveEnv();
   clearEnv();
   // getTextMaxBytes() clamps to a 64 KiB floor, so drive the cap with a larger body.
   process.env.AF_RSCH_SCRAPER_MAX_BYTES = '65536';
   try {
     const html = `<html><head><title>Big</title></head><body><p>${'a'.repeat(300000)}</p></body></html>`;
-    mockSafeFetchTransport(t, () =>
+    mockSafeFetchTransport(transportMock, () =>
       new Response(html, {
         status: 200,
         headers: { 'content-type': 'text/html' },
@@ -114,11 +126,11 @@ test('fetchScraper: oversized HTML is truncated, not buffered whole', async (t) 
   }
 });
 
-test('brave: oversized JSON response is rejected', async (t) => {
+test('brave: oversized JSON response is rejected', async () => {
   const saved = saveEnv();
   clearEnv();
   process.env.AF_RSCH_BRAVE_SEARCH_API_KEY = 'brave-key';
-  mockSafeFetchTransport(t, () =>
+  mockSafeFetchTransport(transportMock, () =>
     Response.json({ web: { results: [{ title: 'x'.repeat(200000), url: 'https://example.com' }] } }),
   );
   try {
@@ -130,12 +142,12 @@ test('brave: oversized JSON response is rejected', async (t) => {
   }
 });
 
-test('brave: offset is a zero-based page index clamped to 0..9', async (t) => {
+test('brave: offset is a zero-based page index clamped to 0..9', async () => {
   const saved = saveEnv();
   clearEnv();
   process.env.AF_RSCH_BRAVE_SEARCH_API_KEY = 'brave-key';
   const offsets: (string | null)[] = [];
-  mockSafeFetchTransport(t, (req) => {
+  mockSafeFetchTransport(transportMock, (req) => {
     offsets.push(new URL(req.url).searchParams.get('offset'));
     return Response.json({ web: { results: [] } });
   });
@@ -174,7 +186,7 @@ test('brave: non-https endpoint override is refused', async () => {
   }
 });
 
-test.after(async () => {
+afterAll(async () => {
   const { closeDbConnections } = await import('../src/lib/db/client');
   await closeDbConnections();
   fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -491,13 +503,13 @@ test('routes: refusals across search, admin/infra, uploads, and rag use { error,
   );
 });
 
-test('routes: unexpected errors hide internal detail and RAG routes classify by error class', async (t) => {
+test('routes: unexpected errors hide internal detail and RAG routes classify by error class', async () => {
   await ensureTestDb();
   const { ragRepo } = await import('../src/lib/rag/repository');
   const { PATCH: ragColPatch } = await import('../src/app/api/rag/collections/[id]/route');
 
   // Plain Error with "Forbidden" prefix must NOT be mapped to 403; only PublicError is.
-  t.mock.method(ragRepo, 'getCollectionById', async () => {
+  vi.spyOn(ragRepo, 'getCollectionById').mockImplementation(async () => {
     throw new Error('Forbidden: SECRET_INTERNAL_DETAIL_XYZ');
   });
 

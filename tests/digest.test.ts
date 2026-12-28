@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { afterEach, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -15,6 +15,11 @@ import {
   stripAgenticDigestMarkup,
   triggerAgenticDigestAsync,
 } from '../src/lib/agents/search/digest';
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 class MockLLM extends BaseLLM<any> {
   calls: any[] = [];
@@ -100,9 +105,9 @@ test('generateAgenticDigest rejects an empty human answer and empty model output
   assert.equal(llm.calls.length, 1);
 });
 
-test('generation bounds input/output and clears its timeout', async (t) => {
+test('generation bounds input/output and clears its timeout', async () => {
   const { getTokenCount } = await import('@agent-fabric/core/ai');
-  const clear = t.mock.method(globalThis, 'clearTimeout');
+  const clear = vi.spyOn(globalThis, 'clearTimeout');
   const llm = new MockLLM(async () => ({ content: 'fact '.repeat(2000) }));
   const digest = await generateAgenticDigest({
     query: 'query '.repeat(2000),
@@ -115,12 +120,12 @@ test('generation bounds input/output and clears its timeout', async (t) => {
   assert.ok(getTokenCount(user.report) <= 8000);
   assert.ok(getTokenCount(user.sources) <= 3000);
   assert.ok(getTokenCount(digest) <= 600);
-  assert.equal(clear.mock.callCount(), 1);
-  clear.mock.restore();
+  assert.equal(clear.mock.calls.length, 1);
+  clear.mockRestore();
 });
 
-test('timeout rejects promptly and observes a late model rejection', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+test('timeout rejects promptly and observes a late model rejection', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   let rejectModel!: (error: Error) => void;
   const llm = new MockLLM(() => new Promise((_, reject) => {
     rejectModel = reject;
@@ -128,11 +133,11 @@ test('timeout rejects promptly and observes a late model rejection', async (t) =
   const promise = generateAgenticDigest({ query: 'q', humanAnswer: 'answer', sources, llm });
   const rejected = assert.rejects(promise, /timed out/);
   await Promise.resolve();
-  t.mock.timers.tick(30_000);
+  vi.advanceTimersByTime(30_000);
   await rejected;
   rejectModel(new Error('late failure'));
   await new Promise<void>((resolve) => setImmediate(resolve));
-  t.mock.timers.reset();
+  vi.useRealTimers();
 });
 
 test('triggerAgenticDigestAsync is non-blocking and fail-open', async () => {

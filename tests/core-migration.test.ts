@@ -1,4 +1,4 @@
-import test, { after } from 'node:test';
+import { afterAll, afterEach, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -16,6 +16,10 @@ import { closeDbConnections, getSqliteDb, getSqliteInstance } from '../src/lib/d
 import { runMigrations } from '../src/lib/db/migrate';
 import { apiKeys } from '../src/lib/db/schema.sqlite';
 import { listAuditLogs, writeAuditLog } from '../src/lib/audit/logger';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-core-migration-'));
 process.env.DATA_DIR = tmpDir;
@@ -41,7 +45,7 @@ function mcpRpc(token: string, method: string, params: unknown): Request {
   });
 }
 
-after(async () => {
+afterAll(async () => {
   await closeDbConnections();
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
@@ -234,7 +238,7 @@ test('expandScopes: admin and rsch:config:write grant every scope, preserving th
   assert.ok(!expandScopes(['search']).includes('admin'));
 });
 
-test('POST /api/mcp accepts an admin and rsch:config:write key on rsch_research_search (createMcpHandler parity)', async (t) => {
+test('POST /api/mcp accepts an admin and rsch:config:write key on rsch_research_search (createMcpHandler parity)', async () => {
   await ensureDb();
   const { hashApiKey } = await import('../src/lib/auth/apiKeys');
   const { POST } = await import('../src/app/api/mcp/route');
@@ -273,21 +277,17 @@ test('POST /api/mcp accepts an admin and rsch:config:write key on rsch_research_
     }
   }
 
-  t.mock.method(ModelRegistry.prototype, 'getActiveProviders', async () => [
+  vi.spyOn(ModelRegistry.prototype, 'getActiveProviders').mockImplementation(async () => [
     {
       id: 'mock',
       name: 'mock',
       chatModels: [{ key: 'm' }],
       embeddingModels: [{ key: 'e' }],
     },
-  ]);
-  t.mock.method(ModelRegistry.prototype, 'loadChatModel', async () => new MockLLM());
-  t.mock.method(
-    ModelRegistry.prototype,
-    'loadEmbeddingModel',
-    async () => new MockEmbedding(),
-  );
-  t.mock.method(APISearchAgent.prototype, 'searchAsync', async (session: any) => {
+  ] as never);
+  vi.spyOn(ModelRegistry.prototype, 'loadChatModel').mockImplementation(async () => new MockLLM());
+  vi.spyOn(ModelRegistry.prototype, 'loadEmbeddingModel').mockImplementation(async () => new MockEmbedding());
+  vi.spyOn(APISearchAgent.prototype, 'searchAsync').mockImplementation(async (session: any) => {
     session.emit('data', { type: 'response', data: 'answer' });
     session.emit('data', { type: 'searchResults', data: [] });
     session.emit('end', {});

@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { afterEach, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
@@ -33,6 +33,18 @@ import {
 } from '../src/lib/auth/local';
 import { getSessionManager } from '../src/lib/auth/session';
 import { addMcpServer, removeMcpServer } from './addMcpServer';
+
+// The shape tests/mockSafeFetch.ts takes, while node:test files still share it (rsch-941).
+const transportMock = {
+  mock: {
+    method: (target: any, name: string, impl: (...args: any[]) => any) =>
+      vi.spyOn(target, name as never).mockImplementation(impl as never),
+  },
+};
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 let migrated: Promise<void> | null = null;
 function ensureDb(): Promise<void> {
@@ -298,7 +310,7 @@ test('F27: /api/auth/login returns generic 500 message without leaking error.mes
   }
 });
 
-test('POST /api/mcp-servers/test rejects cross-tenant id and sends the stored authHeader only to the stored url', async (t) => {
+test('POST /api/mcp-servers/test rejects cross-tenant id and sends the stored authHeader only to the stored url', async () => {
   getBootstrapConfig(true);
   resetMigrationsState();
   await closeDbConnections();
@@ -372,7 +384,7 @@ test('POST /api/mcp-servers/test rejects cross-tenant id and sends the stored au
     auth: string | undefined;
   }> = [];
   const { mockSafeFetchTransport } = await import('./mockSafeFetch');
-  mockSafeFetchTransport(t, (request) => {
+  mockSafeFetchTransport(transportMock, (request) => {
     const headers = new Headers(request.headers);
     capturedRequests.push({ hostname: new URL(request.url).hostname, auth: headers.get('authorization') ?? undefined });
     const rpc = JSON.parse(request.body || '{}');

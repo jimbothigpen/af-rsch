@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { afterAll, test } from 'vitest';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -35,8 +35,8 @@ async function setAdminEnv(username = 'admin', password = 's3cret-pass') {
   process.env.LOCAL_ADMIN_PASSWORD_HASH = await hashPassword(password);
 }
 
-function postLocal(body: unknown, ip = '192.0.2.1') {
-  const { POST } = require('../src/app/api/auth/local/route') as typeof import('../src/app/api/auth/local/route');
+async function postLocal(body: unknown, ip = '192.0.2.1') {
+  const { POST } = await import('../src/app/api/auth/local/route');
   const req = new Request('http://localhost/api/auth/local', {
     method: 'POST',
     headers: {
@@ -571,6 +571,6 @@ test('sessions: an OIDC session keeps the configured length', async () => {
   assert.equal(session.exp - session.iat, getOidcConfig().sessionTtlSeconds);
 });
 
-test.after(() => {
+afterAll(() => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
