@@ -405,6 +405,135 @@ test('Phase 8: Inline UI placeholder extraction and direct Google-like web looku
   assert.equal(rawOnly.results.length, 2);
 });
 
+test('Phase 8: SSE routes preserve frames and clean up quiet subscriptions', async (t) => {
+  const tmpDir = await setupIsolatedSqlite();
+  const { POST } = await import('../src/app/api/a2a/route');
+  const { GET } = await import('../src/app/api/jobs/[id]/stream/route');
+  const { token } = await createApiKey(
+    { name: 'sse-routes', scopes: ['a2a', 'search'] },
+    { ...SYSTEM_ADMIN_ACTOR, userId: 'u_sse_owner' },
+  );
+  const decoder = new TextDecoder();
+  const bounded = async <T>(promise: Promise<T>): Promise<T> => {
+    let timer: ReturnType<typeof setTimeout>;
+    try {
+      return await Promise.race([
+        promise,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('quiet stream did not close')), 500);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer!);
+    }
+  };
+  try {
+    for (const route of ['a2a', 'jobs'] as const) {
+      for (const scenario of ['terminal', 'heartbeat', 'abort', 'cancel', 'pre-abort'] as const) {
+        await t.test(`${route}: ${scenario}`, async (st) => {
+          const jobId = `job_sse_${route}_${scenario}`;
+          const now = new Date().toISOString();
+          await dbRepo.createResearchJob({
+            id: jobId,
+            chatId: `chat_${jobId}`,
+            messageId: `msg_${jobId}`,
+            userId: 'u_sse_owner',
+            status: scenario === 'terminal' ? 'completed' : 'running',
+            effort: 'deep',
+            query: 'Isolated SSE test',
+            configJson: {},
+            createdAt: now,
+            updatedAt: now,
+          });
+          const snapshot = await getResearchJobSnapshot(jobId);
+          const abort = new AbortController();
+          const intervals: ReturnType<typeof setInterval>[] = [];
+          const ticks: (() => void)[] = [];
+          const originalSetInterval = globalThis.setInterval;
+          st.mock.method(globalThis, 'setInterval', (callback: () => void, ms: number) => {
+            assert.equal(ms, 15_000);
+            ticks.push(callback);
+            const timer = originalSetInterval(callback, ms);
+            intervals.push(timer);
+            return timer;
+          });
+          if (scenario === 'pre-abort') abort.abort();
+          let response: Response | undefined;
+          try {
+            response = route === 'a2a'
+              ? await POST(new Request('http://localhost:3000/api/a2a', {
+                  method: 'POST',
+                  signal: abort.signal,
+                  headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ jsonrpc: '2.0', id: 42, method: 'tasks/resubscribe', params: { id: jobId } }),
+                }))
+              : await GET(new Request(`http://localhost:3000/api/jobs/${jobId}/stream`, {
+                  signal: abort.signal,
+                  headers: { Authorization: `Bearer ${token}` },
+                }) as any, { params: Promise.resolve({ id: jobId }) });
+            assert.equal(response.status, 200);
+            assert.match(response.headers.get('content-type')!, /^text\/event-stream/);
+            assert.equal(response.headers.get('cache-control'), 'no-cache, no-transform');
+            const initial = route === 'a2a'
+              ? `data: ${JSON.stringify({ jsonrpc: '2.0', id: 42, result: snapshotToA2ATask(snapshot!) })}\n\n`
+              : `event: snapshot\ndata: ${JSON.stringify(snapshot)}\n\n`;
+            if (scenario === 'terminal') {
+              assert.equal(await bounded(response.text()), initial + (route === 'jobs'
+                ? `event: done\ndata: ${JSON.stringify({ jobId, status: 'completed' })}\n\n`
+                : ''));
+              return;
+            }
+            const emitter = (globalThis as any).__afRschJobEmitter;
+            if (scenario === 'pre-abort') {
+              assert.equal(await bounded(response.text()), '');
+              assert.equal(emitter.listenerCount(`job:${jobId}`), 0);
+              return;
+            }
+            assert.equal(emitter.listenerCount(`job:${jobId}`), 1);
+            const reader = response.body!.getReader();
+            assert.equal(decoder.decode((await bounded(reader.read())).value), initial);
+            if (scenario === 'heartbeat') {
+              assert.equal(ticks.length, 1);
+              const heartbeat = reader.read();
+              ticks[0]();
+              assert.equal(decoder.decode((await bounded(heartbeat)).value), ': heartbeat\n\n');
+              const env = publishJobEvent(jobId, 'status', { status: 'running', text: 'one\ntwo' });
+              const expected = route === 'jobs'
+                ? `event: status\ndata: ${JSON.stringify(env)}\n\n`
+                : `data: ${JSON.stringify({ jsonrpc: '2.0', id: 42, result: {
+                    kind: 'status-update', taskId: jobId, contextId: jobId, final: false,
+                    status: { state: 'working', timestamp: env.timestamp, message: {
+                      kind: 'message', role: 'agent', parts: [{ kind: 'data', data: { event: 'status', ...env.data }, mimeType: 'application/json' }],
+                    } },
+                  } })}\n\n`;
+              assert.equal(decoder.decode((await bounded(reader.read())).value), expected);
+            }
+            const pending = reader.read();
+            if (scenario === 'cancel') {
+              reader.releaseLock();
+              await assert.rejects(pending, TypeError);
+              await bounded(response.body!.cancel());
+            } else {
+              abort.abort();
+              assert.equal((await bounded(pending)).done, true);
+            }
+            assert.equal(emitter.listenerCount(`job:${jobId}`), 0);
+            publishJobEvent(jobId, 'status', { status: 'ignored' });
+          } finally {
+            abort.abort();
+            for (const timer of intervals) clearInterval(timer);
+            (globalThis as any).__afRschJobEmitter?.removeAllListeners(`job:${jobId}`);
+            st.mock.restoreAll();
+          }
+        });
+      }
+    }
+  } finally {
+    await closeDbConnections();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
 test('Phase 8: computeRoleCallTimeoutMs gives generous writerQuality defaults and honors disableTimeouts', async () => {
   const { computeRoleCallTimeoutMs, DISABLED_CALL_TIMEOUT_MS } = await import(
     '../src/lib/models/roles'
