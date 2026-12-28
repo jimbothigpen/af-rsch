@@ -1,6 +1,7 @@
 import {
+  coreErrorSchema,
   createOpenApiDocument,
-  createOpenApiHandler,
+  json,
   resolveVersion,
   zodToOpenApi,
   type OpenApiDocument,
@@ -16,11 +17,6 @@ const idParamSchema = z.object({
 
 const modeParamSchema = z.object({
   mode: z.string().min(1),
-});
-
-const errorResponseSchema = z.object({
-  error: z.string(),
-  message: z.string().optional(),
 });
 
 const okObjectSchema = z.record(z.string(), z.unknown());
@@ -167,6 +163,7 @@ const jobControlRequestSchema = z.discriminatedUnion('action', [
 const loginRequestSchema = z.object({
   username: z.string().min(1),
   password: z.string().min(1),
+  tenantId: z.string().optional(),
 });
 
 const createApiKeySchema = z.object({
@@ -212,452 +209,666 @@ const agUiRunRequestSchema = z.object({
   forwardedProps: z.record(z.string(), z.unknown()).optional(),
 });
 
-export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
-  // Ops & Discovery
-  {
-    method: 'get',
-    path: '/api/health',
-    summary: 'Liveness probe',
-    tags: ['ops'],
-    responses: {
-      200: { description: 'Service is alive.', schema: okObjectSchema },
-    },
-  },
-  {
-    method: 'get',
-    path: '/api/ready',
-    summary: 'Readiness probe',
-    tags: ['ops'],
-    responses: {
-      200: { description: 'Database and dependencies are ready.', schema: okObjectSchema },
-      503: { description: 'Service is not ready.', schema: errorResponseSchema },
-    },
-  },
-  {
-    method: 'get',
-    path: '/api/capabilities',
-    summary: 'Service capabilities',
-    description: 'Returns runtime flags, scope catalog, MCP tools, and configuration schema.',
-    tags: ['ops'],
-    responses: {
-      200: { description: 'Capabilities payload.', schema: okObjectSchema },
-    },
-  },
-  {
-    method: 'get',
-    path: '/api/openapi.json',
-    summary: 'OpenAPI 3.1.0 specification',
-    tags: ['ops'],
-    responses: {
-      200: { description: 'OpenAPI document.', schema: okObjectSchema },
-    },
-  },
-  {
-    method: 'get',
-    path: '/.well-known/oauth-protected-resource',
-    summary: 'RFC 9728 OAuth 2.0 Protected Resource Metadata',
-    tags: ['ops'],
-    responses: {
-      200: { description: 'Protected resource metadata.', schema: okObjectSchema },
-    },
-  },
-  {
-    method: 'get',
-    path: '/.well-known/agent-card.json',
-    summary: 'A2A Agent Card',
-    tags: ['a2a'],
-    responses: {
-      200: { description: 'Agent card metadata.', schema: okObjectSchema },
-    },
-  },
+type Security = NonNullable<OpenApiRoute['security']>;
 
-  // Search & Chat
-  {
-    method: 'post',
-    path: '/api/search',
-    summary: 'Run AI research search',
-    tags: ['search'],
-    security: [{ cookieAuth: [] }, { bearerAuth: ['search'] }],
-    requestBody: searchRequestSchema,
-    responses: {
-      200: { description: 'Synthesized search response or NDJSON stream.', schema: okObjectSchema },
-      400: { description: 'Invalid request.', schema: errorResponseSchema },
-      401: { description: 'Unauthorized.', schema: errorResponseSchema },
-      403: { description: 'Forbidden.', schema: errorResponseSchema },
-    },
-  },
-  {
-    method: 'post',
-    path: '/api/web-search',
-    summary: 'Run raw web search',
-    tags: ['search'],
-    security: [{ cookieAuth: [] }, { bearerAuth: ['search'] }],
-    requestBody: webSearchRequestSchema,
-    responses: {
-      200: { description: 'Search results.', schema: okObjectSchema },
-      400: { description: 'Invalid request.', schema: errorResponseSchema },
-      401: { description: 'Unauthorized.', schema: errorResponseSchema },
-    },
-  },
-  {
-    method: 'post',
-    path: '/api/chat',
-    summary: 'Run interactive chat turn',
-    tags: ['search'],
-    security: [{ cookieAuth: [] }, { bearerAuth: ['search'] }],
-    requestBody: chatRequestSchema,
-    responses: {
-      200: { description: 'Streaming chat response.', schema: okObjectSchema },
-      401: { description: 'Unauthorized.', schema: errorResponseSchema },
-    },
-  },
-  {
-    method: 'get',
-    path: '/api/chats',
-    summary: 'List chats',
-    tags: ['search'],
-    security: [{ cookieAuth: [] }, { bearerAuth: ['search'] }],
-    responses: {
-      200: { description: 'Chat list.', schema: okObjectSchema },
-    },
-  },
-  {
-    method: 'get',
-    path: '/api/chats/{id}',
-    summary: 'Get chat by id',
-    tags: ['search'],
-    security: [{ cookieAuth: [] }, { bearerAuth: ['search'] }],
-    params: idParamSchema,
-    responses: {
-      200: { description: 'Chat details.', schema: okObjectSchema },
-      404: { description: 'Not found.', schema: errorResponseSchema },
-    },
-  },
-  {
-    method: 'delete',
-    path: '/api/chats/{id}',
-    summary: 'Delete chat by id',
-    tags: ['search'],
-    security: [{ cookieAuth: [] }, { bearerAuth: ['search'] }],
-    params: idParamSchema,
-    responses: {
-      200: { description: 'Chat deleted.', schema: okObjectSchema },
-      404: { description: 'Not found.', schema: errorResponseSchema },
-    },
-  },
-
-  // Deep Research Jobs
-  {
-    method: 'get',
-    path: '/api/jobs/{id}',
-    summary: 'Get deep-research job status and result',
-    tags: ['jobs'],
-    security: [{ cookieAuth: [] }, { bearerAuth: ['search'] }],
-    params: idParamSchema,
-    responses: {
-      200: { description: 'Job snapshot.', schema: okObjectSchema },
-      404: { description: 'Job not found.', schema: errorResponseSchema },
-    },
-  },
-  {
-    method: 'get',
-    path: '/api/jobs/{id}/stream',
-    summary: 'Stream deep-research job events (SSE)',
-    tags: ['jobs'],
-    security: [{ cookieAuth: [] }, { bearerAuth: ['search'] }],
-    params: idParamSchema,
-    responses: {
-      200: { description: 'SSE event stream.', schema: okObjectSchema },
-    },
-  },
-  {
-    method: 'post',
-    path: '/api/jobs/{id}/control',
-    summary: 'Control deep-research job',
-    tags: ['jobs'],
-    security: [{ cookieAuth: [] }, { bearerAuth: ['search'] }],
-    params: idParamSchema,
-    requestBody: jobControlRequestSchema,
-    responses: {
-      200: { description: 'Job control accepted.', schema: okObjectSchema },
-      404: { description: 'Job not found.', schema: errorResponseSchema },
-    },
-  },
-
-  // RAG
-  {
-    method: 'post',
-    path: '/api/rag/search',
-    summary: 'Hybrid search over Research Knowledge Base',
-    tags: ['rag'],
-    security: [{ cookieAuth: [] }, { bearerAuth: ['rag:read'] }],
-    requestBody: ragSearchRequestSchema,
-    responses: {
-      200: { description: 'Matched chunks and scores.', schema: okObjectSchema },
-    },
-  },
-  {
-    method: 'get',
-    path: '/api/rag/collections',
-    summary: 'List accessible RAG collections',
-    tags: ['rag'],
-    security: [{ cookieAuth: [] }, { bearerAuth: ['rag:read'] }],
-    responses: {
-      200: { description: 'Collections list.', schema: okObjectSchema },
-    },
-  },
-  {
-    method: 'get',
-    path: '/api/rag/documents',
-    summary: 'List RAG documents',
-    tags: ['rag'],
-    security: [{ cookieAuth: [] }, { bearerAuth: ['rag:read'] }],
-    responses: {
-      200: { description: 'Documents list.', schema: okObjectSchema },
-    },
-  },
-  {
-    method: 'post',
-    path: '/api/rag/documents',
-    summary: 'Store a document in the Research Knowledge Base',
-    tags: ['rag'],
-    security: [{ cookieAuth: [] }, { bearerAuth: ['rag:write'] }],
-    requestBody: ragStoreRequestSchema,
-    responses: {
-      201: { description: 'Document stored.', schema: okObjectSchema },
-    },
-  },
-  {
-    method: 'get',
-    path: '/api/rag/documents/{id}',
-    summary: 'Get RAG document by id',
-    tags: ['rag'],
-    security: [{ cookieAuth: [] }, { bearerAuth: ['rag:read'] }],
-    params: idParamSchema,
-    responses: {
-      200: { description: 'Document content and metadata.', schema: okObjectSchema },
-      404: { description: 'Document not found.', schema: errorResponseSchema },
-    },
-  },
-  {
-    method: 'delete',
-    path: '/api/rag/documents/{id}',
-    summary: 'Delete RAG document by id',
-    tags: ['rag'],
-    security: [{ cookieAuth: [] }, { bearerAuth: ['rag:write'] }],
-    params: idParamSchema,
-    responses: {
-      200: { description: 'Document deleted.', schema: okObjectSchema },
-    },
-  },
-  {
-    method: 'post',
-    path: '/api/rag/crawl',
-    summary: 'Crawl and ingest URL(s) into the Research Knowledge Base',
-    tags: ['rag'],
-    security: [{ cookieAuth: [] }, { bearerAuth: ['rag:write'] }],
-    requestBody: ragCrawlRequestSchema,
-    responses: {
-      201: { description: 'URL crawled and stored.', schema: okObjectSchema },
-    },
-  },
-
-  // OpenAI-compatible API
-  {
-    method: 'get',
-    path: '/api/v1/models',
-    summary: 'List OpenAI-compatible models',
-    tags: ['openai'],
-    security: [{ cookieAuth: [] }, { bearerAuth: ['openai'] }],
-    responses: {
-      200: { description: 'Model list.', schema: okObjectSchema },
-    },
-  },
-  {
-    method: 'post',
-    path: '/api/v1/chat/completions',
-    summary: 'OpenAI-compatible chat completions',
-    tags: ['openai'],
-    security: [{ cookieAuth: [] }, { bearerAuth: ['openai'] }],
-    requestBody: chatCompletionsRequestSchema,
-    responses: {
-      200: { description: 'Completion response or SSE stream.', schema: okObjectSchema },
-    },
-  },
-
-  // MCP / A2A / AG-UI
-  {
-    method: 'post',
-    path: '/api/mcp',
-    summary: 'Streamable HTTP MCP endpoint',
-    description: 'JSON-RPC 2.0 MCP endpoint exposing research, web-fetch, RAG, and deep-research tools plus SEP-2640 skills.',
-    tags: ['mcp'],
-    security: [{ bearerAuth: [] }],
-    requestBody: jsonRpcRequestSchema,
-    responses: {
-      200: { description: 'JSON-RPC response or SSE stream.', schema: okObjectSchema },
-      401: { description: 'Unauthorized.', schema: errorResponseSchema },
-    },
-  },
-  {
-    method: 'post',
-    path: '/api/a2a',
-    summary: 'A2A JSON-RPC endpoint',
-    tags: ['a2a'],
-    security: [{ bearerAuth: ['a2a'] }],
-    requestBody: jsonRpcRequestSchema,
-    responses: {
-      200: { description: 'A2A JSON-RPC response.', schema: okObjectSchema },
-      401: { description: 'Unauthorized.', schema: errorResponseSchema },
-    },
-  },
-  {
-    method: 'post',
-    path: '/api/ag-ui',
-    summary: 'AG-UI event stream endpoint',
-    tags: ['ag-ui'],
-    security: [{ cookieAuth: [] }, { bearerAuth: ['agui'] }],
-    requestBody: agUiRunRequestSchema,
-    responses: {
-      200: { description: 'AG-UI SSE event stream.', schema: okObjectSchema },
-      401: { description: 'Unauthorized.', schema: errorResponseSchema },
-    },
-  },
-  {
-    method: 'post',
-    path: '/api/ag-ui/{mode}',
-    summary: 'AG-UI mode-specific event stream endpoint',
-    tags: ['ag-ui'],
-    security: [{ cookieAuth: [] }, { bearerAuth: ['agui'] }],
-    params: modeParamSchema,
-    requestBody: agUiRunRequestSchema,
-    responses: {
-      200: { description: 'AG-UI SSE event stream.', schema: okObjectSchema },
-      401: { description: 'Unauthorized.', schema: errorResponseSchema },
-    },
-  },
-
-  // Auth & Keys
-  {
-    method: 'get',
-    path: '/api/auth/session',
-    summary: 'Get current auth session',
-    tags: ['auth'],
-    responses: {
-      200: { description: 'Session state.', schema: okObjectSchema },
-    },
-  },
-  {
-    method: 'post',
-    path: '/api/auth/local',
-    summary: 'Authenticate with local username and password',
-    tags: ['auth'],
-    requestBody: loginRequestSchema,
-    responses: {
-      200: { description: 'Authenticated session.', schema: okObjectSchema },
-      401: { description: 'Invalid credentials.', schema: errorResponseSchema },
-    },
-  },
-  {
-    method: 'post',
-    path: '/api/auth/logout',
-    summary: 'End current auth session',
-    tags: ['auth'],
-    security: [{ cookieAuth: [] }],
-    responses: {
-      204: { description: 'Logged out.' },
-    },
-  },
-  {
-    method: 'get',
-    path: '/api/auth/me',
-    summary: 'Get current authenticated principal',
-    tags: ['auth'],
-    security: [{ cookieAuth: [] }, { bearerAuth: [] }],
-    responses: {
-      200: { description: 'Current user/actor.', schema: okObjectSchema },
-      401: { description: 'Unauthorized.', schema: errorResponseSchema },
-    },
-  },
-  {
-    method: 'get',
-    path: '/api/keys',
-    summary: 'List local API keys',
-    tags: ['auth'],
-    security: [{ cookieAuth: [] }, { bearerAuth: ['admin'] }],
-    responses: {
-      200: { description: 'API keys list.', schema: okObjectSchema },
-    },
-  },
-  {
-    method: 'post',
-    path: '/api/keys',
-    summary: 'Create local API key',
-    tags: ['auth'],
-    security: [{ cookieAuth: [] }, { bearerAuth: ['admin'] }],
-    requestBody: createApiKeySchema,
-    responses: {
-      201: { description: 'API key created.', schema: okObjectSchema },
-    },
-  },
-  {
-    method: 'delete',
-    path: '/api/keys/{id}',
-    summary: 'Revoke local API key',
-    tags: ['auth'],
-    security: [{ cookieAuth: [] }, { bearerAuth: ['admin'] }],
-    params: idParamSchema,
-    responses: {
-      200: { description: 'API key revoked.', schema: okObjectSchema },
-    },
-  },
-
-  // Admin & Config
-  {
-    method: 'get',
-    path: '/api/config',
-    summary: 'Get runtime configuration',
-    tags: ['admin'],
-    security: [{ cookieAuth: [] }, { bearerAuth: ['admin'] }],
-    responses: {
-      200: { description: 'Configuration snapshot.', schema: okObjectSchema },
-    },
-  },
-  {
-    method: 'get',
-    path: '/api/mcp-servers',
-    summary: 'List configured outbound MCP servers',
-    tags: ['admin'],
-    security: [{ cookieAuth: [] }, { bearerAuth: ['search'] }],
-    responses: {
-      200: { description: 'MCP servers list.', schema: okObjectSchema },
-    },
-  },
-  {
-    method: 'post',
-    path: '/api/mcp-servers',
-    summary: 'Register an outbound MCP server',
-    tags: ['admin'],
-    security: [{ cookieAuth: [] }, { bearerAuth: ['search'] }],
-    requestBody: mcpServerCreateSchema,
-    responses: {
-      201: { description: 'MCP server created.', schema: okObjectSchema },
-      400: { description: 'Invalid or unsafe server URL.', schema: errorResponseSchema },
-    },
-  },
-  {
-    method: 'get',
-    path: '/api/admin/audit-logs',
-    summary: 'Query tenant-scoped audit logs',
-    tags: ['admin'],
-    security: [{ cookieAuth: [] }, { bearerAuth: ['admin'] }],
-    responses: {
-      200: { description: 'Audit log entries.', schema: okObjectSchema },
-    },
-  },
+const SESSION: Security = [{ cookieAuth: [] }];
+const keyOrSession = (...scopes: string[]): Security => [
+  { cookieAuth: [] },
+  { bearerAuth: scopes },
+];
+/** Either scope is enough. */
+const eitherScope = (a: string, b: string): Security => [
+  ...keyOrSession(a),
+  { bearerAuth: [b] },
 ];
 
-export function getOpenApiOptions(): OpenApiDocumentOptions {
+const ERROR_DESCRIPTIONS: Record<number, string> = {
+  400: 'Invalid request.',
+  401: 'Unauthorized.',
+  403: 'Forbidden.',
+  404: 'Not found.',
+  405: 'Method not allowed.',
+  409: 'Conflict.',
+  500: 'Internal error.',
+  502: 'Upstream request failed.',
+  503: 'Unavailable.',
+};
+
+interface Entry {
+  summary: string;
+  description?: string;
+  security?: Security;
+  body?: OpenApiRoute['requestBody'];
+  /** Success status and what it returns. Default `200`. */
+  status?: number;
+  returns: string;
+  /** Error statuses beyond the 401/403 that follow from `security`. */
+  errors?: number[];
+}
+
+/** One hand-written entry. Path parameters come from the `{name}` parts. */
+function route(
+  method: OpenApiRoute['method'],
+  path: string,
+  tag: string,
+  entry: Entry,
+): OpenApiRoute {
+  const { summary, description, security, body, returns } = entry;
+  const status = entry.status ?? 200;
+  const errors = [...(security ? [401, 403] : []), ...(entry.errors ?? [])];
+  const params = path.includes('{id}')
+    ? idParamSchema
+    : path.includes('{mode}')
+      ? modeParamSchema
+      : undefined;
+  return {
+    method,
+    path,
+    summary,
+    tags: [tag],
+    ...(description ? { description } : {}),
+    ...(security ? { security } : {}),
+    ...(params ? { params } : {}),
+    ...(body ? { requestBody: body } : {}),
+    responses: {
+      [status]:
+        status === 204 || status === 302
+          ? { description: returns }
+          : {
+              description: returns,
+              schema: status < 400 ? okObjectSchema : coreErrorSchema,
+            },
+      ...Object.fromEntries(
+        errors.map((code) => [
+          code,
+          { description: ERROR_DESCRIPTIONS[code], schema: coreErrorSchema },
+        ]),
+      ),
+    },
+  };
+}
+
+/**
+ * The routes this service answers itself. Core's routes come from core, see
+ * `CORE_ROUTE_OPTIONS`.
+ */
+export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
+
+  // Ops & Discovery
+  route('get', '/api/openapi.json', 'ops', {
+    summary: 'OpenAPI 3.1.0 specification',
+    returns: 'OpenAPI document.',
+  }),
+  route('head', '/.well-known/oauth-protected-resource', 'ops', {
+    summary: 'Protected resource metadata headers',
+    returns: 'Metadata headers.',
+    errors: [404],
+  }),
+  route('get', '/.well-known/agent-card.json', 'a2a', {
+    summary: 'A2A Agent Card',
+    returns: 'Agent card metadata.',
+  }),
+  route('get', '/.well-known/agent.json', 'a2a', {
+    summary: 'A2A Agent Card (alternate address)',
+    returns: 'Agent card metadata.',
+  }),
+  route('get', '/api/downloads/android', 'ops', {
+    summary: 'Download the Android app',
+    security: SESSION,
+    returns: 'APK file.',
+    errors: [404],
+  }),
+  route('head', '/api/downloads/android', 'ops', {
+    summary: 'Check for the Android app',
+    security: SESSION,
+    returns: 'APK headers.',
+    errors: [404],
+  }),
+
+  // Search & Chat
+  route('post', '/api/search', 'search', {
+    summary: 'Run AI research search',
+    security: keyOrSession('search'),
+    body: searchRequestSchema,
+    returns: 'Synthesized search response or NDJSON stream.',
+    errors: [400],
+  }),
+  route('get', '/api/web-search', 'search', {
+    summary: 'Run raw web search from query parameters',
+    security: keyOrSession('search'),
+    returns: 'Search results.',
+    errors: [400, 502],
+  }),
+  route('post', '/api/web-search', 'search', {
+    summary: 'Run raw web search',
+    security: keyOrSession('search'),
+    body: webSearchRequestSchema,
+    returns: 'Search results.',
+    errors: [400, 502],
+  }),
+  route('post', '/api/chat', 'search', {
+    summary: 'Run interactive chat turn',
+    security: SESSION,
+    body: chatRequestSchema,
+    returns: 'Streaming chat response.',
+    errors: [400, 500],
+  }),
+  route('get', '/api/chats', 'search', {
+    summary: 'List chats',
+    security: keyOrSession('search'),
+    returns: 'Chat list.',
+    errors: [500],
+  }),
+  route('get', '/api/chats/{id}', 'search', {
+    summary: 'Get chat by id',
+    security: keyOrSession('search'),
+    returns: 'Chat details.',
+    errors: [404, 500],
+  }),
+  route('delete', '/api/chats/{id}', 'search', {
+    summary: 'Delete chat by id',
+    security: keyOrSession('search'),
+    returns: 'Chat deleted.',
+    errors: [404, 500],
+  }),
+  route('post', '/api/reconnect/{id}', 'search', {
+    summary: 'Reconnect to a running chat stream',
+    security: SESSION,
+    returns: 'Chat event stream.',
+    errors: [404, 500],
+  }),
+  route('post', '/api/suggestions', 'search', {
+    summary: 'Suggest follow-up questions',
+    security: SESSION,
+    returns: 'Suggestions.',
+    errors: [500],
+  }),
+  route('post', '/api/images', 'search', {
+    summary: 'Search images for a chat',
+    security: SESSION,
+    returns: 'Images.',
+    errors: [500],
+  }),
+  route('post', '/api/videos', 'search', {
+    summary: 'Search videos for a chat',
+    security: SESSION,
+    returns: 'Videos.',
+    errors: [500],
+  }),
+  route('post', '/api/uploads', 'search', {
+    summary: 'Upload files for a chat',
+    security: SESSION,
+    returns: 'Stored files.',
+    errors: [400, 500],
+  }),
+  route('post', '/api/stt', 'search', {
+    summary: 'Transcribe audio',
+    security: keyOrSession('search'),
+    returns: 'Transcript.',
+    errors: [400, 500, 503],
+  }),
+  route('post', '/api/tts', 'search', {
+    summary: 'Synthesize speech',
+    security: keyOrSession('search'),
+    returns: 'Audio.',
+    errors: [400, 500, 503],
+  }),
+  route('get', '/api/user/preferences', 'search', {
+    summary: 'Get user preferences',
+    security: SESSION,
+    returns: 'Preferences.',
+  }),
+  route('post', '/api/user/preferences', 'search', {
+    summary: 'Save user preferences',
+    security: SESSION,
+    returns: 'Saved.',
+    errors: [500],
+  }),
+
+  // Deep Research Jobs
+  route('get', '/api/jobs/{id}', 'jobs', {
+    summary: 'Get deep-research job status and result',
+    security: SESSION,
+    returns: 'Job snapshot.',
+    errors: [404],
+  }),
+  route('get', '/api/jobs/{id}/stream', 'jobs', {
+    summary: 'Stream deep-research job events (SSE)',
+    security: keyOrSession('search'),
+    returns: 'SSE event stream.',
+    errors: [404],
+  }),
+  route('post', '/api/jobs/{id}/control', 'jobs', {
+    summary: 'Control deep-research job',
+    security: SESSION,
+    body: jobControlRequestSchema,
+    returns: 'Job control accepted.',
+    errors: [400, 404, 409],
+  }),
+
+  // RAG
+  route('post', '/api/rag/search', 'rag', {
+    summary: 'Hybrid search over Research Knowledge Base',
+    security: keyOrSession('rag:read'),
+    body: ragSearchRequestSchema,
+    returns: 'Matched chunks and scores.',
+    errors: [400],
+  }),
+  route('get', '/api/rag/collections', 'rag', {
+    summary: 'List accessible RAG collections',
+    security: keyOrSession('rag:read'),
+    returns: 'Collections list.',
+  }),
+  route('post', '/api/rag/collections', 'rag', {
+    summary: 'Create a RAG collection',
+    security: keyOrSession('rag:write'),
+    status: 201,
+    returns: 'Collection created.',
+    errors: [400],
+  }),
+  route('patch', '/api/rag/collections/{id}', 'rag', {
+    summary: 'Update a RAG collection',
+    security: keyOrSession('rag:write'),
+    returns: 'Collection updated.',
+    errors: [400, 404],
+  }),
+  route('delete', '/api/rag/collections/{id}', 'rag', {
+    summary: 'Delete a RAG collection',
+    security: keyOrSession('rag:write'),
+    returns: 'Collection deleted.',
+    errors: [404],
+  }),
+  route('get', '/api/rag/documents', 'rag', {
+    summary: 'List RAG documents',
+    security: keyOrSession('rag:read'),
+    returns: 'Documents list.',
+  }),
+  route('post', '/api/rag/documents', 'rag', {
+    summary: 'Store a document in the Research Knowledge Base',
+    security: keyOrSession('rag:write'),
+    body: ragStoreRequestSchema,
+    status: 201,
+    returns: 'Document stored.',
+    errors: [400],
+  }),
+  route('get', '/api/rag/documents/{id}', 'rag', {
+    summary: 'Get RAG document by id',
+    security: keyOrSession('rag:read'),
+    returns: 'Document content and metadata.',
+    errors: [404],
+  }),
+  route('delete', '/api/rag/documents/{id}', 'rag', {
+    summary: 'Delete RAG document by id',
+    security: keyOrSession('rag:write'),
+    returns: 'Document deleted.',
+    errors: [404],
+  }),
+  route('post', '/api/rag/documents/{id}/recrawl', 'rag', {
+    summary: 'Crawl a stored URL document again',
+    security: keyOrSession('rag:write', 'scrape'),
+    returns: 'Document refreshed.',
+    errors: [404],
+  }),
+  route('post', '/api/rag/crawl', 'rag', {
+    summary: 'Crawl and ingest URL(s) into the Research Knowledge Base',
+    security: keyOrSession('rag:write', 'scrape'),
+    body: ragCrawlRequestSchema,
+    status: 201,
+    returns: 'URL crawled and stored.',
+    errors: [400],
+  }),
+
+  // OpenAI-compatible API
+  route('get', '/api/v1/models', 'openai', {
+    summary: 'List OpenAI-compatible models',
+    security: keyOrSession('openai'),
+    returns: 'Model list.',
+  }),
+  route('post', '/api/v1/chat/completions', 'openai', {
+    summary: 'OpenAI-compatible chat completions',
+    security: keyOrSession('openai'),
+    body: chatCompletionsRequestSchema,
+    returns: 'Completion response or SSE stream.',
+    errors: [400, 500, 503],
+  }),
+
+  // MCP / A2A / AG-UI (POST /api/mcp comes from core)
+  route('get', '/api/mcp', 'mcp', {
+    summary: 'MCP stream (not offered)',
+    status: 405,
+    returns: 'Method not allowed.',
+  }),
+  route('delete', '/api/mcp', 'mcp', {
+    summary: 'MCP session end (not offered)',
+    status: 405,
+    returns: 'Method not allowed.',
+  }),
+  route('post', '/api/a2a', 'a2a', {
+    summary: 'A2A JSON-RPC endpoint',
+    security: eitherScope('a2a', 'search'),
+    body: jsonRpcRequestSchema,
+    returns: 'A2A JSON-RPC response.',
+    errors: [400],
+  }),
+  route('get', '/api/ag-ui', 'ag-ui', {
+    summary: 'AG-UI capability discovery',
+    returns: 'Capabilities. A presented API key is checked.',
+    errors: [401],
+  }),
+  route('post', '/api/ag-ui', 'ag-ui', {
+    summary: 'AG-UI event stream endpoint',
+    security: eitherScope('agui', 'search'),
+    body: agUiRunRequestSchema,
+    returns: 'AG-UI SSE event stream.',
+    errors: [400],
+  }),
+  route('get', '/api/ag-ui/{mode}', 'ag-ui', {
+    summary: 'AG-UI mode-specific capability discovery',
+    returns: 'Capabilities. A presented API key is checked.',
+    errors: [401, 404],
+  }),
+  route('post', '/api/ag-ui/{mode}', 'ag-ui', {
+    summary: 'AG-UI mode-specific event stream endpoint',
+    security: eitherScope('agui', 'search'),
+    body: agUiRunRequestSchema,
+    returns: 'AG-UI SSE event stream.',
+    errors: [400, 404],
+  }),
+
+  // Auth & Keys (the rest of /api/auth comes from core)
+  route('get', '/api/auth/session', 'auth', {
+    summary: 'Get current auth session',
+    returns: 'Session state.',
+    errors: [401],
+  }),
+  route('post', '/api/auth/session', 'auth', {
+    summary: 'Authenticate with local username and password',
+    body: loginRequestSchema,
+    returns: 'Authenticated session.',
+    errors: [400, 401, 403],
+  }),
+  route('delete', '/api/auth/session', 'auth', {
+    summary: 'End current auth session',
+    status: 204,
+    returns: 'Logged out.',
+    errors: [403],
+  }),
+  route('post', '/api/auth/local', 'auth', {
+    summary: 'Authenticate with local username and password',
+    body: loginRequestSchema,
+    returns: 'Authenticated session.',
+    errors: [400, 401, 403],
+  }),
+  route('get', '/api/auth/local', 'auth', {
+    summary: 'Not offered; sign in with POST',
+    status: 405,
+    returns: 'Method not allowed.',
+  }),
+  route('get', '/api/auth/logout', 'auth', {
+    summary: 'Not offered; sign out with POST',
+    status: 405,
+    returns: 'Method not allowed.',
+  }),
+  route('delete', '/api/auth/logout', 'auth', {
+    summary: 'Not offered; sign out with POST',
+    status: 405,
+    returns: 'Method not allowed.',
+  }),
+  route('get', '/api/auth/login', 'auth', {
+    summary: 'Start OIDC sign-in',
+    status: 302,
+    returns: 'Redirect to the identity provider.',
+    errors: [400, 500],
+  }),
+  route('get', '/api/auth/callback', 'auth', {
+    summary: 'Finish OIDC sign-in',
+    status: 302,
+    returns: 'Redirect into the application.',
+  }),
+  route('get', '/api/auth/me', 'auth', {
+    summary: 'Get current authenticated principal',
+    returns: 'Current auth context.',
+  }),
+  route('get', '/api/keys', 'auth', {
+    summary: 'List local API keys',
+    security: SESSION,
+    returns: 'API keys list.',
+  }),
+  route('post', '/api/keys', 'auth', {
+    summary: 'Create local API key',
+    security: SESSION,
+    body: createApiKeySchema,
+    status: 201,
+    returns: 'API key created.',
+    errors: [400],
+  }),
+  route('delete', '/api/keys/{id}', 'auth', {
+    summary: 'Revoke local API key',
+    security: SESSION,
+    returns: 'API key revoked.',
+    errors: [400, 404],
+  }),
+
+  // Admin & Config
+  route('get', '/api/config', 'admin', {
+    summary: 'Get runtime configuration',
+    security: SESSION,
+    returns: 'Configuration snapshot.',
+    errors: [500],
+  }),
+  route('post', '/api/config', 'admin', {
+    summary: 'Save runtime configuration',
+    security: SESSION,
+    returns: 'Saved.',
+    errors: [400, 500],
+  }),
+  route('post', '/api/config/setup-complete', 'admin', {
+    summary: 'Mark first-run setup as done',
+    security: SESSION,
+    returns: 'Saved.',
+    errors: [500],
+  }),
+  route('get', '/api/providers', 'admin', {
+    summary: 'List model providers',
+    security: SESSION,
+    returns: 'Providers.',
+    errors: [500],
+  }),
+  route('post', '/api/providers', 'admin', {
+    summary: 'Add a model provider',
+    security: SESSION,
+    returns: 'Provider added.',
+    errors: [400, 500],
+  }),
+  route('patch', '/api/providers/{id}', 'admin', {
+    summary: 'Update a model provider',
+    security: SESSION,
+    returns: 'Provider updated.',
+    errors: [400, 500],
+  }),
+  route('delete', '/api/providers/{id}', 'admin', {
+    summary: 'Remove a model provider',
+    security: SESSION,
+    returns: 'Provider removed.',
+    errors: [400, 500],
+  }),
+  route('post', '/api/providers/{id}/models', 'admin', {
+    summary: 'Add a model to a provider',
+    security: SESSION,
+    returns: 'Model added.',
+    errors: [400, 500],
+  }),
+  route('delete', '/api/providers/{id}/models', 'admin', {
+    summary: 'Remove a model from a provider',
+    security: SESSION,
+    returns: 'Model removed.',
+    errors: [400, 500],
+  }),
+  route('get', '/api/mcp-servers', 'admin', {
+    summary: 'List configured outbound MCP servers',
+    security: keyOrSession('search'),
+    returns: 'MCP servers list.',
+  }),
+  route('post', '/api/mcp-servers', 'admin', {
+    summary: 'Register an outbound MCP server',
+    security: keyOrSession('search'),
+    body: mcpServerCreateSchema,
+    status: 201,
+    returns: 'MCP server created.',
+    errors: [400],
+  }),
+  route('patch', '/api/mcp-servers/{id}', 'admin', {
+    summary: 'Update an outbound MCP server',
+    security: keyOrSession('search'),
+    returns: 'MCP server updated.',
+    errors: [400, 404],
+  }),
+  route('delete', '/api/mcp-servers/{id}', 'admin', {
+    summary: 'Delete an outbound MCP server',
+    security: keyOrSession('search'),
+    returns: 'MCP server deleted.',
+    errors: [404],
+  }),
+  route('post', '/api/mcp-servers/test', 'admin', {
+    summary: 'Test an outbound MCP server',
+    security: keyOrSession('search'),
+    returns: 'Test result.',
+    errors: [400, 404],
+  }),
+  route('get', '/api/admin/audit-logs', 'admin', {
+    summary: 'Query tenant-scoped audit logs',
+    security: SESSION,
+    returns: 'Audit log entries.',
+    errors: [500],
+  }),
+  route('get', '/api/admin/auth', 'admin', {
+    summary: 'Get sign-in settings',
+    security: SESSION,
+    returns: 'Sign-in settings.',
+  }),
+  route('post', '/api/admin/auth', 'admin', {
+    summary: 'Save sign-in settings',
+    security: SESSION,
+    returns: 'Saved.',
+    errors: [500],
+  }),
+  route('post', '/api/admin/auth/test', 'admin', {
+    summary: 'Test OIDC discovery',
+    security: SESSION,
+    returns: 'Test result.',
+    errors: [400],
+  }),
+  route('post', '/api/admin/config-assistant', 'admin', {
+    summary: 'Ask the configuration assistant',
+    security: SESSION,
+    returns: 'Assistant reply.',
+    errors: [400, 503],
+  }),
+  route('get', '/api/admin/infra', 'admin', {
+    summary: 'Get infrastructure settings',
+    security: SESSION,
+    returns: 'Infrastructure settings.',
+  }),
+  route('post', '/api/admin/infra', 'admin', {
+    summary: 'Save infrastructure settings',
+    security: SESSION,
+    returns: 'Saved.',
+  }),
+  route('post', '/api/admin/infra/test', 'admin', {
+    summary: 'Test infrastructure connections',
+    security: SESSION,
+    returns: 'Test result.',
+  }),
+  route('get', '/api/admin/mcp-servers', 'admin', {
+    summary: 'List outbound MCP servers (admin)',
+    security: SESSION,
+    returns: 'MCP servers list.',
+  }),
+  route('post', '/api/admin/mcp-servers', 'admin', {
+    summary: 'Register an outbound MCP server (admin)',
+    security: SESSION,
+    body: mcpServerCreateSchema,
+    status: 201,
+    returns: 'MCP server created.',
+    errors: [400],
+  }),
+  route('patch', '/api/admin/mcp-servers/{id}', 'admin', {
+    summary: 'Update an outbound MCP server (admin)',
+    security: SESSION,
+    returns: 'MCP server updated.',
+    errors: [400],
+  }),
+  route('delete', '/api/admin/mcp-servers/{id}', 'admin', {
+    summary: 'Delete an outbound MCP server (admin)',
+    security: SESSION,
+    returns: 'MCP server deleted.',
+    errors: [400],
+  }),
+  route('post', '/api/admin/mcp-servers/test', 'admin', {
+    summary: 'Test an outbound MCP server (admin)',
+    security: SESSION,
+    returns: 'Test result.',
+    errors: [404, 500],
+  }),
+  route('get', '/api/admin/roles', 'admin', {
+    summary: 'Get model role assignments',
+    security: SESSION,
+    returns: 'Role assignments.',
+  }),
+  route('post', '/api/admin/roles', 'admin', {
+    summary: 'Save model role assignments',
+    security: SESSION,
+    returns: 'Saved.',
+    errors: [500],
+  }),
+  route('post', '/api/admin/roles/test', 'admin', {
+    summary: 'Test a model role',
+    security: SESSION,
+    returns: 'Test result.',
+  }),
+  route('get', '/api/admin/scraping', 'admin', {
+    summary: 'Get scraping settings',
+    security: SESSION,
+    returns: 'Scraping settings.',
+  }),
+  route('post', '/api/admin/scraping', 'admin', {
+    summary: 'Save scraping settings',
+    security: SESSION,
+    returns: 'Saved.',
+    errors: [400],
+  }),
+  route('post', '/api/admin/scraping/test', 'admin', {
+    summary: 'Test a scraper',
+    security: SESSION,
+    returns: 'Test result.',
+    errors: [400, 500, 502],
+  }),
+];
+
+/**
+ * Which of core's routes exist here. Core adds every group it has unless told
+ * otherwise. Left out: `session`, `apiKeys` (this service answers with other
+ * fields), `oidc` and `audit` (other addresses or replies). An entry above wins
+ * over core's for the same method and path, as for the local login.
+ */
+const CORE_ROUTE_OPTIONS: NonNullable<OpenApiDocumentOptions['coreRouteOptions']> = {
+  include: {
+    health: true,
+    ready: true,
+    capabilities: true,
+    mcp: true,
+    login: true,
+    logout: true,
+    localUsers: true,
+    session: false,
+    oidc: false,
+    apiKeys: false,
+    audit: false,
+  },
+  loginPath: '/api/auth/local',
+};
+
+function getOpenApiOptions(): OpenApiDocumentOptions {
   return {
     title: 'af-rsch',
     service: 'af-rsch',
@@ -676,40 +887,52 @@ export function getOpenApiOptions(): OpenApiDocumentOptions {
       { name: 'ag-ui', description: 'AG-UI streaming agent endpoints.' },
       { name: 'auth', description: 'Session, local/OIDC auth, and API key management.' },
       { name: 'admin', description: 'Administration, configuration, outbound MCP servers, and audit logs.' },
+      { name: 'Operations', description: 'Liveness and readiness probes.' },
+      { name: 'Discovery', description: 'Runtime flags, scopes, MCP tools and config schema.' },
+      { name: 'MCP', description: 'MCP endpoint and its protected resource metadata.' },
+      { name: 'Auth', description: 'Login capabilities and logout.' },
+      { name: 'Local Users', description: 'Local user management.' },
     ],
     components: {
       schemas: {
-        ErrorResponse: zodToOpenApi(errorResponseSchema),
+        ErrorResponse: zodToOpenApi(coreErrorSchema),
         SearchRequest: zodToOpenApi(searchRequestSchema),
         ChatRequest: zodToOpenApi(chatRequestSchema),
         WebSearchRequest: zodToOpenApi(webSearchRequestSchema),
         RagSearchRequest: zodToOpenApi(ragSearchRequestSchema),
         RagStoreRequest: zodToOpenApi(ragStoreRequestSchema),
       },
-      securitySchemes: {
-        bearerAuth: {
-          type: 'http',
-          scheme: 'bearer',
-          bearerFormat: 'af_live_*',
-          description: 'Active af-rsch or central af-keys bearer key.',
-        },
-        cookieAuth: {
-          type: 'apiKey',
-          in: 'cookie',
-          name: 'af_rsch_session',
-          description: 'Authenticated session cookie (OIDC or local login). Mutations are CSRF-guarded.',
-        },
-      },
     },
     routes: OPENAPI_ROUTES,
+    includeCoreRoutes: true,
+    coreRouteOptions: CORE_ROUTE_OPTIONS,
   };
+}
+
+/**
+ * Core writes its error schema out in every reply that uses it. Point those,
+ * and ours, at the one in `components.schemas`.
+ */
+function referToErrorSchema(document: OpenApiDocument): OpenApiDocument {
+  const inline = JSON.stringify(zodToOpenApi(coreErrorSchema));
+  for (const item of Object.values(document.paths)) {
+    for (const operation of Object.values(item)) {
+      for (const response of Object.values(operation.responses)) {
+        const media = response.content?.['application/json'];
+        if (media && JSON.stringify(media.schema) === inline) {
+          media.schema = { $ref: '#/components/schemas/ErrorResponse' };
+        }
+      }
+    }
+  }
+  return document;
 }
 
 /** Builds the OpenAPI 3.1.0 document. */
 export function openapiDocument(): OpenApiDocument {
-  return createOpenApiDocument(getOpenApiOptions());
+  return referToErrorSchema(createOpenApiDocument(getOpenApiOptions()));
 }
 
 export function openapiHandler(): Response {
-  return createOpenApiHandler(getOpenApiOptions())();
+  return json(openapiDocument());
 }
