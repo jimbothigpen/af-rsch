@@ -288,6 +288,54 @@ async function resolveChatRow(
   return rows[0] ?? null;
 }
 
+function researchJobPgWhere(idOrExternalId: string) {
+  return isUuidString(idOrExternalId)
+    ? or(
+        eq(researchJobsPg.id, idOrExternalId),
+        eq(researchJobsPg.externalId, idOrExternalId),
+      )
+    : eq(researchJobsPg.externalId, idOrExternalId);
+}
+
+function researchJobSqliteWhere(idOrExternalId: string) {
+  return isUuidString(idOrExternalId)
+    ? or(
+        eq(researchJobs.id, idOrExternalId),
+        eq(researchJobs.externalId, idOrExternalId),
+      )
+    : eq(researchJobs.externalId, idOrExternalId);
+}
+
+async function resolveResearchJobRow(
+  idOrExternalId: string,
+): Promise<{ id: string; externalId: string | null; tenantId: string } | null> {
+  if (getDbBackend() === 'postgres') {
+    const db = getPgReadDb();
+    const rows = await db
+      .select({
+        id: researchJobsPg.id,
+        externalId: researchJobsPg.externalId,
+        tenantId: researchJobsPg.tenantId,
+      })
+      .from(researchJobsPg)
+      .where(researchJobPgWhere(idOrExternalId))
+      .limit(1);
+    return rows[0] ?? null;
+  }
+
+  const db = getSqliteDb();
+  const rows = await db
+    .select({
+      id: researchJobs.id,
+      externalId: researchJobs.externalId,
+      tenantId: researchJobs.tenantId,
+    })
+    .from(researchJobs)
+    .where(researchJobSqliteWhere(idOrExternalId))
+    .limit(1);
+  return rows[0] ?? null;
+}
+
 export const dbRepo = {
   chatScope(
     userId: ChatUserScope,
@@ -727,7 +775,7 @@ export const dbRepo = {
       await db
         .update(researchJobsPg)
         .set({ agenticDigest: digest, updatedAt: new Date() })
-        .where(eq(researchJobsPg.id, jobId));
+        .where(researchJobPgWhere(jobId));
       return;
     }
 
@@ -735,7 +783,7 @@ export const dbRepo = {
     await db
       .update(researchJobs)
       .set({ agenticDigest: digest, updatedAt: new Date() })
-      .where(eq(researchJobs.id, jobId))
+      .where(researchJobSqliteWhere(jobId))
       .execute();
   },
 
@@ -1370,12 +1418,16 @@ export const dbRepo = {
 
   async createResearchJob(job: ResearchJobRecord): Promise<void> {
     await connectDb();
+    const isUuid = isUuidString(job.id);
+    const id = isUuid ? job.id : crypto.randomUUID();
+    const externalId = isUuid ? null : job.id;
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       await db
         .insert(researchJobsPg)
         .values({
-          id: job.id,
+          id,
+          externalId,
           chatId: job.chatId,
           messageId: job.messageId,
           userId: job.userId ?? null,
@@ -1400,7 +1452,8 @@ export const dbRepo = {
     await db
       .insert(researchJobs)
       .values({
-        id: job.id,
+        id,
+        externalId,
         chatId: job.chatId,
         messageId: job.messageId,
         userId: job.userId ?? null,
@@ -1448,7 +1501,7 @@ export const dbRepo = {
       await db
         .update(researchJobsPg)
         .set(values)
-        .where(eq(researchJobsPg.id, id));
+        .where(researchJobPgWhere(id));
       return;
     }
 
@@ -1456,7 +1509,7 @@ export const dbRepo = {
     await db
       .update(researchJobs)
       .set(values)
-      .where(eq(researchJobs.id, id))
+      .where(researchJobSqliteWhere(id))
       .execute();
   },
 
@@ -1467,12 +1520,12 @@ export const dbRepo = {
       const rows = await db
         .select()
         .from(researchJobsPg)
-        .where(eq(researchJobsPg.id, id))
+        .where(researchJobPgWhere(id))
         .limit(1);
       const r = rows[0];
       if (!r) return null;
       return {
-        id: r.id,
+        id: r.externalId ?? r.id,
         chatId: r.chatId,
         messageId: r.messageId,
         userId: r.userId,
@@ -1493,11 +1546,11 @@ export const dbRepo = {
 
     const db = getSqliteDb();
     const r = await db.query.researchJobs.findFirst({
-      where: eq(researchJobs.id, id),
+      where: researchJobSqliteWhere(id),
     });
     if (!r) return null;
     return {
-      id: r.id,
+      id: r.externalId ?? r.id,
       chatId: r.chatId,
       messageId: r.messageId,
       userId: r.userId,
@@ -1508,7 +1561,7 @@ export const dbRepo = {
       configJson: r.configJson || {},
       planJson: r.planJson ?? null,
       sourceRegistryJson: r.sourceRegistryJson || [],
-        agenticDigest: r.agenticDigest ?? null,
+      agenticDigest: r.agenticDigest ?? null,
       error: r.error,
       createdAt: toIsoString(r.createdAt),
       updatedAt: toIsoString(r.updatedAt),
@@ -1526,7 +1579,7 @@ export const dbRepo = {
         .where(eq(researchJobsPg.chatId, chatId))
         .orderBy(desc(researchJobsPg.createdAt));
       return rows.map((r) => ({
-        id: r.id,
+        id: r.externalId ?? r.id,
         chatId: r.chatId,
         messageId: r.messageId,
         userId: r.userId,
@@ -1552,7 +1605,7 @@ export const dbRepo = {
       .where(eq(researchJobs.chatId, chatId))
       .orderBy(desc(researchJobs.createdAt));
     return rows.map((r) => ({
-      id: r.id,
+      id: r.externalId ?? r.id,
       chatId: r.chatId,
       messageId: r.messageId,
       userId: r.userId,
@@ -1563,7 +1616,7 @@ export const dbRepo = {
       configJson: r.configJson || {},
       planJson: r.planJson ?? null,
       sourceRegistryJson: r.sourceRegistryJson || [],
-        agenticDigest: r.agenticDigest ?? null,
+      agenticDigest: r.agenticDigest ?? null,
       error: r.error,
       createdAt: toIsoString(r.createdAt),
       updatedAt: toIsoString(r.updatedAt),
@@ -1575,15 +1628,23 @@ export const dbRepo = {
     sub: ResearchJobSubagentRecord,
   ): Promise<void> {
     await connectDb();
+    const resolvedJob = await resolveResearchJobRow(sub.jobId);
+    const jobId = resolvedJob?.id ?? sub.jobId;
+    const tenantId = normalizeTenantId(resolvedJob?.tenantId);
+    const isUuid = isUuidString(sub.id);
+    const id = isUuid ? sub.id : crypto.randomUUID();
+    const externalId = isUuid ? null : sub.id;
     const startedAt = toNullableDbDate(sub.startedAt);
     const finishedAt = toNullableDbDate(sub.finishedAt);
+    const createdAt = new Date();
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       await db
         .insert(researchJobSubagentsPg)
         .values({
-          id: sub.id,
-          jobId: sub.jobId,
+          id,
+          externalId,
+          jobId,
           specialist: sub.specialist,
           goal: sub.goal,
           modelRole: sub.modelRole,
@@ -1595,9 +1656,13 @@ export const dbRepo = {
           startedAt,
           finishedAt,
           error: sub.error ?? null,
+          createdAt,
+          tenantId,
         })
         .onConflictDoUpdate({
-          target: researchJobSubagentsPg.id,
+          target: isUuid
+            ? researchJobSubagentsPg.id
+            : researchJobSubagentsPg.externalId,
           set: {
             status: sub.status,
             stepsUsed: sub.stepsUsed,
@@ -1616,8 +1681,9 @@ export const dbRepo = {
     await db
       .insert(researchJobSubagents)
       .values({
-        id: sub.id,
-        jobId: sub.jobId,
+        id,
+        externalId,
+        jobId,
         specialist: sub.specialist,
         goal: sub.goal,
         modelRole: sub.modelRole,
@@ -1629,9 +1695,13 @@ export const dbRepo = {
         startedAt,
         finishedAt,
         error: sub.error ?? null,
+        createdAt,
+        tenantId,
       })
       .onConflictDoUpdate({
-        target: researchJobSubagents.id,
+        target: isUuid
+          ? researchJobSubagents.id
+          : researchJobSubagents.externalId,
         set: {
           status: sub.status,
           stepsUsed: sub.stepsUsed,
@@ -1650,15 +1720,18 @@ export const dbRepo = {
     jobId: string,
   ): Promise<ResearchJobSubagentRecord[]> {
     await connectDb();
+    const resolved = await resolveResearchJobRow(jobId);
+    if (!resolved) return [];
+    const publicJobId = resolved.externalId ?? resolved.id;
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       const rows = await db
         .select()
         .from(researchJobSubagentsPg)
-        .where(eq(researchJobSubagentsPg.jobId, jobId));
+        .where(eq(researchJobSubagentsPg.jobId, resolved.id));
       return rows.map((r) => ({
-        id: r.id,
-        jobId: r.jobId,
+        id: r.externalId ?? r.id,
+        jobId: publicJobId,
         specialist: r.specialist,
         goal: r.goal,
         modelRole: r.modelRole,
@@ -1677,10 +1750,10 @@ export const dbRepo = {
     const rows = await db
       .select()
       .from(researchJobSubagents)
-      .where(eq(researchJobSubagents.jobId, jobId));
+      .where(eq(researchJobSubagents.jobId, resolved.id));
     return rows.map((r) => ({
-      id: r.id,
-      jobId: r.jobId,
+      id: r.externalId ?? r.id,
+      jobId: publicJobId,
       specialist: r.specialist,
       goal: r.goal,
       modelRole: r.modelRole,
@@ -1699,22 +1772,32 @@ export const dbRepo = {
     artifact: ResearchJobArtifactRecord,
   ): Promise<void> {
     await connectDb();
+    const resolvedJob = await resolveResearchJobRow(artifact.jobId);
+    const jobId = resolvedJob?.id ?? artifact.jobId;
+    const tenantId = normalizeTenantId(resolvedJob?.tenantId);
+    const isUuid = isUuidString(artifact.id);
+    const id = isUuid ? artifact.id : crypto.randomUUID();
+    const externalId = isUuid ? null : artifact.id;
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       await db
         .insert(researchJobArtifactsPg)
         .values({
-          id: artifact.id,
-          jobId: artifact.jobId,
+          id,
+          externalId,
+          jobId,
           key: artifact.key,
           kind: artifact.kind,
           contentText: artifact.contentText ?? null,
           s3Key: artifact.s3Key ?? null,
           createdBy: artifact.createdBy,
           createdAt: toDbDate(artifact.createdAt),
+          tenantId,
         })
         .onConflictDoUpdate({
-          target: researchJobArtifactsPg.id,
+          target: isUuid
+            ? researchJobArtifactsPg.id
+            : researchJobArtifactsPg.externalId,
           set: {
             kind: artifact.kind,
             contentText: artifact.contentText ?? null,
@@ -1729,17 +1812,21 @@ export const dbRepo = {
     await db
       .insert(researchJobArtifacts)
       .values({
-        id: artifact.id,
-        jobId: artifact.jobId,
+        id,
+        externalId,
+        jobId,
         key: artifact.key,
         kind: artifact.kind,
         contentText: artifact.contentText ?? null,
         s3Key: artifact.s3Key ?? null,
         createdBy: artifact.createdBy,
         createdAt: toDbDate(artifact.createdAt),
+        tenantId,
       })
       .onConflictDoUpdate({
-        target: researchJobArtifacts.id,
+        target: isUuid
+          ? researchJobArtifacts.id
+          : researchJobArtifacts.externalId,
         set: {
           kind: artifact.kind,
           contentText: artifact.contentText ?? null,
@@ -1754,16 +1841,19 @@ export const dbRepo = {
     jobId: string,
   ): Promise<ResearchJobArtifactRecord[]> {
     await connectDb();
+    const resolved = await resolveResearchJobRow(jobId);
+    if (!resolved) return [];
+    const publicJobId = resolved.externalId ?? resolved.id;
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       const rows = await db
         .select()
         .from(researchJobArtifactsPg)
-        .where(eq(researchJobArtifactsPg.jobId, jobId))
+        .where(eq(researchJobArtifactsPg.jobId, resolved.id))
         .orderBy(asc(researchJobArtifactsPg.createdAt));
       return rows.map((r) => ({
-        id: r.id,
-        jobId: r.jobId,
+        id: r.externalId ?? r.id,
+        jobId: publicJobId,
         key: r.key,
         kind: r.kind,
         contentText: r.contentText,
@@ -1777,11 +1867,11 @@ export const dbRepo = {
     const rows = await db
       .select()
       .from(researchJobArtifacts)
-      .where(eq(researchJobArtifacts.jobId, jobId))
+      .where(eq(researchJobArtifacts.jobId, resolved.id))
       .orderBy(asc(researchJobArtifacts.createdAt));
     return rows.map((r) => ({
-      id: r.id,
-      jobId: r.jobId,
+      id: r.externalId ?? r.id,
+      jobId: publicJobId,
       key: r.key,
       kind: r.kind,
       contentText: r.contentText,

@@ -563,9 +563,9 @@ const TABLE_COLS_SQLITE: Record<string, string[]> = {
   research_documents: ['lastCrawledAt', 'nextCrawlAt', 'createdAt', 'updatedAt'],
   research_chunks: ['createdAt'],
   mcp_client_servers: ['created_at', 'updated_at'],
-  research_jobs: ['createdAt', 'updatedAt', 'completedAt'],
-  research_job_subagents: ['startedAt', 'finishedAt'],
-  research_job_artifacts: ['createdAt'],
+  research_jobs: ['created_at', 'updated_at', 'completed_at'],
+  research_job_subagents: ['started_at', 'finished_at'],
+  research_job_artifacts: ['created_at'],
 };
 
 const TABLE_COLS_PG: Record<string, string[]> = {
