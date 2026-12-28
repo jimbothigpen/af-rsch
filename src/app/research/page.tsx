@@ -16,7 +16,6 @@ import {
 import {
   FileText,
   Globe,
-  Loader2,
   Plus,
   RefreshCw,
   Trash2,

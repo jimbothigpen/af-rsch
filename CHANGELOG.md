@@ -7,7 +7,7 @@ All notable changes to `af-rsch` are documented in this file.
 - `dc16e2bf`: /api/mcp-servers, /api/mcp-servers/[id], and /api/mcp-servers/test on connectDb() failure: uncaught throw -> logs errorFields via src/lib/logger.ts and returns HTTP 503 service_unavailable.
 - `rsch-984`: `/api/mcp-servers`, `/api/mcp-servers/[id]`, and `/api/mcp-servers/test` on `connectDb()` failure: uncaught throw -> logs `errorFields` via `src/lib/logger.ts` and returns HTTP 503 `service_unavailable`.
 - `b68865eb`: Empty, truncated, or unreadable data/config.json: logged and retired/overwritten during migration -> logs error and aborts migration without retiring to .before-core or overwriting
-- `aff1f7f1`: tests: replace searx.local and literal URL credentials in test fixtures -> af-verify scrub reports 0 findings
+- `aff1f7f1`: tests: replace internal `.local` domain and literal URL credentials in test fixtures -> af-verify scrub reports 0 findings
 - `25627c65`: Answer blocks (ArtifactCard, ComparisonTableBlock, MermaidBlock, CodeBlock): raw HTML buttons/inputs/tables -> @agent-fabric/core/ui Button, Input, and DataTable parts
 - `2afee5ed`: Answer action buttons (Copy, CopyAgenticDigest, PipelineTrace, ReadAloud, Rewrite), ThinkBox toggle, and Related suggestion buttons now use @agent-fabric/core/ui Button with accessible labels and core styling instead of raw <button> elements.
 - `25909608`: Settings, setup, and PII toggle controls now use core UI parts (Button, Input, Switch, Textarea) instead of raw HTML elements, Headless UI Switch, and the local Select wrapper.
