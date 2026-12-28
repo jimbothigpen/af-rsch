@@ -23,7 +23,13 @@ Rerank latency of the `0.3.2-412abbb` code, measured live 2026-12-24 with `/api/
 
 ## [Unreleased]
 - `a47faf0a`: jobs, chats, downloads/android refusals: text in error -> {error:code,message}; control payload issues removed; failed control action no longer returns ok/delivery/deliveredLocally/subagentId; chats add error beside message
-- `cb9d8f8f`: API refusals on /api/chat, /api/web-search, /api/v1/chat/completions, /api/suggestions, /api/images, /api/videos, /api/stt, /api/tts, /api/reconnect/[id], and /api/ag-ui* now return core { error, message } with Cache-Control: no-store instead of ad-hoc { message } / { error: { message, type } } / {
+- `cb9d8f8f`: Breaking: API refusals on /api/chat, /api/web-search, /api/v1/chat/completions, /api/suggestions, /api/images, /api/videos, /api/stt, /api/tts, /api/reconnect/[id], and /api/ag-ui* now return core { error, message } with Cache-Control: no-store instead of ad-hoc { message } / { error: { message, type } } / { error } bodies.
+- `c097ffc3` (rsch-952): Breaking: `*_at` text date columns in `chats`, `mcp_client_servers`, `messages`, `research_*`, and `upload_*` are normalized to `timestamptz` (PostgreSQL) and `timestamp_ms` integers (SQLite); API/MCP responses still return ISO strings.
+- `07bdb750` (rsch-953): Breaking: `chats`, `messages`, `mcp_client_servers` aligned with core database rules (UUID keys with `external_id`, foreign keys, `tenant_id`, `CHECK`s, standard indexes); API and MCP responses unchanged.
+- `fe8db5ca` (rsch-955): Breaking: `research_jobs`, `research_job_subagents`, `research_job_artifacts` aligned with core database rules (UUID keys with `external_id`, `tenant_id`, `status` `CHECK`s, `job_id` foreign keys, jsonb columns without `_json`); API and MCP responses unchanged.
+- `df5eb618` (rsch-956): Breaking: `upload_files`, `research_collections`, `research_documents`, `rag_idempotency_keys` aligned with core database rules (UUID keys, `tenant_id`, `CHECK`s, `collection_id`/`document_id` foreign keys); API and MCP responses unchanged.
+- `f24fc2c8` (rsch-305): Non-breaking: SSE framing and keepalive for chat, job and ag-ui streams now come from core through one writer.
+- `482a5fca` (rsch-407): Non-breaking: decision model calls (classifier/URL picker) go through the shared model client.
 - `128d17dc`: Non-breaking: web search keeps the overview and the summaries that arrived whole when the model's JSON is cut off or has unescaped quotes, and a failing summarizer no longer fails the search.
 - `b9aea534`: Non-breaking: Replaced custom ChatModel adapter and fallback chain with @agent-fabric/models toChatModel and @agent-fabric/core/ai createFallbackLLM, preserving abort signals, toolChoice/responseFormat, incremental tool-call streaming, and unknown usage.
 - `acd63892`: rsch-402 core 0.4.6 and its nine model roles

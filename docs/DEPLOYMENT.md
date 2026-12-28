@@ -50,6 +50,8 @@ Set `OPENAI_BASE_URL` and `OPENAI_API_KEY` for model access.
 
 Set `AF_RSCH_ROLE_RERANKER` to the reranker model targets to enable reranking, unless the role is configured in the admin settings.
 
+Model roles are the nine standard core roles (`agent`, `utility`, `embedding`, `reranker`, `decision`, `stt`, `tts`, `ocr`, `pii_guard`) plus this app's own roles (writers, `researcher`, `extractor`, deep planner/subagent/verifier, `audioUnderstanding`). Each takes targets from `AF_RSCH_ROLE_<NAME>` or the admin settings. The old `classifier` role is now `decision`, and `/api/admin/config-assistant` is removed.
+
 Set `RERANK_BUDGET_MS` (default `20000`) to bound one request to one reranker target, counted from the start of that request. A shorter `timeoutMs` on the target still applies.
 
 Set `RERANK_TOTAL_MS` (default `45000`) to bound one rerank step for the caller, including the wait. A deployment that set `RERANK_BUDGET_MS` as the total must now set `RERANK_TOTAL_MS` for that.
@@ -74,4 +76,4 @@ Probe `GET /api/ready` for readiness. It answers core's ready shape. Critical ch
 
 MCP tools are listed and called by their `rsch_` names only.
 
-API errors answer `{ error, message }` with `Cache-Control: no-store`. `/api/openapi.json` lists every route once.
+API errors answer `{ error, message }` with `Cache-Control: no-store`. This covers chat, search, voice, jobs, chats, uploads, documents and downloads; a refused job control action returns only that error, not `ok`/`delivery` fields. Streams use core's SSE framing and keepalive. `/api/openapi.json` lists every route once.
