@@ -43,6 +43,14 @@ function load(
   new Function('require', 'module', 'exports', code)(
     (id: string) => {
       if (id === '@/lib/hooks/useChat') return { useChat: () => chat };
+      if (id === './MessageInputActions/VoiceInput')
+        return {
+          __esModule: true,
+          default: (props: { onTranscript: (text: string) => void }) => {
+            chat.onTranscript = props.onTranscript;
+            return null;
+          },
+        };
       if (id.startsWith('./MessageInputActions/'))
         return { __esModule: true, default: () => null };
       return id.startsWith('@/')
@@ -325,3 +333,80 @@ test('thinking level keeps slider and direct selection keyboard controls', async
     assert.equal(chat.thinkingLevel, 'high');
   });
 });
+
+// JSDOM has no layout: model scrollHeight as 20px per row plus 16px padding,
+// never smaller than the `rows` attribute or an explicit pixel height.
+function fakeLayout(textarea: HTMLTextAreaElement) {
+  Object.defineProperty(textarea, 'scrollHeight', {
+    configurable: true,
+    get: () => {
+      const lines = textarea.value
+        .split('\n')
+        .reduce((n, line) => n + Math.max(1, Math.ceil(line.length / 40)), 0);
+      return Math.max(
+        Math.max(lines, textarea.rows) * 20 + 16,
+        parseFloat(textarea.style.height) || 0,
+      );
+    },
+  });
+}
+
+async function type(textarea: HTMLTextAreaElement, value: string) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      window.HTMLTextAreaElement.prototype,
+      'value',
+    )!.set!.call(textarea, value);
+    textarea.dispatchEvent(new window.Event('input', { bubbles: true }));
+  });
+}
+
+const pressEnter = (textarea: HTMLTextAreaElement) =>
+  act(async () => {
+    textarea.dispatchEvent(
+      new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+    );
+  });
+
+for (const file of ['MessageInput', 'EmptyChatMessageInput']) {
+  test(`${file}: sending a 5-line message restores the initial height`, async () => {
+    await mount(file, async (document) => {
+      const textarea = document.querySelector('textarea')!;
+      fakeLayout(textarea);
+      // Establish the initial size under the fake layout.
+      await type(textarea, 'a');
+      await type(textarea, '');
+      const initialHeight = textarea.style.height;
+      const initialRows = textarea.rows;
+      await type(textarea, '1\n2\n3\n4\n5');
+      assert.equal(textarea.style.height, '116px');
+      const form = document.querySelector('form')!;
+      if (file === 'MessageInput')
+        assert.match(form.className, /flex-col rounded-2xl/);
+      await pressEnter(textarea);
+      assert.equal(textarea.value, '');
+      assert.equal(textarea.style.height, initialHeight);
+      assert.equal(textarea.rows, initialRows);
+      if (file === 'MessageInput')
+        assert.match(form.className, /flex-row rounded-full/);
+    });
+  });
+
+  test(`${file}: a long transcript grows the textarea`, async () => {
+    await mount(file, async (document, chat) => {
+      const textarea = document.querySelector('textarea')!;
+      fakeLayout(textarea);
+      await type(textarea, 'a');
+      await type(textarea, '');
+      const initialHeight = parseFloat(textarea.style.height);
+      await act(async () => chat.onTranscript('dictated words '.repeat(14)));
+      assert.equal(textarea.style.height, '116px');
+      assert.ok(116 > initialHeight);
+      if (file === 'MessageInput')
+        assert.match(
+          document.querySelector('form')!.className,
+          /flex-col rounded-2xl/,
+        );
+    });
+  });
+}
