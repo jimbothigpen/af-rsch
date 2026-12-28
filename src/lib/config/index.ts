@@ -304,11 +304,13 @@ class ConfigManager {
       try {
         Object.assign(values, this.readLegacy(legacyFile));
       } catch (err) {
-        if (!(err instanceof SyntaxError)) throw err;
-        logger.error('Error parsing config file', {
-          configPath: this.configPath,
-          ...errorFields(err),
-        });
+        if (err instanceof SyntaxError) {
+          logger.error('Error parsing config file', {
+            configPath: this.configPath,
+            ...errorFields(err),
+          });
+        }
+        throw err;
       }
     }
 
@@ -378,6 +380,10 @@ class ConfigManager {
       return fs.readFileSync(this.configPath, 'utf-8');
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
+      logger.error('Error reading config file', {
+        configPath: this.configPath,
+        ...errorFields(err),
+      });
       throw err;
     }
   }
