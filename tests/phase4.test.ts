@@ -1,10 +1,14 @@
-import test from 'node:test';
+import { afterEach, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { mockSafeFetchTransport } from './mockSafeFetch';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-phase4-test-'));
 process.env.DATA_DIR = tmpDir;
@@ -72,8 +76,8 @@ test('Phase 4: scraping config redaction & untouched-secret preservation', async
   assert.equal(stored.markdownMode, 'raw');
 });
 
-test('Phase 4: Crawl4AI scraper parses /md response and falls back fail-open to FetchScraper', async (t) => {
-  mockSafeFetchTransport(t, (req) => {
+test('Phase 4: Crawl4AI scraper parses /md response and falls back fail-open to FetchScraper', async () => {
+  mockSafeFetchTransport((req) => {
     const parsed = new URL(req.url);
     if (parsed.hostname === 'crawl4ai.test' && parsed.pathname === '/md' && req.method === 'POST') {
       const auth = req.headers.authorization || req.headers.Authorization;
@@ -157,8 +161,11 @@ test('Phase 4: Markdown heading-aware chunker & canonical URL normalization', as
 
   const chunks = chunkMarkdown(md, { maxChars: 600, overlapChars: 50 });
   assert.equal(chunks.length, 3);
+  assert.ok(chunks[0]);
   assert.equal(chunks[0].headingPath, 'System Architecture');
+  assert.ok(chunks[1]);
   assert.equal(chunks[1].headingPath, 'System Architecture > Storage');
+  assert.ok(chunks[2]);
   assert.equal(
     chunks[2].headingPath,
     'System Architecture > Storage > Replication',
@@ -284,6 +291,7 @@ test('Phase 4: RAG collections ACLs, ingestion, deduplication, hybrid search, an
   // Hybrid search respects ACLs: Bob must NEVER see Engineering or Alice Private docs
   const aliceSearch = await searchRag({ query: 'Patroni PostgreSQL DCS' }, alice);
   assert.ok(aliceSearch.hits.length >= 1);
+  assert.ok(aliceSearch.hits[0]);
   assert.equal(aliceSearch.hits[0].title, 'Patroni Failover Guide');
 
   const bobSearch = await searchRag({ query: 'Patroni PostgreSQL DCS' }, bob);
@@ -300,6 +308,7 @@ test('Phase 4: RAG collections ACLs, ingestion, deduplication, hybrid search, an
 
   const bobShared = await searchRag({ query: 'Redis Sentinel quorum' }, bob);
   assert.ok(bobShared.hits.length >= 1);
+  assert.ok(bobShared.hits[0]);
   assert.equal(bobShared.hits[0].title, 'Redis Sentinel Notes');
 
   // Bob cannot delete Alice's engineering doc
@@ -344,9 +353,9 @@ test('Phase 4: RAG collections ACLs, ingestion, deduplication, hybrid search, an
   );
 });
 
-test('Phase 4: scheduled URL recrawl skips re-embedding when content unchanged and updates when changed', async (t) => {
+test('Phase 4: scheduled URL recrawl skips re-embedding when content unchanged and updates when changed', async () => {
   let pageBody = 'Version one content for freshness scheduler test.';
-  mockSafeFetchTransport(t, () => {
+  mockSafeFetchTransport(() => {
     return new Response(
       `<html><head><title>Freshness Doc</title></head><body><article><h1>Freshness Doc</h1><p>${pageBody}</p></article></body></html>`,
       { status: 200, headers: { 'Content-Type': 'text/html' } },

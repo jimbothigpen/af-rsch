@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { afterEach, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -50,6 +50,10 @@ import {
   writeNoteTool,
   type SubagentToolContext,
 } from '../src/lib/agents/deep/subagentTools';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 class MockPlannerLLM extends BaseLLM<Record<string, never>> {
   private turn = 0;
@@ -174,7 +178,9 @@ test('Phase 7: SourceRegistry deduplicates canonical URLs and assigns determinis
     'much longer scraped article text with full details',
   );
   const chunks = reg.toChunks();
+  assert.ok(chunks[0]);
   assert.equal(chunks[0].metadata.citationId, 1);
+  assert.ok(chunks[1]);
   assert.equal(chunks[1].metadata.citationId, 2);
 });
 
@@ -588,8 +594,8 @@ test('Phase 7: subagent read_note tool returns the note or an error', async () =
   );
 });
 
-test('Phase 7: subagent scrape_url tool registers the scraped page', async (t) => {
-  t.mock.method(Scraper, 'scrape', async () => ({ title: 'Page', content: 'text' }));
+test('Phase 7: subagent scrape_url tool registers the scraped page', async () => {
+  vi.spyOn(Scraper, 'scrape').mockImplementation(async () => ({ title: 'Page', content: 'text' }));
   const context = subagentToolContext();
   const result = await scrapeUrlTool({ url: 'https://example.com/p' }, context);
   assert.equal(result.content, '[1] Page (https://example.com/p):\ntext');
@@ -598,8 +604,8 @@ test('Phase 7: subagent scrape_url tool registers the scraped page', async (t) =
   assert.deepEqual(context.collectedSnippets, ['[1] Page: text']);
 });
 
-test('Phase 7: subagent search action tool cites results and reports failures', async (t) => {
-  const execute = t.mock.method(ActionRegistry, 'execute', async () => ({
+test('Phase 7: subagent search action tool cites results and reports failures', async () => {
+  const execute = vi.spyOn(ActionRegistry, 'execute').mockImplementation(async () => ({
     type: 'search_results',
     results: [
       { content: 'hit', metadata: { title: 'S', url: 'https://example.com/s' } },
@@ -611,7 +617,7 @@ test('Phase 7: subagent search action tool cites results and reports failures', 
   assert.equal(context.state.currentActivity, 'Running web_search');
   assert.equal(context.collectedSnippets.length, 1);
 
-  execute.mock.mockImplementation(async () => {
+  execute.mockImplementation(async () => {
     throw new Error('search down');
   });
   assert.equal(
@@ -953,9 +959,9 @@ test('Phase 7: DeepResearchOrchestrator ends run when plan is refused', async ()
   }
 });
 
-test('Phase 7: DeepResearchOrchestrator ends run with partial findings when time limit is reached', async (t) => {
+test('Phase 7: DeepResearchOrchestrator ends run with partial findings when time limit is reached', async () => {
   const tmpDir = await setupIsolatedSqlite();
-  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: 0 });
   try {
     const session = SessionManager.createSession();
     const jobId = 'job_orch_timeout';
@@ -1055,15 +1061,15 @@ test('Phase 7: DeepResearchOrchestrator ends run with partial findings when time
     // Drain microtasks and I/O until turn 2 (the slow model call) starts
     for (let i = 0; i < 200 && !turn2Started; i++) {
       await new Promise((r) => setImmediate(r));
-      t.mock.timers.tick(5);
+      vi.advanceTimersByTime(5);
     }
     assert.equal(turn2Started, true, 'Expected turn 2 to start');
 
     // Advance past effectiveTotalDurationMs (15_000 ms)
-    t.mock.timers.tick(15_500);
+    vi.advanceTimersByTime(15_500);
     await new Promise((r) => setImmediate(r));
     // Tick past 30_000 ms so an un-aborted model call would resolve and fail the assertion instead of hanging
-    t.mock.timers.tick(15_500);
+    vi.advanceTimersByTime(15_500);
 
     const result = await runPromise;
     assert.equal(result.status, 'completed');
@@ -1072,7 +1078,7 @@ test('Phase 7: DeepResearchOrchestrator ends run with partial findings when time
     assert.equal(result.scratchpadNotes.length, 1);
     assert.equal(result.synthesisOutline, undefined);
   } finally {
-    t.mock.timers.reset();
+    vi.useRealTimers();
     await closeDbConnections();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
@@ -1169,7 +1175,7 @@ test('Phase 7: cancel while the model answers stops the run at once and starts n
 
 test('Phase 7: time spent waiting for plan approval does not count for the time limit', async (t) => {
   const tmpDir = await setupIsolatedSqlite();
-  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: 0 });
   try {
     const jobId = 'job_slow_approval';
     let lastTurnStarted = false;
@@ -1211,7 +1217,7 @@ test('Phase 7: time spent waiting for plan approval does not count for the time 
 
     await drainUntil(() => plannerLlm.seenMessages.length === 1);
     await drainUntil(() => false);
-    t.mock.timers.tick(60_000);
+    vi.advanceTimersByTime(60_000);
     await drainUntil(() => ended);
     assert.equal(ended, false, 'A plan waiting for approval must not end the run');
     assert.equal(getActiveJob(jobId)!.approvePlan(), true);
@@ -1220,12 +1226,12 @@ test('Phase 7: time spent waiting for plan approval does not count for the time 
     assert.equal(lastTurnStarted, true, 'Expected the research to run after approval');
 
     // The limit still applies to the time that is not spent waiting.
-    t.mock.timers.tick(15_500);
+    vi.advanceTimersByTime(15_500);
     const result = await runPromise;
     assert.equal(result.status, 'completed');
     assert.equal(result.sources.length, 1);
   } finally {
-    t.mock.timers.reset();
+    vi.useRealTimers();
     await closeDbConnections();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
@@ -1274,8 +1280,8 @@ function createCoordinatorForRunnerTests(overrides: {
   };
 }
 
-test('Phase 7: SubagentCoordinator stops at step limit and saves collected findings', async (t) => {
-  t.mock.method(ActionRegistry, 'execute', async () => ({
+test('Phase 7: SubagentCoordinator stops at step limit and saves collected findings', async () => {
+  vi.spyOn(ActionRegistry, 'execute').mockImplementation(async () => ({
     type: 'search_results',
     results: [
       {
@@ -1311,16 +1317,17 @@ test('Phase 7: SubagentCoordinator stops at step limit and saves collected findi
   });
   const res = await coord.wait({ ids: [spawned.subagentId], mode: 'all', timeoutMs: 3000 });
   const sub = res.subagents[0];
+  assert.ok(sub);
   assert.equal(sub.status, 'completed');
   assert.equal(sub.stepsUsed, 2);
   assert.equal(turnCount, 2);
   assert.match(sub.summary || '', /Step Source/);
 });
 
-test('Phase 7: SubagentCoordinator cancels during a running tool and releases concurrency slot', async (t) => {
+test('Phase 7: SubagentCoordinator cancels during a running tool and releases concurrency slot', async () => {
   let firstToolStarted = false;
   let callIndex = 0;
-  t.mock.method(ActionRegistry, 'execute', async () => {
+  vi.spyOn(ActionRegistry, 'execute').mockImplementation(async () => {
     callIndex += 1;
     if (callIndex === 1) {
       firstToolStarted = true;
@@ -1397,8 +1404,8 @@ test('Phase 7: SubagentCoordinator cancels during a running tool and releases co
   assert.equal(secondSub?.status, 'completed');
 });
 
-test('Phase 7: SubagentCoordinator keeps partial findings when time limit is reached', async (t) => {
-  t.mock.method(ActionRegistry, 'execute', async () => ({
+test('Phase 7: SubagentCoordinator keeps partial findings when time limit is reached', async () => {
+  vi.spyOn(ActionRegistry, 'execute').mockImplementation(async () => ({
     type: 'search_results',
     results: [
       {
@@ -1447,6 +1454,7 @@ test('Phase 7: SubagentCoordinator keeps partial findings when time limit is rea
   });
   const res = await coord.wait({ ids: [spawned.subagentId], mode: 'all', timeoutMs: 2000 });
   const sub = res.subagents[0];
+  assert.ok(sub);
   assert.equal(sub.status, 'completed');
   assert.equal(sub.currentActivity, 'Completed (time limit)');
   assert.match(sub.summary || '', /Partial Source/);

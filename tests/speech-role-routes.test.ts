@@ -1,10 +1,14 @@
-import test, { type TestContext } from 'node:test';
+import { afterEach, onTestFinished, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { NextRequest } from 'next/server';
 
 import configManager from '../src/lib/config';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 process.env.AUTH_MODE = 'open-dev';
 process.env.OIDC_ENABLED = 'false';
@@ -14,7 +18,7 @@ for (const role of ['TTS', 'STT', 'AUDIO_UNDERSTANDING']) {
 }
 
 /** A model server that notes each request's path and body. */
-async function modelServer(t: TestContext) {
+async function modelServer() {
   const seen: { path: string; body: string }[] = [];
   const server = createServer((req, res) => {
     const chunks: Buffer[] = [];
@@ -31,13 +35,15 @@ async function modelServer(t: TestContext) {
     });
   });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-  t.after(() => server.close());
+  onTestFinished(() => {
+    server.close();
+  });
   const { port } = server.address() as AddressInfo;
   return { seen, baseURL: `http://127.0.0.1:${port}/v1` };
 }
 
-function chooseRoles(t: TestContext, roles: Record<string, string>, baseURL?: string) {
-  t.mock.method(configManager, 'getConfig', (key: string, fallback?: unknown) => {
+function chooseRoles(roles: Record<string, string>, baseURL?: string) {
+  vi.spyOn(configManager, 'getConfig').mockImplementation((key: string, fallback?: unknown) => {
     if (key === 'modelRoles') {
       return Object.fromEntries(
         Object.entries(roles).map(([role, modelKey]) => [
@@ -80,34 +86,36 @@ async function assertNoModel(res: Response, role: string) {
   assert.match(body.message, new RegExp(`No model is configured for role "${role}"`));
 }
 
-test('api/tts calls the model of the tts role', async (t) => {
-  const server = await modelServer(t);
-  chooseRoles(t, { tts: 'chosen-voice-model' }, server.baseURL);
+test('api/tts calls the model of the tts role', async () => {
+  const server = await modelServer();
+  chooseRoles({ tts: 'chosen-voice-model' }, server.baseURL);
   const res = await speak();
   assert.equal(res.status, 200);
   assert.equal(res.headers.get('x-tts-model'), 'chosen-voice-model');
+  assert.ok(server.seen[0]);
   assert.equal(server.seen[0].path, '/v1/audio/speech');
   assert.equal(JSON.parse(server.seen[0].body).model, 'chosen-voice-model');
 });
 
-test('api/tts without a model for tts answers core no_model_for_role', async (t) => {
-  chooseRoles(t, {});
+test('api/tts without a model for tts answers core no_model_for_role', async () => {
+  chooseRoles({});
   await assertNoModel(await speak(), 'tts');
 });
 
 for (const role of ['stt', 'audioUnderstanding']) {
-  test(`api/stt calls the model of the ${role} role`, async (t) => {
-    const server = await modelServer(t);
-    chooseRoles(t, { [role]: 'chosen-ear-model' }, server.baseURL);
+  test(`api/stt calls the model of the ${role} role`, async () => {
+    const server = await modelServer();
+    chooseRoles({ [role]: 'chosen-ear-model' }, server.baseURL);
     const res = await transcribe();
     assert.deepEqual(await res.json(), { text: 'heard', model: 'chosen-ear-model' });
+    assert.ok(server.seen[0]);
     assert.equal(server.seen[0].path, '/v1/audio/transcriptions');
     assert.match(server.seen[0].body, /chosen-ear-model/);
   });
 }
 
-test('api/stt without a model for stt answers core no_model_for_role', async (t) => {
-  chooseRoles(t, {});
+test('api/stt without a model for stt answers core no_model_for_role', async () => {
+  chooseRoles({});
   await assertNoModel(await transcribe(), 'stt');
 });
 

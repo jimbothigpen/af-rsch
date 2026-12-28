@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -67,7 +67,7 @@ async function setupEnv(dbUrl: string) {
 
 test(
   'PostgreSQL 18: fullTextMigrations on filled research_chunks removes tsv, runs twice without losing rows',
-  { skip: pgUrl ? false : 'set TEST_POSTGRES_URL to run' },
+  { skip: !pgUrl },
   async () => {
     await withTempPgDb(pgUrl!, async (dbUrl) => {
       const ctx = await setupEnv(dbUrl);
@@ -165,7 +165,7 @@ test(
 
 test(
   'PostgreSQL 18: searchChunksPgLexical handles word hit, similar spelling, both, collection isolation, and pg_trgm absent',
-  { skip: pgUrl ? false : 'set TEST_POSTGRES_URL to run' },
+  { skip: !pgUrl },
   async () => {
     await withTempPgDb(pgUrl!, async (dbUrl) => {
       const ctx = await setupEnv(dbUrl);
@@ -210,6 +210,7 @@ test(
         const wordHits = await ctx.ragRepo.searchChunksPgLexical([colA], 'quantum', 10);
         assert.ok(wordHits !== null);
         assert.equal(wordHits.length, 1);
+        assert.ok(wordHits[0]);
         assert.equal(wordHits[0].chunkId, chunkByKey.get(`${colA}:0`));
         assert.equal(wordHits[0].collectionId, colA);
         assert.ok(wordHits[0].score > 0);
@@ -230,11 +231,13 @@ test(
         const bothHits = await ctx.ragRepo.searchChunksPgLexical([colA], 'kubernetes', 10);
         assert.ok(bothHits !== null);
         assert.equal(bothHits.length, 2);
+        assert.ok(bothHits[0]);
         assert.equal(
           bothHits[0].chunkId,
           chunkByKey.get(`${colA}:1`),
           'chunk matching both FTS and trigram similarity should outrank FTS-only chunk',
         );
+        assert.ok(bothHits[1]);
         assert.ok(bothHits[0].score > bothHits[1].score);
 
         // 4. Other collection not found when querying non-existent collection
@@ -246,6 +249,7 @@ test(
         const wordHitsNoTrgm = await ctx.ragRepo.searchChunksPgLexical([colA], 'quantum', 10);
         assert.ok(wordHitsNoTrgm !== null);
         assert.equal(wordHitsNoTrgm.length, 1);
+        assert.ok(wordHitsNoTrgm[0]);
         assert.equal(wordHitsNoTrgm[0].chunkId, chunkByKey.get(`${colA}:0`));
 
         const trgmAbsentHits = await ctx.ragRepo.searchChunksPgLexical([colA], 'Kubernetes schedulng', 10);
@@ -262,7 +266,7 @@ test(
 
 test(
   'PostgreSQL 18: searchChunksPgLexical logs error kind and code without driver message text',
-  { skip: pgUrl ? false : 'set TEST_POSTGRES_URL to run' },
+  { skip: !pgUrl },
   async () => {
     await withTempPgDb(pgUrl!, async (dbUrl) => {
       const ctx = await setupEnv(dbUrl);

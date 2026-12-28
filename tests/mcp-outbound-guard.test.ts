@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { afterAll, test } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { SafeFetchError } from '@agent-fabric/core/net';
@@ -114,6 +114,6 @@ test('MCP transport refuses metadata even with operator internal access', async 
   }
 });
 
-test.after(() => {
+afterAll(() => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });

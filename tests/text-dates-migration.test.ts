@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -584,7 +584,7 @@ const TABLE_COLS_PG: Record<string, string[]> = {
 
 for (const [backend, open, skip] of [
   ['SQLite', openSqlite, false],
-  ['PostgreSQL', openPostgres, process.env.TEST_POSTGRES_URL ? false : 'set TEST_POSTGRES_URL to run'],
+  ['PostgreSQL', openPostgres, !process.env.TEST_POSTGRES_URL],
 ] as const) {
   test(`${backend}: converts all *_at text dates to real dates (3 rows + nulls), keeps ISO text in repository reads, and second start changes nothing`, { skip }, async () => {
     const db = await open();
@@ -659,6 +659,7 @@ for (const [backend, open, skip] of [
             assert.equal(byName.get(col), 'timestamp with time zone', `${table}.${col} should be timestamptz`);
           }
           const countRows = await db.query(`SELECT count(*)::int AS n FROM ${table}`);
+          assert.ok(countRows[0]);
           assert.equal(countRows[0].n, 3, `${table} should have 3 rows`);
         }
       } else {

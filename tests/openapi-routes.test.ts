@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { test } from 'node:test';
+import { test } from 'vitest';
 import { coreErrorSchema, zodToOpenApi } from '@agent-fabric/core/ops';
 import ts from 'typescript';
 import { GET } from '../src/app/api/openapi.json/route';

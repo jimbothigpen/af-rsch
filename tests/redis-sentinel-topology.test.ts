@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -136,6 +136,7 @@ function assertStartsWithoutRedis(): void {
     process.stdout.write = originalWrite;
   }
   assert.equal(lines.length, 1, `expected one log line, got ${JSON.stringify(lines)}`);
+  assert.ok(lines[0]);
   assert.match(lines[0], /REDIS_SENTINELS is empty.*not configured/);
 }
 

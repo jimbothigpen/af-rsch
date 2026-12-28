@@ -3,6 +3,14 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- `fb63a277` (`rsch-941`): Remaining tests (`phase0`–end, `answer-blocks`, `app-shell`): `node:test` -> `vitest`; `npm test`: `vitest run && tsx --test` -> `vitest run` only (no `node:test` imports remain).
+- `858d4c0b` (`rsch-905`): Vitest setup (`vitest.config.ts`) and tests `audit-*` to `openapi-routes`: `node:test` -> `vitest`; `npm test`: `tsx --test` -> `vitest run` then `tsx --test` for remaining files.
+- `91722c5b` (`rsch-940`): `tsconfig.json` `noUncheckedIndexedAccess`: off -> on; all tests pass typecheck (`205` reports -> `0`).
+- `69cee5e3` (`rsch-939`): `src/components`: `31` `noUncheckedIndexedAccess` reports -> `0`, guarded by `tests/strict-index-rule.test.ts`.
+- `ea9dbd1b` (`rsch-992`): `.github/workflows/ci.yml`: custom workflow -> standard `@agent-fabric/verify` CI workflow; `Attach`/`AttachSmall` file inputs: `af-verify.json` exceptions -> core `Input` sibling + `useId`.
+- `6d6421ef` (`rsch-938`): `src/lib` and `src/app`: `100` `noUncheckedIndexedAccess` reports -> `0`; saved chat/embedding provider without models: browser `TypeError` -> "No chat models found" / "No embedding models found" message.
+- `4a0bcdb7` (`rsch-988`): Chat input and controls: raw HTML elements -> `@agent-fabric/core/ui` `Button`, `Input`, and `Select` parts.
+- `dc16e2bf` (`rsch-984`): `/api/mcp-servers`, `/api/mcp-servers/[id]`, and `/api/mcp-servers/test` on `connectDb()` failure: uncaught throw -> logs `errorFields` via `src/lib/logger.ts` and returns HTTP 503 `service_unavailable`.
 - `b68865eb`: Empty, truncated, or unreadable data/config.json: logged and retired/overwritten during migration -> logs error and aborts migration without retiring to .before-core or overwriting
 - `aff1f7f1`: tests: replace internal `.local` domain and literal URL credentials in test fixtures -> af-verify scrub reports 0 findings
 - `25627c65`: Answer blocks (ArtifactCard, ComparisonTableBlock, MermaidBlock, CodeBlock): raw HTML buttons/inputs/tables -> @agent-fabric/core/ui Button, Input, and DataTable parts

@@ -1,6 +1,6 @@
 import { ArrowRight } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import TextareaAutosize from 'react-textarea-autosize';
+import { Button, Textarea } from '@agent-fabric/core/ui';
 import Sources from './MessageInputActions/Sources';
 import Optimization from './MessageInputActions/Optimization';
 import Attach from './MessageInputActions/Attach';
@@ -16,7 +16,9 @@ const EmptyChatMessageInput = () => {
   /* const [copilotEnabled, setCopilotEnabled] = useState(false); */
   const [message, setMessage] = useState('');
 
-  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const formRef = useRef<HTMLFormElement | null>(null);
+  const focusInput = () =>
+    formRef.current?.querySelector<HTMLTextAreaElement>('textarea')?.focus();
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -29,13 +31,13 @@ const EmptyChatMessageInput = () => {
 
       if (e.key === '/' && !isInputFocused) {
         e.preventDefault();
-        inputRef.current?.focus();
+        focusInput();
       }
     };
 
     document.addEventListener('keydown', handleKeyDown);
 
-    inputRef.current?.focus();
+    focusInput();
 
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
@@ -44,14 +46,20 @@ const EmptyChatMessageInput = () => {
 
   return (
     <form
+      ref={formRef}
       onSubmit={(e) => {
         e.preventDefault();
         sendMessage(message);
         setMessage('');
       }}
       onKeyDown={(e) => {
-        if (e.key === 'Enter' && !e.shiftKey) {
+        if (
+          e.key === 'Enter' &&
+          !e.shiftKey &&
+          e.target instanceof HTMLTextAreaElement
+        ) {
           e.preventDefault();
+          e.stopPropagation();
           sendMessage(message);
           setMessage('');
         }
@@ -59,12 +67,17 @@ const EmptyChatMessageInput = () => {
       className="w-full"
     >
       <div className="flex flex-col bg-light-secondary dark:bg-dark-secondary px-3 pt-5 pb-3 rounded-2xl w-full border border-light-200 dark:border-dark-200 shadow-sm shadow-light-200/10 dark:shadow-af-dark-primary/20 transition-all duration-200 focus-within:border-light-300 dark:focus-within:border-dark-300">
-        <TextareaAutosize
-          ref={inputRef}
+        <Textarea
+          aria-label="Message"
           value={message}
-          onChange={(e) => setMessage(e.target.value)}
-          minRows={2}
-          className="px-2 bg-transparent placeholder:text-base placeholder:text-af-dark-primary/50 dark:placeholder:text-af-light-primary/50 text-sm text-af-dark-primary dark:text-af-light-primary resize-none focus:outline-none w-full max-h-24 lg:max-h-36 xl:max-h-48"
+          onChange={(e) => {
+            setMessage(e.target.value);
+            e.target.style.height = 'auto';
+            e.target.style.height = `${e.target.scrollHeight}px`;
+          }}
+          rows={2}
+          wrapperClassName="w-full"
+          className="resize-none max-h-24 lg:max-h-36 xl:max-h-48"
           placeholder="Ask anything..."
         />
         <div className="flex flex-row items-center justify-between mt-4">
@@ -81,16 +94,19 @@ const EmptyChatMessageInput = () => {
                   setMessage((prev) =>
                     prev.trim() ? `${prev.trim()} ${text}` : text,
                   );
-                  inputRef.current?.focus();
+                  focusInput();
                 }}
               />
             </div>
-            <button
+            <Button
+              type="submit"
+              variant="primary"
+              size="sm"
+              aria-label="Send message"
               disabled={message.trim().length === 0}
-              className="bg-af-accent-500 text-af-light-primary disabled:text-af-dark-primary/50 dark:disabled:text-af-light-primary/50 disabled:bg-af-light-200 dark:disabled:bg-af-light-primary/15 hover:bg-opacity-85 transition duration-100 rounded-full p-2"
             >
-              <ArrowRight className="bg-background" size={17} />
-            </button>
+              <ArrowRight size={17} />
+            </Button>
           </div>
         </div>
       </div>

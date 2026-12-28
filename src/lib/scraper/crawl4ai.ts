@@ -78,7 +78,8 @@ export class Crawl4AIScraper implements ScraperProvider {
     timeoutMs: number,
     started: number,
   ): Promise<ScrapeResult | null> {
-    if (!url.toLowerCase().split('?')[0].endsWith('.pdf')) return null;
+    const [path = ''] = url.toLowerCase().split('?');
+    if (!path.endsWith('.pdf')) return null;
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);

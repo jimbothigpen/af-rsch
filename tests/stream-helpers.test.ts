@@ -1,9 +1,13 @@
-import { test } from 'node:test';
+import { afterEach, beforeAll, describe, onTestFinished, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import SessionManager from '../src/lib/session';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const ROUTE_FILES = [
   'src/app/api/chat/route.ts',
@@ -32,20 +36,23 @@ test('stream helpers: route files use shared core/app stream helpers instead of 
   }
 });
 
-test('createNdjsonResponse & createSseStreamResponse: emit frames, keepalive, error, and clean up on abort/cancel', async (t) => {
-  const { createNdjsonResponse, createSseStreamResponse } = await import(
-    '../src/lib/utils/stream'
-  );
+describe('createNdjsonResponse & createSseStreamResponse: emit frames, keepalive, error, and clean up on abort/cancel', () => {
+  let createNdjsonResponse: typeof import('../src/lib/utils/stream').createNdjsonResponse;
+  let createSseStreamResponse: typeof import('../src/lib/utils/stream').createSseStreamResponse;
   const decoder = new TextDecoder();
 
-  await t.test('createNdjsonResponse emits keepalive, payloads, and cleans up on abort', async (st) => {
+  beforeAll(async () => {
+    ({ createNdjsonResponse, createSseStreamResponse } = await import('../src/lib/utils/stream'));
+  });
+
+  test('createNdjsonResponse emits keepalive, payloads, and cleans up on abort', async () => {
     const ticks: (() => void)[] = [];
     const origSetInterval = globalThis.setInterval;
-    st.mock.method(globalThis, 'setInterval', (cb: () => void, ms: number) => {
+    vi.spyOn(globalThis, 'setInterval').mockImplementation(((cb: () => void, ms: number) => {
       assert.equal(ms, 15_000);
       ticks.push(cb);
       return origSetInterval(cb, ms);
-    });
+    }) as never);
 
     const abort = new AbortController();
     let cleaned = 0;
@@ -68,6 +75,7 @@ test('createNdjsonResponse & createSseStreamResponse: emit frames, keepalive, er
     );
     assert.equal(ticks.length, 1);
     const keepaliveRead = reader.read();
+    assert.ok(ticks[0]);
     ticks[0]();
     const keepaliveChunk = JSON.parse(
       decoder.decode((await keepaliveRead).value),
@@ -80,7 +88,7 @@ test('createNdjsonResponse & createSseStreamResponse: emit frames, keepalive, er
     assert.equal(cleaned, 1);
   });
 
-  await t.test('createNdjsonResponse pre-abort skips setup', async () => {
+  test('createNdjsonResponse pre-abort skips setup', async () => {
     const abort = new AbortController();
     abort.abort();
     let setupCalled = false;
@@ -94,7 +102,7 @@ test('createNdjsonResponse & createSseStreamResponse: emit frames, keepalive, er
     assert.equal(await res.text(), '');
   });
 
-  await t.test('createNdjsonResponse send() does not throw after controller close and runs cleanup', async (st) => {
+  test('createNdjsonResponse send() does not throw after controller close and runs cleanup', async () => {
     let cleaned = 0;
     let sendFn!: (payload: Record<string, unknown>) => void;
     let closedGetter!: () => boolean;
@@ -106,13 +114,9 @@ test('createNdjsonResponse & createSseStreamResponse: emit frames, keepalive, er
       };
     });
 
-    st.mock.method(
-      ReadableStreamDefaultController.prototype,
-      'enqueue',
-      () => {
+    vi.spyOn(ReadableStreamDefaultController.prototype, 'enqueue').mockImplementation(() => {
         throw new TypeError('Invalid state: Controller is already closed');
-      },
-    );
+      });
 
     assert.doesNotThrow(() => {
       sendFn({ type: 'late' });
@@ -122,7 +126,7 @@ test('createNdjsonResponse & createSseStreamResponse: emit frames, keepalive, er
     await res.body!.cancel();
   });
 
-  await t.test('createSseStreamResponse streams events and cleans up on cancel', async () => {
+  test('createSseStreamResponse streams events and cleans up on cancel', async () => {
     let cleaned = 0;
     let pushFn: ((ev: { event?: string; data: string }) => void) | undefined;
     const res = createSseStreamResponse(
@@ -152,13 +156,13 @@ test('createNdjsonResponse & createSseStreamResponse: emit frames, keepalive, er
   });
 });
 
-test('POST /api/chat: keepalive and error-handling parity with shared NDJSON helper', async (t) => {
+test('POST /api/chat: keepalive and error-handling parity with shared NDJSON helper', async () => {
   setupTempEnv();
   const authMode = process.env.AUTH_MODE;
   const hostname = process.env.HOSTNAME;
   process.env.HOSTNAME = '127.0.0.1';
   process.env.AUTH_MODE = 'open-dev';
-  t.after(() => {
+  onTestFinished(() => {
     if (hostname === undefined) delete process.env.HOSTNAME;
     else process.env.HOSTNAME = hostname;
     if (authMode === undefined) delete process.env.AUTH_MODE;
@@ -171,25 +175,21 @@ test('POST /api/chat: keepalive and error-handling parity with shared NDJSON hel
   const { default: SearchAgent } = await import('../src/lib/agents/search');
   const { POST } = await import('../src/app/api/chat/route');
 
-  t.mock.method(ModelRegistry.prototype, 'loadChatModel', async () => ({}));
-  t.mock.method(ModelRegistry.prototype, 'loadEmbeddingModel', async () => ({}));
+  vi.spyOn(ModelRegistry.prototype, 'loadChatModel').mockImplementation((async () => ({})) as never);
+  vi.spyOn(ModelRegistry.prototype, 'loadEmbeddingModel').mockImplementation((async () => ({})) as never);
 
   let capturedSession: SessionManager | undefined;
-  t.mock.method(
-    SearchAgent.prototype,
-    'searchAsync',
-    async (session: SessionManager) => {
+  vi.spyOn(SearchAgent.prototype, 'searchAsync').mockImplementation(async (session: SessionManager) => {
       capturedSession = session;
-    },
-  );
+    });
 
   const ticks: (() => void)[] = [];
   const origSetInterval = globalThis.setInterval;
-  t.mock.method(globalThis, 'setInterval', (cb: () => void, ms: number) => {
+  vi.spyOn(globalThis, 'setInterval').mockImplementation(((cb: () => void, ms: number) => {
     assert.equal(ms, 15_000);
     ticks.push(cb);
     return origSetInterval(cb, ms);
-  });
+  }) as never);
 
   const abort = new AbortController();
   const res = await POST(
@@ -218,6 +218,7 @@ test('POST /api/chat: keepalive and error-handling parity with shared NDJSON hel
   try {
     assert.equal(ticks.length, 1);
     const keepaliveRead = reader.read();
+    assert.ok(ticks[0]);
     ticks[0]();
     const keepalive = JSON.parse(decoder.decode((await keepaliveRead).value));
     assert.equal(keepalive.type, 'keepalive');
@@ -235,13 +236,13 @@ test('POST /api/chat: keepalive and error-handling parity with shared NDJSON hel
   }
 });
 
-test('POST /api/search & POST /api/reconnect/[id]: clean up session listeners on abort and error', async (t) => {
+test('POST /api/search & POST /api/reconnect/[id]: clean up session listeners on abort and error', async () => {
   setupTempEnv();
   const authMode = process.env.AUTH_MODE;
   const hostname = process.env.HOSTNAME;
   process.env.HOSTNAME = '127.0.0.1';
   process.env.AUTH_MODE = 'open-dev';
-  t.after(() => {
+  onTestFinished(() => {
     if (hostname === undefined) delete process.env.HOSTNAME;
     else process.env.HOSTNAME = hostname;
     if (authMode === undefined) delete process.env.AUTH_MODE;
@@ -259,25 +260,21 @@ test('POST /api/search & POST /api/reconnect/[id]: clean up session listeners on
     '../src/app/api/reconnect/[id]/route'
   );
 
-  t.mock.method(ModelRegistry.prototype, 'getActiveProviders', async () => [
+  vi.spyOn(ModelRegistry.prototype, 'getActiveProviders').mockImplementation((async () => [
     {
       id: 'mock',
       name: 'mock',
       chatModels: [{ key: 'm' }],
       embeddingModels: [{ key: 'e' }],
     },
-  ]);
-  t.mock.method(ModelRegistry.prototype, 'loadChatModel', async () => ({}));
-  t.mock.method(ModelRegistry.prototype, 'loadEmbeddingModel', async () => ({}));
+  ]) as never);
+  vi.spyOn(ModelRegistry.prototype, 'loadChatModel').mockImplementation((async () => ({})) as never);
+  vi.spyOn(ModelRegistry.prototype, 'loadEmbeddingModel').mockImplementation((async () => ({})) as never);
 
   let searchSession: SessionManager | undefined;
-  t.mock.method(
-    APISearchAgent.prototype,
-    'searchAsync',
-    async (session: SessionManager) => {
+  vi.spyOn(APISearchAgent.prototype, 'searchAsync').mockImplementation(async (session: SessionManager) => {
       searchSession = session;
-    },
-  );
+    });
 
   const searchAbort = new AbortController();
   const searchRes = await searchPost(

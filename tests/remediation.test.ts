@@ -1,9 +1,13 @@
-import test from 'node:test';
+import { afterEach, onTestFinished, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { logAuditEvent } from '../src/lib/audit/logger';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-remediation-'));
 process.env.DATA_DIR = tmpDir;
@@ -24,15 +28,15 @@ test('embeddings: batch size 16 and 90s default timeout fallback', async () => {
 });
 
 for (const failure of ['second batch', 'wrong count'] as const) {
-  test(`embeddings: ${failure} retries the whole target`, async (t) => {
+  test(`embeddings: ${failure} retries the whole target`, async () => {
     const { default: config } = await import('../src/lib/config');
     const { modelSlotRunner, resetCircuitBreakers } =
       await import('../src/lib/models/roles');
     const { embedTextsForRag } = await import('../src/lib/rag/embeddings');
     const { mockSafeFetchTransport } = await import('./mockSafeFetch');
     resetCircuitBreakers();
-    t.after(resetCircuitBreakers);
-    t.mock.method(config, 'getConfig', (key: string, fallback: unknown) => {
+    onTestFinished(resetCircuitBreakers);
+    vi.spyOn(config, 'getConfig').mockImplementation((key: string, fallback: unknown) => {
       if (key === 'modelRoles')
         return {
           embedding: {
@@ -57,9 +61,9 @@ for (const failure of ['second batch', 'wrong count'] as const) {
         ];
       return fallback;
     });
-    t.mock.method(modelSlotRunner, 'probeLlamaSlotLoad', async () => null);
+    vi.spyOn(modelSlotRunner, 'probeLlamaSlotLoad').mockImplementation(async () => null);
     const sent: Array<{ model: string; input: string[] }> = [];
-    mockSafeFetchTransport(t, (req) => {
+    mockSafeFetchTransport((req) => {
       const body = JSON.parse(req.body);
       sent.push(body);
       assert.equal(req.headers['x-test'], 'kept');
@@ -108,27 +112,19 @@ for (const failure of ['second batch', 'wrong count'] as const) {
   });
 }
 
-test('embeddings: wrong override count is an error and no registry fallback runs', async (t) => {
+test('embeddings: wrong override count is an error and no registry fallback runs', async () => {
   const { default: config } = await import('../src/lib/config');
   const { default: Registry } = await import('../src/lib/models/registry');
   const { embedTextsForRag } = await import('../src/lib/rag/embeddings');
-  t.mock.method(
-    config,
-    'getConfig',
-    (_key: string, fallback: unknown) => fallback,
-  );
-  const registry = t.mock.method(
-    Registry.prototype,
-    'getActiveProviders',
-    async () => {
+  vi.spyOn(config, 'getConfig').mockImplementation((_key: string, fallback: unknown) => fallback);
+  const registry = vi.spyOn(Registry.prototype, 'getActiveProviders').mockImplementation(async () => {
       throw new Error('must not discover arbitrary providers');
-    },
-  );
+    });
   assert.deepEqual(
     await embedTextsForRag(['a', 'b'], { embedText: async () => [[1]] } as any),
     { vectors: [[], []], modelName: null },
   );
-  assert.equal(registry.mock.callCount(), 0);
+  assert.equal(registry.mock.calls.length, 0);
   assert.deepEqual(
     await embedTextsForRag(['a'], { embedText: async () => [[3]] } as any),
     { vectors: [[3]], modelName: 'active-embedding' },

@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -187,22 +187,25 @@ for (const backend of ['sqlite', 'postgres'] as const) {
         if (old.key !== 'unrelated') {
           const slots =
             old.key === 'modelRoles' ? expected : expected.modelRoles;
-          for (const role of roles)
-            assert.deepEqual(
-              slots[renamed(role)].targets,
-              savedRoles(old.tenant_id)[role].targets,
-            );
+          for (const role of roles) {
+            const saved = savedRoles(old.tenant_id)[role];
+            assert.ok(saved);
+            assert.deepEqual(slots[renamed(role)].targets, saved.targets);
+          }
         }
       }
       const resolved = await child(
         env,
         `const c = (await import(${importPath('src/lib/config/index.ts')})).default.default; await c.hydrateFromDatabase(); const r = (await import(${importPath('src/lib/models/roles.ts')})).default; console.log(JSON.stringify(r.getModelRolesConfig()));`,
       );
-      for (const role of roles)
+      for (const role of roles) {
+        const saved = savedRoles('default')[role];
+        assert.ok(saved);
         assert.deepEqual(
           resolved[renamed(role)].targets,
-          savedRoles('default')[role].targets.map(({ extra, ...target }) => target),
+          saved.targets.map(({ extra, ...target }) => target),
         );
+      }
       await write(
         `UPDATE app_config SET value = ${pg ? '$1' : '?'} WHERE key = 'modelRoles' AND tenant_id = 'tenant-b'`,
         [

@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -222,6 +222,7 @@ test('search page submits query and refreshes when filters change', async () => 
       });
 
       assert.equal(requests.length, 1);
+      assert.ok(requests[0]);
       assert.equal(requests[0].url, '/api/web-search');
       assert.equal(requests[0].body.query, 'deep sea');
       assert.match(doc.body.textContent || '', /Oceanography Overview/);
@@ -235,18 +236,22 @@ test('search page submits query and refreshes when filters change', async () => 
         scienceBtn.click();
       });
       assert.equal(requests.length, 2);
+      assert.ok(requests[1]);
       assert.deepEqual(requests[1].body.categories, ['science']);
 
       // Change time range select
       const selects = [...doc.querySelectorAll('select')] as HTMLSelectElement[];
       assert.ok(selects.length >= 2, 'time range and limit selects exist');
+      assert.ok(selects[0] && selects[1]);
       await setNativeValue(dom, selects[0], 'week', 'change');
       assert.equal(requests.length, 3);
+      assert.ok(requests[2]);
       assert.equal(requests[2].body.timeRange, 'week');
 
       // Change results limit select
       await setNativeValue(dom, selects[1], '20', 'change');
       assert.equal(requests.length, 4);
+      assert.ok(requests[3]);
       assert.equal(requests[3].body.limit, 20);
 
       await act(async () => root.unmount());

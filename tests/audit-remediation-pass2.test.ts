@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { afterAll, test } from 'vitest';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -239,6 +239,7 @@ test('F15: getLocalUsersHandlers wires auditStore to logAuditEvent for create, r
       username: 'audit-admin',
     });
     const cookieHeader = setCookie.split(';')[0];
+    assert.ok(cookieHeader);
 
     const headers = {
       cookie: cookieHeader,
@@ -594,9 +595,9 @@ test('F22b: sync decrypt paths fail closed on bao: refs even with a resolver reg
   }
 });
 
-test('F26: live Chromium intercepts and blocks page-initiated WebSocket connections (SSRF)', { timeout: 120000 }, async (t) => {
+test('F26: live Chromium intercepts and blocks page-initiated WebSocket connections (SSRF)', { timeout: 120000 }, async ({ skip }) => {
   if (!isPlaywrightAvailable()) {
-    t.skip('Chromium not available in this environment');
+    skip('Chromium not available in this environment');
     return;
   }
 
@@ -663,7 +664,7 @@ test('F26: live Chromium intercepts and blocks page-initiated WebSocket connecti
   }
 });
 
-test.after(async () => {
+afterAll(async () => {
   await closeDbConnections();
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });

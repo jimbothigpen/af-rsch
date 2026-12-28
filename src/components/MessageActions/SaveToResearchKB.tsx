@@ -41,8 +41,9 @@ const SaveToResearchKB = ({
         const data = await res.json();
         const cols: CollectionOption[] = data.collections || [];
         setCollections(cols);
-        if (cols.length > 0 && !collectionId) {
-          setCollectionId(cols[0].id);
+        const [firstCol] = cols;
+        if (firstCol && !collectionId) {
+          setCollectionId(firstCol.id);
         }
       }
     } catch {

@@ -9,13 +9,15 @@ import {
 import { useChat } from '@/lib/hooks/useChat';
 import { AnimatePresence, motion } from 'motion/react';
 
+const AutoMode = {
+  key: 'auto',
+  title: 'Auto',
+  description: 'Automatically picks Fast, Balanced, Quality, or Deep via d3-mini.',
+  icon: <Sparkles size={16} className="text-af-accent-500 dark:text-af-accent-500" />,
+};
+
 const OptimizationModes = [
-  {
-    key: 'auto',
-    title: 'Auto',
-    description: 'Automatically picks Fast, Balanced, Quality, or Deep via d3-mini.',
-    icon: <Sparkles size={16} className="text-af-accent-500 dark:text-af-accent-500" />,
-  },
+  AutoMode,
   {
     key: 'fast',
     title: 'Fast',
@@ -64,8 +66,7 @@ const Optimization = ({
   const normalizedMode =
     optimizationMode === 'speed' ? 'fast' : optimizationMode;
   const activeMode =
-    OptimizationModes.find((mode) => mode.key === normalizedMode) ||
-    OptimizationModes[0];
+    OptimizationModes.find((mode) => mode.key === normalizedMode) || AutoMode;
 
   return (
     <Popover className="relative w-full max-w-60 md:max-w-md lg:max-w-lg">

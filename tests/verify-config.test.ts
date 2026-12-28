@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,4 +17,25 @@ test('rsch-602: af-verify.json exists and is valid JSON object', () => {
 test('rsch-602: package.json verify script uses af-verify --strict-adapters --strict-ui', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
   assert.equal(pkg.scripts?.verify, 'af-verify --strict-adapters --strict-ui');
+});
+
+test('rsch-992: .github/workflows/ci.yml matches @agent-fabric/verify standard template', () => {
+  const ci = fs.readFileSync(path.join(REPO_ROOT, '.github/workflows/ci.yml'), 'utf8');
+  const standardCi = fs.readFileSync(
+    path.join(REPO_ROOT, 'node_modules/@agent-fabric/verify/dist/standard/.github/workflows/ci.yml'),
+    'utf8',
+  );
+  assert.equal(ci, standardCi);
+});
+
+test('rsch-992: only the standard ci.yml workflow is present', () => {
+  const workflowDir = path.join(REPO_ROOT, '.github/workflows');
+  assert.deepEqual(fs.readdirSync(workflowDir).sort(), ['ci.yml']);
+});
+
+test('rsch-992: af-verify.json declares no exceptions', () => {
+  const parsed = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'af-verify.json'), 'utf8'));
+  assert.equal(parsed.ui, undefined);
+  assert.equal(parsed.adapters, undefined);
+  assert.equal(parsed.repo, undefined);
 });

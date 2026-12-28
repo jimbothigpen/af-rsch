@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { afterEach, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -36,6 +36,10 @@ import { getLocalUserStore } from '../src/lib/auth/local';
 import { OIDC_STATE_COOKIE } from '../src/lib/auth/session';
 import { startAsyncResearchJob } from '../src/lib/agents/deep/jobRunner';
 import { mockSafeFetchTransport } from './mockSafeFetch';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 let migrated: Promise<void> | null = null;
 function ensureDb(): Promise<void> {
@@ -359,12 +363,12 @@ test('F09: authenticateApiKey rejects disabled local users and strips admin scop
   }
 });
 
-test('F10 & F11: OIDC login sets httpOnly SameSite=Lax state cookie, callback enforces it and does not auto-admin first user', async (t) => {
+test('F10 & F11: OIDC login sets httpOnly SameSite=Lax state cookie, callback enforces it and does not auto-admin first user', async () => {
   await ensureDb();
   // Clear users table so countUsers() === 0
   await getSqliteDb().delete(users);
 
-  t.mock.method(configManager, 'getConfig', (key: string, fallback?: unknown) => {
+  vi.spyOn(configManager, 'getConfig').mockImplementation((key: string, fallback?: unknown) => {
     if (key === 'auth.oidc') {
       return {
         enabled: true,
@@ -412,7 +416,7 @@ test('F10 & F11: OIDC login sets httpOnly SameSite=Lax state cookie, callback en
     return `${header}.${payload}.${sig}`;
   };
 
-  mockSafeFetchTransport(t, async (req) => {
+  mockSafeFetchTransport(async (req) => {
     const u = req.url;
     if (u.endsWith('/.well-known/openid-configuration')) {
       return new Response(

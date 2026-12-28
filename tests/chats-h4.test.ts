@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
@@ -60,6 +60,7 @@ test('H4: listChats with null userId returns empty array', async () => {
     // valid userId returns only that user's chats
     const aChats = await dbRepo.listChats('user-a');
     assert.equal(aChats.length, 1);
+    assert.ok(aChats[0]);
     assert.equal(aChats[0].id, 'h4-chat-a');
     // explicit ALL_CHATS keeps the tenant-wide view for auth-disabled mode
     assert.equal((await dbRepo.listChats(ALL_CHATS, 'default')).length, 2);
@@ -191,6 +192,7 @@ test('H4: listChats filters by tenantId when provided', async () => {
     // tenantId='default' (matches the DB default) returns the chat
     const defaultChats = await dbRepo.listChats('user-x', 'default');
     assert.equal(defaultChats.length, 1);
+    assert.ok(defaultChats[0]);
     assert.equal(defaultChats[0].id, 'h4-ten-a');
 
     // tenantId='other' does not match → []

@@ -1,8 +1,8 @@
-import { cn } from '@/lib/utils';
+import { Button, DataTable, Input } from '@agent-fabric/core/ui';
 import { Popover, PopoverButton, PopoverPanel } from '@headlessui/react';
 import { File, LoaderCircle, Paperclip, Plus, Trash } from 'lucide-react';
-import { Fragment, useRef, useState } from 'react';
-import { useChat } from '@/lib/hooks/useChat';
+import { useId, useState } from 'react';
+import { useChat, type File as ChatFile } from '@/lib/hooks/useChat';
 import { AnimatePresence } from 'motion/react';
 import { motion } from 'framer-motion';
 import { toast } from 'sonner';
@@ -11,7 +11,7 @@ const Attach = () => {
   const { files, setFiles, setFileIds, fileIds } = useChat();
 
   const [loading, setLoading] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const fileId = useId();
 
   const handleChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const selectedFiles = e.target.files;
@@ -25,8 +25,8 @@ const Attach = () => {
     try {
       const data = new FormData();
 
-      for (let i = 0; i < selectedFiles.length; i++) {
-        data.append('files', selectedFiles[i]);
+      for (const file of selectedFiles) {
+        data.append('files', file);
       }
 
       const embeddingModelProvider = localStorage.getItem(
@@ -69,19 +69,38 @@ const Attach = () => {
     }
   };
 
+  const columns = [
+    {
+      key: 'fileName',
+      header: 'File',
+      render: (file: ChatFile) => (
+        <p className="text-af-dark-primary/70 dark:text-af-light-primary/70 text-xs">
+          {file.fileName.length > 25
+            ? file.fileName.replace(/\.\w+$/, '').substring(0, 25) +
+              '...' +
+              file.fileExtension
+            : file.fileName}
+        </p>
+      ),
+    },
+  ];
+
   return loading ? (
-    <div className="active:border-none hover:bg-light-200 hover:dark:bg-dark-200 p-2 rounded-lg focus:outline-none text-af-dark-primary/50 dark:text-af-light-primary/50 transition duration-200">
-      <LoaderCircle size={16} className="text-af-accent-500 animate-spin" />
+    <div className="p-2">
+      <LoaderCircle size={16} className="animate-spin" />
     </div>
   ) : files.length > 0 ? (
     <Popover className="relative w-full max-w-60 md:max-w-md lg:max-w-lg">
       {({ open }) => (
         <>
           <PopoverButton
+            as={Button}
+            variant="secondary"
             type="button"
-            className="active:border-none hover:bg-light-200 hover:dark:bg-dark-200 p-2 rounded-lg focus:outline-none headless-open:text-af-dark-primary dark:headless-open:text-af-light-primary text-af-dark-primary/50 dark:text-af-light-primary/50 active:scale-95 transition duration-200 hover:text-af-dark-primary dark:hover:text-af-light-primary"
+            aria-label="Attached files"
+            className="p-2"
           >
-            <File size={16} className="text-af-accent-500" />
+            <File size={16} />
           </PopoverButton>
           <AnimatePresence>
             {open && (
@@ -101,59 +120,40 @@ const Attach = () => {
                       Attached files
                     </h4>
                     <div className="flex flex-row items-center space-x-4">
-                      <button
+                      <Input
+                        id={fileId}
+                        type="file"
+                        wrapperClassName="hidden"
+                        aria-label="Attach files"
+                        onChange={handleChange}
+                        accept=".pdf,.docx,.txt,.md,.png,.jpg,.jpeg,.webp,.mp3,.wav,.m4a,.ogg,.webm"
+                        multiple
+                      />
+                      <Button
                         type="button"
-                        onClick={() => fileInputRef.current?.click()}
-                        className="flex flex-row items-center space-x-1 text-af-dark-primary/70 dark:text-af-light-primary/70 hover:text-af-dark-primary hover:dark:text-af-light-primary transition duration-200 focus:outline-none"
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => (document.getElementById(fileId) as HTMLInputElement | null)?.click()}
                       >
-                        <input
-                          type="file"
-                          onChange={handleChange}
-                          ref={fileInputRef}
-                          accept=".pdf,.docx,.txt,.md,.png,.jpg,.jpeg,.webp,.mp3,.wav,.m4a,.ogg,.webm"
-                          multiple
-                          hidden
-                        />
                         <Plus size={16} />
                         <p className="text-xs">Add</p>
-                      </button>
-                      <button
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
                         onClick={() => {
                           setFiles([]);
                           setFileIds([]);
                         }}
-                        className="flex flex-row items-center space-x-1 text-af-dark-primary/70 dark:text-af-light-primary/70 hover:text-af-dark-primary hover:dark:text-af-light-primary transition duration-200 focus:outline-none"
                       >
                         <Trash size={13} />
                         <p className="text-xs">Clear</p>
-                      </button>
+                      </Button>
                     </div>
                   </div>
                   <div className="h-px mx-2 bg-af-light-primary/10" />
-                  <div className="flex flex-col items-center">
-                    {files.map((file, i) => (
-                      <div
-                        key={i}
-                        className="flex flex-row items-center justify-start w-full space-x-3 p-3"
-                      >
-                        <div className="bg-light-100 dark:bg-dark-100 flex items-center justify-center w-9 h-9 rounded-md">
-                          <File
-                            size={16}
-                            className="text-af-dark-primary/70 dark:text-af-light-primary/70"
-                          />
-                        </div>
-                        <p className="text-af-dark-primary/70 dark:text-af-light-primary/70 text-xs">
-                          {file.fileName.length > 25
-                            ? file.fileName
-                                .replace(/\.\w+$/, '')
-                                .substring(0, 25) +
-                              '...' +
-                              file.fileExtension
-                            : file.fileName}
-                        </p>
-                      </div>
-                    ))}
-                  </div>
+                  <DataTable columns={columns} rows={files} />
                 </motion.div>
               </PopoverPanel>
             )}
@@ -162,23 +162,26 @@ const Attach = () => {
       )}
     </Popover>
   ) : (
-    <button
-      type="button"
-      onClick={() => fileInputRef.current?.click()}
-      className={cn(
-        'flex items-center justify-center active:border-none hover:bg-light-200 hover:dark:bg-dark-200 p-2 rounded-lg focus:outline-none headless-open:text-af-dark-primary dark:headless-open:text-af-light-primary text-af-dark-primary/50 dark:text-af-light-primary/50 active:scale-95 transition duration-200 hover:text-af-dark-primary dark:hover:text-af-light-primary',
-      )}
-    >
-      <input
+    <>
+      <Input
+        id={fileId}
         type="file"
+        wrapperClassName="hidden"
+        aria-label="Attach files"
         onChange={handleChange}
-        ref={fileInputRef}
         accept=".pdf,.docx,.txt,.md,.png,.jpg,.jpeg,.webp,.mp3,.wav,.m4a,.ogg,.webm"
         multiple
-        hidden
       />
-      <Paperclip size={16} />
-    </button>
+      <Button
+        type="button"
+        variant="secondary"
+        aria-label="Attach files"
+        onClick={() => (document.getElementById(fileId) as HTMLInputElement | null)?.click()}
+        className="p-2"
+      >
+        <Paperclip size={16} />
+      </Button>
+    </>
   );
 };
 

@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { afterEach, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,6 +10,10 @@ import BaseLLM from '../src/lib/models/base/llm';
 import BaseEmbedding from '../src/lib/models/base/embedding';
 import SessionManager from '../src/lib/session';
 import { dbRepo } from '../src/lib/db/repository';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const NAMED_FILES = [
   'src/lib/agents/deep/jobRunner.ts',
@@ -54,13 +58,13 @@ class DummyEmbedding extends BaseEmbedding<any> {
   }
 }
 
-function captureLoggerLines(t: test.TestContext): {
+function captureLoggerLines(): {
   lines: string[];
   consoleCalls: string[];
 } {
   const lines: string[] = [];
   const consoleCalls: string[] = [];
-  t.mock.method(process.stdout, 'write', (chunk: unknown) => {
+  vi.spyOn(process.stdout, 'write').mockImplementation((chunk: unknown) => {
     const text = typeof chunk === 'string' ? chunk : String(chunk);
     for (const part of text.split('\n')) {
       if (part.trim().length > 0) lines.push(part);
@@ -68,26 +72,26 @@ function captureLoggerLines(t: test.TestContext): {
     return true;
   });
   for (const method of ['log', 'warn', 'error', 'info', 'debug'] as const) {
-    t.mock.method(console, method, (...args: unknown[]) => {
+    vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
       consoleCalls.push(`${method}: ${args.map(String).join(' ')}`);
     });
   }
   return { lines, consoleCalls };
 }
 
-test('SearchAgent.searchAsync emits safe generic error + code and logs one JSON line without driver text or secrets', async (t) => {
+test('SearchAgent.searchAsync emits safe generic error + code and logs one JSON line without driver text or secrets', async () => {
   const { default: SearchAgent } = await import('../src/lib/agents/search');
   const secretMessage = 'db-secret-connection-string: ECONNREFUSED 203.0.113.42:5432';
   const thrownError = Object.assign(new Error(secretMessage), {
     code: 'ECONNREFUSED',
   });
 
-  t.mock.method(dbRepo, 'upsertMessageAnswering', async () => {
+  vi.spyOn(dbRepo, 'upsertMessageAnswering').mockImplementation(async () => {
     throw thrownError;
   });
-  t.mock.method(dbRepo, 'updateMessageResult', async () => undefined);
+  vi.spyOn(dbRepo, 'updateMessageResult').mockImplementation(async () => undefined);
 
-  const { lines, consoleCalls } = captureLoggerLines(t);
+  const { lines, consoleCalls } = captureLoggerLines();
 
   const session = SessionManager.createSession();
   const emitted: Array<{ event: string; data: any }> = [];
@@ -113,6 +117,7 @@ test('SearchAgent.searchAsync emits safe generic error + code and logs one JSON 
 
   const errorEvents = emitted.filter((e) => e.event === 'error');
   assert.equal(errorEvents.length, 1);
+  assert.ok(errorEvents[0]);
   const payload = errorEvents[0].data;
   assert.equal(typeof payload.data, 'string');
   assert.ok(payload.data.length > 0);
@@ -142,16 +147,16 @@ test('SearchAgent.searchAsync emits safe generic error + code and logs one JSON 
   assert.ok(!JSON.stringify(errLine).includes('203.0.113.42'));
 });
 
-test('SearchAgent.searchAsync emits safe generic error + code for non-Error throws and logs JSON without secret', async (t) => {
+test('SearchAgent.searchAsync emits safe generic error + code for non-Error throws and logs JSON without secret', async () => {
   const { default: SearchAgent } = await import('../src/lib/agents/search');
   const secretString = 'raw-secret-string-token-leak';
 
-  t.mock.method(dbRepo, 'upsertMessageAnswering', async () => {
+  vi.spyOn(dbRepo, 'upsertMessageAnswering').mockImplementation(async () => {
     throw secretString;
   });
-  t.mock.method(dbRepo, 'updateMessageResult', async () => undefined);
+  vi.spyOn(dbRepo, 'updateMessageResult').mockImplementation(async () => undefined);
 
-  const { lines, consoleCalls } = captureLoggerLines(t);
+  const { lines, consoleCalls } = captureLoggerLines();
 
   const session = SessionManager.createSession();
   const emitted: Array<{ event: string; data: any }> = [];
@@ -177,6 +182,7 @@ test('SearchAgent.searchAsync emits safe generic error + code for non-Error thro
 
   const errorEvents = emitted.filter((e) => e.event === 'error');
   assert.equal(errorEvents.length, 1);
+  assert.ok(errorEvents[0]);
   const payload = errorEvents[0].data;
   assert.equal(typeof payload.data, 'string');
   assert.ok(!payload.data.includes(secretString));
@@ -198,7 +204,7 @@ test('SearchAgent.searchAsync emits safe generic error + code for non-Error thro
   assert.ok(!JSON.stringify(errLine).includes(secretString));
 });
 
-test('WidgetExecutor logs one JSON line without secret when a widget fails', async (t) => {
+test('WidgetExecutor logs one JSON line without secret when a widget fails', async () => {
   const { default: WidgetExecutor } = await import(
     '../src/lib/agents/search/widgets/executor'
   );
@@ -212,7 +218,7 @@ test('WidgetExecutor logs one JSON line without secret when a widget fails', asy
     },
   });
 
-  const { lines, consoleCalls } = captureLoggerLines(t);
+  const { lines, consoleCalls } = captureLoggerLines();
   const results = await WidgetExecutor.executeAll({
     classification: {} as any,
     chatHistory: [],

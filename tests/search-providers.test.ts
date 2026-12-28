@@ -1,10 +1,14 @@
-import test, { type TestContext } from 'node:test';
+import { afterAll, afterEach, onTestFinished, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { SafeFetchError } from '@agent-fabric/core/net';
 import { mockSafeFetchTransport } from './mockSafeFetch';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-search-providers-'));
 process.env.DATA_DIR = tmpDir;
@@ -40,22 +44,22 @@ function clearEnv() {
   for (const k of ENV_KEYS) delete process.env[k];
 }
 
-function setSearxng(url = 'http://searxng.test') {
-  const configManager = require('../src/lib/config').default;
+async function setSearxng(url = 'http://searxng.test') {
+  const { default: configManager } = await import('../src/lib/config');
   const original = configManager.getConfig.bind(configManager);
-  configManager.getConfig = (key: string, fallback?: unknown) =>
-    key === 'search.searxngURL' ? url : original(key, fallback);
+  configManager.getConfig = ((key: string, fallback?: unknown) =>
+    key === 'search.searxngURL' ? url : original(key, fallback)) as typeof configManager.getConfig;
   return () => {
     configManager.getConfig = original;
   };
 }
 
-test('search providers: auto prefers SearXNG, falls back to Brave, then errors', async (t) => {
+test('search providers: auto prefers SearXNG, falls back to Brave, then errors', async () => {
   const { resolveSearchProvider } = await import('../src/lib/search/providers');
   const saved = saveEnv();
   try {
     clearEnv();
-    const restore = setSearxng('http://searxng.test');
+    const restore = await setSearxng('http://searxng.test');
     try {
       assert.equal(resolveSearchProvider().id, 'searxng');
     } finally {
@@ -66,7 +70,7 @@ test('search providers: auto prefers SearXNG, falls back to Brave, then errors',
     assert.equal(resolveSearchProvider().id, 'brave');
 
     clearEnv();
-    const restoreEmpty = setSearxng('');
+    const restoreEmpty = await setSearxng('');
     try {
       assert.throws(() => resolveSearchProvider(), /No search provider configured/);
     } finally {
@@ -75,7 +79,6 @@ test('search providers: auto prefers SearXNG, falls back to Brave, then errors',
   } finally {
     restoreEnv(saved);
   }
-  t.diagnostic('auto resolution order verified');
 });
 
 test('search providers: explicit selection fails loudly when unconfigured', async () => {
@@ -87,7 +90,7 @@ test('search providers: explicit selection fails loudly when unconfigured', asyn
     assert.throws(() => resolveSearchProvider(), /AF_RSCH_BRAVE_SEARCH_API_KEY is not configured/);
 
     process.env.AF_RSCH_SEARCH_PROVIDER = 'searxng';
-    const restore = setSearxng('');
+    const restore = await setSearxng('');
     try {
       assert.throws(() => resolveSearchProvider(), /AF_RSCH_SEARXNG_API_URL is not configured/);
     } finally {
@@ -98,14 +101,14 @@ test('search providers: explicit selection fails loudly when unconfigured', asyn
   }
 });
 
-test('brave provider: sends auth header and maps web results', async (t) => {
+test('brave provider: sends auth header and maps web results', async () => {
   const saved = saveEnv();
   clearEnv();
   process.env.AF_RSCH_BRAVE_SEARCH_API_KEY = 'brave-key';
   process.env.AF_RSCH_BRAVE_SEARCH_API_URL = 'https://brave.test/res/v1/web/search';
 
   const calls: { url: URL; headers: Record<string, string> }[] = [];
-  mockSafeFetchTransport(t, (req) => {
+  mockSafeFetchTransport((req) => {
     calls.push({
       url: new URL(req.url),
       headers: req.headers,
@@ -130,6 +133,7 @@ test('brave provider: sends auth header and maps web results', async (t) => {
     });
 
     assert.equal(calls.length, 1);
+    assert.ok(calls[0]);
     assert.equal(calls[0].url.searchParams.get('q'), 'alpha beta');
     assert.equal(calls[0].url.searchParams.get('count'), '20');
     assert.equal(calls[0].url.searchParams.get('offset'), '1', 'offset is a zero-based page index');
@@ -141,7 +145,9 @@ test('brave provider: sends auth header and maps web results', async (t) => {
       'https://example.com/a',
       'https://example.com/b',
     ]);
+    assert.ok(out.results[0]);
     assert.equal(out.results[0].content, 'Alpha');
+    assert.ok(out.results[1]);
     assert.equal(out.results[1].title, 'https://example.com/b');
     assert.deepEqual(out.results[0].engines, ['brave']);
     assert.deepEqual(out.suggestions, []);
@@ -150,11 +156,11 @@ test('brave provider: sends auth header and maps web results', async (t) => {
   }
 });
 
-test('brave provider: surfaces HTTP errors', async (t) => {
+test('brave provider: surfaces HTTP errors', async () => {
   const saved = saveEnv();
   clearEnv();
   process.env.AF_RSCH_BRAVE_SEARCH_API_KEY = 'brave-key';
-  mockSafeFetchTransport(t, () =>
+  mockSafeFetchTransport(() =>
     new Response('nope', { status: 429, statusText: 'Too Many Requests' }),
   );
   try {
@@ -168,12 +174,12 @@ test('brave provider: surfaces HTTP errors', async (t) => {
   }
 });
 
-test('searxng provider: builds query params and passes results through', async (t) => {
+test('searxng provider: builds query params and passes results through', async () => {
   const saved = saveEnv();
   clearEnv();
-  const restore = setSearxng('http://searxng.test');
+  const restore = await setSearxng('http://searxng.test');
   const calls: URL[] = [];
-  mockSafeFetchTransport(t, (req) => {
+  mockSafeFetchTransport((req) => {
     calls.push(new URL(req.url));
     return Response.json({
       results: [{ title: 'T', url: 'https://example.com/x', content: 'C' }],
@@ -190,6 +196,7 @@ test('searxng provider: builds query params and passes results through', async (
     });
 
     assert.equal(calls.length, 1);
+    assert.ok(calls[0]);
     assert.equal(calls[0].origin, 'http://searxng.test');
     assert.equal(calls[0].searchParams.get('format'), 'json');
     assert.equal(calls[0].searchParams.get('q'), 'query one');
@@ -205,13 +212,13 @@ test('searxng provider: builds query params and passes results through', async (
   }
 });
 
-test('searchWeb: dispatches to the configured provider', async (t) => {
+test('searchWeb: dispatches to the configured provider', async () => {
   const saved = saveEnv();
   clearEnv();
   process.env.AF_RSCH_SEARCH_PROVIDER = 'brave';
   process.env.AF_RSCH_BRAVE_SEARCH_API_KEY = 'brave-key';
   const calls: URL[] = [];
-  mockSafeFetchTransport(t, (req) => {
+  mockSafeFetchTransport((req) => {
     calls.push(new URL(req.url));
     return Response.json({ web: { results: [] } });
   });
@@ -220,6 +227,7 @@ test('searchWeb: dispatches to the configured provider', async (t) => {
     const { searchWeb } = await import('../src/lib/search/providers');
     const out = await searchWeb('dispatch test');
     assert.equal(calls.length, 1);
+    assert.ok(calls[0]);
     assert.ok(calls[0].href.startsWith('https://api.search.brave.com/'));
     assert.equal(calls[0].searchParams.get('q'), 'dispatch test');
     assert.deepEqual(out.results, []);
@@ -229,19 +237,19 @@ test('searchWeb: dispatches to the configured provider', async (t) => {
   }
 });
 
-test.after(() => {
+afterAll(() => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
-test('search providers: a timed-out search says no engine answered and to try again', async (t) => {
+test('search providers: a timed-out search says no engine answered and to try again', async () => {
   const { searchWeb } = await import('../src/lib/search/providers');
   const saved = saveEnv();
   clearEnv();
-  const restore = setSearxng('http://searxng.test');
-  t.after(() => {
+  const restore = await setSearxng('http://searxng.test');
+  onTestFinished(() => {
     restore();
     restoreEnv(saved);
   });
-  mockSafeFetchTransport(t, () => {
+  mockSafeFetchTransport(() => {
     throw new SafeFetchError('timeout', 'request timed out');
   });
 
@@ -250,16 +258,16 @@ test('search providers: a timed-out search says no engine answered and to try ag
   });
 });
 
-async function lookupWithStoredAnswer(t: TestContext, answer: string) {
+async function lookupWithStoredAnswer(answer: string) {
   const { default: ModelRegistry } = await import('../src/lib/models/registry');
   const { runWebLookup } = await import('../src/lib/search/webLookup');
-  t.mock.method(ModelRegistry.prototype, 'getActiveProviders', async () => [
+  vi.spyOn(ModelRegistry.prototype, 'getActiveProviders').mockImplementation((async () => [
     { id: 'mock', name: 'mock', chatModels: [{ key: 'm' }], embeddingModels: [{ key: 'e' }] },
-  ]);
-  t.mock.method(ModelRegistry.prototype, 'loadChatModel', async () => ({
+  ]) as never);
+  vi.spyOn(ModelRegistry.prototype, 'loadChatModel').mockImplementation(async () => ({
     generateText: async () => ({ content: answer }),
   }) as any);
-  t.mock.method(ModelRegistry.prototype, 'loadEmbeddingModel', async () => ({}) as any);
+  vi.spyOn(ModelRegistry.prototype, 'loadEmbeddingModel').mockImplementation(async () => ({}) as any);
   return runWebLookup({
     query: 'q',
     rerank: false,
@@ -269,9 +277,8 @@ async function lookupWithStoredAnswer(t: TestContext, answer: string) {
   });
 }
 
-test('web lookup summary: a cut answer keeps the summaries that arrived whole', async (t) => {
+test('web lookup summary: a cut answer keeps the summaries that arrived whole', async () => {
   const out = await lookupWithStoredAnswer(
-    t,
     '{"overview":"Overview.","summaries":["Uses {braces}.","Says \\"two\\".","Thi',
   );
   assert.equal(out.overview, 'Overview.');
@@ -279,17 +286,16 @@ test('web lookup summary: a cut answer keeps the summaries that arrived whole', 
   assert.deepEqual(out.results.map((r) => r.summary), ['Uses {braces}.', 'Says "two".', undefined]);
 });
 
-test('web lookup summary: unescaped quotes end the summaries at the broken one', async (t) => {
+test('web lookup summary: unescaped quotes end the summaries at the broken one', async () => {
   const out = await lookupWithStoredAnswer(
-    t,
     '```json\n{"overview":"Overview.","summaries":["One.","Calls it "fast", then stops.","Three."]}\n```',
   );
   assert.equal(out.overview, 'Overview.');
   assert.deepEqual(out.results.map((r) => r.summary), ['One.', undefined, undefined]);
 });
 
-test('web lookup summary: an answer with a cut overview gives no summary', async (t) => {
-  const out = await lookupWithStoredAnswer(t, '{"overview":"Over');
+test('web lookup summary: an answer with a cut overview gives no summary', async () => {
+  const out = await lookupWithStoredAnswer('{"overview":"Over');
   assert.equal(out.overview, null);
   assert.equal(out.summarized, false);
   assert.equal(out.results.length, 3);

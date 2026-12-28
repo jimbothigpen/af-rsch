@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import { afterAll, afterEach, test, vi } from 'vitest';
 import { createDbConfigStore } from '@agent-fabric/core/config';
 
 const rootTmpDir = fs.mkdtempSync(
@@ -22,6 +22,10 @@ import configManager from '../src/lib/config';
 import { closeDbConnections, getCoreDbClient } from '../src/lib/db/client';
 import { resetMigrationsState } from '../src/lib/db/migrate';
 import { logger } from '../src/lib/logger';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 async function setupCaseDir(name: string): Promise<{
   caseDir: string;
@@ -68,21 +72,21 @@ async function assertUntouchedAndNotPersisted(
   );
 }
 
-test.after(async () => {
+afterAll(async () => {
   await closeDbConnections();
   resetMigrationsState();
   fs.rmSync(rootTmpDir, { recursive: true, force: true });
 });
 
-test('empty data/config.json refuses to migrate, logs error, and is never retired or overwritten', async (t) => {
+test('empty data/config.json refuses to migrate, logs error, and is never retired or overwritten', async () => {
   const { dataDir, configPath } = await setupCaseDir('empty');
   fs.writeFileSync(configPath, '', 'utf-8');
 
-  const errorSpy = t.mock.method(logger, 'error');
+  const errorSpy = vi.spyOn(logger, 'error');
 
   await configManager.hydrateFromDatabase(true);
 
-  assert.equal(errorSpy.mock.callCount() >= 1, true, 'logger.error should be called');
+  assert.equal(errorSpy.mock.calls.length >= 1, true, 'logger.error should be called');
   await assertUntouchedAndNotPersisted(dataDir, configPath, '');
 
   await assert.rejects(
@@ -92,16 +96,16 @@ test('empty data/config.json refuses to migrate, logs error, and is never retire
   await assertUntouchedAndNotPersisted(dataDir, configPath, '');
 });
 
-test('truncated data/config.json refuses to migrate, logs error, and is never retired or overwritten', async (t) => {
+test('truncated data/config.json refuses to migrate, logs error, and is never retired or overwritten', async () => {
   const { dataDir, configPath } = await setupCaseDir('truncated');
   const truncated = '{"version": 1, "setupComplete":';
   fs.writeFileSync(configPath, truncated, 'utf-8');
 
-  const errorSpy = t.mock.method(logger, 'error');
+  const errorSpy = vi.spyOn(logger, 'error');
 
   await configManager.hydrateFromDatabase(true);
 
-  assert.equal(errorSpy.mock.callCount() >= 1, true, 'logger.error should be called');
+  assert.equal(errorSpy.mock.calls.length >= 1, true, 'logger.error should be called');
   await assertUntouchedAndNotPersisted(dataDir, configPath, truncated);
 
   await assert.rejects(
@@ -111,30 +115,26 @@ test('truncated data/config.json refuses to migrate, logs error, and is never re
   await assertUntouchedAndNotPersisted(dataDir, configPath, truncated);
 });
 
-test('unreadable data/config.json refuses to migrate, logs error, and is never retired or overwritten', async (t) => {
+test('unreadable data/config.json refuses to migrate, logs error, and is never retired or overwritten', async () => {
   const { dataDir, configPath } = await setupCaseDir('unreadable');
   const originalContent = '{"version": 1, "setupComplete": true}';
   fs.writeFileSync(configPath, originalContent, 'utf-8');
 
-  const errorSpy = t.mock.method(logger, 'error');
+  const errorSpy = vi.spyOn(logger, 'error');
   const origReadFileSync = fs.readFileSync;
   let blockRead = true;
-  t.mock.method(
-    fs,
-    'readFileSync',
-    (filePath: fs.PathOrFileDescriptor, options?: unknown) => {
+  vi.spyOn(fs, 'readFileSync').mockImplementation((filePath: fs.PathOrFileDescriptor, options?: unknown) => {
       if (blockRead && filePath === configPath) {
         const err = new Error('EACCES: permission denied') as NodeJS.ErrnoException;
         err.code = 'EACCES';
         throw err;
       }
       return origReadFileSync(filePath, options as Parameters<typeof fs.readFileSync>[1]);
-    },
-  );
+    });
 
   await configManager.hydrateFromDatabase(true);
 
-  assert.equal(errorSpy.mock.callCount() >= 1, true, 'logger.error should be called');
+  assert.equal(errorSpy.mock.calls.length >= 1, true, 'logger.error should be called');
   blockRead = false;
   await assertUntouchedAndNotPersisted(dataDir, configPath, originalContent);
 

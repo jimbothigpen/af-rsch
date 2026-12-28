@@ -9,7 +9,7 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test": "npx tsx --test tests/*.test.ts",
+    "test": "vitest run",
     "verify": "af-verify --strict-adapters --strict-ui",
     "icons": "node scripts/generate-icons.mjs",
     "format:write": "prettier . --write"
@@ -85,7 +85,9 @@
     "prettier": "^3.2.5",
     "tailwindcss": "^3.3.0",
     "tsx": "^4.23.15",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
   },
   "optionalDependencies": {
     "@napi-rs/canvas": "^0.1.87"

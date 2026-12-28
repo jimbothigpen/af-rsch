@@ -1,10 +1,14 @@
-import test from 'node:test';
+import { afterEach, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { mockSafeFetchTransport } from './mockSafeFetch';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-phase5-test-'));
 process.env.DATA_DIR = tmpDir;
@@ -283,21 +287,24 @@ test('Phase 5: formatSearchSources supports full, metadata-only, and summary-onl
   ];
 
   const meta = formatSearchSources(raw, 'metadata-only');
+  assert.ok(meta[0]);
   assert.equal(meta[0].title, 'Doc 1');
   assert.equal(meta[0].snippet?.length, 240);
   assert.equal(meta[0].content, undefined);
 
   const summary = formatSearchSources(raw, 'summary-only');
+  assert.ok(summary[0]);
   assert.equal(summary[0].title, 'Doc 1');
   assert.equal(summary[0].snippet, undefined);
   assert.equal(summary[0].content, undefined);
 
   const full = formatSearchSources(raw, 'full');
+  assert.ok(full[0]);
   assert.equal(full[0].content?.length, 400);
 });
 
 test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope gates & round-trip', async (t) => {
-  mockSafeFetchTransport(t, () => {
+  mockSafeFetchTransport(() => {
     return new Response(
       '<html><head><title>MCP Ingest Page</title></head><body><article><h1>MCP Ingest Page</h1><p>PostgreSQL halfvec supports 2560 dimensions cleanly.</p></article></body></html>',
       { status: 200, headers: { 'Content-Type': 'text/html' } },

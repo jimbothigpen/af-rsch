@@ -1,12 +1,16 @@
-import test from 'node:test';
+import { onTestFinished, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import ts from 'typescript';
 import React, { act } from 'react';
+// Native require cannot load this package's CommonJS build; import can.
+import * as phosphorIcons from '@phosphor-icons/react';
 import { JSDOM } from 'jsdom';
 import { ThemeProvider } from '@agent-fabric/core/ui';
+// Native require cannot load this app's TypeScript sources; tsx's can.
+import { require as tsxRequire } from 'tsx/cjs/api';
 
 const REPO_ROOT = process.cwd();
 const require = createRequire(import.meta.url);
@@ -26,8 +30,9 @@ function loadModule<T = any>(
   const mod = { exports: {} as T };
   const localRequire = (specifier: string) => {
     if (specifier in mocks) return mocks[specifier];
+    if (specifier === '@phosphor-icons/react') return phosphorIcons;
     if (specifier.startsWith('@/')) {
-      return require(join(REPO_ROOT, 'src', specifier.slice(2)));
+      return tsxRequire(join(REPO_ROOT, 'src', specifier.slice(2)), import.meta.url);
     }
     if (specifier === './CodeBlockDarkTheme' || specifier === './CodeBlockLightTheme') {
       return { default: {} };
@@ -269,8 +274,11 @@ test('MermaidBlock shows its text when a diagram cannot be drawn and uses core B
   });
 });
 
-test('ArtifactCard uses core Buttons and copies artifact content', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+test('ArtifactCard uses core Buttons and copies artifact content', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   const ArtifactCard = loadModule<{ default: React.ComponentType<any> }>(
     'src/components/GenerativeUI/ArtifactCard.tsx',
     {
@@ -328,8 +336,11 @@ test('ArtifactCard uses core Buttons and copies artifact content', async (t) => 
   });
 });
 
-test('CodeBlock uses core Button with a label and copies code', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+test('CodeBlock uses core Button with a label and copies code', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   const CodeBlock = loadModule<{ default: React.ComponentType<any> }>(
     'src/components/MessageRenderer/CodeBlock/index.tsx',
     {

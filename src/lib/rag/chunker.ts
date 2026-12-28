@@ -135,14 +135,13 @@ export function chunkMarkdown(
 
     if (!inFence) {
       const headingMatch = line.match(/^(#{1,6})\s+(.+?)\s*#*$/);
-      if (headingMatch) {
+      const marks = headingMatch?.[1];
+      const title = headingMatch?.[2];
+      if (marks && title) {
         flush();
-        const level = headingMatch[1].length;
-        const text = headingMatch[2].trim();
-        while (
-          headingStack.length > 0 &&
-          headingStack[headingStack.length - 1].level >= level
-        ) {
+        const level = marks.length;
+        const text = title.trim();
+        while ((headingStack.at(-1)?.level ?? 0) >= level) {
           headingStack.pop();
         }
         headingStack.push({ level, text });

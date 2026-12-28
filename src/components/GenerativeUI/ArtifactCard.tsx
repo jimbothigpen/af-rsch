@@ -60,11 +60,11 @@ export default function ArtifactCard({ data }: { data: ArtifactBlockData }) {
       const colsRes = await fetch('/api/rag/collections');
       const colsJson = await colsRes.json().catch(() => ({}));
       const cols: { id: string; name: string }[] = colsJson.collections || [];
-      if (cols.length === 0) {
+      const [target] = cols;
+      if (!target) {
         toast.error('Create a Research KB collection first under Research.');
         return;
       }
-      const target = cols[0];
       const saveRes = await fetch(
         `/api/rag/collections/${encodeURIComponent(target.id)}/documents`,
         {

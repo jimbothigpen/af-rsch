@@ -81,6 +81,10 @@ export const executeSearch = async (input: {
               const chunkEmbedding = (
                 await input.embedding.embedText([content])
               )[0];
+              // No vector: rank the whole query without them (the catch below).
+              if (!queryEmbedding || !chunkEmbedding) {
+                throw new Error('Embedding model returned no vector');
+              }
 
               return {
                 content,
@@ -153,38 +157,26 @@ export const executeSearch = async (input: {
 
     results.sort((a, b) => b.metadata.similarity - a.metadata.similarity);
 
-    const uniqueSearchResultIndices: Set<number> = new Set();
+    const uniqueChunks: Chunk[] = [];
 
-    for (let i = 0; i < results.length; i++) {
-      let isDuplicate = false;
-
-      for (const indice of uniqueSearchResultIndices.keys()) {
-        if (
-          results[i].metadata.embedding.length === 0 ||
-          results[indice].metadata.embedding.length === 0
-        )
-          continue;
-
-        const similarity = computeSimilarity(
-          results[i].metadata.embedding,
-          results[indice].metadata.embedding,
-        );
-
-        if (similarity > 0.75) {
-          isDuplicate = true;
-          break;
-        }
-      }
+    for (const result of results) {
+      const isDuplicate = uniqueChunks.some(
+        (kept) =>
+          result.metadata.embedding.length > 0 &&
+          kept.metadata.embedding.length > 0 &&
+          computeSimilarity(
+            result.metadata.embedding,
+            kept.metadata.embedding,
+          ) > 0.75,
+      );
 
       if (!isDuplicate) {
-        uniqueSearchResultIndices.add(i);
+        uniqueChunks.push(result);
       }
     }
 
-    const uniqueSearchResults = Array.from(uniqueSearchResultIndices.keys())
-      .map((i) => {
-        const uniqueResult = results[i];
-
+    const uniqueSearchResults = uniqueChunks
+      .map((uniqueResult) => {
         delete uniqueResult.metadata.embedding;
         delete uniqueResult.metadata.similarity;
 

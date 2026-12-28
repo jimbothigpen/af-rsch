@@ -118,16 +118,18 @@ export async function resolveDefaultModels(
     const active = await registry.getActiveProviders();
     if (!resolvedChat) {
       for (const p of active) {
-        if (p.chatModels && p.chatModels.length > 0) {
-          resolvedChat = { providerId: p.id, key: p.chatModels[0].key };
+        const model = p.chatModels?.[0];
+        if (model) {
+          resolvedChat = { providerId: p.id, key: model.key };
           break;
         }
       }
     }
     if (!resolvedEmbed) {
       for (const p of active) {
-        if (p.embeddingModels && p.embeddingModels.length > 0) {
-          resolvedEmbed = { providerId: p.id, key: p.embeddingModels[0].key };
+        const model = p.embeddingModels?.[0];
+        if (model) {
+          resolvedEmbed = { providerId: p.id, key: model.key };
           break;
         }
       }

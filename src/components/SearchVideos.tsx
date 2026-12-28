@@ -40,6 +40,14 @@ const Searchvideos = ({
   const [currentIndex, setCurrentIndex] = useState(0);
   const videoRefs = useRef<(HTMLIFrameElement | null)[]>([]);
 
+  const openVideo = (i: number) => {
+    setOpen(true);
+    const slide = slides[i];
+    if (slide) {
+      setSlides([slide, ...slides.slice(0, i), ...slides.slice(i + 1)]);
+    }
+  };
+
   return (
     <>
       {!loading && videos === null && (
@@ -111,14 +119,7 @@ const Searchvideos = ({
             {videos.length > 4
               ? videos.slice(0, 3).map((video, i) => (
                   <div
-                    onClick={() => {
-                      setOpen(true);
-                      setSlides([
-                        slides[i],
-                        ...slides.slice(0, i),
-                        ...slides.slice(i + 1),
-                      ]);
-                    }}
+                    onClick={() => openVideo(i)}
                     className="relative transition duration-200 active:scale-95 hover:scale-[1.02] cursor-pointer"
                     key={i}
                   >
@@ -135,14 +136,7 @@ const Searchvideos = ({
                 ))
               : videos.map((video, i) => (
                   <div
-                    onClick={() => {
-                      setOpen(true);
-                      setSlides([
-                        slides[i],
-                        ...slides.slice(0, i),
-                        ...slides.slice(i + 1),
-                      ]);
-                    }}
+                    onClick={() => openVideo(i)}
                     className="relative transition duration-200 active:scale-95 hover:scale-[1.02] cursor-pointer"
                     key={i}
                   >

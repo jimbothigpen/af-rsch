@@ -1,6 +1,10 @@
-import test from 'node:test';
+import { afterEach, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import { mockSafeFetchTransport } from './mockSafeFetch';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const BIG_DOC = `# Top Level
 
@@ -115,9 +119,9 @@ test('mcp-refinements: matchesDomainFilter honors subdomains and excludes', asyn
   );
 });
 
-test('mcp-refinements: runWebLookup applies domain query + post-filter + publishedDate', async (t) => {
+test('mcp-refinements: runWebLookup applies domain query + post-filter + publishedDate', async () => {
   const { runWebLookup } = await import('../src/lib/search/webLookup');
-  t.mock.method(globalThis, 'fetch', async () => {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
     throw new Error('network must not be used');
   });
 
@@ -164,10 +168,11 @@ test('mcp-refinements: runWebLookup applies domain query + post-filter + publish
       { domain: 'docs.github.com', publishedDate: '2026-06-15', engines: undefined },
     ],
   );
+  assert.ok(out.results[1]);
   assert.strictEqual(out.results[1].publishedDate, '2026-06-15');
 });
 
-test('mcp-refinements: rsch_web_fetch returns excerpts when query is provided', async (t) => {
+test('mcp-refinements: rsch_web_fetch returns excerpts when query is provided', async () => {
   const { createAfRschMcpTools } = await import('../src/lib/mcp/server');
   const tools = createAfRschMcpTools({ actor: FAKE_ACTOR, authMethod: 'api_key' });
   const scrape = tools.find((tt: any) => tt.name === 'rsch_web_fetch');
@@ -190,7 +195,7 @@ test('mcp-refinements: rsch_web_fetch returns excerpts when query is provided', 
     links: ['https://example.com/1', 'https://example.com/2'],
   };
   let callCount = 0;
-  t.mock.method(require('../src/lib/scraper').default, 'scrapeRich', async () => {
+  vi.spyOn((await import('../src/lib/scraper')).default, 'scrapeRich').mockImplementation(async () => {
     callCount += 1;
     return scraped;
   });
@@ -231,11 +236,11 @@ test('mcp-refinements: rsch_web_fetch returns excerpts when query is provided', 
   assert.strictEqual((r.metadata as any).statusCode, 200);
 });
 
-test('mcp-refinements: rsch_web_fetch keeps markdown when no query is given', async (t) => {
+test('mcp-refinements: rsch_web_fetch keeps markdown when no query is given', async () => {
   const { createAfRschMcpTools } = await import('../src/lib/mcp/server');
   const tools = createAfRschMcpTools({ actor: FAKE_ACTOR, authMethod: 'api_key' });
   const scrape = tools.find((tt: any) => tt.name === 'rsch_web_fetch');
-  t.mock.method(require('../src/lib/scraper').default, 'scrapeRich', async () => ({
+  vi.spyOn((await import('../src/lib/scraper')).default, 'scrapeRich').mockImplementation(async () => ({
     title: 'Article',
     markdown: BIG_DOC,
     text: BIG_DOC,
@@ -283,11 +288,13 @@ test('mcp-refinements: runWebLookup omits summary unless the summarizer provided
     summarizerFn: async () => ({ overview: 'o', summaries: ['Summary of A', ''] }),
   });
   assert.deepEqual(partial.results.map((r) => r.snippet), snippets);
+  assert.ok(partial.results[0]);
   assert.strictEqual(partial.results[0].summary, 'Summary of A');
+  assert.ok(partial.results[1]);
   assert.ok(!('summary' in partial.results[1]));
 });
 
-test('mcp-refinements: rsch_web_fetch skips excerpts on scrape errors and omits optional fields by default', async (t) => {
+test('mcp-refinements: rsch_web_fetch skips excerpts on scrape errors and omits optional fields by default', async () => {
   const { createAfRschMcpTools } = await import('../src/lib/mcp/server');
   const tools = createAfRschMcpTools({ actor: FAKE_ACTOR, authMethod: 'api_key' });
   const scrape = tools.find((tt: any) => tt.name === 'rsch_web_fetch');
@@ -300,7 +307,7 @@ test('mcp-refinements: rsch_web_fetch skips excerpts on scrape errors and omits 
     cached: false,
     metadata: { url: 'https://example.com/blocked', fallbackReason: 'blocked by firewall' },
   };
-  t.mock.method(require('../src/lib/scraper').default, 'scrapeRich', async () => errorRes);
+  vi.spyOn((await import('../src/lib/scraper')).default, 'scrapeRich').mockImplementation(async () => errorRes);
 
   const { results } = await (scrape as any).handler(
     { urls: ['https://example.com/blocked'], query: 'anything' },
@@ -449,11 +456,11 @@ test('mcp-refinements: .mcp.json is local-only and any present copy is scrub-saf
   assertNoPrivateValues(mcp);
 });
 
-test('baseSearch: domains forward into site: operators and post-filter results (fast mode)', async (t) => {
+test('baseSearch: domains forward into site: operators and post-filter results (fast mode)', async () => {
   const SessionManager = (await import('../src/lib/session')).default;
   const BaseEmbedding = (await import('../src/lib/models/base/embedding')).default;
   const configManager = (await import('../src/lib/config')).default;
-  t.mock.method(configManager, 'getConfig', (key: string, fallback?: unknown) => {
+  vi.spyOn(configManager, 'getConfig').mockImplementation((key: string, fallback?: unknown) => {
     if (key === 'search.searxngURL') return 'http://searxng.test';
     return fallback;
   });
@@ -475,7 +482,7 @@ test('baseSearch: domains forward into site: operators and post-filter results (
   );
 
   const quotedQueries: string[] = [];
-  const calls = mockSafeFetchTransport(t, (req) => {
+  const calls = mockSafeFetchTransport((req) => {
     const url = new URL(req.url);
     quotedQueries.push(url.searchParams.get('q') ?? '');
     return Response.json({
@@ -527,16 +534,16 @@ test('baseSearch: domains forward into site: operators and post-filter results (
   assert.ok(calls.length > 0);
 });
 
-test('webSearch/academicSearch/socialSearch forward domains into executeSearch', async (t) => {
+test('webSearch/academicSearch/socialSearch forward domains into executeSearch', async () => {
   const SessionManager = (await import('../src/lib/session')).default;
   const configManager = (await import('../src/lib/config')).default;
-  t.mock.method(configManager, 'getConfig', (key: string, fallback?: unknown) => {
+  vi.spyOn(configManager, 'getConfig').mockImplementation((key: string, fallback?: unknown) => {
     if (key === 'search.searxngURL') return 'http://searxng.test';
     return fallback;
   });
 
   const quotedQueries: string[] = [];
-  mockSafeFetchTransport(t, (req) => {
+  mockSafeFetchTransport((req) => {
     const url = new URL(req.url);
     quotedQueries.push(url.searchParams.get('q') ?? '');
     return Response.json({ results: [] });
@@ -579,7 +586,7 @@ test('webSearch/academicSearch/socialSearch forward domains into executeSearch',
   }
 });
 
-test('Researcher fast mode forwards domains to ActionRegistry', async (t) => {
+test('Researcher fast mode forwards domains to ActionRegistry', async () => {
   const { runMigrations } = await import('../src/lib/db/migrate');
   await runMigrations();
   const SessionManager = (await import('../src/lib/session')).default;
@@ -623,7 +630,7 @@ test('Researcher fast mode forwards domains to ActionRegistry', async (t) => {
     }
   }
 
-  const executeAll = t.mock.method(ActionRegistry, 'executeAll', async (_calls: any, config: any) => {
+  const executeAll = vi.spyOn(ActionRegistry, 'executeAll').mockImplementation(async (_calls: any, config: any) => {
     assert.deepEqual(config.domains, ['docs.example.com']);
     return [{ type: 'search_results', results: [] }];
   });
@@ -652,7 +659,7 @@ test('Researcher fast mode forwards domains to ActionRegistry', async (t) => {
       domains: ['docs.example.com'],
     },
   });
-  assert.equal(executeAll.mock.callCount(), 2);
+  assert.equal(executeAll.mock.calls.length, 2);
 });
 
 function assertNoPrivateValues(obj: unknown) {
@@ -680,7 +687,7 @@ function assertNoPrivateValues(obj: unknown) {
   }
   }
 
-test('mcp-refinements: rsch_rag_get_document lowers default and large maxChars to fit core budget', async (t) => {
+test('mcp-refinements: rsch_rag_get_document lowers default and large maxChars to fit core budget', async () => {
   const { createAfRschMcpTools } = await import('../src/lib/mcp/server');
   const { applyOutputBudget, DEFAULT_MAX_OUTPUT_CHARS } = await import(
     '@agent-fabric/core/mcp'
@@ -688,7 +695,7 @@ test('mcp-refinements: rsch_rag_get_document lowers default and large maxChars t
   const { ragRepo } = await import('../src/lib/rag/repository');
 
   const full = '"quote"\n'.repeat(6000);
-  t.mock.method(ragRepo, 'getDocumentById', async () => ({
+  vi.spyOn(ragRepo, 'getDocumentById').mockImplementation(async () => ({
     id: 'doc-1',
     collectionId: 'col-1',
     kind: 'note',
@@ -700,7 +707,7 @@ test('mcp-refinements: rsch_rag_get_document lowers default and large maxChars t
     chunkCount: 1,
     updatedAt: '2026-12-28T00:00:00.000Z',
   }) as any);
-  t.mock.method(ragRepo, 'getCollectionById', async () => ({
+  vi.spyOn(ragRepo, 'getCollectionById').mockImplementation(async () => ({
     id: 'col-1',
     tenantId: 't-default',
     slug: 'general',

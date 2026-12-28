@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
-import test, { mock } from 'node:test';
+import { afterEach, test, vi } from 'vitest';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const MASK = '********';
 
@@ -73,10 +77,7 @@ async function onSection(
   });
   const document = dom.window.document;
   const posts: [string, any][] = [];
-  const fetchMock = mock.method(
-    globalThis,
-    'fetch',
-    async (url: string, init: RequestInit = {}) => {
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation((async (url: string, init: RequestInit = {}) => {
       if (init.method === 'POST') {
         posts.push([url, JSON.parse(init.body as string)]);
       }
@@ -85,8 +86,7 @@ async function onSection(
         status: { database: health, redis: health, storage: health },
         ok: true,
       });
-    },
-  );
+    }) as never);
   const { createRoot } = await import('react-dom/client');
   const { default: Section } =
     await import('../src/components/Settings/Sections/Infrastructure');
@@ -129,7 +129,7 @@ async function onSection(
     });
   } finally {
     await act(async () => root.unmount());
-    fetchMock.mock.restore();
+    fetchMock.mockRestore();
     dom.window.close();
   }
 }
@@ -218,7 +218,9 @@ test('changes are sent under the same names', async () => {
 
     // The answer masks what was saved, so it is not sent a second time.
     await click('Save Infrastructure Settings');
-    assert.equal('password' in sent()[1][1].redis, false);
+    const [, resent] = sent();
+    assert.ok(resent);
+    assert.equal('password' in resent[1].redis, false);
   });
 });
 

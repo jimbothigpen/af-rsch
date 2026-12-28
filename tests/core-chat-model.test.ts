@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import z from 'zod';
 
@@ -89,13 +89,16 @@ test('createAgentRunner makes one tool call and gives the final text', async () 
   assert.equal(result.audit.completionTokens, 10);
   assert.equal(result.audit.totalTokens, 40);
 
+  assert.ok(llm.inputs[0]);
   const [tool] = llm.inputs[0].tools ?? [];
+  assert.ok(tool);
   assert.equal(tool.name, 'add');
   assert.equal(tool.description, 'Adds two numbers.');
   const schema = tool.schema as Record<string, unknown>;
   assert.equal(schema.type, 'object');
   assert.deepEqual(Object.keys(schema.properties as object), ['a', 'b']);
 
+  assert.ok(llm.inputs[1]);
   assert.deepEqual(llm.inputs[1].messages.slice(-2), [
     {
       role: 'assistant',
@@ -145,6 +148,7 @@ test('an abort stops the runner and reaches the model', async () => {
   const result = await runner.run('hello', { signal: controller.signal });
 
   assert.equal(result.finishReason, 'aborted');
+  assert.ok(llm.inputs[0]);
   assert.equal(llm.inputs[0].signal?.aborted, true);
 });
 

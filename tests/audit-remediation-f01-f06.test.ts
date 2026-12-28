@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { afterEach, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -54,16 +54,19 @@ import type { RagActor } from '../src/lib/rag/types';
 import { createPlaywrightSsrfRouteHandler } from '../src/lib/scraper/playwrightScraper';
 import { mockSafeFetchTransport } from './mockSafeFetch';
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 let migrated: Promise<void> | null = null;
 function ensureDb(): Promise<void> {
   if (!migrated) migrated = runMigrations();
   return migrated;
 }
 
-function withOidc(t: { mock: { method: Function } }, enabled: boolean): void {
-  t.mock.method(configManager, 'getConfig', (key: string, fallback?: unknown) =>
-    key === 'auth.oidc' ? { enabled } : fallback,
-  );
+function withOidc(enabled: boolean): void {
+  vi.spyOn(configManager, 'getConfig').mockImplementation((key: string, fallback?: unknown) =>
+    key === 'auth.oidc' ? { enabled } : fallback);
 }
 
 async function seedUser(opts: {
@@ -138,7 +141,7 @@ async function seedKey(opts: {
   return { id, token };
 }
 
-test('F01: role user with OIDC off is not admin, global_required refused, cross-user PATCH/DELETE/test 403, URL change drops stored authHeader', async (t) => {
+test('F01: role user with OIDC off is not admin, global_required refused, cross-user PATCH/DELETE/test 403, URL change drops stored authHeader', async () => {
   process.env.DATA_DIR = tmpDir;
   process.env.DB_BACKEND = 'sqlite';
   getBootstrapConfig(true);
@@ -146,7 +149,7 @@ test('F01: role user with OIDC off is not admin, global_required refused, cross-
   await closeDbConnections();
   await ensureDb();
 
-  withOidc(t, false);
+  withOidc(false);
 
   const userCookie = await seedUser({ id: 'f01-user', role: 'user' });
   const otherCookie = await seedUser({ id: 'f01-other', role: 'user' });
@@ -235,7 +238,7 @@ test('F01: role user with OIDC off is not admin, global_required refused, cross-
   assert.equal(testOther.status, 404);
 
   // 4. test never sends the stored authHeader to a url the caller supplies
-  const calls = mockSafeFetchTransport(t, () =>
+  const calls = mockSafeFetchTransport(() =>
     new Response(
       JSON.stringify({ jsonrpc: '2.0', id: 1, result: { tools: [] } }),
       { status: 200, headers: { 'content-type': 'application/json' } },
@@ -273,9 +276,9 @@ test('F01: role user with OIDC off is not admin, global_required refused, cross-
   assert.equal(stored?.url, 'https://93.184.216.34/mcp');
 });
 
-test('F02: AG-UI resume enforces job ownership and tenant isolation (403 on mismatch)', async (t) => {
+test('F02: AG-UI resume enforces job ownership and tenant isolation (403 on mismatch)', async () => {
   await ensureDb();
-  withOidc(t, true);
+  withOidc(true);
 
   const ownerKey = await seedKey({ userId: 'f02-owner', tenantId: 'default' });
   const otherKey = await seedKey({ userId: 'f02-other', tenantId: 'default' });
@@ -366,9 +369,9 @@ test('F02: AG-UI resume enforces job ownership and tenant isolation (403 on mism
   assert.equal(missingRes.status, 404);
 });
 
-test('F03: null-userId API keys do not share jobs via A2A/MCP, AG-UI rejects cross-owner chat append, jobs/[id] supports openDev parity', async (t) => {
+test('F03: null-userId API keys do not share jobs via A2A/MCP, AG-UI rejects cross-owner chat append, jobs/[id] supports openDev parity', async () => {
   await ensureDb();
-  withOidc(t, true);
+  withOidc(true);
 
   const keyA = await seedKey({ userId: null, tenantId: 'default' });
   const keyB = await seedKey({ userId: null, tenantId: 'default' });

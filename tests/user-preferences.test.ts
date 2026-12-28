@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import { afterAll, beforeAll, test } from 'vitest';
 import Database from 'better-sqlite3';
 import { Client } from 'pg';
 import { NextRequest } from 'next/server';
@@ -84,14 +84,14 @@ async function seedOldUsers() {
   db.close();
 }
 
-type Route = Record<string, (req: NextRequest) => Promise<Response>>;
+type Route = Record<'GET' | 'PATCH', (req: NextRequest) => Promise<Response>>;
 let route: Route;
 let repo: typeof import('../src/lib/db/repository').dbRepo;
 let closeAll: () => Promise<void>;
-const cookies: Record<string, string> = {};
+const cookies = { [ALICE]: '', [BOB]: '' };
 let localCookie = '';
 
-test.before(async () => {
+beforeAll(async () => {
   fs.mkdirSync(path.join(tmpDir, 'data'), { recursive: true });
   await seedOldUsers();
   const { closeDbConnections } = await import('../src/lib/db/client');
@@ -117,11 +117,11 @@ test.before(async () => {
     username: 'local-prefs', passwordHash: 'unused-hash', role: 'user',
   });
   localCookie = await cookieFor(local.id, 'local');
-  for (const id of [ALICE, BOB]) cookies[id] = await cookieFor(id, 'oidc_session');
+  for (const id of [ALICE, BOB] as const) cookies[id] = await cookieFor(id, 'oidc_session');
   route = (await import('../src/app/api/user/preferences/route')) as unknown as Route;
 });
 
-test.after(async () => {
+afterAll(async () => {
   await closeAll?.();
   if (PG_ADMIN_URL) {
     const admin = new Client({ connectionString: PG_ADMIN_URL });
