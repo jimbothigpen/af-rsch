@@ -650,7 +650,7 @@ test('Phase 7: renderUiBlock emits valid UI block to session and rejects invalid
       block: {
         kind: 'diagram',
         title: 'Flow',
-        syntax: 'graph TD; A-->B;',
+        code: 'graph TD; A-->B;',
       },
     },
     ctx,
