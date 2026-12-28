@@ -3,31 +3,3 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
-
-@layer base {
-  .overflow-hidden-scrollable {
-    -ms-overflow-style: none;
-  }
-
-  .overflow-hidden-scrollable::-webkit-scrollbar {
-    display: none;
-  }
-}
-
-@layer utilities {
-  .line-clamp-2 {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    overflow: hidden;
-  }
-}
-
-@media screen and (max-width: 767px) and (pointer: coarse) {
-  select,
-  textarea,
-  input {
-    font-size: 16px !important;
-  }
-}
