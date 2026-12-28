@@ -41,7 +41,7 @@ class DummyEmbedding extends BaseEmbedding<any> {
 
 test('SearchAgent.searchAsync emits safe generic error + code and logs full Error details', async (t) => {
   const { default: SearchAgent } = await import('../src/lib/agents/search');
-  const secretMessage = 'db-secret-connection-string: ECONNREFUSED 10.0.0.42:5432';
+  const secretMessage = 'db-secret-connection-string: ECONNREFUSED 203.0.113.42:5432';
   const thrownError = new Error(secretMessage);
 
   t.mock.method(dbRepo, 'upsertMessageAnswering', async () => {
@@ -82,7 +82,7 @@ test('SearchAgent.searchAsync emits safe generic error + code and logs full Erro
   assert.equal(typeof payload.data, 'string');
   assert.ok(payload.data.length > 0);
   assert.ok(!payload.data.includes(secretMessage));
-  assert.ok(!payload.data.includes('10.0.0.42'));
+  assert.ok(!payload.data.includes('203.0.113.42'));
   assert.equal(payload.code, 'internal_error');
 
   const endEvents = emitted.filter((e) => e.event === 'end');
