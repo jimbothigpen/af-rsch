@@ -1,0 +1,310 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { NextRequest } from 'next/server';
+
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-311-'));
+process.env.DATA_DIR = tmpDir;
+process.env.DB_BACKEND = 'sqlite';
+process.env.AF_RSCH_DB_BACKEND = 'sqlite';
+delete process.env.DATABASE_URL;
+process.env.AUTH_MODE = 'open-dev';
+process.env.OIDC_ENABLED = 'false';
+process.env.AUTH_OPEN_DEV_ALLOW_REMOTE = 'true';
+process.env.HOSTNAME = '127.0.0.1';
+process.env.REDIS_ENABLED = 'false';
+process.env.S3_ENABLED = 'false';
+
+import configManager from '../src/lib/config';
+import { closeDbConnections } from '../src/lib/db/client';
+import { resetMigrationsState, runMigrations } from '../src/lib/db/migrate';
+import dbRepo from '../src/lib/db/repository';
+import { createApiKey } from '../src/lib/auth/apiKeys';
+import { SYSTEM_ADMIN_ACTOR } from '../src/lib/rag/service';
+import { getLocalUserStore } from '../src/lib/auth/local';
+import { createAuthSession, SESSION_COOKIE_NAME } from '../src/lib/auth/session';
+
+async function assertApiError(
+  res: Response,
+  expectedStatus: number,
+  expectedCode: string,
+): Promise<Record<string, unknown>> {
+  assert.equal(res.status, expectedStatus);
+  assert.equal(res.headers.get('cache-control'), 'no-store');
+  const body = (await res.json()) as Record<string, unknown>;
+  assert.equal(body.error, expectedCode);
+  assert.equal(typeof body.message, 'string');
+  assert.ok((body.message as string).length > 0);
+  return body;
+}
+
+function jsonReq(url: string, body: unknown, method = 'POST', headers: Record<string, string> = {}) {
+  return new NextRequest(url, {
+    method,
+    headers: { 'content-type': 'application/json', ...headers },
+    body: JSON.stringify(body),
+  });
+}
+
+test.before(async () => {
+  await runMigrations();
+});
+
+test.after(async () => {
+  await closeDbConnections();
+  resetMigrationsState();
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+});
+
+test('error-codes: service-specific codes for admin and preferences are defined', async () => {
+  const { errorCodes } = await import('../src/lib/error-codes');
+  assert.equal(errorCodes.audit_logs_unavailable.status, 500);
+  assert.equal(errorCodes.failed_to_save_oidc_config.status, 500);
+  assert.equal(errorCodes.failed_to_save_model_roles.status, 500);
+  assert.equal(errorCodes.failed_to_save_preferences.status, 500);
+});
+
+test('api/config: POST missing key/value returns apiError 400 invalid_request', async () => {
+  const { POST } = await import('../src/app/api/config/route');
+  const res = await POST(jsonReq('http://localhost:3000/api/config', { key: 'x' }));
+  await assertApiError(res, 400, 'invalid_request');
+});
+
+test('api/config/setup-complete: POST failure returns apiError 500 internal_error', async (t) => {
+  t.mock.method(configManager, 'markSetupComplete', async () => {
+    throw new Error('DISK_FULL: driver detail');
+  });
+  const { POST } = await import('../src/app/api/config/setup-complete/route');
+  const res = await POST(new NextRequest('http://localhost:3000/api/config/setup-complete', { method: 'POST' }));
+  const body = await assertApiError(res, 500, 'internal_error');
+  assert.equal(String(body.message).includes('DISK_FULL'), false);
+});
+
+test('api/providers: POST missing fields returns apiError 400 invalid_request', async () => {
+  const { POST } = await import('../src/app/api/providers/route');
+  const res = await POST(jsonReq('http://localhost:3000/api/providers', { type: 'openai' }));
+  await assertApiError(res, 400, 'invalid_request');
+});
+
+test('api/providers/[id]: DELETE missing id returns apiError 400 invalid_request', async () => {
+  const { DELETE } = await import('../src/app/api/providers/[id]/route');
+  const res = await DELETE(
+    new NextRequest('http://localhost:3000/api/providers/', { method: 'DELETE' }),
+    { params: Promise.resolve({ id: '' }) },
+  );
+  await assertApiError(res, 400, 'invalid_request');
+});
+
+test('api/providers/[id]/models: POST missing key/name returns apiError 400 invalid_request', async () => {
+  const { POST } = await import('../src/app/api/providers/[id]/models/route');
+  const res = await POST(
+    jsonReq('http://localhost:3000/api/providers/p1/models', { type: 'chat' }),
+    { params: Promise.resolve({ id: 'p1' }) },
+  );
+  await assertApiError(res, 400, 'invalid_request');
+});
+
+test('api/mcp-servers: POST blocked private URL returns apiError 400 blocked_address', async () => {
+  const { POST } = await import('../src/app/api/mcp-servers/route');
+  const res = await POST(
+    jsonReq('http://localhost:3000/api/mcp-servers', {
+      name: 'bad-mcp',
+      url: 'http://169.254.169.254/latest/meta-data',
+      scope: 'global_optional',
+    }),
+  );
+  await assertApiError(res, 400, 'blocked_address');
+});
+
+test('api/mcp-servers/[id]: PATCH unknown id returns apiError 404 not_found', async () => {
+  const { PATCH } = await import('../src/app/api/mcp-servers/[id]/route');
+  const res = await PATCH(
+    jsonReq('http://localhost:3000/api/mcp-servers/nonexistent', { name: 'x' }, 'PATCH'),
+    { params: Promise.resolve({ id: 'nonexistent' }) },
+  );
+  await assertApiError(res, 404, 'not_found');
+});
+
+test('api/mcp-servers/test: POST invalid URL returns apiError 400 invalid_request', async () => {
+  const { POST } = await import('../src/app/api/mcp-servers/test/route');
+  const res = await POST(jsonReq('http://localhost:3000/api/mcp-servers/test', { url: 'ftp://example.com' }));
+  await assertApiError(res, 400, 'invalid_request');
+});
+
+test('api/admin/audit-logs: GET db failure returns apiError 500 audit_logs_unavailable', async () => {
+  const prevBackend = process.env.DB_BACKEND;
+  const prevUrl = process.env.DATABASE_URL;
+  await closeDbConnections();
+  process.env.DB_BACKEND = 'postgres';
+  process.env.DATABASE_URL = 'postgres://invalid:invalid@127.0.0.1:1/nonexistent';
+  try {
+    const { GET } = await import('../src/app/api/admin/audit-logs/route');
+    const res = await GET(new NextRequest('http://localhost:3000/api/admin/audit-logs'));
+    const body = await assertApiError(res, 500, 'audit_logs_unavailable');
+    assert.equal(String(body.message).includes('127.0.0.1'), false);
+  } finally {
+    await closeDbConnections();
+    if (prevBackend === undefined) delete process.env.DB_BACKEND;
+    else process.env.DB_BACKEND = prevBackend;
+    if (prevUrl === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = prevUrl;
+  }
+});
+
+test('api/admin/auth: POST save failure returns apiError 500 failed_to_save_oidc_config', async (t) => {
+  t.mock.method(configManager, 'updateConfig', async () => {
+    throw new Error('SQLITE_BUSY: driver text');
+  });
+  const { POST } = await import('../src/app/api/admin/auth/route');
+  const res = await POST(jsonReq('http://localhost:3000/api/admin/auth', { enabled: false }));
+  const body = await assertApiError(res, 500, 'failed_to_save_oidc_config');
+  assert.equal(String(body.message).includes('SQLITE_BUSY'), false);
+});
+
+test('api/admin/auth/test: POST missing issuer returns apiError 400 invalid_request', async () => {
+  const { POST } = await import('../src/app/api/admin/auth/test/route');
+  const res = await POST(jsonReq('http://localhost:3000/api/admin/auth/test', {}));
+  await assertApiError(res, 400, 'invalid_request');
+});
+
+test('api/admin/infra: POST when locked returns apiError 403 infra_config_locked', async () => {
+  const prev = process.env.INFRA_CONFIG_LOCKED;
+  process.env.INFRA_CONFIG_LOCKED = 'true';
+  try {
+    const { POST } = await import('../src/app/api/admin/infra/route');
+    const res = await POST(jsonReq('http://localhost:3000/api/admin/infra', {}));
+    await assertApiError(res, 403, 'infra_config_locked');
+  } finally {
+    if (prev === undefined) delete process.env.INFRA_CONFIG_LOCKED;
+    else process.env.INFRA_CONFIG_LOCKED = prev;
+  }
+});
+
+test('api/admin/infra/test: POST invalid target returns apiError 400 invalid_target', async () => {
+  const { POST } = await import('../src/app/api/admin/infra/test/route');
+  const res = await POST(jsonReq('http://localhost:3000/api/admin/infra/test', { target: 'unknown' }));
+  await assertApiError(res, 400, 'invalid_target');
+});
+
+test('api/admin/mcp-servers: POST invalid payload returns apiError 400 invalid_request', async () => {
+  const { POST } = await import('../src/app/api/admin/mcp-servers/route');
+  const res = await POST(jsonReq('http://localhost:3000/api/admin/mcp-servers', { name: '', url: '' }));
+  await assertApiError(res, 400, 'invalid_request');
+});
+
+test('api/admin/mcp-servers/[id]: PATCH unknown id returns apiError 400 invalid_request', async () => {
+  const { PATCH } = await import('../src/app/api/admin/mcp-servers/[id]/route');
+  const res = await PATCH(
+    jsonReq('http://localhost:3000/api/admin/mcp-servers/nonexistent', { name: 'x' }, 'PATCH'),
+    { params: Promise.resolve({ id: 'nonexistent' }) },
+  );
+  await assertApiError(res, 400, 'invalid_request');
+});
+
+test('api/admin/mcp-servers/test: POST unknown id returns apiError 404 not_found', async () => {
+  const { POST } = await import('../src/app/api/admin/mcp-servers/test/route');
+  const res = await POST(jsonReq('http://localhost:3000/api/admin/mcp-servers/test', { id: 'nonexistent' }));
+  await assertApiError(res, 404, 'not_found');
+});
+
+test('api/admin/roles: POST save failure returns apiError 500 failed_to_save_model_roles', async (t) => {
+  t.mock.method(configManager, 'updateConfig', async () => {
+    throw new Error('EACCES: driver text');
+  });
+  const { POST } = await import('../src/app/api/admin/roles/route');
+  const res = await POST(
+    jsonReq('http://localhost:3000/api/admin/roles', {
+      roles: { chat: { targets: [] } },
+    }),
+  );
+  const body = await assertApiError(res, 500, 'failed_to_save_model_roles');
+  assert.equal(String(body.message).includes('EACCES'), false);
+});
+
+test('api/admin/roles/test: POST unauthenticated returns apiError 401 unauthorized', async () => {
+  const prevAuth = process.env.AUTH_MODE;
+  delete process.env.AUTH_MODE;
+  try {
+    const { POST } = await import('../src/app/api/admin/roles/test/route');
+    const res = await POST(jsonReq('http://localhost:3000/api/admin/roles/test', { role: 'chat' }));
+    await assertApiError(res, 401, 'unauthorized');
+  } finally {
+    if (prevAuth === undefined) delete process.env.AUTH_MODE;
+    else process.env.AUTH_MODE = prevAuth;
+  }
+});
+
+test('api/admin/scraping: POST save failure returns apiError 400 invalid_request', async (t) => {
+  t.mock.method(configManager, 'updateConfig', async () => {
+    throw new Error('SQLITE_ERROR: driver text');
+  });
+  const { POST } = await import('../src/app/api/admin/scraping/route');
+  const res = await POST(jsonReq('http://localhost:3000/api/admin/scraping', { backend: 'crawl4ai' }));
+  const body = await assertApiError(res, 400, 'invalid_request');
+  assert.equal(String(body.message).includes('SQLITE_ERROR'), false);
+});
+
+test('api/admin/scraping/test: POST blocked URL returns apiError 400 blocked_address', async () => {
+  const { POST } = await import('../src/app/api/admin/scraping/test/route');
+  const res = await POST(
+    jsonReq('http://localhost:3000/api/admin/scraping/test', {
+      testUrl: 'http://169.254.169.254/latest/meta-data',
+    }),
+  );
+  await assertApiError(res, 400, 'blocked_address');
+});
+
+test('api/user/preferences: POST db failure returns apiError 500 failed_to_save_preferences', async (t) => {
+  const store = await getLocalUserStore();
+  assert.ok(store);
+  const user = await store.createUser({
+    username: `pref-user-${Date.now()}`,
+    passwordHash: 'unused-hash',
+    role: 'user',
+  });
+  const { token: sessionToken } = await createAuthSession(user);
+  const cookie = `${SESSION_COOKIE_NAME}=${encodeURIComponent(sessionToken)}`;
+  t.mock.method(dbRepo, 'updateUserSettings', async () => {
+    throw new Error('SQLITE_CORRUPT: driver text');
+  });
+  const prevAuth = process.env.AUTH_MODE;
+  delete process.env.AUTH_MODE;
+  try {
+    const { POST } = await import('../src/app/api/user/preferences/route');
+    const res = await POST(
+      jsonReq(
+        'http://localhost:3000/api/user/preferences',
+        { preferences: { theme: 'dark' } },
+        'POST',
+        { cookie, origin: 'http://localhost:3000' },
+      ),
+    );
+    const body = await assertApiError(res, 500, 'failed_to_save_preferences');
+    assert.equal(String(body.message).includes('SQLITE_CORRUPT'), false);
+  } finally {
+    if (prevAuth === undefined) delete process.env.AUTH_MODE;
+    else process.env.AUTH_MODE = prevAuth;
+  }
+});
+
+test('api/a2a: POST invalid JSON-RPC and missing scope return apiError', async () => {
+  const { POST } = await import('../src/app/api/a2a/route');
+  const badRpc = await POST(jsonReq('http://localhost:3000/api/a2a', { foo: 'bar' }));
+  await assertApiError(badRpc, 400, 'invalid_request');
+
+  const { token } = await createApiKey(
+    { name: 'scrape-only-311', scopes: ['scrape'] },
+    SYSTEM_ADMIN_ACTOR,
+  );
+  const forbidden = await POST(
+    jsonReq(
+      'http://localhost:3000/api/a2a',
+      { jsonrpc: '2.0', id: 1, method: 'tasks/get', params: { id: 'j1' } },
+      'POST',
+      { authorization: `Bearer ${token}` },
+    ),
+  );
+  await assertApiError(forbidden, 403, 'forbidden');
+});
