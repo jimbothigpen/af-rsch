@@ -2,7 +2,7 @@
 
 import EmptyChatMessageInput from './EmptyChatMessageInput';
 import SettingsButtonMobile from '@/components/Settings/SettingsButtonMobile';
-import ThemeToggleButton from '@/components/theme/ThemeToggleButton';
+import { ThemeToggleButton } from '@agent-fabric/core/ui';
 import { Smartphone } from 'lucide-react';
 
 const EmptyChat = () => {

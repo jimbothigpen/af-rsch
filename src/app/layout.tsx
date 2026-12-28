@@ -91,6 +91,12 @@ export default async function RootLayout({
       suppressHydrationWarning
     >
       <body className={cn('h-full font-sans antialiased', montserrat.className)}>
+        <script
+          id="af-theme-migration"
+          dangerouslySetInnerHTML={{
+            __html: `(function(){try{if(!localStorage.getItem('af-theme')){var t=localStorage.getItem('theme');if(t==='light'||t==='dark'||t==='system'){localStorage.setItem('af-theme',t);localStorage.removeItem('theme');}}}catch(e){}})();`,
+          }}
+        />
         <PwaRegistrar />
         <ThemeProvider darkMode="class" defaultMode="dark">
           {needsLogin ? (

@@ -77,7 +77,7 @@ async function withThemeDom(
       root.render(
         React.createElement(
           ThemeProvider,
-          { darkMode: 'class', defaultMode: 'dark' },
+          { darkMode: 'class', defaultMode: 'dark' } as React.ComponentProps<typeof ThemeProvider>,
           React.createElement(ThemeToggleButton),
         ),
       );
