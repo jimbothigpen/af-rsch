@@ -450,12 +450,13 @@ class SearchAgent {
         jobId: deepResults?.jobId,
       });
     } catch (err: any) {
-      const errMessage =
-        err instanceof Error ? err.message : 'An unexpected error occurred.';
       console.error('Error in SearchAgent.searchAsync:', err);
 
       try {
-        session.emit('error', { data: errMessage });
+        session.emit('error', {
+          data: 'An unexpected error occurred.',
+          code: 'internal_error',
+        });
         session.emit('end', {});
       } catch (emitErr) {
         console.error('Error emitting failure to session:', emitErr);

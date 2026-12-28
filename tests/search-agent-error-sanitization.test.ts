@@ -16,6 +16,9 @@ class DummyLLM extends BaseLLM<any> {
   async generateObject(): Promise<any> {
     throw new Error('not expected');
   }
+  async *streamObject(): AsyncGenerator<any> {
+    yield {};
+  }
   async *streamText(): AsyncGenerator<any> {
     yield { contentChunk: '', done: true };
   }
