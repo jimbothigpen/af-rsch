@@ -14,6 +14,7 @@ import {
   getRedisKeyPrefix,
   createRedisSubscriber,
 } from './redis';
+import { logger } from '../logger';
 
 export {
   checkRedisHealth,
@@ -41,7 +42,7 @@ function getCache() {
   return createCache({
     client: getRedisClient(),
     keyPrefix: getRedisKeyPrefix(),
-    log: (msg) => console.warn(msg),
+    log: (msg) => logger.warn(msg),
   });
 }
 
@@ -123,7 +124,7 @@ function getRateLimiter(client: Redis | null): AsyncRateLimiter {
     if (!memoryRateLimiter) {
       memoryRateLimiter = createRateLimiter({
         onStoreError: 'open',
-        log: (msg) => console.warn(msg),
+        log: (msg) => logger.warn(msg),
       });
     }
     return memoryRateLimiter;
@@ -142,7 +143,7 @@ function getRateLimiter(client: Redis | null): AsyncRateLimiter {
         client,
         keyPrefix,
         onStoreError: 'open',
-        log: (msg) => console.warn(msg),
+        log: (msg) => logger.warn(msg),
       }),
     };
   }
@@ -195,7 +196,7 @@ function getLock(client: Redis | null): Lock {
     if (!memoryLock) {
       memoryLock = createLock({
         onStoreError: 'closed',
-        log: (msg) => console.warn(msg),
+        log: (msg) => logger.warn(msg),
       });
     }
     return memoryLock;
@@ -214,7 +215,7 @@ function getLock(client: Redis | null): Lock {
         client,
         keyPrefix,
         onStoreError: 'closed',
-        log: (msg) => console.warn(msg),
+        log: (msg) => logger.warn(msg),
       }),
     };
   }

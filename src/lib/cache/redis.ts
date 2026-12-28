@@ -13,6 +13,7 @@ import {
   BootstrapRedisConfig,
   getBootstrapConfig,
 } from '../config/bootstrap';
+import { logger } from '../logger';
 
 export {
   REDIS_SUBSCRIBER_OVERRIDES,
@@ -53,7 +54,8 @@ export function getRedisClient(): Redis | null {
   if (!globalForRedis._afRschRedis) {
     globalForRedis._afRschRedis =
       createRedisClient(cfg, {
-        log: (message) => console.warn(`Redis (${cfg.backend}):`, message),
+        log: (message) =>
+          logger.warn(message, { component: 'redis', backend: cfg.backend }),
       }) ?? undefined;
   }
   return globalForRedis._afRschRedis ?? null;
@@ -64,7 +66,12 @@ export function createRedisSubscriber(): Redis | null {
   if (cfg.backend === 'memory') return null;
   return createRedisClient(cfg, {
     role: 'subscriber',
-    log: (message) => console.warn(`Redis (${cfg.backend}) subscriber:`, message),
+    log: (message) =>
+      logger.warn(message, {
+        component: 'redis',
+        backend: cfg.backend,
+        role: 'subscriber',
+      }),
   });
 }
 
@@ -81,7 +88,8 @@ export async function testRedisConfig(
   }
 
   const client = createRedisClient(cfg, {
-    log: (message) => console.warn(`Redis (${cfg.backend}):`, message),
+    log: (message) =>
+      logger.warn(message, { component: 'redis', backend: cfg.backend }),
   });
   if (!client) {
     return {

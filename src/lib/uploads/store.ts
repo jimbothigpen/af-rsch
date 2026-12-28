@@ -5,6 +5,7 @@ import { computeSimilarity } from '@agent-fabric/core/ai';
 import { Chunk } from '../types';
 import { dbRepo } from '../db/repository';
 import { rerankItems } from '../models/reranker';
+import { logger } from '../logger';
 
 type UploadStoreParams = {
   embeddingModel: BaseEmbedding<any>;
@@ -145,8 +146,9 @@ class UploadStore {
       }
 
       if (mismatchedIndices.length > 0) {
-        console.warn(
-          `UploadStore detected ${mismatchedIndices.length} chunks with mismatched embedding dimensions (expected ${expectedDim}); re-embedding in memory.`,
+        logger.warn(
+          'UploadStore detected chunks with mismatched embedding dimensions; re-embedding in memory',
+          { mismatchedCount: mismatchedIndices.length, expectedDim },
         );
         const reEmbedded = await this.embeddingModel.embedText(
           mismatchedIndices.map((idx) => this.records[idx].content),

@@ -3,6 +3,7 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- `rsch-934`: Server logs in `src/lib/` (audit, auth, cache, config, db, session, uploads): `console.*` -> `src/lib/logger.ts` structured JSON logger (`errorKind`/`errorCode` only, no driver text or request content).
 - `49c9e808`: Settings: `/api/config` GET/POST -> core `/api/settings` GET/PATCH with API key and session auth (`UI_ENABLED=false` supported); `/api/config` removed (404), `/api/config/setup-complete` kept.
 - `ac2c166c`: Settings and setup: app-owned Models and Model Roles sections -> core Providers (?section=providers) and Models (?section=models, model roles) panels; the per-browser chat/embedding model selects are gone.
 

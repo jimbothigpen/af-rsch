@@ -11,6 +11,7 @@ import officeParser from 'officeparser';
 import { dbRepo } from '../db/repository';
 import { getBlobStorage } from '../storage';
 import { extractTextWithOcr, transcribeAudio } from '../models/specialists';
+import { errorFields, logger } from '../logger';
 
 const supportedMimeTypes = [
   'application/pdf',
@@ -112,9 +113,9 @@ class UploadManager {
         };
       }
     } catch (err) {
-      console.warn(
-        'UploadManager.getFileAsync DB lookup failed, falling back to legacy JSON:',
-        err instanceof Error ? err.message : err,
+      logger.warn(
+        'UploadManager.getFileAsync DB lookup failed, falling back to legacy JSON',
+        errorFields(err),
       );
     }
     return this.getFile(fileId);
@@ -131,7 +132,7 @@ class UploadManager {
       );
       return contentData.chunks || [];
     } catch (err) {
-      console.log('Error getting legacy file chunks:', err);
+      logger.warn('Error getting legacy file chunks', errorFields(err));
       return [];
     }
   }
@@ -148,9 +149,9 @@ class UploadManager {
         }));
       }
     } catch (err) {
-      console.warn(
-        'UploadManager.getFileChunksAsync DB lookup failed, falling back to legacy JSON:',
-        err instanceof Error ? err.message : err,
+      logger.warn(
+        'UploadManager.getFileChunksAsync DB lookup failed, falling back to legacy JSON',
+        errorFields(err),
       );
     }
     return this.getFileChunks(fileId);
@@ -248,10 +249,10 @@ class UploadManager {
             localPath = storedKey;
           }
         } catch (err) {
-          console.warn(
-            `Blob archival fail-open for "${file.name}" (${storage.backend}):`,
-            err instanceof Error ? err.message : err,
-          );
+          logger.warn('Blob archival fail-open', {
+            backend: storage.backend,
+            ...errorFields(err),
+          });
         }
 
         const embeddedChunks = await this.extractChunksAndEmbed(

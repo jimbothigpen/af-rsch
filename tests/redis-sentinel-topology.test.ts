@@ -120,14 +120,20 @@ test('explicit env: sentinel hosts present pass the gate', () => {
 function assertStartsWithoutRedis(): void {
   resetRedisEnvWarningsForTests();
   const lines: string[] = [];
-  const original = console.warn;
-  console.warn = (...args: unknown[]) => void lines.push(args.join(' '));
+  const originalWrite = process.stdout.write.bind(process.stdout);
+  process.stdout.write = ((chunk: unknown) => {
+    const text = typeof chunk === 'string' ? chunk : String(chunk);
+    for (const part of text.split('\n')) {
+      if (part.trim().length > 0) lines.push(part);
+    }
+    return true;
+  }) as typeof process.stdout.write;
   try {
     assert.doesNotThrow(() => assertRschHaTopology());
     assert.equal(getBootstrapConfig().redis.backend, 'memory');
     assert.equal(getBootstrapConfig(true).redis.backend, 'memory');
   } finally {
-    console.warn = original;
+    process.stdout.write = originalWrite;
   }
   assert.equal(lines.length, 1, `expected one log line, got ${JSON.stringify(lines)}`);
   assert.match(lines[0], /REDIS_SENTINELS is empty.*not configured/);

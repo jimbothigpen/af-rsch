@@ -26,6 +26,7 @@ import { getBootstrapConfig } from './bootstrap';
 import { getCoreDbClient } from '../db/client';
 import { runMigrations } from '../db/migrate';
 import { publishChannel, subscribeChannel } from '../cache';
+import { errorFields, logger } from '../logger';
 
 const CONFIG_INVALIDATE_CHANNEL = 'config:invalidate';
 /** The one row holding every setting, as written before core's documents. */
@@ -277,7 +278,10 @@ class ConfigManager {
         Object.assign(values, this.readLegacy(legacyFile));
       } catch (err) {
         if (!(err instanceof SyntaxError)) throw err;
-        console.error(`Error parsing config file at ${this.configPath}:`, err);
+        logger.error('Error parsing config file', {
+          configPath: this.configPath,
+          ...errorFields(err),
+        });
       }
     }
 
@@ -327,7 +331,7 @@ class ConfigManager {
         origin: this.instanceId,
         ts: Date.now(),
       }).catch((err) => {
-        console.warn('Failed to announce a provider change:', err instanceof Error ? err.message : err);
+        logger.warn('Failed to announce a provider change', errorFields(err));
       });
     });
     this.currentConfig.modelProviders =
@@ -394,9 +398,9 @@ class ConfigManager {
         );
       }
     } catch (err) {
-      console.warn(
-        'ConfigManager.hydrateFromDatabase fail-open (using local/env config):',
-        err instanceof Error ? err.message : err,
+      logger.warn(
+        'ConfigManager.hydrateFromDatabase fail-open (using local/env config)',
+        errorFields(err),
       );
     }
   }
@@ -417,9 +421,9 @@ class ConfigManager {
         origin: this.instanceId,
         ts: Date.now(),
       }).catch((err) => {
-        console.warn(
-          'Failed to announce a runtime config change:',
-          err instanceof Error ? err.message : err,
+        logger.warn(
+          'Failed to announce a runtime config change',
+          errorFields(err),
         );
       });
       return result;

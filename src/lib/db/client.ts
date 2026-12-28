@@ -20,6 +20,7 @@ import {
   getBootstrapConfig,
 } from '../config/bootstrap';
 import { getEnvInt, getEnvOrFile } from '../config/env';
+import { errorFields, logger } from '../logger';
 
 export type SqliteDB = BetterSQLite3Database<typeof sqliteSchema>;
 export type PostgresDB = NodePgDatabase<typeof pgSchema>;
@@ -111,7 +112,7 @@ async function openDbClient(): Promise<DbClient> {
       ...(addressDecides ? {} : { ssl: resolvePgSsl(cfg) as boolean | ConnectionOptions }),
     },
     onPoolError: (error, role) => {
-      console.error(`PostgreSQL ${role} pool error:`, error.message);
+      logger.error('PostgreSQL pool error', { role, ...errorFields(error) });
     },
   });
   if (client.backend === 'postgres') {

@@ -28,6 +28,7 @@ import { logAuditEvent, type AuditOutcome } from '../audit/logger';
 import { getEnvBool } from '../config/env';
 import { getCoreDbClient } from '../db/client';
 import { runMigrations } from '../db/migrate';
+import { errorFields, logger } from '../logger';
 import { dbRepo, UserRecord } from '../db/repository';
 import {
   getAuthMode,
@@ -252,7 +253,8 @@ export function getOidcHandlers(req: Request): OidcHandlers {
     isFirstUser: firstUserAdmin
       ? async () => (await dbRepo.countUsers()) === 0
       : undefined,
-    onError: (err, { step }) => console.error(`OIDC ${step} failed:`, err),
+    onError: (err, { step }) =>
+      logger.error('OIDC step failed', { step, ...errorFields(err) }),
     onUser: async (identity) => {
       // Core takes name, email and preferred_username from UserInfo, but no
       // other username claim.
