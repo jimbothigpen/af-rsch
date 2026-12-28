@@ -1,0 +1,46 @@
+/** Core's handlers for `/api/mcp-servers`, with this service's sign-in, CSRF rule and audit log. */
+
+import { normalizeTenantId } from '@agent-fabric/core/auth';
+import { createMcpServerHandlers, createMcpServerRegistry } from '@agent-fabric/core/mcp';
+import { logAuditEvent } from '@/lib/audit/logger';
+import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
+import { getOidcConfig } from '@/lib/auth/config';
+import { SESSION_COOKIE_NAME } from '@/lib/auth/session';
+import { connectDb, getCoreDbClient } from '@/lib/db/client';
+import { errorFields, logger } from '@/lib/logger';
+
+export async function mcpServerHandlers() {
+  await connectDb();
+  return createMcpServerHandlers({
+    store: createMcpServerRegistry(getCoreDbClient()),
+    authorize: async (req) => {
+      const auth = await requireApiKeyOrSession(req, ['search']);
+      if (!auth.ok) return auth.response;
+      const { userId, tenantId, role, groups } = auth.actor;
+      return {
+        subject: userId ?? undefined,
+        tenantId: normalizeTenantId(tenantId),
+        roles: [role],
+        groups,
+        authMethod: auth.apiKey ? 'api_key' : auth.actor.oidcEnabled ? 'oidc_session' : 'local',
+      };
+    },
+    csrf: {
+      sessionCookieName: SESSION_COOKIE_NAME,
+      publicUrl: getOidcConfig().publicUrl || undefined,
+      prefersBearer: false,
+    },
+    audit: async (entry) =>
+      logAuditEvent({
+        actor: entry.actor ?? null,
+        authMethod: entry.authMethod ?? 'local',
+        resource: '/api/mcp-servers',
+        action: entry.action,
+        summary: entry.summary ?? entry.action,
+        outcome: 'success',
+        tenantId: entry.tenantId ?? undefined,
+      }),
+    onError: (error, { step }) =>
+      logger.warn('MCP server request failed', { step, ...errorFields(error) }),
+  });
+}

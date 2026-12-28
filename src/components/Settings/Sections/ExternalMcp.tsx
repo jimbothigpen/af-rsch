@@ -50,10 +50,9 @@ type McpServerItem = {
   enabled: boolean;
   scope: McpServerScope;
   defaultEnabled: boolean;
-  userDefaultEnabled: boolean;
+  userDefaultEnabled: boolean | null;
   effectiveDefault: boolean;
   authHeaderName: string;
-  authHeader: string;
   hasAuthHeader: boolean;
   allowedTools: string[];
   allowedGroups: string[];
@@ -61,6 +60,12 @@ type McpServerItem = {
   isOwner: boolean;
   canEdit: boolean;
 };
+
+const toNames = (value: string) =>
+  value
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean);
 
 const notifyMcpChanged = () => {
   if (typeof window !== 'undefined') {
@@ -71,6 +76,8 @@ const notifyMcpChanged = () => {
 const ExternalMcp = (_props: { fields?: any; values?: any }) => {
   const [servers, setServers] = useState<McpServerItem[]>([]);
   const [isAdmin, setIsAdmin] = useState(false);
+  // Without a signed-in user there is no personal choice to store.
+  const [hasUser, setHasUser] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [testingId, setTestingId] = useState<string | null>(null);
@@ -134,11 +141,11 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
         timeoutMs: editTimeoutMs,
       };
       if (editAuthHeader.trim()) {
-        patch.authHeader = editAuthHeader.trim();
+        patch.authHeaderValue = editAuthHeader.trim();
       }
       if (isAdmin && srv.scope !== 'user') {
         patch.scope = editScope;
-        patch.allowedGroups = editAllowedGroups;
+        patch.allowedGroups = toNames(editAllowedGroups);
       }
       await handlePatch(srv, patch, `Updated ${editName.trim()}`);
       setEditingServerId(null);
@@ -150,12 +157,21 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
   const load = async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/mcp-servers');
-      if (!res.ok) throw new Error('Failed to load external MCP servers');
+      const [res, sessionRes] = await Promise.all([
+        fetch('/api/mcp-servers'),
+        fetch('/api/auth/session', { cache: 'no-store' }),
+      ]);
+      if (!res.ok || !sessionRes.ok) {
+        throw new Error('Failed to load external MCP servers');
+      }
       const data = await res.json();
-      setServers(data.servers || []);
-      const adminFlag = Boolean(data.isAdmin);
+      const session = await sessionRes.json();
+      setServers(data.items || []);
+      const adminFlag = Boolean(
+        session.openDev || session.actor?.roles?.includes('admin'),
+      );
       setIsAdmin(adminFlag);
+      setHasUser(Boolean(session.actor?.subject));
       if (!adminFlag) {
         setScope('user');
       }
@@ -183,13 +199,13 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
         body: JSON.stringify({
           url: url.trim(),
           authHeaderName: authHeaderName.trim() || 'Authorization',
-          authHeader,
+          authHeaderValue: authHeader,
           timeoutMs,
         }),
       });
       const json = await res.json();
       if (!res.ok || !json.ok) {
-        throw new Error(json?.error || 'Connection test failed');
+        throw new Error(json?.message || 'Connection test failed');
       }
       const tools: McpDiscoveredTool[] = Array.isArray(json.tools)
         ? json.tools
@@ -199,7 +215,7 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
       const readOnlyNames = tools.filter((t) => t.isReadOnly).map((t) => t.name);
       setAllowedTools(readOnlyNames);
       toast.success(
-        `Connected in ${json.latencyMs}ms — ${tools.length} tools found (${readOnlyNames.length} read-only pre-selected)`,
+        `Connected — ${tools.length} tools found (${readOnlyNames.length} read-only pre-selected)`,
       );
     } catch (err: any) {
       toast.error(err?.message || 'MCP test failed');
@@ -223,17 +239,17 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
           url: url.trim(),
           scope: isAdmin ? scope : 'user',
           authHeaderName: authHeaderName.trim() || 'Authorization',
-          authHeader,
+          authHeaderValue: authHeader,
           allowedTools,
           allowedGroups:
-            isAdmin && scope !== 'user' ? allowedGroups : '',
+            isAdmin && scope !== 'user' ? toNames(allowedGroups) : [],
           timeoutMs,
           defaultEnabled:
             scope === 'global_required' ? true : defaultEnabled,
         }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json?.error || 'Failed to add MCP server');
+      if (!res.ok) throw new Error(json?.message || 'Failed to add MCP server');
       toast.success('MCP server added');
       setName('');
       setUrl('');
@@ -263,7 +279,7 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
         body: JSON.stringify(patch),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json?.error || 'Failed to update server');
+      if (!res.ok) throw new Error(json?.message || 'Failed to update server');
       if (successMsg) toast.success(successMsg);
       await load();
       notifyMcpChanged();
@@ -282,7 +298,7 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
       });
       const json = await res.json();
       if (!res.ok || !json.ok) {
-        throw new Error(json?.error || 'Connection test failed');
+        throw new Error(json?.message || 'Connection test failed');
       }
       const tools: McpDiscoveredTool[] = Array.isArray(json.tools)
         ? json.tools
@@ -295,7 +311,7 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
           : tools.filter((t) => t.isReadOnly).map((t) => t.name),
       );
       toast.success(
-        `${srv.name} connected in ${json.latencyMs}ms (${tools.length} tools)`,
+        `${srv.name} connected (${tools.length} tools)`,
       );
     } catch (err: any) {
       toast.error(err?.message || 'MCP test failed');
@@ -401,9 +417,14 @@ const ExternalMcp = (_props: { fields?: any; values?: any }) => {
               <label className="flex items-center gap-1.5 text-xs text-af-dark-primary/70 dark:text-af-light-primary/70">
                 <span>Default on</span>
                 <ToggleSwitch
-                  checked={srv.userDefaultEnabled}
+                  checked={srv.effectiveDefault}
                   onChange={(checked: boolean) =>
-                    handlePatch(srv, { userDefaultEnabled: checked })
+                    handlePatch(
+                      srv,
+                      hasUser
+                        ? { userDefaultEnabled: checked }
+                        : { defaultEnabled: checked },
+                    )
                   }
                 />
               </label>
