@@ -6,6 +6,11 @@ import path from 'node:path';
 import z from 'zod';
 import { EventType, type BaseEvent } from '@ag-ui/core';
 import { EventEncoder } from '@ag-ui/encoder';
+import { PROTOCOL_VERSION } from '@ag-ui/core';
+import { runMigrations, resetMigrationsState } from '../src/lib/db/migrate';
+import { closeDbConnections } from '../src/lib/db/client';
+import ModelRegistry from '../src/lib/models/registry';
+import SearchAgent from '../src/lib/agents/search';
 
 function setupTempEnv() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-phase9-'));
@@ -671,4 +676,148 @@ test('Phase 9: A2UI v0.8 declarative surfaces over AG-UI and A2A (plans, subagen
   assert.ok(a2uiCustom);
   assert.equal(a2uiCustom.value.mimeType, A2UI_MIME_TYPE);
   assert.equal(a2uiCustom.value.messages.length, 3);
+});
+
+/** One chunk as text, `null` at end of stream; fails instead of hanging. */
+async function nextChunk(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<string | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('no chunk within 3s')), 3000);
+  });
+  try {
+    const { value, done } = await Promise.race([reader.read(), late]);
+    return done ? null : new TextDecoder().decode(value);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+
+test('Streams: AG-UI keeps its event bytes, sends keep-alives and ends when the client leaves', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-phase9-stream-'));
+  process.env.DATA_DIR = tmpDir;
+  process.env.AF_RSCH_DB_BACKEND = 'sqlite';
+  delete process.env.DATABASE_URL;
+  await closeDbConnections();
+  resetMigrationsState();
+  await runMigrations();
+  try {
+    t.mock.method(ModelRegistry.prototype, 'getActiveProviders', async () => [
+      { id: 'p', chatModels: [{ key: 'm' }], embeddingModels: [{ key: 'e' }] },
+    ] as any);
+    t.mock.method(ModelRegistry.prototype, 'loadChatModel', async () => ({}) as any);
+    t.mock.method(ModelRegistry.prototype, 'loadEmbeddingModel', async () => ({}) as any);
+    let session: any;
+    t.mock.method(SearchAgent.prototype, 'searchAsync', async (s: any) => {
+      session = s;
+    });
+    const { createApiKey } = await import('../src/lib/auth/apiKeys');
+    const { SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
+    const { POST } = await import('../src/app/api/ag-ui/route');
+    const { token } = await createApiKey(
+      { name: 'agui-stream', scopes: ['agui'] },
+      SYSTEM_ADMIN_ACTOR,
+    );
+
+    t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: Date.now() });
+    const now = Date.now();
+    for (const leave of ['abort', 'cancel'] as const) {
+      session = undefined;
+      const client = new AbortController();
+      const res = await POST(
+        new Request('http://localhost:3000/api/ag-ui', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            threadId: `t-${leave}`,
+            runId: `r-${leave}`,
+            messages: [{ id: '1', role: 'user', content: 'hi' }],
+          }),
+          signal: client.signal,
+        }),
+      );
+      assert.equal(res.headers.get('content-type'), 'text/event-stream');
+      const reader = res.body!.getReader();
+      assert.equal(
+        await nextChunk(reader),
+        `data: ${JSON.stringify({
+          type: EventType.RUN_STARTED,
+          timestamp: now,
+          threadId: `t-${leave}`,
+          runId: `r-${leave}`,
+          protocolVersion: PROTOCOL_VERSION,
+        })}\n\n`,
+      );
+      // Drain the start-up events until the run is quiet, then expect the keep-alive.
+      while (!session) await new Promise((resolve) => setImmediate(resolve));
+      t.mock.timers.tick(15_000);
+      let chunk = await nextChunk(reader);
+      while (chunk?.startsWith('data: ')) chunk = await nextChunk(reader);
+      assert.equal(chunk, ': heartbeat\n\n');
+      assert.equal(session.emitter.listenerCount('data'), 1);
+      if (leave === 'abort') {
+        client.abort();
+        assert.equal(await nextChunk(reader), null);
+      } else {
+        await reader.cancel();
+      }
+      assert.equal(session.emitter.listenerCount('data'), 0, `${leave} unsubscribes`);
+    }
+  } finally {
+    await closeDbConnections();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Streams: AG-UI run 503 and 429 before the stream match MCP body and Cache-Control', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-phase9-refusal-'));
+  process.env.DATA_DIR = tmpDir;
+  process.env.AF_RSCH_DB_BACKEND = 'sqlite';
+  delete process.env.DATABASE_URL;
+  await closeDbConnections();
+  resetMigrationsState();
+  await runMigrations();
+  const previous = {
+    url: process.env.AF_KEYS_URL,
+    token: process.env.AF_KEYS_INTROSPECT_TOKEN,
+  };
+  process.env.AF_KEYS_URL = 'https://keys.example.invalid';
+  process.env.AF_KEYS_INTROSPECT_TOKEN = 'introspect-secret';
+  try {
+    let status = 503;
+    t.mock.method(globalThis, 'fetch', async () =>
+      new Response('refused', { status, headers: { 'retry-after': '7' } }),
+    );
+    const { POST: mcpPost } = await import('../src/app/api/mcp/route');
+    const { POST: aguiPost } = await import('../src/app/api/ag-ui/route');
+    for (status of [503, 429]) {
+      const request = (url: string, key: string) =>
+        new Request(url, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer af_live_refusal_${key}_${status}`,
+            'Content-Type': 'application/json',
+            Accept: 'application/json, text/event-stream',
+          },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }),
+        });
+      const mcp = await mcpPost(request('http://localhost:3000/api/mcp', 'mcp'));
+      const agui = await aguiPost(request('http://localhost:3000/api/ag-ui', 'agui'));
+      assert.equal(mcp.status, status);
+      assert.equal(agui.status, status);
+      assert.equal(agui.headers.get('cache-control'), mcp.headers.get('cache-control'));
+      assert.equal(agui.headers.get('retry-after'), mcp.headers.get('retry-after'));
+      assert.deepEqual(await agui.json(), await mcp.json());
+    }
+  } finally {
+    for (const [name, value] of [
+      ['AF_KEYS_URL', previous.url],
+      ['AF_KEYS_INTROSPECT_TOKEN', previous.token],
+    ] as const) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    await closeDbConnections();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

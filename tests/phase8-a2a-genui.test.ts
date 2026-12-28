@@ -19,10 +19,15 @@ import {
   snapshotToA2ATask,
 } from '../src/lib/a2a';
 import { runMigrations, resetMigrationsState } from '../src/lib/db/migrate';
-import { closeDbConnections } from '../src/lib/db/client';
+import { closeDbConnections, getSqliteDb } from '../src/lib/db/client';
+import { localUsers } from '../src/lib/db/schema.sqlite';
 import dbRepo from '../src/lib/db/repository';
 import { createApiKey } from '../src/lib/auth/apiKeys';
 import { SYSTEM_ADMIN_ACTOR } from '../src/lib/rag/service';
+import { getSessionManager } from '../src/lib/auth/session';
+import ModelRegistry from '../src/lib/models/registry';
+import SearchAgent from '../src/lib/agents/search';
+import APISearchAgent from '../src/lib/agents/search/api';
 
 async function setupIsolatedSqlite() {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-phase8-'));
@@ -425,4 +430,218 @@ test('Phase 8: computeRoleCallTimeoutMs gives generous writerQuality defaults an
     computeRoleCallTimeoutMs('writerQuality', undefined, { timeoutMs: 300_000 }),
     300_000,
   );
+});
+
+/** One chunk as text, `null` at end of stream; fails instead of hanging. */
+async function nextChunk(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<string | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('no chunk within 3s')), 3000);
+  });
+  try {
+    const { value, done } = await Promise.race([reader.read(), late]);
+    return done ? null : new TextDecoder().decode(value);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const jobListeners = (jobId: string): number =>
+  (globalThis as any).__afRschJobEmitter?.listenerCount(`job:${jobId}`) ?? 0;
+
+test('Streams: a2a and job stream keep their event bytes, send keep-alives and end when the client leaves', async (t) => {
+  const tmpDir = await setupIsolatedSqlite();
+  try {
+    const jobId = 'job_stream_quiet';
+    const now = new Date().toISOString();
+    await dbRepo.createResearchJob({
+      id: jobId,
+      chatId: 'chat_quiet',
+      messageId: 'msg_quiet',
+      userId: 'u_stream_owner',
+      status: 'running',
+      effort: 'deep',
+      query: 'Quiet job',
+      configJson: {},
+      createdAt: now,
+      updatedAt: now,
+    });
+    const { token } = await createApiKey(
+      { name: 'stream-ok', scopes: ['search', 'a2a'] },
+      { ...SYSTEM_ADMIN_ACTOR, userId: 'u_stream_owner' },
+    );
+    const { GET: jobStreamGet } = await import('../src/app/api/jobs/[id]/stream/route');
+    const { POST: a2aPost } = await import('../src/app/api/a2a/route');
+    const snapshot = (await getResearchJobSnapshot(jobId))!;
+
+    const routes = [
+      {
+        first: `event: snapshot\ndata: ${JSON.stringify(snapshot)}\n\n`,
+        open: (signal: AbortSignal) =>
+          jobStreamGet(
+            new Request(`http://localhost:3000/api/jobs/${jobId}/stream`, {
+              headers: { Authorization: `Bearer ${token}` },
+              signal,
+            }) as any,
+            { params: Promise.resolve({ id: jobId }) },
+          ),
+      },
+      {
+        first: `data: ${JSON.stringify({ jsonrpc: '2.0', id: 7, result: snapshotToA2ATask(snapshot, { includeA2UI: false }) })}\n\n`,
+        open: (signal: AbortSignal) =>
+          a2aPost(
+            new Request('http://localhost:3000/api/a2a', {
+              method: 'POST',
+              headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'tasks/resubscribe', params: { id: jobId } }),
+              signal,
+            }),
+          ),
+      },
+    ];
+
+    t.mock.timers.enable({ apis: ['setInterval'] });
+    for (const route of routes) {
+      for (const leave of ['abort', 'cancel'] as const) {
+        const client = new AbortController();
+        const res = await route.open(client.signal);
+        assert.match(res.headers.get('content-type')!, /^text\/event-stream/);
+        const reader = res.body!.getReader();
+        assert.equal(await nextChunk(reader), route.first);
+        t.mock.timers.tick(15_000);
+        assert.equal(await nextChunk(reader), ': heartbeat\n\n');
+        assert.equal(jobListeners(jobId), 1);
+        if (leave === 'abort') {
+          client.abort();
+          assert.equal(await nextChunk(reader), null);
+        } else {
+          await reader.cancel();
+        }
+        assert.equal(jobListeners(jobId), 0, `${leave} unsubscribes`);
+      }
+    }
+  } finally {
+    await closeDbConnections();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+/** Replaces model loading so a route reaches its stream without a provider. */
+function stubModels(t: import('node:test').TestContext) {
+  t.mock.method(ModelRegistry.prototype, 'getActiveProviders', async () => [
+    { id: 'p', chatModels: [{ key: 'm' }], embeddingModels: [{ key: 'e' }] },
+  ] as any);
+  t.mock.method(ModelRegistry.prototype, 'loadChatModel', async () => ({}) as any);
+  t.mock.method(ModelRegistry.prototype, 'loadEmbeddingModel', async () => ({}) as any);
+}
+
+test('Streams: chat completions keeps its chunk bytes, sends keep-alives and ends when the client leaves', async (t) => {
+  const tmpDir = await setupIsolatedSqlite();
+  try {
+    stubModels(t);
+    let session: any;
+    t.mock.method(APISearchAgent.prototype, 'searchAsync', async (s: any) => {
+      session = s;
+    });
+    const { token } = await createApiKey(
+      { name: 'completions-ok', scopes: ['openai'] },
+      SYSTEM_ADMIN_ACTOR,
+    );
+    const { POST } = await import('../src/app/api/v1/chat/completions/route');
+    t.mock.timers.enable({ apis: ['setInterval'] });
+    const client = new AbortController();
+    const res = await POST(
+      new Request('http://localhost:3000/api/v1/chat/completions', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ stream: true, messages: [{ role: 'user', content: 'hi' }] }),
+        signal: client.signal,
+      }) as any,
+    );
+    assert.equal(res.status, 200);
+    const reader = res.body!.getReader();
+    session.emit('data', { type: 'response', data: 'Hello' });
+    const chunk = (await nextChunk(reader))!;
+    const { id, created } = JSON.parse(chunk.slice('data: '.length));
+    assert.equal(
+      chunk,
+      `data: ${JSON.stringify({
+        id,
+        object: 'chat.completion.chunk',
+        created,
+        model: 'af-rsch-balanced',
+        choices: [{ index: 0, delta: { role: 'assistant', content: 'Hello' }, finish_reason: null }],
+      })}\n\n`,
+    );
+    t.mock.timers.tick(15_000);
+    assert.equal(await nextChunk(reader), ': heartbeat\n\n');
+    client.abort();
+    assert.equal(await nextChunk(reader), null);
+  } finally {
+    await closeDbConnections();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Streams: /api/chat sends JSON lines labelled as NDJSON, with keep-alive, and ends when the client leaves', async (t) => {
+  const tmpDir = await setupIsolatedSqlite();
+  try {
+    stubModels(t);
+    let session: any;
+    t.mock.method(SearchAgent.prototype, 'searchAsync', async (s: any) => {
+      session = s;
+    });
+    process.env.AUTH_MODE = 'local';
+    process.env.AUTH_SESSION_SECRET = 'test-session-secret-for-the-ndjson-stream-test';
+    const at = new Date();
+    await getSqliteDb().insert(localUsers).values({
+      id: 'lines-user',
+      username: 'lines-user',
+      passwordHash: 'scrypt$16384$8$1$00$00',
+      role: 'user',
+      isActive: true,
+      sessionVersion: 1,
+      tenantId: 'default',
+      createdAt: at,
+      updatedAt: at,
+    });
+    const { setCookie } = await getSessionManager().create({
+      sub: 'lines-user',
+      tenantId: 'default',
+      authMethod: 'local',
+      roles: ['user'],
+    });
+    const { POST } = await import('../src/app/api/chat/route');
+    t.mock.timers.enable({ apis: ['setInterval'] });
+    const client = new AbortController();
+    const res = await POST(
+      new Request('http://localhost:3000/api/chat', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          cookie: setCookie.split(';')[0]!,
+          origin: 'http://localhost:3000',
+        },
+        body: JSON.stringify({
+          message: { messageId: 'm-lines', chatId: 'chat-lines', content: 'hi' },
+          optimizationMode: 'fast',
+          chatModel: { providerId: 'p', key: 'm' },
+          embeddingModel: { providerId: 'p', key: 'e' },
+        }),
+        signal: client.signal,
+      }),
+    );
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('content-type'), 'application/x-ndjson; charset=utf-8');
+    const reader = res.body!.getReader();
+    session.emit('data', { type: 'researchComplete' });
+    assert.equal(await nextChunk(reader), '{"type":"researchComplete"}\n');
+    t.mock.timers.tick(15_000);
+    assert.match((await nextChunk(reader))!, /^\{"type":"keepalive","ts":\d+\}\n$/);
+    client.abort();
+    assert.equal(await nextChunk(reader), null);
+  } finally {
+    await closeDbConnections();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });
