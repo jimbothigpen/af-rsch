@@ -614,8 +614,9 @@ test('F05: HA topology guard rejects HA_MODE=true or REPLICAS=3 without DATABASE
     const res = await readyRoute.GET();
     assert.equal(res.status, 503);
     const body = await res.json();
+    assert.equal(body.status, 'not_ready');
     assert.equal(body.checks.ha.status, 'error');
-    assert.equal(body.checks.ha.code, 'ha_topology_invalid');
+    assert.equal(body.checks.ha.critical, true);
   } finally {
     if (prevHa === undefined) delete process.env.HA_MODE;
     else process.env.HA_MODE = prevHa;

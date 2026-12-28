@@ -10,7 +10,7 @@ type ProtectedResourceMetadataOptions,
 type SkillDefinition,
 } from '@agent-fabric/core/mcp';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
-import packageJson from '../../../../package.json';
+import { resolveVersion } from '@agent-fabric/core/ops';
 import {
 authenticateApiKey,
 hasScopes,
@@ -285,7 +285,7 @@ const skills = await getSkills();
 const protectedResourceMetadata = resolveProtectedResourceMetadata();
 return createMcpHandler({
 name: 'af-rsch',
-version: packageJson.version,
+version: resolveVersion().version,
 authenticate: async (req) => (await resolveAuth(req))?.context ?? null,
 tools: createAfRschMcpTools({ actor, authMethod }),
 toolPrefix: MCP_TOOL_PREFIX,

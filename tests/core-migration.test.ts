@@ -803,7 +803,7 @@ test('GET /api/health and GET /api/ready return service: af-rsch', async () => {
   const { GET: healthGet } = await import('../src/app/api/health/route');
   const { GET: readyGet } = await import('../src/app/api/ready/route');
 
-  const health = healthGet();
+  const health = await healthGet();
   assert.equal(health.status, 200);
   const healthBody: any = await health.json();
   assert.equal(healthBody.service, 'af-rsch');
@@ -812,11 +812,11 @@ test('GET /api/health and GET /api/ready return service: af-rsch', async () => {
   const ready = await readyGet();
   const readyBody: any = await ready.json();
   assert.equal(readyBody.service, 'af-rsch');
-  assert.ok(['ready', 'not_ready'].includes(readyBody.status));
-  for (const name of ['database', 'redis', 'storage', 'searxng']) {
+  assert.ok(['ready', 'degraded', 'not_ready'].includes(readyBody.status));
+  for (const name of ['database', 'migrations', 'redis', 'storage', 'searxng']) {
     assert.ok(readyBody.checks[name], `missing check: ${name}`);
     assert.ok(
-      ['ok', 'degraded', 'not_configured', 'error'].includes(readyBody.checks[name].status),
+      ['ok', 'error'].includes(readyBody.checks[name].status),
       `bad status for ${name}`,
     );
   }
