@@ -1,27 +1,39 @@
 'use client';
 
-import { usePathname } from 'next/navigation';
-import { SuiteShell, userLabel, type SuiteShellProps } from '@agent-fabric/core/ui';
+import type { ReactNode } from 'react';
+import {
+  ServiceShell,
+  type ServiceShellNavItem,
+  type ServiceShellService,
+  type ServiceShellSession,
+} from '@agent-fabric/core/next';
 
-interface RschShellProps extends Omit<SuiteShellProps, 'currentPath' | 'user'> {
-  user: {
-    id: string;
-    name: string | null;
-    username: string;
-    email: string | null;
-    role: string;
-  } | null;
+interface RschShellProps {
+  service: ServiceShellService;
+  nav: readonly ServiceShellNavItem[];
+  session: ServiceShellSession;
+  children: ReactNode;
 }
 
-const ASSISTANT = { id: 'assistant', label: 'Assistant', href: '/assistant' };
+const ASSISTANT: ServiceShellNavItem = {
+  id: 'assistant',
+  label: 'Assistant',
+  href: '/assistant',
+  icon: 'assistant',
+};
 
-export default function RschShell({ user, nav, ...shell }: RschShellProps) {
+export default function RschShell({
+  service,
+  nav,
+  session,
+  children,
+}: RschShellProps) {
+  const fullNav = nav.some((item) => item.href === ASSISTANT.href)
+    ? nav
+    : [...nav, ASSISTANT];
   return (
-    <SuiteShell
-      {...shell}
-      nav={[...(nav ?? []), ASSISTANT]}
-      currentPath={usePathname()}
-      user={user ? { label: userLabel(user) ?? user.id, role: user.role } : null}
-    />
+    <ServiceShell service={service} nav={fullNav} session={session}>
+      {children}
+    </ServiceShell>
   );
 }

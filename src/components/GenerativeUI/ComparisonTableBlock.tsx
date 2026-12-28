@@ -1,7 +1,14 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { ArrowUpDown, Check, Copy, Search, Table2 } from 'lucide-react';
+import {
+  Button,
+  DataTable,
+  Input,
+  type DataTableColumn,
+  type DataTableSort,
+} from '@agent-fabric/core/ui';
+import { Check, Copy, Search, Table2 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { ComparisonTableBlockData } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -25,29 +32,30 @@ export default function ComparisonTableBlock({
 }: {
   data: ComparisonTableBlockData;
 }) {
-  const [sortKey, setSortKey] = useState<string | null>(null);
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+  const [sort, setSort] = useState<DataTableSort | undefined>(undefined);
   const [filter, setFilter] = useState('');
   const [copiedMode, setCopiedMode] = useState<'csv' | 'md' | null>(null);
 
   const columns = useMemo(() => data.columns || [], [data.columns]);
   const rows = useMemo(() => data.rows || [], [data.rows]);
 
-  const filteredAndSortedRows = useMemo(() => {
+  const filteredRows = useMemo(() => {
     const q = filter.trim().toLowerCase();
-    const filtered = q
+    return q
       ? rows.filter((row) =>
           columns.some((col) =>
             formatCellValue(row[col.key]).toLowerCase().includes(q),
           ),
         )
       : rows.slice();
+  }, [rows, columns, filter]);
 
-    if (!sortKey) return filtered;
+  const filteredAndSortedRows = useMemo(() => {
+    if (!sort) return filteredRows;
 
-    return filtered.sort((a, b) => {
-      const va = a[sortKey];
-      const vb = b[sortKey];
+    return filteredRows.slice().sort((a, b) => {
+      const va = a[sort.key];
+      const vb = b[sort.key];
       const na = extractSortNumber(va);
       const nb = extractSortNumber(vb);
       let cmp = 0;
@@ -59,18 +67,33 @@ export default function ComparisonTableBlock({
           sensitivity: 'base',
         });
       }
-      return sortDir === 'asc' ? cmp : -cmp;
+      return sort.direction === 'asc' ? cmp : -cmp;
     });
-  }, [rows, columns, filter, sortKey, sortDir]);
+  }, [filteredRows, sort]);
 
-  const toggleSort = (key: string) => {
-    if (sortKey === key) {
-      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
-    } else {
-      setSortKey(key);
-      setSortDir('asc');
-    }
-  };
+  const tableColumns: DataTableColumn<
+    Record<string, string | number | boolean | null | undefined>
+  >[] = useMemo(
+    () =>
+      columns.map((col, colIdx) => ({
+        key: col.key,
+        header: col.label,
+        sortable: true,
+        accessor: (row) => {
+          const raw = row[col.key];
+          const num = extractSortNumber(raw);
+          return num !== null ? num : formatCellValue(raw);
+        },
+        render: (row) => formatCellValue(row[col.key]),
+        className: cn(
+          colIdx === 0 && 'font-medium',
+          col.align === 'right' && 'text-right tabular-nums',
+          col.align === 'center' && 'text-center',
+          data.highlightColumn === col.key && 'bg-af-accent-500/5 font-medium',
+        ),
+      })),
+    [columns, data.highlightColumn],
+  );
 
   const handleCopy = async (mode: 'csv' | 'md') => {
     let text = '';
@@ -129,96 +152,58 @@ export default function ComparisonTableBlock({
         <div className="flex items-center gap-2 flex-wrap">
           {rows.length >= 4 && (
             <div className="relative">
-              <Search className="w-3.5 h-3.5 text-af-dark-primary/40 dark:text-af-light-primary/40 absolute left-2.5 top-1/2 -translate-y-1/2" />
-              <input
+              <Search
+                className="w-3.5 h-3.5 text-af-dark-primary/40 dark:text-af-light-primary/40 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none z-10"
+                aria-hidden="true"
+              />
+              <Input
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}
                 placeholder="Filter rows..."
-                className="pl-7 pr-2.5 py-1 rounded-lg border border-light-200 dark:border-dark-200 bg-light-primary dark:bg-dark-primary text-xs text-af-dark-primary dark:text-af-light-primary placeholder:text-af-dark-primary/40 dark:placeholder:text-af-light-primary/40 focus:outline-none focus:border-af-accent-500 w-36"
+                aria-label="Filter rows"
+                className="pl-7 py-1 text-xs w-40"
               />
             </div>
           )}
-          <button
+          <Button
             type="button"
+            variant="secondary"
+            size="sm"
+            aria-label={copiedMode === 'md' ? 'Copied Markdown' : 'Copy Markdown'}
             onClick={() => handleCopy('md')}
-            className="px-2 py-1 rounded-md text-xs border border-light-200 dark:border-dark-200 text-af-dark-primary/70 dark:text-af-light-primary/70 hover:bg-light-200 dark:hover:bg-dark-200 transition flex items-center gap-1"
           >
             {copiedMode === 'md' ? (
-              <Check className="w-3 h-3 text-af-status-success" />
+              <Check className="w-3 h-3 text-af-status-success" aria-hidden="true" />
             ) : (
-              <Copy className="w-3 h-3" />
+              <Copy className="w-3 h-3" aria-hidden="true" />
             )}
             MD
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
+            variant="secondary"
+            size="sm"
+            aria-label={copiedMode === 'csv' ? 'Copied CSV' : 'Copy CSV'}
             onClick={() => handleCopy('csv')}
-            className="px-2 py-1 rounded-md text-xs border border-light-200 dark:border-dark-200 text-af-dark-primary/70 dark:text-af-light-primary/70 hover:bg-light-200 dark:hover:bg-dark-200 transition flex items-center gap-1"
           >
             {copiedMode === 'csv' ? (
-              <Check className="w-3 h-3 text-af-status-success" />
+              <Check className="w-3 h-3 text-af-status-success" aria-hidden="true" />
             ) : (
-              <Copy className="w-3 h-3" />
+              <Copy className="w-3 h-3" aria-hidden="true" />
             )}
             CSV
-          </button>
+          </Button>
         </div>
       </div>
 
-      <div className="overflow-x-auto">
-        <table className="w-full text-xs text-left border-collapse">
-          <thead>
-            <tr className="bg-light-secondary dark:bg-dark-secondary border-b border-light-200 dark:border-dark-200">
-              {columns.map((col) => (
-                <th
-                  key={col.key}
-                  onClick={() => toggleSort(col.key)}
-                  className={cn(
-                    'px-3.5 py-2.5 font-semibold text-af-dark-primary/80 dark:text-af-light-primary/80 cursor-pointer select-none whitespace-nowrap hover:text-af-accent-600 dark:hover:text-af-accent-500 transition',
-                    col.align === 'right' && 'text-right',
-                    col.align === 'center' && 'text-center',
-                    data.highlightColumn === col.key &&
-                      'bg-af-accent-500/10 text-af-accent-600 dark:text-af-accent-500',
-                  )}
-                >
-                  <span className="inline-flex items-center gap-1">
-                    {col.label}
-                    <ArrowUpDown
-                      className={cn(
-                        'w-3 h-3 opacity-40',
-                        sortKey === col.key && 'opacity-100 text-af-accent-500',
-                      )}
-                    />
-                  </span>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-light-200/70 dark:divide-dark-200/70 bg-light-primary dark:bg-dark-primary">
-            {filteredAndSortedRows.map((row, rowIdx) => (
-              <tr
-                key={rowIdx}
-                className="hover:bg-light-secondary/50 dark:hover:bg-dark-secondary/50 transition"
-              >
-                {columns.map((col, colIdx) => (
-                  <td
-                    key={col.key}
-                    className={cn(
-                      'px-3.5 py-2.5 text-af-dark-primary/80 dark:text-af-light-primary/80 align-top',
-                      colIdx === 0 && 'font-medium text-af-dark-primary dark:text-af-light-primary',
-                      col.align === 'right' && 'text-right tabular-nums',
-                      col.align === 'center' && 'text-center',
-                      data.highlightColumn === col.key && 'bg-af-accent-500/5 font-medium',
-                    )}
-                  >
-                    {formatCellValue(row[col.key])}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <DataTable
+        columns={tableColumns}
+        rows={filteredRows}
+        sort={sort}
+        onSortChange={setSort}
+        emptyMessage="No matching rows."
+        className="rounded-none border-0"
+      />
 
       {data.footnote && (
         <div className="px-4 py-2 text-xs text-af-dark-primary/55 dark:text-af-light-primary/55 border-t border-light-200/70 dark:border-dark-200/70">

@@ -36,14 +36,13 @@ test('server components import only capitalized names from core UI', () => {
   }
 });
 
-test('root layout delegates shell path and user labeling to one client component', () => {
+test('root layout delegates shell to RschShell using ServiceShell', () => {
   const shell = parse('src/components/RschShell.tsx');
   assert.ok(isClient(shell));
   const source = shell.text;
-  assert.match(source, /<SuiteShell\b/);
-  assert.match(source, /currentPath=\{usePathname\(\)\}/);
-  assert.match(source, /userLabel\(/);
+  assert.match(source, /<ServiceShell\b/);
   const layout = readFileSync('src/app/layout.tsx', 'utf8');
   assert.match(layout, /<RschShell\b/);
-  assert.doesNotMatch(layout, /\b(?:SuiteShell|userLabel|activeIdFor)\b/);
+  assert.match(layout, /<ServiceDocument\b/);
+  assert.doesNotMatch(layout, /\b(?:SuiteShell|ServiceShell|userLabel|activeIdFor)\b/);
 });

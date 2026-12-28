@@ -143,15 +143,15 @@ test('api/settings: API key with UI_ENABLED=false reads all, changes one, refuse
     const patchRes = await settingsRoute.PATCH(
       jsonReq(
         'http://localhost:3000/api/settings',
-        { search: { searxngURL: 'http://searx.local:8080' } },
+        { search: { searxngURL: 'http://searx.example.com:8080' } },
         'PATCH',
         adminHeaders,
       ),
     );
     assert.equal(patchRes.status, 200, await patchRes.clone().text());
     const updated = (await patchRes.json()) as { values: Record<string, any> };
-    assert.equal(updated.values.search?.searxngURL, 'http://searx.local:8080');
-    assert.equal(configManager.getConfig('search.searxngURL'), 'http://searx.local:8080');
+    assert.equal(updated.values.search?.searxngURL, 'http://searx.example.com:8080');
+    assert.equal(configManager.getConfig('search.searxngURL'), 'http://searx.example.com:8080');
 
     const badType = await settingsRoute.PATCH(
       jsonReq(

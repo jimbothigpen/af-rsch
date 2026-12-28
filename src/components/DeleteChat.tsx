@@ -1,5 +1,5 @@
 import { Trash } from 'lucide-react';
-import { ConfirmDialog } from '@agent-fabric/core/ui';
+import { Button, ConfirmDialog } from '@agent-fabric/core/ui';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import type { Chat } from '@/app/library/page';
@@ -50,13 +50,15 @@ const DeleteChat = ({
 
   return (
     <>
-      <button
+      <Button
+        type="button"
+        variant="danger"
+        size="sm"
         aria-label={`Delete chat "${chatTitle}"`}
         onClick={() => setConfirmationDialogOpen(true)}
-        className="bg-transparent text-af-status-error hover:scale-105 transition duration-200"
       >
         <Trash size={17} />
-      </button>
+      </Button>
       <ConfirmDialog
         open={confirmationDialogOpen}
         title={`Delete chat "${chatTitle}"?`}

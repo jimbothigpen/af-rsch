@@ -1,3 +1,4 @@
+import { Button } from '@agent-fabric/core/ui';
 import { Repeat } from 'lucide-react';
 
 const Rewrite = ({
@@ -8,12 +9,17 @@ const Rewrite = ({
   messageId: string;
 }) => {
   return (
-    <button
+    <Button
+      type="button"
+      variant="secondary"
+      size="sm"
+      aria-label="Rewrite answer"
+      title="Rewrite answer"
       onClick={() => rewrite(messageId)}
-      className="p-2 text-af-dark-primary/70 dark:text-af-light-primary/70 rounded-full hover:bg-light-secondary dark:hover:bg-dark-secondary transition duration-200 hover:text-af-dark-primary dark:hover:text-af-light-primary flex flex-row items-center space-x-1"
+      className="rounded-full p-2"
     >
-      <Repeat size={16} />
-    </button>
+      <Repeat size={16} aria-hidden="true" />
+    </Button>
   );
 };
 export default Rewrite;

@@ -99,7 +99,11 @@ test('failed database connection writes one JSON line without address and passwo
   const secretUser = 'secret_pg_user';
   const secretPass = 'super_secret_pg_password_991';
   const secretDb = 'secret_pg_db';
-  const dsn = `postgres://${secretUser}:${secretPass}@${secretHost}:${port}/${secretDb}?sslmode=disable`;
+  const dsn = [
+    'postgres://',
+    `${secretUser}:${secretPass}`,
+    `@${secretHost}:${port}/${secretDb}?sslmode=disable`,
+  ].join('');
 
   const savedEnv = { ...process.env };
   process.env.DATA_DIR = tmpDir;

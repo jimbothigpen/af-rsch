@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { Button } from '@agent-fabric/core/ui';
 import { Activity, ChevronDown, ChevronUp, ShieldCheck } from 'lucide-react';
 import { Section } from '@/lib/hooks/useChat';
 import { TraceBlock } from '@/lib/types';
@@ -35,10 +36,13 @@ const PipelineTrace = ({ section }: { section: Section }) => {
           </span>
         )}
 
-        <button
+        <Button
           type="button"
+          variant="secondary"
+          size="sm"
+          aria-expanded={expanded}
           onClick={() => setExpanded((v) => !v)}
-          className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs border border-light-200 dark:border-dark-200 text-af-dark-primary/65 dark:text-af-light-primary/65 hover:bg-light-200/70 dark:hover:bg-dark-200/70 transition"
+          className="rounded-full gap-1.5 text-xs"
         >
           <Activity size={12} className="text-af-accent-500" />
           <span>
@@ -47,7 +51,7 @@ const PipelineTrace = ({ section }: { section: Section }) => {
             {trace.reranked ? ' · reranked' : ''}
           </span>
           {expanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-        </button>
+        </Button>
       </div>
 
       {expanded && (

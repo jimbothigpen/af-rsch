@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { Button } from '@agent-fabric/core/ui';
 import {
   Ban,
   BookOpen,
@@ -116,10 +117,12 @@ export default function SubagentBoard({
 
   return (
     <div className="rounded-xl border border-light-200 dark:border-dark-200 bg-light-secondary/40 dark:bg-dark-secondary/40 overflow-hidden">
-      <button
+      <Button
         type="button"
+        variant="secondary"
+        size="sm"
         onClick={() => setExpanded((v) => !v)}
-        className="w-full flex items-center justify-between gap-2 px-4 py-2.5 text-left"
+        className="w-full justify-between text-left"
       >
         <div className="flex items-center gap-2 min-w-0">
           <Cpu className="w-4 h-4 text-af-dark-primary/60 dark:text-af-light-primary/60 shrink-0" />
@@ -139,7 +142,7 @@ export default function SubagentBoard({
         ) : (
           <ChevronDown className="w-4 h-4 text-af-dark-primary/40 dark:text-af-light-primary/40 shrink-0" />
         )}
-      </button>
+      </Button>
 
       {expanded && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 px-3 pb-3 pt-1 border-t border-light-200/70 dark:border-dark-200/70">
@@ -193,28 +196,32 @@ export default function SubagentBoard({
                         {duration ? ` · ${duration}` : ''}
                       </span>
                       {canCancel && (
-                        <button
+                        <Button
                           type="button"
+                          variant="danger"
+                          size="sm"
                           disabled={busyId === sub.id}
                           onClick={() => handleCancelSubagent(sub.id)}
                           title="Cancel subagent"
-                          className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-xs font-medium border border-af-dark-primary/15 dark:border-af-light-primary/20 text-af-dark-primary/65 dark:text-af-light-primary/70 hover:text-af-status-error dark:hover:text-af-status-error hover:border-af-status-error/40 hover:bg-af-status-error/10 transition"
+                          aria-label="Cancel subagent"
                         >
                           <X className="w-3 h-3" />
                           Cancel
-                        </button>
+                        </Button>
                       )}
                       {canRetry && (
-                        <button
+                        <Button
                           type="button"
+                          variant="secondary"
+                          size="sm"
                           disabled={busyId === sub.id}
                           onClick={() => handleRetrySubagent(sub.id)}
                           title="Retry subagent"
-                          className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-xs font-medium border border-af-dark-primary/15 dark:border-af-light-primary/20 text-af-dark-primary/65 dark:text-af-light-primary/70 hover:text-af-accent-600 dark:hover:text-af-accent-500 hover:border-af-accent-500/40 hover:bg-af-accent-500/10 transition"
+                          aria-label="Retry subagent"
                         >
                           <RotateCcw className="w-3 h-3" />
                           Retry
-                        </button>
+                        </Button>
                       )}
                     </div>
                   </div>
@@ -238,18 +245,19 @@ export default function SubagentBoard({
 
                 {sub.summary && (
                   <div className="pt-1 border-t border-light-200/60 dark:border-dark-200/60">
-                    <button
+                    <Button
                       type="button"
+                      variant="secondary"
+                      size="sm"
                       onClick={() =>
                         setOpenSummaries((prev) => ({
                           ...prev,
                           [sub.id]: !prev[sub.id],
                         }))
                       }
-                      className="text-xs text-af-accent-600 dark:text-af-accent-500 hover:underline"
                     >
                       {summaryOpen ? 'Hide findings' : 'View distilled findings'}
-                    </button>
+                    </Button>
                     {summaryOpen && (
                       <p className="mt-1 text-xs text-af-dark-primary/70 dark:text-af-light-primary/70 whitespace-pre-wrap max-h-40 overflow-y-auto">
                         {sub.summary}

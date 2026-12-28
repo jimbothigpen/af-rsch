@@ -3,6 +3,14 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- `b68865eb`: Empty, truncated, or unreadable data/config.json: logged and retired/overwritten during migration -> logs error and aborts migration without retiring to .before-core or overwriting
+- `aff1f7f1`: tests: replace internal `.local` domain and literal URL credentials in test fixtures -> af-verify scrub reports 0 findings
+- `25627c65`: Answer blocks (ArtifactCard, ComparisonTableBlock, MermaidBlock, CodeBlock): raw HTML buttons/inputs/tables -> @agent-fabric/core/ui Button, Input, and DataTable parts
+- `2afee5ed`: Answer action buttons (Copy, CopyAgenticDigest, PipelineTrace, ReadAloud, Rewrite), ThinkBox toggle, and Related suggestion buttons now use @agent-fabric/core/ui Button with accessible labels and core styling instead of raw <button> elements.
+- `25909608`: Settings, setup, and PII toggle controls now use core UI parts (Button, Input, Switch, Textarea) instead of raw HTML elements, Headless UI Switch, and the local Select wrapper.
+- `5f521e7d`: Search page, media search triggers, sources, navbar export menu, chat delete button, and assistant steps now use @agent-fabric/core/ui controls instead of raw HTML buttons, inputs, and selects.
+- `8bb35c4d`: Research page, Save to Research KB modal, ResearchPlanCard, and SubagentBoard now use core @agent-fabric/core/ui Button, Input, Select, Textarea, and Dialog components instead of raw HTML controls and custom modals.
+- `baaab238`: Custom root HTML/SuiteShell/Tailwind/CSS framing -> @agent-fabric/core ServiceDocument, ServiceShell, serviceMetadata, serviceViewport, serviceTailwindConfig, and core icon generator
 - `179eb5f6` (`rsch-937`): Lint: 64 reports of the template's TypeScript rules in `src/` -> fixed and guarded by `tests/lint-template-rules.test.ts` (`eslint.config.mjs` does not enable the preset yet).
 - `14d1157a` (`rsch-602`): Verify: old verify script -> `af-verify.json` and `npm run verify` (`af-verify --strict-adapters --strict-ui`). `.github/workflows/docker-build.yaml` (images to Docker Hub) -> removed.
 - `3c6a69cd` (`rsch-936`): Server logs in `src/app/api/` routes: `console.*` -> `src/lib/logger.ts` structured JSON logger (`errorKind`/`errorCode` only, no driver text or request content), guarded by `tests/no-console.test.ts`.

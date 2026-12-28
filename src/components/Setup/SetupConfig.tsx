@@ -1,5 +1,8 @@
+'use client';
+
 import { UIConfigSections } from '@/lib/config/types';
 import {
+  Button,
   ModelRolesPanel,
   modelRolesApi,
   ProvidersPanel,
@@ -96,38 +99,49 @@ const SetupConfig = ({
       <div className="flex flex-row items-center justify-between pt-2">
         <a></a>
         {setupState === 2 && (
-          <motion.button
+          <motion.div
             initial={{ opacity: 0, x: 10 }}
             animate={{
               opacity: 1,
               x: 0,
               transition: { duration: 0.5 },
             }}
-            onClick={() => {
-              setSetupState(3);
-            }}
-            disabled={!hasProviders}
-            className="flex flex-row items-center gap-1.5 md:gap-2 px-3 md:px-5 py-2 md:py-2.5 rounded-lg bg-af-accent-500 text-af-light-primary hover:bg-af-accent-600 active:scale-95 transition-all duration-200 font-medium text-xs sm:text-sm disabled:bg-light-200 dark:disabled:bg-dark-200 disabled:text-af-dark-primary/40 dark:disabled:text-af-light-primary/40 disabled:cursor-not-allowed disabled:active:scale-100"
           >
-            <span>Next</span>
-            <ArrowRight className="w-4 h-4 md:w-5 md:h-5" />
-          </motion.button>
+            <Button
+              type="button"
+              variant="primary"
+              onClick={() => {
+                setSetupState(3);
+              }}
+              disabled={!hasProviders}
+              className="gap-1.5 md:gap-2"
+            >
+              <span>Next</span>
+              <ArrowRight className="w-4 h-4 md:w-5 md:h-5" />
+            </Button>
+          </motion.div>
         )}
         {setupState === 3 && (
-          <motion.button
+          <motion.div
             initial={{ opacity: 0, x: 10 }}
             animate={{
               opacity: 1,
               x: 0,
               transition: { duration: 0.5 },
             }}
-            onClick={handleFinish}
-            disabled={!hasProviders || isFinishing}
-            className="flex flex-row items-center gap-1.5 md:gap-2 px-3 md:px-5 py-2 md:py-2.5 rounded-lg bg-af-accent-500 text-af-light-primary hover:bg-af-accent-600 active:scale-95 transition-all duration-200 font-medium text-xs sm:text-sm disabled:bg-light-200 dark:disabled:bg-dark-200 disabled:text-af-dark-primary/40 dark:disabled:text-af-light-primary/40 disabled:cursor-not-allowed disabled:active:scale-100"
           >
-            <span>{isFinishing ? 'Finishing...' : 'Finish'}</span>
-            <Check className="w-4 h-4 md:w-5 md:h-5" />
-          </motion.button>
+            <Button
+              type="button"
+              variant="primary"
+              onClick={handleFinish}
+              disabled={!hasProviders || isFinishing}
+              busy={isFinishing}
+              className="gap-1.5 md:gap-2"
+            >
+              <span>{isFinishing ? 'Finishing...' : 'Finish'}</span>
+              <Check className="w-4 h-4 md:w-5 md:h-5" />
+            </Button>
+          </motion.div>
         )}
       </div>
     </div>

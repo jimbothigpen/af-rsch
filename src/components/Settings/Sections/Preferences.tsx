@@ -1,17 +1,16 @@
+'use client';
+
 import { useRef, useState } from 'react';
 import {
   Button,
-  FormField,
   Input,
   Select,
   Switch,
+  Textarea,
   useTheme,
 } from '@agent-fabric/core/ui';
 import { toast } from 'sonner';
 import { UIConfigField } from '@/lib/config/types';
-
-const textareaCls =
-  'w-full rounded-af border border-af-light-300 bg-af-light-primary px-3 py-1.5 text-sm text-af-dark-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-af-accent-500 disabled:cursor-not-allowed disabled:opacity-60 dark:border-af-dark-300 dark:bg-af-dark-primary dark:text-af-light-primary';
 
 const SectionField = ({
   field,
@@ -105,15 +104,12 @@ const SectionField = ({
       );
     case 'textarea':
       return (
-        <FormField label={field.name} hint={field.description}>
-          <textarea
-            {...text}
-            className={textareaCls}
-            placeholder={field.placeholder}
-            rows={4}
-            disabled={saving}
-          />
-        </FormField>
+        <Textarea
+          {...shared}
+          {...text}
+          placeholder={field.placeholder}
+          rows={4}
+        />
       );
     default:
       return (
