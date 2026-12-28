@@ -6,7 +6,7 @@ import { getWriterPrompt } from '@/lib/prompts/search/writer';
 import { WidgetExecutor } from './widgets';
 import { dbRepo } from '@/lib/db';
 import { SourceBlock, TextBlock, TraceBlock, UIBlock } from '@/lib/types';
-import { getTokenCount } from '@/lib/utils/splitText';
+import { getTokenCount } from '@agent-fabric/core/ai';
 import {
   getWriterRoleForMode,
   resolveRoleLLM,

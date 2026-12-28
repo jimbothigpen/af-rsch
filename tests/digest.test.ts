@@ -101,8 +101,7 @@ test('generateAgenticDigest rejects an empty human answer and empty model output
 });
 
 test('generation bounds input/output and clears its timeout', async (t) => {
-  const { getEncoding } = await import('js-tiktoken');
-  const encoding = getEncoding('cl100k_base');
+  const { getTokenCount } = await import('@agent-fabric/core/ai');
   const clear = t.mock.method(globalThis, 'clearTimeout');
   const llm = new MockLLM(async () => ({ content: 'fact '.repeat(2000) }));
   const digest = await generateAgenticDigest({
@@ -112,10 +111,10 @@ test('generation bounds input/output and clears its timeout', async (t) => {
     llm,
   });
   const user = JSON.parse(llm.calls[0].messages[1].content);
-  assert.ok(encoding.encode(user.query).length <= 512);
-  assert.ok(encoding.encode(user.report).length <= 8000);
-  assert.ok(encoding.encode(user.sources).length <= 3000);
-  assert.ok(encoding.encode(digest).length <= 600);
+  assert.ok(getTokenCount(user.query) <= 512);
+  assert.ok(getTokenCount(user.report) <= 8000);
+  assert.ok(getTokenCount(user.sources) <= 3000);
+  assert.ok(getTokenCount(digest) <= 600);
   assert.equal(clear.mock.callCount(), 1);
   clear.mock.restore();
 });

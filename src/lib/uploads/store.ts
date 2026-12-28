@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import BaseEmbedding from '../models/base/embedding';
 import UploadManager from './manager';
-import computeSimilarity from '../utils/computeSimilarity';
+import { computeSimilarity } from '@agent-fabric/core/ai';
 import { Chunk } from '../types';
 import { dbRepo } from '../db/repository';
 import { rerankItems } from '../models/reranker';

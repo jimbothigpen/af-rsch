@@ -1,4 +1,4 @@
-import { getEncoding } from 'js-tiktoken';
+import { getTokenCount, splitText } from '@agent-fabric/core/ai';
 import type BaseLLM from '../../models/base/llm';
 import { resolveRoleLLMChain } from '../../models/roles';
 import { dbRepo } from '../../db/repository';
@@ -22,7 +22,6 @@ export type AgenticDigestAsyncParams = AgenticDigestInput & {
 
 const TIMEOUT_MS = 30_000;
 const FALLBACK_MAX_CHARS = 12_000;
-let encoding: ReturnType<typeof getEncoding> | undefined;
 
 export function stripAgenticDigestMarkup(text: string): string {
   const withoutFences = text.replace(/(`{3,}|~{3,})\s*af-ui\b[\s\S]*?(?:\1|$)/gi, '');
@@ -48,11 +47,10 @@ export function stripAgenticDigestMarkup(text: string): string {
 }
 
 function boundTokens(text: string, maxTokens: number): string {
-  encoding ??= getEncoding('cl100k_base');
-  const tokens = encoding.encode(text);
-  return tokens.length > maxTokens
-    ? encoding.decode(tokens.slice(0, maxTokens)).trim()
-    : text;
+  if (getTokenCount(text) <= maxTokens) {
+    return text;
+  }
+  return splitText(text, maxTokens, 0)[0]?.trim() ?? '';
 }
 
 export function fallbackAgenticDigest(humanAnswer: string): string {

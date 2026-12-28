@@ -17,7 +17,7 @@ import {
   normalizeUrl,
   validateScrapeUrl,
 } from '../src/lib/utils/urlSecurity';
-import { splitText } from '../src/lib/utils/splitText';
+import { computeSimilarity, getTokenCount, splitText } from '@agent-fabric/core/ai';
 
 test('getEnvOrFile reads *_FILE secret with precedence over direct env', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-env-test-'));
@@ -254,4 +254,88 @@ test('splitText handles oversized segments without infinite looping', () => {
     chunks.every((c) => c.length > 0),
     'All chunks should be non-empty',
   );
+});
+
+test('rsch-405: splitText, getTokenCount and computeSimilarity exist only in @agent-fabric/core/ai and match old pieces', () => {
+  const repoRoot = path.join(__dirname, '..');
+  assert.equal(
+    fs.existsSync(path.join(repoRoot, 'src/lib/utils/splitText.ts')),
+    false,
+    'src/lib/utils/splitText.ts should be deleted',
+  );
+  assert.equal(
+    fs.existsSync(path.join(repoRoot, 'src/lib/utils/computeSimilarity.ts')),
+    false,
+    'src/lib/utils/computeSimilarity.ts should be deleted',
+  );
+  const digestSource = fs.readFileSync(
+    path.join(repoRoot, 'src/lib/agents/search/digest.ts'),
+    'utf8',
+  );
+  assert.doesNotMatch(
+    digestSource,
+    /from\s+['"]js-tiktoken['"]/,
+    'digest.ts should not load js-tiktoken directly',
+  );
+
+  // Old results written down from src/lib/utils/splitText.ts before deletion
+  const samples: Array<{
+    name: string;
+    text: string;
+    maxTokens: number;
+    overlapTokens: number;
+    expectedPieces: string[];
+  }> = [
+    {
+      name: 'prose',
+      text: 'First sentence here. Second sentence follows! Third question? Fourth item; fifth: something. 1. Numbered item. - Bullet one. * Bullet two.\nNew line here.',
+      maxTokens: 12,
+      overlapTokens: 4,
+      expectedPieces: [
+        'First sentence here. Second sentence follows! ',
+        'Third question? Fourth item; fifth: ',
+        'fifth: something. 1. Numbered item. ',
+        '- Bullet one. * Bullet two.\n',
+        'Bullet two.\nNew line here.',
+      ],
+    },
+    {
+      name: 'greek_alphabet',
+      text: 'Alpha beta gamma delta epsilon zeta. Eta theta iota kappa lambda mu. Nu xi omicron pi rho sigma. Tau upsilon phi chi psi omega.',
+      maxTokens: 10,
+      overlapTokens: 3,
+      expectedPieces: [
+        'Alpha beta gamma delta epsilon zeta. ',
+        'Eta theta iota kappa lambda mu. ',
+        'Nu xi omicron pi rho sigma. ',
+        'Tau upsilon phi chi psi omega.',
+      ],
+    },
+    {
+      name: 'technical_notes',
+      text: 'Latency was 12.4 ms at p95. Memory usage stayed under 256 MB.\nCheck config/env.ts for defaults; verify pool size: 10 connections max. 2. Retry backoff starts at 500 ms.',
+      maxTokens: 16,
+      overlapTokens: 5,
+      expectedPieces: [
+        'Latency was 12.4 ms at p95. ',
+        'Memory usage stayed under 256 MB.\nCheck config/env.ts for defaults; ',
+        'verify pool size: 10 connections max. 2. ',
+        '2. Retry backoff starts at 500 ms.',
+      ],
+    },
+  ];
+
+  for (const sample of samples) {
+    assert.deepEqual(
+      splitText(sample.text, sample.maxTokens, sample.overlapTokens),
+      sample.expectedPieces,
+      `splitText mismatch for sample ${sample.name}`,
+    );
+    assert.ok(getTokenCount(sample.text) > 0);
+  }
+
+  assert.equal(computeSimilarity([1, 0], [1, 0]), 1);
+  assert.equal(computeSimilarity([1, 0], [0, 1]), 0);
+  assert.equal(computeSimilarity([0, 0], [1, 2]), 0);
+  assert.throws(() => computeSimilarity([1], [1, 2]), /same length/);
 });

@@ -4,7 +4,7 @@ import { searchWeb, type SearxngSearchOptions } from '@/lib/search/providers';
 import SessionManager from '@/lib/session';
 import { Chunk, ResearchBlock, SearchResultsResearchBlock } from '@/lib/types';
 import { SearchAgentConfig } from '../../../types';
-import computeSimilarity from '@/lib/utils/computeSimilarity';
+import { computeSimilarity, splitText } from '@agent-fabric/core/ai';
 import z from 'zod';
 import Scraper from '@/lib/scraper';
 import { resolveRoleLLM } from '@/lib/models/roles';
@@ -14,7 +14,6 @@ import {
   matchesDomainFilter,
   parseDomainFilter,
 } from '@/lib/search/webLookup';
-import { splitText } from '@/lib/utils/splitText';
 
 export const executeSearch = async (input: {
   queries: string[];
