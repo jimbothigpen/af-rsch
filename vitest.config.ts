@@ -10,9 +10,7 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
-    // Until rsch-941 the files after openapi-routes still run on node:test.
-    include: ['tests/[a-o]*.test.ts'],
-    exclude: ['tests/answer-blocks.test.ts', 'tests/app-shell.test.ts'],
+    include: ['tests/**/*.test.ts'],
     testTimeout: 20_000,
   },
 });
