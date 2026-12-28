@@ -5,6 +5,7 @@ import BaseLLM from '../src/lib/models/base/llm';
 import FallbackLLM from '../src/lib/models/fallbackLLM';
 import {
   getModelRolesConfig,
+  ROLE_DEFINITIONS,
   parseRoleTargetsEnv,
   resetCircuitBreakers,
 } from '../src/lib/models/roles';
@@ -29,6 +30,47 @@ class MockLLM extends BaseLLM<{ id: string; shouldFail?: boolean }> {
     yield { from: this.config.id } as unknown as T;
   }
 }
+
+test('model roles use the nine standard keys without legacy names', () => {
+  const keys = ROLE_DEFINITIONS.map((def) => def.key);
+  for (const key of ['agent', 'utility', 'embedding', 'reranker', 'decision', 'stt', 'tts', 'ocr', 'pii_guard']) {
+    assert.ok(keys.includes(key as typeof keys[number]), key);
+  }
+  assert.ok(!keys.includes('classifier' as typeof keys[number]));
+  assert.ok(!keys.includes('piiGuard' as typeof keys[number]));
+});
+
+test('every role environment preserves the recorded ordered target chain', () => {
+  const cases = [
+    ['writerQuality', 'WRITER_QUALITY'], ['writerBalanced', 'WRITER_BALANCED'],
+    ['writerSpeed', 'WRITER_SPEED'], ['writerSpeed', 'WRITER_FAST'],
+    ['researcher', 'RESEARCHER'], ['extractor', 'EXTRACTOR'],
+    ['decision', 'DECISION'], ['utility', 'UTILITY'],
+    ['deepPlanner', 'DEEP_PLANNER'], ['deepSubagent', 'DEEP_SUBAGENT'],
+    ['deepVerifier', 'DEEP_VERIFIER'], ['embedding', 'EMBEDDING'],
+    ['reranker', 'RERANKER'], ['ocr', 'OCR'], ['stt', 'STT'],
+    ['audioUnderstanding', 'AUDIO'], ['tts', 'TTS'], ['pii_guard', 'PII_GUARD'],
+    ['agent', 'AGENT'],
+  ] as const;
+  const before = { ...process.env };
+  try {
+    for (const [role, suffix] of cases) {
+      for (const key of Object.keys(process.env)) {
+        if (key.startsWith('AF_RSCH_ROLE_')) delete process.env[key];
+      }
+      process.env[`AF_RSCH_ROLE_${suffix}`] = 'large-local, prov-1::medium-local, fallback-group';
+      const slot = getModelRolesConfig()[role as keyof ReturnType<typeof getModelRolesConfig>];
+      assert.deepEqual(slot, {
+        enabled: true,
+        targets: [{ modelKey: 'large-local' }, { providerId: 'prov-1', modelKey: 'medium-local' }, { modelKey: 'fallback-group' }],
+        failOpen: true,
+      }, role);
+    }
+  } finally {
+    for (const key of Object.keys(process.env)) if (!(key in before)) delete process.env[key];
+    Object.assign(process.env, before);
+  }
+});
 
 test('parseRoleTargetsEnv parses comma-separated fallback chains with optional provider prefix', () => {
   const targets = parseRoleTargetsEnv(
