@@ -8,8 +8,12 @@ import {
 } from '../db/client';
 import { mcpClientServers } from '../db/schema.sqlite';
 import { mcpClientServersPg } from '../db/schema.pg';
-import { decryptString, encryptString } from '../config/crypto';
-import { isRedactedSecret, REDACTED_SECRET } from '../config/secrets';
+import {
+  decryptString,
+  encryptString,
+  isRedactedSecret,
+  REDACTED_SECRET,
+} from '../config/secrets';
 import { cacheDel, cacheGet, cacheSet } from '../cache';
 import type { RagActor } from '../rag/types';
 import type { Chunk } from '../types';

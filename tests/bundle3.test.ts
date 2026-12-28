@@ -86,7 +86,7 @@ test('fe9ce28a: /api/health reports the real app version and image/git revision'
 });
 
 test('1ad22afa: placeholder LOCAL_ADMIN_PASSWORD is rejected in production', async () => {
-  const { assertProductionSecrets } = await import('../src/lib/config/crypto');
+  const { assertProductionSecrets } = await import('../src/lib/config/secrets');
 
   const validSecret = 'a'.repeat(64);
   const validKey = 'b'.repeat(64);

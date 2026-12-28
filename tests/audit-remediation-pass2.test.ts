@@ -52,8 +52,7 @@ import {
 } from '../src/lib/auth/session';
 import {
   assertProductionSecrets,
-  decryptSecretsInObject,
-  decryptSecretsInObjectAsync,
+  assertNoBaoRefs,
   decryptString,
   decryptStringAsync,
   encryptString,
@@ -62,7 +61,7 @@ import {
   resolveBaoRef,
   UnresolvedBaoRefError,
   unregisterBaoResolver,
-} from '../src/lib/config/crypto';
+} from '../src/lib/config/secrets';
 import {
   createPlaywrightSsrfWebSocketHandler,
   isPlaywrightAvailable,
@@ -526,7 +525,7 @@ test('F22: decryptString fails closed on unresolvable bao: references', () => {
   );
 
   assert.throws(
-    () => decryptSecretsInObject({ apiKey: 'bao:secret/af-rsch/app-token' }),
+    () => assertNoBaoRefs({ apiKey: 'bao:secret/af-rsch/app-token' }),
     (err: unknown) => err instanceof UnresolvedBaoRefError,
     'nested bao: refs must fail closed without a resolver',
   );
@@ -546,13 +545,6 @@ test('F22: bao: references resolve via a registered resolver and encryptString s
     assert.equal(hasBaoResolver(), true);
     assert.equal(await resolveBaoRef('bao:secret/af-rsch/app-token'), 'resolved-secret');
     assert.equal(await resolveBaoRef('not-a-ref'), 'not-a-ref');
-
-    const out = await decryptSecretsInObjectAsync({
-      apiKey: 'bao:secret/af-rsch/app-token',
-      plain: 'value',
-    });
-    assert.equal(out.apiKey, 'resolved-secret');
-    assert.equal(out.plain, 'value');
 
     // encryptString must keep bao: refs verbatim (they are vault pointers,
     // not secrets to encrypt).
@@ -580,10 +572,9 @@ test('F22b: sync decrypt paths fail closed on bao: refs even with a resolver reg
     );
 
     assert.throws(
-      () =>
-        decryptSecretsInObject({ apiKey: 'bao:secret/af-rsch/app-token' }),
+      () => assertNoBaoRefs([{ apiKey: 'bao:secret/af-rsch/app-token' }]),
       (err: unknown) => err instanceof UnresolvedBaoRefError,
-      'sync decryptSecretsInObject must always fail closed on bao: refs',
+      'loaded documents must always fail closed on bao: refs',
     );
 
     // The async path still resolves via the registered resolver.
@@ -591,10 +582,6 @@ test('F22b: sync decrypt paths fail closed on bao: refs even with a resolver reg
       await decryptStringAsync('bao:secret/af-rsch/app-token'),
       'resolved-secret',
     );
-    const out = await decryptSecretsInObjectAsync({
-      apiKey: 'bao:secret/af-rsch/app-token',
-    });
-    assert.equal(out.apiKey, 'resolved-secret');
   } finally {
     unregisterBaoResolver();
   }

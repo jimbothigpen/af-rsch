@@ -2,12 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { resolveRedisConfig } from '@agent-fabric/core/cache';
 import {
-  decryptSecretsInObject,
-  encryptSecretsInObject,
   getEnvOrFile as coreGetEnvOrFile,
   hasEncryptionKey,
   isEncryptedSecret,
 } from '@agent-fabric/core/config';
+import { decryptString, encryptString } from './secrets';
 import { getEnvBool, getEnvInt, getEnvOrFile } from './env';
 import { mergeRedactedConfig, redactConfigObject } from './secrets';
 
@@ -307,7 +306,7 @@ function holdsClearSecret(config: unknown): boolean {
 function encryptSecretFields<T>(config: T): T {
   return mapSecretFields(config, (value, field) =>
     isClearSecret(value, field)
-      ? encryptSecretsInObject({ value }).value
+      ? encryptString(value)
       : value,
   );
 }
@@ -315,7 +314,7 @@ function encryptSecretFields<T>(config: T): T {
 function decryptSecretFields<T>(config: T): T {
   return mapSecretFields(config, (value, field) => {
     try {
-      return decryptSecretsInObject({ value }).value;
+      return decryptString(value);
     } catch {
       throw new Error(
         `Cannot decrypt ${field.section}.${field.key} in bootstrap.json: ` +

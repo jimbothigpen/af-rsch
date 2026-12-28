@@ -39,7 +39,7 @@ export const POST = async (req: NextRequest) => {
 
   try {
     const body = parsed.data;
-    const updated = saveModelRolesConfig(body.roles || {});
+    const updated = await saveModelRolesConfig(body.roles || {});
     logAuditEvent({
       actor: auth.user,
       authMethod: auth.oidcEnabled ? 'oidc_session' : 'local',

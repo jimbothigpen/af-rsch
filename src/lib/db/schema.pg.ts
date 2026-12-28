@@ -50,14 +50,6 @@ export const chatsPg = pgTable('chats', {
   tenantId: text('tenant_id').notNull().default('default'),
 });
 
-export const appConfigPg = pgTable('app_config', {
-  key: text('key').primaryKey(),
-  value: jsonb('value').$type<Record<string, any>>().notNull(),
-  version: integer('version').notNull().default(1),
-  updatedAt: text('updated_at').notNull(),
-  tenantId: text('tenant_id').notNull().default('default'),
-});
-
 export const uploadFilesPg = pgTable('upload_files', {
   id: text('id').primaryKey(),
   userId: text('user_id'),

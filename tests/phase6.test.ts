@@ -338,7 +338,7 @@ test('Phase 6: System-1 /v1/systemone classifier parses noul probabilities and f
       '../src/lib/models/roles'
     );
     resetCircuitBreakers();
-    saveModelRolesConfig({
+    await saveModelRolesConfig({
       classifier: {
         enabled: true,
         targets: [{ modelKey: 'decision-local' }],

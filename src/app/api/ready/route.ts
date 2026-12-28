@@ -3,7 +3,7 @@ import { dbRepo } from '@/lib/db';
 import { checkRedisHealth, isRedisEnabled } from '@/lib/cache';
 import { getBlobStorage } from '@/lib/storage';
 import { getSearxngURL } from '@/lib/config/serverRegistry';
-import { assertProductionSecrets } from '@/lib/config/crypto';
+import { assertProductionSecrets } from '@/lib/config/secrets';
 import { safeFetchService } from '@/lib/utils/urlSecurity';
 
 export const dynamic = 'force-dynamic';

@@ -1,6 +1,12 @@
 import path from 'path';
 import fs from 'fs';
-import { coreMigrations, runAdvisoryMigrations } from '@agent-fabric/core/db';
+import {
+  convertTable,
+  coreMigrations,
+  runAdvisoryMigrations,
+  settingsMigrations,
+  type TransactionClient,
+} from '@agent-fabric/core/db';
 import { getEnvOrFile } from '../config/env';
 import { getCoreDbClient, getDbBackend, getPgPool, getSqliteInstance } from './client';
 
@@ -327,12 +333,6 @@ function runSqliteMigrations() {
       agenticDigest TEXT,
       status TEXT DEFAULT 'answering'
     );
-    CREATE TABLE IF NOT EXISTS app_config (
-      key TEXT PRIMARY KEY,
-      value TEXT NOT NULL,
-      version INTEGER NOT NULL DEFAULT 1,
-      updatedAt TEXT NOT NULL
-    );
     CREATE TABLE IF NOT EXISTS upload_files (
       id TEXT PRIMARY KEY,
       userId TEXT,
@@ -542,7 +542,6 @@ function runSqliteMigrations() {
   // Phase 2 core: additive tenant_id on core tables + audit_logs
   const TENANT_TABLES = [
     'chats',
-    'app_config',
     'users',
     'api_keys',
     'research_collections',
@@ -688,12 +687,6 @@ async function runPostgresMigrations() {
         status TEXT NOT NULL DEFAULT 'answering'
       );
 
-      CREATE TABLE IF NOT EXISTS app_config (
-        key TEXT PRIMARY KEY,
-        value JSONB NOT NULL,
-        version INTEGER NOT NULL DEFAULT 1,
-        updated_at TEXT NOT NULL
-      );
 
       CREATE TABLE IF NOT EXISTS upload_files (
         id TEXT PRIMARY KEY,
@@ -953,7 +946,6 @@ async function runPostgresMigrations() {
     // Phase 2 core: additive tenant_id on core tables + audit_logs
     for (const table of [
       'chats',
-      'app_config',
       'users',
       'api_keys',
       'research_collections',
@@ -1117,6 +1109,51 @@ export async function migrateLegacyLocalAdminOwnership(
   })();
 }
 
+/**
+ * Moves the service's own `app_config` (before core) to core's table. The old
+ * table stays as `app_config_before_core`; the settings manager splits its one
+ * `runtime_config` row into documents. A fresh or converted database is left
+ * alone.
+ */
+function convertOwnAppConfig(tx: TransactionClient): unknown {
+  const asText = (value: unknown) =>
+    typeof value === 'string' ? value : JSON.stringify(value);
+  const columns = (updated: string) => ({
+    key: 'key',
+    value: (row: Record<string, unknown>) => asText(row.value),
+    is_secret: () => false,
+    tenant_id: (row: Record<string, unknown>) => row.tenant_id ?? 'default',
+    created_at: (row: Record<string, unknown>) => new Date(String(row[updated])),
+    updated_at: (row: Record<string, unknown>) => new Date(String(row[updated])),
+  });
+  const isOwn = (names: string[]) =>
+    names.includes('version') && !names.includes('is_secret');
+
+  if (tx.backend === 'postgres') {
+    return tx.client
+      .query(
+        `SELECT column_name FROM information_schema.columns
+         WHERE table_schema = current_schema() AND table_name = 'app_config'`,
+      )
+      .then(({ rows }: { rows: { column_name: string }[] }) =>
+        isOwn(rows.map((r) => r.column_name))
+          ? convertTable(tx, {
+              table: 'app_config',
+              columns: columns('updated_at'),
+            })
+          : undefined,
+      );
+  }
+  const names = (
+    tx.sqlite.prepare('PRAGMA table_info(app_config)').all() as {
+      name: string;
+    }[]
+  ).map((c) => c.name);
+  return isOwn(names)
+    ? convertTable(tx, { table: 'app_config', columns: columns('updatedAt') })
+    : undefined;
+}
+
 export function runMigrations(): Promise<void> {
   if (!migrationsPromise) {
     migrationsPromise = (async () => {
@@ -1132,7 +1169,16 @@ export function runMigrations(): Promise<void> {
       );
       await runAdvisoryMigrations(getCoreDbClient(), {
         lockKey: 'af_rsch_core_migrations',
-        migrations: localUserMigrations,
+        migrations: [
+          {
+            id: 'af_rsch_0001_app_config_to_core',
+            pg: [],
+            sqlite: [],
+            run: convertOwnAppConfig,
+          },
+          ...settingsMigrations,
+          ...localUserMigrations,
+        ],
       });
       await migrateLegacyLocalAdminOwnership();
     })().catch((err) => {

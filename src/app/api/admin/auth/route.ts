@@ -39,7 +39,7 @@ export const POST = async (req: NextRequest) => {
       ...body,
     }) as OidcRuntimeConfig;
 
-    configManager.updateConfig('auth.oidc', merged);
+    await configManager.updateConfig('auth.oidc', merged);
 
     logAuditEvent({
       actor: auth.user,
