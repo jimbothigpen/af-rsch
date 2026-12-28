@@ -373,7 +373,8 @@ test('f52cff7b: RAG crawl routes require the scrape scope for API key callers', 
   );
   assert.equal(denied.status, 403);
   const deniedJson: any = await denied.json();
-  assert.match(deniedJson.error, /missing scope: scrape/);
+  assert.equal(deniedJson.error, 'forbidden');
+  assert.match(deniedJson.message, /missing scope: scrape/);
 
   // A key with scrape is not rejected at the scope gate (may fail later on
   // network/scraper, but must not fail on the scrape scope check).
@@ -406,7 +407,8 @@ test('f52cff7b: RAG crawl routes require the scrape scope for API key callers', 
   );
   assert.equal(deniedRecrawl.status, 403);
   const deniedRecrawlJson: any = await deniedRecrawl.json();
-  assert.match(deniedRecrawlJson.error, /missing scope: scrape/);
+  assert.equal(deniedRecrawlJson.error, 'forbidden');
+  assert.match(deniedRecrawlJson.message, /missing scope: scrape/);
 });
 
 test('cef63798: MCP audit rows record the real auth method', async () => {

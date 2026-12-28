@@ -23,6 +23,7 @@ import {
 } from '@agent-fabric/core/auth';
 import { NextResponse } from 'next/server';
 import { assertSecrets } from '@agent-fabric/core/config';
+import { apiError } from '@agent-fabric/core/ops';
 import { logAuditEvent, type AuditOutcome } from '../audit/logger';
 import { getEnvBool } from '../config/env';
 import { getCoreDbClient } from '../db/client';
@@ -375,10 +376,7 @@ export async function requireAuth(req?: Request): Promise<
   if (!ctx.openDev && !ctx.authenticated) {
     return {
       ok: false,
-      response: NextResponse.json(
-        { error: 'authentication_required' },
-        { status: 401 },
-      ),
+      response: apiError(401, 'unauthorized', 'Authentication required'),
     };
   }
   return {
@@ -398,10 +396,7 @@ export async function requireAdmin(req?: Request): Promise<
   if (!auth.openDev && auth.user?.role !== 'admin') {
     return {
       ok: false,
-      response: NextResponse.json(
-        { error: 'admin_required' },
-        { status: 403 },
-      ),
+      response: apiError(403, 'admin_required', 'Admin privileges required'),
     };
   }
   return auth;
@@ -425,10 +420,7 @@ prefersBearer: false,
 return null;
 } catch (err) {
 if (err instanceof CsrfError) {
-return NextResponse.json(
-{ error: 'csrf_rejected', message: err.message },
-{ status: 403 },
-);
+return apiError(403, 'csrf_rejected', err.message);
 }
 throw err;
 }

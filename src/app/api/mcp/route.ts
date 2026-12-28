@@ -9,7 +9,7 @@ type ProtectedResourceMetadataOptions,
 type SkillDefinition,
 } from '@agent-fabric/core/mcp';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
-import { resolveVersion } from '@agent-fabric/core/ops';
+import { apiError, resolveVersion } from '@agent-fabric/core/ops';
 import {
 authenticateApiKey,
 type ApiKeyAuthResult,
@@ -245,14 +245,8 @@ const handler = await buildHandler(
 fullReport ? FULL_REPORT_MAX_OUTPUT_CHARS : DEFAULT_MAX_OUTPUT_CHARS,
 );
 return await handler(req);
-} catch (err) {
-return Response.json(
-{
-error: 'mcp_error',
-message: err instanceof Error ? err.message : 'MCP request failed',
-},
-{ status: 500 },
-);
+} catch {
+return apiError(500, 'mcp_error', 'MCP request failed');
 }
 }
 
