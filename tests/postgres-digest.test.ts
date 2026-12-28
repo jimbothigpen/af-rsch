@@ -14,7 +14,7 @@ test(
     process.env.DATA_DIR = tmpDir;
     process.env.DB_BACKEND = 'postgres';
     process.env.DATABASE_URL = pgUrl;
-    process.env.DATABASE_SSL_MODE = 'disable';
+    process.env.DB_SSL = 'disable';
     process.env.REDIS_ENABLED = 'false';
     process.env.S3_ENABLED = 'false';
 

@@ -196,7 +196,7 @@ export function getCoreDbClient(): DbClient {
 }
 
 const SENTINEL_HOSTS_REQUIRED =
-  'REDIS_BACKEND=sentinel requires REDIS_SENTINELS (or legacy REDIS_SENTINEL_HOSTS); refusing to start without sentinel hosts.';
+  'REDIS_BACKEND=sentinel requires REDIS_SENTINELS; refusing to start without sentinel hosts.';
 
 /** Refuses a sentinel backend with blank or whitespace-only hosts. */
 function assertSentinelHostsPresent(isSentinel: boolean, hosts: string): void {
@@ -232,12 +232,12 @@ export function assertRschHaTopology(
       ? 'redis'
       : 'memory';
   // Mirrors the bootstrap resolver: an explicit REDIS_BACKEND (even whitespace)
-  // wins; blank host values are unset and fall through to the legacy names.
+  // wins; blank host values are unset.
   const rawBackend = env.REDIS_BACKEND ?? '';
   const sentinelHosts =
-    [env.REDIS_SENTINELS, env.REDIS_SENTINEL_HOSTS, env.REDIS_SENTINEL_NODES].find(
-      (v) => v !== undefined && v.trim() !== '',
-    ) ?? '';
+    env.REDIS_SENTINELS !== undefined && env.REDIS_SENTINELS.trim() !== ''
+      ? env.REDIS_SENTINELS
+      : '';
   assertSentinelHostsPresent(
     rawBackend !== '' ? rawBackend.trim().toLowerCase() === 'sentinel' : Boolean(sentinelHosts.trim()),
     sentinelHosts,

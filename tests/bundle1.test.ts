@@ -673,7 +673,7 @@ test(
         DATA_DIR: fs.mkdtempSync(path.join(tmpDir, 'pg-')),
         DB_BACKEND: 'postgres',
         DATABASE_URL: url.href,
-        DATABASE_SSL_MODE: 'disable',
+        DB_SSL: 'disable',
       };
       assertConverted(
         await inProcess(

@@ -284,7 +284,7 @@ const SettingsDialogue = ({
                 </div>
                 <div className="flex flex-col space-y-1 py-4 px-2">
                   <p className="text-xs text-af-dark-primary/70 dark:text-af-light-primary/70">
-                    Version: {process.env.NEXT_PUBLIC_VERSION}
+                    Version: {process.env.BUILD_VERSION}
                   </p>
                 </div>
               </div>
