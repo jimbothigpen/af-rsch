@@ -1,14 +1,15 @@
 import crypto from 'crypto';
+import { createAgentRunner } from '@agent-fabric/core/agent';
 import type BaseLLM from '@/lib/models/base/llm';
 import type BaseEmbedding from '@/lib/models/base/embedding';
+import { toCoreChatModel } from '@/lib/models/coreChatModel';
 import type SessionManager from '@/lib/session';
 import type {
   Chunk,
-  Message,
   SubagentBoardItem,
   UIBlock,
 } from '@/lib/types';
-import type { Tool, ToolCall } from '@/lib/models/types';
+import type { Tool } from '@/lib/models/types';
 import type {
   ClassifierOutput,
   SearchSources,
@@ -23,20 +24,7 @@ import { stripThinkingBlocks } from '@/lib/utils/formatHistory';
 import { publishJobEvent } from './jobEvents';
 import { SourceRegistry } from './sourceRegistry';
 import { JobScratchpad } from './scratchpad';
-import {
-  doneTool,
-  doneToolSchema,
-  listNotesTool,
-  listNotesToolSchema,
-  readNoteTool,
-  readNoteToolSchema,
-  scrapeUrlTool,
-  searchActionTool,
-  writeNoteTool,
-  writeNoteToolSchema,
-  type SubagentToolContext,
-  type SubagentToolResult,
-} from './subagentTools';
+import { buildSubagentTools } from './subagentTools';
 import type {
   EffortMode,
   SubagentSpec,
@@ -556,8 +544,9 @@ export class SubagentCoordinator {
         this.peakConcurrent = this.currentRunning;
       }
 
-      // Enforce hard per-subagent wall-clock deadline so no churning subagent stalls synthesis
-      if (this.opts.defaultTimeoutMs > 0) {
+      // Enforce hard per-subagent wall-clock deadline for override runners;
+      // core's createAgentRunner enforces timeoutMs directly.
+      if (this.opts.subagentRunnerOverride && this.opts.defaultTimeoutMs > 0) {
         wallClockTimer = setTimeout(() => {
           if (!controller.signal.aborted) {
             timedOutWallClock = true;
@@ -595,7 +584,11 @@ export class SubagentCoordinator {
         state.scratchpadKey = key;
         state.summary = res.summary;
       } else {
-        await this.executeLeafLoop(state, spec, controller.signal);
+        const outcome = await this.executeLeafLoop(state, spec, controller.signal);
+        if (outcome === 'timeout') {
+          timedOutWallClock = true;
+          throw new Error('Reached wall-clock time limit');
+        }
       }
 
       if (
@@ -614,6 +607,7 @@ export class SubagentCoordinator {
         state.finishedAt = new Date().toISOString();
       } else if (
         controller.signal.aborted ||
+        timedOutWallClock ||
         (state.status as SubagentStatus) === 'cancelled'
       ) {
         state.status = 'cancelled';
@@ -684,7 +678,7 @@ export class SubagentCoordinator {
     state: SubagentState,
     spec: SubagentSpec,
     signal: AbortSignal,
-  ): Promise<void> {
+  ): Promise<'done' | 'timeout'> {
     const llm =
       state.specialist === 'fact_verifier'
         ? this.opts.verifierLlm
@@ -747,189 +741,99 @@ export class SubagentCoordinator {
       }
     }
 
-    const tools: Tool[] = [
-      ...actionTools,
-      {
-        name: 'write_note',
-        description:
-          'Save your distilled research findings to the shared job scratchpad with [N] citations.',
-        schema: writeNoteToolSchema,
-      },
-      ...(state.specialist === 'fact_verifier'
-        ? [
-            {
-              name: 'list_notes',
-              description: 'List existing scratchpad notes written by other subagents.',
-              schema: listNotesToolSchema,
-            },
-            {
-              name: 'read_note',
-              description: 'Read a scratchpad note by key to inspect claims to verify.',
-              schema: readNoteToolSchema,
-            },
-          ]
-        : []),
-      {
-        name: 'done',
-        description: 'Finish this subagent task and return your concise summary.',
-        schema: doneToolSchema,
-      },
-    ];
-
     const virtualSession = this.createVirtualSession(state);
     const virtualBlockId = `virtual_${state.id}`;
     const today = new Date().toISOString().slice(0, 10);
-
-    const messages: Message[] = [
-      {
-        role: 'system',
-        content: `${SPECIALIST_SYSTEM_PROMPTS[state.specialist]}\nCurrent date: ${today}. You have at most ${state.maxSteps} tool steps. Be focused, concise, and avoid redundant queries.`,
-      },
-      {
-        role: 'user',
-        content: `Assigned Research Goal:\n${state.goal}`,
-      },
-    ];
+    const systemPrompt = `${SPECIALIST_SYSTEM_PROMPTS[state.specialist]}\nCurrent date: ${today}. You have at most ${state.maxSteps} tool steps. Be focused, concise, and avoid redundant queries.`;
 
     let wroteNoteKey: string | undefined;
     let finalSummary = '';
+    let finished = false;
     const collectedSnippets: string[] = [];
 
-    for (let step = 0; step < state.maxSteps; step++) {
-      if (signal.aborted) {
-        throw new Error('Cancelled');
-      }
-
-      state.stepsUsed = step + 1;
-      state.currentActivity = `Step ${step + 1}/${state.maxSteps}: Thinking`;
-      this.persistState(state);
-      this.emitBoardUpdate();
-
-      const resp = await llm.generateText({
-        messages,
-        tools,
-        options: { temperature: 0.2 },
-      });
-
-      if (signal.aborted) {
-        throw new Error('Cancelled');
-      }
-
-      const cleanContent = stripThinkingBlocks(resp.content || '').trim();
-      const toolCalls: ToolCall[] = resp.toolCalls || [];
-
-      messages.push({
-        role: 'assistant',
-        content: cleanContent,
-        ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
-      });
-
-      if (toolCalls.length === 0) {
-        if (cleanContent) {
-          finalSummary = cleanContent;
+    const tools = buildSubagentTools({
+      state,
+      scratchpad: this.opts.scratchpad,
+      sourceRegistry: this.opts.sourceRegistry,
+      collectedSnippets,
+      emitBoardUpdate: () => this.emitBoardUpdate(),
+      actionConfig: {
+        llm,
+        embedding: this.opts.embedding,
+        session: virtualSession,
+        ragActor: this.opts.ragActor,
+        ragCollection: this.opts.ragCollection,
+        researchBlockId: virtualBlockId,
+        fileIds: this.opts.fileIds,
+        mode: actionMode,
+        domains: this.opts.domains,
+      },
+      actionTools,
+      nativeMcp: this.opts.nativeMcp,
+      getRunState: () => ({ finalSummary, wroteNoteKey }),
+      onWriteNote: (key, summary) => {
+        wroteNoteKey = key;
+        if (summary && !finalSummary) {
+          finalSummary = summary;
         }
-        break;
-      }
+      },
+      onDone: (summary) => {
+        finalSummary = summary;
+        finished = true;
+      },
+    });
 
-      let finished = false;
-      for (const tc of toolCalls) {
-        if (signal.aborted) throw new Error('Cancelled');
+    const coreModel = toCoreChatModel(llm);
+    const runner = createAgentRunner({
+      modelRole: state.specialist === 'fact_verifier' ? 'verifier' : 'subagent',
+      resolveModel: () => coreModel,
+      systemPrompt,
+      tools,
+      maxSteps: state.maxSteps,
+      timeoutMs:
+        this.opts.defaultTimeoutMs > 0
+          ? this.opts.defaultTimeoutMs
+          : 2_147_483_647,
+      temperature: 0.2,
+    });
 
-        const context: SubagentToolContext = {
-          state,
-          scratchpad: this.opts.scratchpad,
-          sourceRegistry: this.opts.sourceRegistry,
-          collectedSnippets,
-          emitBoardUpdate: () => this.emitBoardUpdate(),
-          signal,
-          toolName: tc.name,
-          cleanContent,
-          finalSummary,
-          wroteNoteKey,
-          actionConfig: {
-            llm,
-            embedding: this.opts.embedding,
-            session: virtualSession,
-            ragActor: this.opts.ragActor,
-            ragCollection: this.opts.ragCollection,
-            researchBlockId: virtualBlockId,
-            fileIds: this.opts.fileIds,
-            mode: actionMode,
-            domains: this.opts.domains,
-          },
-        };
-        let result: SubagentToolResult;
-
-        if (tc.name === 'done') {
-          result = doneTool(tc.arguments, context);
-        } else if (tc.name === 'write_note') {
-          result = await writeNoteTool(tc.arguments, context);
-        } else if (tc.name === 'list_notes') {
-          result = listNotesTool(tc.arguments, context);
-        } else if (tc.name === 'read_note') {
-          result = await readNoteTool(tc.arguments, context);
-        } else if (tc.name === 'scrape_url') {
-          result = await scrapeUrlTool(tc.arguments, context);
-        } else if (this.opts.nativeMcp?.hasTool(tc.name)) {
-          // Native external MCP tool execution
-          try {
-            state.currentActivity = `Calling ${tc.name}`;
-            this.emitBoardUpdate();
-            const res = await this.opts.nativeMcp.executeTool(
-              tc.name,
-              tc.arguments || {},
-            );
-            const citedIds: number[] = [];
-            for (const chunk of res.chunks) {
-              const cid = this.opts.sourceRegistry.register(chunk);
-              citedIds.push(cid);
-              const title = chunk.metadata?.title || `MCP ${cid}`;
-              const excerpt = (chunk.content || '')
-                .replace(/\s+/g, ' ')
-                .slice(0, 900);
-              const line = `[${cid}] ${title}: ${excerpt}`;
-              if (collectedSnippets.length < 12) {
-                collectedSnippets.push(line);
-              }
-            }
-            if (collectedSnippets.length > 0 && !wroteNoteKey) {
-              state.summary = `Partial findings (${collectedSnippets.length} sources):\n${collectedSnippets.slice(0, 5).join('\n')}`.slice(0, 1200);
-            }
-            const prefix =
-              citedIds.length > 0
-                ? `[Citation ${citedIds.map((id) => `[${id}]`).join(', ')}]\n`
-                : '';
-            messages.push({
-              role: 'tool',
-              id: tc.id,
-              name: tc.name,
-              content: `${prefix}${res.content}`.slice(0, 10_000),
-            });
-          } catch (mcpErr: any) {
-            messages.push({
-              role: 'tool',
-              id: tc.id,
-              name: tc.name,
-              content: `MCP tool ${tc.name} failed: ${mcpErr?.message || String(mcpErr)}`,
-            });
+    const runResult = await runner.run(`Assigned Research Goal:\n${state.goal}`, {
+      signal,
+      control: {
+        beforeStep: (runState) => {
+          if (finished) {
+            return { stop: true, reason: 'done' };
           }
-          continue;
-        } else {
-          result = await searchActionTool(tc.arguments, context);
-        }
+          state.stepsUsed = runState.step + 1;
+          state.currentActivity = `Step ${runState.step + 1}/${state.maxSteps}: Thinking`;
+          this.persistState(state);
+          this.emitBoardUpdate();
+          return 'continue';
+        },
+        afterStep: () => {
+          if (finished) {
+            return { stop: true, reason: 'done' };
+          }
+          return 'continue';
+        },
+      },
+    });
 
-        finalSummary = result.finalSummary ?? finalSummary;
-        wroteNoteKey = result.wroteNoteKey ?? wroteNoteKey;
-        finished = result.finished || finished;
-        messages.push({
-          role: 'tool',
-          id: tc.id,
-          name: tc.name,
-          content: result.content,
-        });
+    if (runResult.finishReason === 'aborted') {
+      throw new Error('Cancelled');
+    }
+    if (runResult.finishReason === 'timeout') {
+      return 'timeout';
+    }
+    if (runResult.finishReason === 'error') {
+      throw new Error(runResult.audit.error || 'Subagent execution failed');
+    }
+
+    if (!finalSummary && runResult.text) {
+      const cleanContent = stripThinkingBlocks(runResult.text).trim();
+      if (cleanContent) {
+        finalSummary = cleanContent;
       }
-
-      if (finished) break;
     }
 
     if (!finalSummary) {
@@ -951,5 +855,6 @@ export class SubagentCoordinator {
 
     state.scratchpadKey = wroteNoteKey;
     state.summary = finalSummary.slice(0, 1200);
+    return 'done';
   }
 }

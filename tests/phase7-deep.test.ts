@@ -1142,7 +1142,7 @@ test('Phase 7: SubagentCoordinator stops at step limit and saves collected findi
         {
           id: `tc_step_${turnCount}`,
           name: 'web_search',
-          arguments: { queries: [`query ${turnCount}`] },
+          arguments: { type: 'web_search', queries: [`query ${turnCount}`] },
         },
       ],
     };
@@ -1196,7 +1196,7 @@ test('Phase 7: SubagentCoordinator cancels during a running tool and releases co
           {
             id: `tc_tool_${llmTurn}`,
             name: 'web_search',
-            arguments: { queries: ['q'] },
+            arguments: { type: 'web_search', queries: ['q'] },
           },
         ],
       };
@@ -1239,8 +1239,10 @@ test('Phase 7: SubagentCoordinator cancels during a running tool and releases co
 
   const res = await coord.wait({ ids: [second.subagentId], mode: 'all', timeoutMs: 2000 });
   assert.equal(res.timedOut, false);
-  assert.equal(res.subagents[0].status, 'completed');
-  assert.equal(coord.check().subagents.find((s) => s.id === first.subagentId)?.status, 'cancelled');
+  const firstSub = res.subagents.find((s) => s.id === first.subagentId);
+  const secondSub = res.subagents.find((s) => s.id === second.subagentId);
+  assert.equal(firstSub?.status, 'cancelled');
+  assert.equal(secondSub?.status, 'completed');
 });
 
 test('Phase 7: SubagentCoordinator keeps partial findings when time limit is reached', async (t) => {
@@ -1262,7 +1264,7 @@ test('Phase 7: SubagentCoordinator keeps partial findings when time limit is rea
           {
             id: 'tc_p1',
             name: 'web_search',
-            arguments: { queries: ['partial'] },
+            arguments: { type: 'web_search', queries: ['partial'] },
           },
         ],
       };

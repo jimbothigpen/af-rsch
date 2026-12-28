@@ -1,6 +1,9 @@
 import z from 'zod';
+import type { AgentTool } from '@agent-fabric/core/agent';
 import ActionRegistry from '@/lib/agents/search/researcher/actions/registry';
 import Scraper from '@/lib/scraper';
+import type { NativeMcpToolset } from '@/lib/mcp/client';
+import type { Tool } from '@/lib/models/types';
 import { SourceRegistry } from './sourceRegistry';
 import { JobScratchpad } from './scratchpad';
 import type { SubagentState } from './types';
@@ -225,4 +228,163 @@ export async function searchActionTool(
       }),
     };
   }
+}
+
+export interface BuildSubagentToolsOptions {
+  state: SubagentState;
+  scratchpad: JobScratchpad;
+  sourceRegistry: SourceRegistry;
+  collectedSnippets: string[];
+  emitBoardUpdate: () => void;
+  actionConfig: Parameters<typeof ActionRegistry.execute>[2];
+  actionTools: Tool[];
+  nativeMcp?: NativeMcpToolset;
+  getRunState: () => {
+    finalSummary: string;
+    wroteNoteKey: string | undefined;
+  };
+  onWriteNote?: (key: string, finalSummary?: string) => void;
+  onDone?: (finalSummary: string) => void;
+}
+
+/** Builds core `AgentTool` definitions for a research subagent. */
+export function buildSubagentTools(options: BuildSubagentToolsOptions): AgentTool[] {
+  const makeContext = (toolName: string, signal: AbortSignal): SubagentToolContext => {
+    const { finalSummary, wroteNoteKey } = options.getRunState();
+    return {
+      state: options.state,
+      scratchpad: options.scratchpad,
+      sourceRegistry: options.sourceRegistry,
+      collectedSnippets: options.collectedSnippets,
+      emitBoardUpdate: options.emitBoardUpdate,
+      signal,
+      toolName,
+      cleanContent: '',
+      finalSummary,
+      wroteNoteKey,
+      actionConfig: options.actionConfig,
+    };
+  };
+
+  const mappedActionTools: AgentTool[] = options.actionTools.map((tool) => {
+    const schemaFields =
+      tool.schema instanceof z.ZodType
+        ? { inputSchema: tool.schema }
+        : {
+            inputSchema: z.record(z.string(), z.unknown()),
+            parametersJsonSchema: tool.schema as unknown as Record<string, unknown>,
+          };
+
+    if (options.nativeMcp?.hasTool(tool.name)) {
+      return {
+        name: tool.name,
+        description: tool.description,
+        ...schemaFields,
+        execute: async (args) => {
+          try {
+            options.state.currentActivity = `Calling ${tool.name}`;
+            options.emitBoardUpdate();
+            const res = await options.nativeMcp!.executeTool(
+              tool.name,
+              (args as Record<string, any>) || {},
+            );
+            const citedIds: number[] = [];
+            for (const chunk of res.chunks) {
+              const cid = options.sourceRegistry.register(chunk);
+              citedIds.push(cid);
+              const title = chunk.metadata?.title || `MCP ${cid}`;
+              const excerpt = (chunk.content || '')
+                .replace(/\s+/g, ' ')
+                .slice(0, 900);
+              const line = `[${cid}] ${title}: ${excerpt}`;
+              if (options.collectedSnippets.length < 12) {
+                options.collectedSnippets.push(line);
+              }
+            }
+            const { wroteNoteKey } = options.getRunState();
+            if (options.collectedSnippets.length > 0 && !wroteNoteKey) {
+              options.state.summary = `Partial findings (${options.collectedSnippets.length} sources):\n${options.collectedSnippets.slice(0, 5).join('\n')}`.slice(0, 1200);
+            }
+            const prefix =
+              citedIds.length > 0
+                ? `[Citation ${citedIds.map((id) => `[${id}]`).join(', ')}]\n`
+                : '';
+            return `${prefix}${res.content}`.slice(0, 10_000);
+          } catch (mcpErr: any) {
+            return `MCP tool ${tool.name} failed: ${mcpErr?.message || String(mcpErr)}`;
+          }
+        },
+      };
+    }
+
+    if (tool.name === 'scrape_url') {
+      return {
+        name: tool.name,
+        description: tool.description,
+        ...schemaFields,
+        execute: async (args, toolCtx) =>
+          (await scrapeUrlTool(args as ToolArgs, makeContext(tool.name, toolCtx.signal))).content,
+      };
+    }
+
+    return {
+      name: tool.name,
+      description: tool.description,
+      ...schemaFields,
+      execute: async (args, toolCtx) =>
+        (await searchActionTool(args as ToolArgs, makeContext(tool.name, toolCtx.signal))).content,
+    };
+  });
+
+  const tools: AgentTool[] = [
+    ...mappedActionTools,
+    {
+      name: 'write_note',
+      description:
+        'Save your distilled research findings to the shared job scratchpad with [N] citations.',
+      inputSchema: writeNoteToolSchema,
+      execute: async (args, toolCtx) => {
+        const res = await writeNoteTool(
+          args as ToolArgs,
+          makeContext('write_note', toolCtx.signal),
+        );
+        if (res.wroteNoteKey) {
+          options.onWriteNote?.(res.wroteNoteKey, res.finalSummary);
+        }
+        return res.content;
+      },
+    },
+  ];
+
+  if (options.state.specialist === 'fact_verifier') {
+    tools.push(
+      {
+        name: 'list_notes',
+        description: 'List existing scratchpad notes written by other subagents.',
+        inputSchema: listNotesToolSchema,
+        execute: (args, toolCtx) =>
+          listNotesTool(args as ToolArgs, makeContext('list_notes', toolCtx.signal)).content,
+      },
+      {
+        name: 'read_note',
+        description: 'Read a scratchpad note by key to inspect claims to verify.',
+        inputSchema: readNoteToolSchema,
+        execute: async (args, toolCtx) =>
+          (await readNoteTool(args as ToolArgs, makeContext('read_note', toolCtx.signal))).content,
+      },
+    );
+  }
+
+  tools.push({
+    name: 'done',
+    description: 'Finish this subagent task and return your concise summary.',
+    inputSchema: doneToolSchema,
+    execute: (args, toolCtx) => {
+      const res = doneTool(args as ToolArgs, makeContext('done', toolCtx.signal));
+      options.onDone?.(res.finalSummary || 'Research subagent completed.');
+      return res.content;
+    },
+  });
+
+  return tools;
 }
