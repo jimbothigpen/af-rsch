@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { apiError } from '@agent-fabric/core/ops';
 import { requireAdmin, enforceCsrf } from '@/lib/auth/session';
 import Scraper, {
   Crawl4AIScraper,
@@ -32,9 +33,10 @@ export async function POST(req: Request) {
 
     const urlCheck = await validateScrapeUrl(testUrl);
     if (!urlCheck.allowed) {
-      return NextResponse.json(
-        { ok: false, error: urlCheck.reason || 'URL blocked by SSRF policy' },
-        { status: 400 },
+      return apiError(
+        400,
+        'blocked_address',
+        urlCheck.reason || 'URL blocked by SSRF policy',
       );
     }
 
@@ -90,9 +92,6 @@ export async function POST(req: Request) {
       { status: ok ? 200 : 502 },
     );
   } catch (err: any) {
-    return NextResponse.json(
-      { ok: false, error: err?.message || 'Scrape test failed' },
-      { status: 500 },
-    );
+    return apiError(500, 'internal_error', 'Scrape test failed');
   }
 }

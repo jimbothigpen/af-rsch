@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveTenantId } from '@agent-fabric/core/db';
+import { apiError } from '@agent-fabric/core/ops';
 import { requireAdmin } from '@/lib/auth/session';
 import { listAuditLogs } from '@/lib/audit/logger';
 
@@ -17,12 +18,6 @@ const tenantFilter = resolveTenantId(auth.user);
 const logs = await listAuditLogs(limit, tenantFilter);
 return NextResponse.json({ logs }, { status: 200 });
 } catch (err) {
-return NextResponse.json(
-{
-error: 'audit_logs_unavailable',
-message: err instanceof Error ? err.message : 'Failed to read audit logs',
-},
-{ status: 500 },
-);
+return apiError(500, 'audit_logs_unavailable', 'Failed to read audit logs');
 }
 };

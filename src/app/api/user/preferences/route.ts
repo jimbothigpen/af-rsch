@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { apiError } from '@agent-fabric/core/ops';
 import { requireAuth, enforceCsrf } from '@/lib/auth/session';
 import { logAuditEvent } from '@/lib/audit/logger';
 import { dbRepo } from '@/lib/db/repository';
@@ -65,9 +66,10 @@ export const POST = async (req: NextRequest) => {
     );
   } catch (err) {
     console.error('Error updating user preferences:', err);
-    return NextResponse.json(
-      { error: 'failed_to_save_preferences' },
-      { status: 500 },
+    return apiError(
+      500,
+      'failed_to_save_preferences',
+      'Failed to save user preferences',
     );
   }
 };

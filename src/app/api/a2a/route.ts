@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
 import { createSseResponse, type SseEvent } from '@agent-fabric/core/agent';
+import { apiError } from '@agent-fabric/core/ops';
 import {
   hasScopes,
   requireApiKeyOrSession,
@@ -39,11 +40,10 @@ function rpcError(
   id: string | number | null,
   code: number,
   message: string,
-  status = 200,
 ) {
   return NextResponse.json(
     { jsonrpc: '2.0', id, error: { code, message } },
-    { status },
+    { status: 200 },
   );
 }
 
@@ -72,10 +72,7 @@ export async function POST(req: Request) {
     !hasScopes(auth.apiKey.scopes, ['a2a']).ok &&
     !hasScopes(auth.apiKey.scopes, ['search']).ok
   ) {
-    return NextResponse.json(
-      { error: 'forbidden: requires "a2a" or "search" scope' },
-      { status: 403 },
-    );
+    return apiError(403, 'forbidden', 'Requires "a2a" or "search" scope');
   }
 
   const parsedBody = await parseJsonBody<any>(req);
@@ -88,7 +85,7 @@ export async function POST(req: Request) {
     body?.params && typeof body.params === 'object' ? body.params : {};
 
   if (body?.jsonrpc !== '2.0' || !method) {
-    return rpcError(id, -32600, 'Invalid JSON-RPC 2.0 request', 400);
+    return apiError(400, 'invalid_request', 'Invalid JSON-RPC 2.0 request');
   }
 
   const includeA2UI = isA2UIRequested(req, params?.metadata?.a2ui);
@@ -141,9 +138,10 @@ export async function POST(req: Request) {
       auth.apiKey &&
       !hasScopes(auth.apiKey.scopes, ['rag:write']).ok
     ) {
-      return NextResponse.json(
-        { error: 'forbidden: requires "rag:write" scope for saveToCollection' },
-        { status: 403 },
+      return apiError(
+        403,
+        'forbidden',
+        'Requires "rag:write" scope for saveToCollection',
       );
     }
 
@@ -187,9 +185,10 @@ export async function POST(req: Request) {
         auth.apiKey &&
         !hasScopes(auth.apiKey.scopes, ['rag:write']).ok
       ) {
-        return NextResponse.json(
-          { error: 'forbidden: requires "rag:write" scope for saveToCollection' },
-          { status: 403 },
+        return apiError(
+          403,
+          'forbidden',
+          'Requires "rag:write" scope for saveToCollection',
         );
       }
       const started = await startAsyncResearchJob({

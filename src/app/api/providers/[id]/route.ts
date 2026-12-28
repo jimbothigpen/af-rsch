@@ -1,3 +1,4 @@
+import { apiError } from '@agent-fabric/core/ops';
 import ModelRegistry from '@/lib/models/registry';
 import configManager from '@/lib/config';
 import { NextRequest } from 'next/server';
@@ -19,14 +20,7 @@ export const DELETE = async (
     const { id } = await params;
 
     if (!id) {
-      return Response.json(
-        {
-          message: 'Provider ID is required.',
-        },
-        {
-          status: 400,
-        },
-      );
+      return apiError(400, 'invalid_request', 'Provider ID is required.');
     }
 
     const registry = new ModelRegistry();
@@ -56,14 +50,7 @@ export const DELETE = async (
     );
   } catch (err: any) {
     console.error('An error occurred while deleting provider', err.message);
-    return Response.json(
-      {
-        message: 'An error has occurred.',
-      },
-      {
-        status: 500,
-      },
-    );
+    return apiError(500, 'internal_error', 'An error has occurred.');
   }
 };
 
@@ -86,14 +73,7 @@ export const PATCH = async (
     const { id } = await params;
 
     if (!id || !name || !config) {
-      return Response.json(
-        {
-          message: 'Missing required fields.',
-        },
-        {
-          status: 400,
-        },
-      );
+      return apiError(400, 'invalid_request', 'Missing required fields.');
     }
 
     const registry = new ModelRegistry();
@@ -124,13 +104,6 @@ export const PATCH = async (
     );
   } catch (err: any) {
     console.error('An error occurred while updating provider', err.message);
-    return Response.json(
-      {
-        message: 'An error has occurred.',
-      },
-      {
-        status: 500,
-      },
-    );
+    return apiError(500, 'internal_error', 'An error has occurred.');
   }
 };

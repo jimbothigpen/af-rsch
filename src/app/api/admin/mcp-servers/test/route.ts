@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
+import { apiError } from '@agent-fabric/core/ops';
 import { requireAdmin, enforceCsrf } from '@/lib/auth/session';
 import {
   getMcpClientServerById,
@@ -33,10 +34,7 @@ export async function POST(req: Request) {
         normalizeTenantId(existing.tenantId) !==
           normalizeTenantId(auth.user?.tenantId)
       ) {
-        return NextResponse.json(
-          { ok: false, error: 'MCP server not found' },
-          { status: 404 },
-        );
+        return apiError(404, 'not_found', 'MCP server not found');
       }
 
       const callerUrl = url.trim();
@@ -58,9 +56,6 @@ export async function POST(req: Request) {
     });
     return NextResponse.json(res, { status: res.ok ? 200 : 502 });
   } catch (err: any) {
-    return NextResponse.json(
-      { ok: false, error: err?.message || 'Test failed' },
-      { status: 500 },
-    );
+    return apiError(500, 'internal_error', 'Test failed');
   }
 }

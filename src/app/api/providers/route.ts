@@ -1,3 +1,4 @@
+import { apiError } from '@agent-fabric/core/ops';
 import ModelRegistry from '@/lib/models/registry';
 import configManager from '@/lib/config';
 import { NextRequest } from 'next/server';
@@ -28,14 +29,7 @@ export const GET = async (req: Request) => {
     );
   } catch (err) {
     console.error('An error occurred while fetching providers', err);
-    return Response.json(
-      {
-        message: 'An error has occurred.',
-      },
-      {
-        status: 500,
-      },
-    );
+    return apiError(500, 'internal_error', 'An error has occurred.');
   }
 };
 
@@ -54,14 +48,7 @@ export const POST = async (req: NextRequest) => {
     const { type, name, config } = body;
 
     if (!type || !name || !config) {
-      return Response.json(
-        {
-          message: 'Missing required fields.',
-        },
-        {
-          status: 400,
-        },
-      );
+      return apiError(400, 'invalid_request', 'Missing required fields.');
     }
 
     const registry = new ModelRegistry();
@@ -92,13 +79,6 @@ export const POST = async (req: NextRequest) => {
     );
   } catch (err) {
     console.error('An error occurred while creating provider', err);
-    return Response.json(
-      {
-        message: 'An error has occurred.',
-      },
-      {
-        status: 500,
-      },
-    );
+    return apiError(500, 'internal_error', 'An error has occurred.');
   }
 };

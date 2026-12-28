@@ -115,9 +115,9 @@ test('mcp-servers/test route: returns 400 for a private URL', async () => {
   );
 
   assert.equal(res.status, 400, 'private URL must return 400');
-  const body = (await res.json()) as { ok: boolean; error?: string };
-  assert.equal(body.ok, false);
-  assert.match(body.error ?? '', /private or reserved|not allowed/i);
+  const body = (await res.json()) as { error?: string; message?: string };
+  assert.equal(body.error, 'blocked_address');
+  assert.match(body.message ?? '', /private or reserved|not allowed/i);
 });
 
 test('MCP transport refuses metadata even with operator internal access', async () => {

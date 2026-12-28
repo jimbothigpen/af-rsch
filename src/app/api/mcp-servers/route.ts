@@ -1,4 +1,5 @@
 import { normalizeTenantId } from '@agent-fabric/core/auth';
+import { apiError } from '@agent-fabric/core/ops';
 import { enforceCsrf } from '@/lib/auth/session';
 import { NextResponse } from 'next/server';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
@@ -122,17 +123,19 @@ export async function POST(req: Request) {
     const scope = admin ? requestedScope : 'user';
 
     if (scope === 'user' && !auth.actor.userId) {
-      return NextResponse.json(
-        { error: 'Authenticated user required to add personal MCP servers' },
-        { status: 401 },
+      return apiError(
+        401,
+        'unauthorized',
+        'Authenticated user required to add personal MCP servers',
       );
     }
 
     const urlCheck = await validateScrapeUrl(String(body.url ?? '').trim());
     if (!urlCheck.allowed) {
-      return NextResponse.json(
-        { error: urlCheck.reason || 'MCP server URL is not allowed' },
-        { status: 400 },
+      return apiError(
+        400,
+        'blocked_address',
+        urlCheck.reason || 'MCP server URL is not allowed',
       );
     }
 
@@ -183,9 +186,6 @@ export async function POST(req: Request) {
       outcome: 'failure',
       tenantId: auth.actor.tenantId,
     });
-    return NextResponse.json(
-      { error: err?.message || 'Failed to add MCP server' },
-      { status: 400 },
-    );
+    return apiError(400, 'invalid_request', 'Failed to add MCP server');
   }
 }
