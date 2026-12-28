@@ -233,10 +233,7 @@ test('Scraping: fields are labelled and saved under the same names', async () =>
       await type(control('Crawl4AI Base URL'), 'http://other.test');
       await type(control('Crawl4AI API Token (optional Bearer token)'), 't');
       await type(control('Request Timeout (ms)'), '5000');
-      await type(
-        control('Redis Scrape Cache TTL (seconds, 0 disables)'),
-        '10',
-      );
+      await type(control('Redis Scrape Cache TTL (seconds, 0 disables)'), '10');
       await click(control('Fail-open fallback chain'));
       await type(control('Test Scrape URL'), 'https://a.test');
       const config = {
