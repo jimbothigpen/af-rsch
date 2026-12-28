@@ -1118,3 +1118,263 @@ test('AG-UI 503 is cache-control no-store with machine-readable error auth_unava
     },
   );
 });
+
+test('stored API key rights migration (SQLite): exact-fit, admin, already-new, active abort without writes, revoked/expired drop+log', async () => {
+  const { closeDbConnections, getSqliteDb, getSqliteInstance } = await import('../src/lib/db/client');
+  const { resetMigrationsState, runMigrations } = await import('../src/lib/db/migrate');
+  const { logger } = await import('../src/lib/logger');
+
+  const runWithTempSqlite = async (
+    seedKeys: Array<{
+      id: string;
+      name: string;
+      scopes: string[];
+      revokedAt?: number | null;
+      expiresAt?: number | null;
+    }>,
+    fn: (db: ReturnType<typeof getSqliteInstance>) => Promise<void>,
+  ) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-key-mig-sqlite-'));
+    const prevDataDir = process.env.DATA_DIR;
+    const prevBackend = process.env.DB_BACKEND;
+    process.env.DATA_DIR = dir;
+    process.env.DB_BACKEND = 'sqlite';
+    try {
+      resetMigrationsState();
+      await closeDbConnections();
+      await runMigrations();
+
+      const sqlite = getSqliteInstance();
+      sqlite.prepare("DELETE FROM ran_migrations WHERE id = 'af_rsch_0020_api_key_rights'").run();
+      sqlite.prepare('DELETE FROM api_keys').run();
+
+      const now = Date.now();
+      const insert = sqlite.prepare(
+        `INSERT INTO api_keys (id, name, key_hash, key_prefix, scopes, revoked_at, expires_at, tenant_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'default', ?, ?)`,
+      );
+      for (const k of seedKeys) {
+        insert.run(
+          k.id,
+          k.name,
+          `hash_${k.id}`,
+          `af_rsch_pref_${k.id}`,
+          JSON.stringify(k.scopes),
+          k.revokedAt ?? null,
+          k.expiresAt ?? null,
+          now,
+          now,
+        );
+      }
+
+      resetMigrationsState();
+      await fn(sqlite);
+    } finally {
+      await closeDbConnections();
+      process.env.DATA_DIR = prevDataDir;
+      process.env.DB_BACKEND = prevBackend;
+      resetMigrationsState();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  const getScopes = (sqlite: ReturnType<typeof getSqliteInstance>, id: string): string[] => {
+    const row = sqlite.prepare('SELECT scopes FROM api_keys WHERE id = ?').get(id) as { scopes: string };
+    return JSON.parse(row.scopes);
+  };
+
+  // 1. Each old name alone on active keys: only rag:read and admin succeed; the other 6 stop without writing
+  for (const unmappable of ['search', 'scrape', 'rag:write', 'openai', 'a2a', 'agui']) {
+    await runWithTempSqlite(
+      [
+        { id: 'k-valid', name: 'valid-rag-read', scopes: ['rag:read'] },
+        { id: 'k-bad', name: `bad-${unmappable}`, scopes: [unmappable] },
+      ],
+      async (sqlite) => {
+        await assert.rejects(
+          () => runMigrations(),
+          (err: Error) => {
+            assert.match(err.message, /k-bad/);
+            assert.match(err.message, new RegExp(`bad-${unmappable}`));
+            assert.match(err.message, new RegExp(unmappable));
+            assert.doesNotMatch(err.message, /af_rsch_pref_/);
+            assert.doesNotMatch(err.message, /hash_k-bad/);
+            assert.match(err.message, /revoke it or give it other rights, then start again/i);
+            return true;
+          },
+        );
+        // Nothing written to k-valid either
+        assert.deepEqual(getScopes(sqlite, 'k-valid'), ['rag:read']);
+        assert.deepEqual(getScopes(sqlite, 'k-bad'), [unmappable]);
+      },
+    );
+  }
+
+  // 2. Live sets + already-new + revoked with admin+partial + mixed revoked/expired
+  await runWithTempSqlite(
+    [
+      { id: 'k-rag-read', name: 'rag-read', scopes: ['rag:read'] },
+      { id: 'k-admin', name: 'admin-only', scopes: ['admin'] },
+      {
+        id: 'k-live-full',
+        name: 'live-full',
+        scopes: ['search', 'scrape', 'openai', 'a2a', 'agui', 'rag:read', 'rag:write'],
+      },
+      {
+        id: 'k-live-all-admin',
+        name: 'live-all-admin',
+        scopes: ['search', 'scrape', 'rag:read', 'rag:write', 'openai', 'a2a', 'agui', 'admin'],
+      },
+      {
+        id: 'k-revoked-admin-partial',
+        name: 'revoked-admin-partial',
+        scopes: ['admin', 'search'],
+        revokedAt: Date.now() - 1000,
+      },
+      {
+        id: 'k-revoked-mixed',
+        name: 'revoked-mixed',
+        scopes: ['search', 'scrape', 'openai'],
+        revokedAt: Date.now() - 1000,
+      },
+      {
+        id: 'k-expired-mixed',
+        name: 'expired-mixed',
+        scopes: ['rag:read', 'agui'],
+        expiresAt: Date.now() - 1000,
+      },
+      {
+        id: 'k-already-new',
+        name: 'already-new',
+        scopes: ['rsch:search:read', 'rsch:rag:write'],
+      },
+    ],
+    async (sqlite) => {
+      const warnSpy = vi.spyOn(logger, 'warn');
+      await runMigrations();
+
+      assert.deepEqual(getScopes(sqlite, 'k-rag-read'), ['rsch:rag:read']);
+      assert.deepEqual(getScopes(sqlite, 'k-admin'), ['rsch:admin']);
+      assert.deepEqual(getScopes(sqlite, 'k-live-full').sort(), ['rsch:rag:write', 'rsch:research:run']);
+      assert.deepEqual(getScopes(sqlite, 'k-live-all-admin'), ['rsch:admin']);
+      assert.deepEqual(getScopes(sqlite, 'k-revoked-admin-partial'), ['rsch:admin']);
+      assert.deepEqual(getScopes(sqlite, 'k-revoked-mixed'), ['rsch:search:read']);
+      assert.deepEqual(getScopes(sqlite, 'k-expired-mixed'), ['rsch:rag:read']);
+      assert.deepEqual(getScopes(sqlite, 'k-already-new'), ['rsch:search:read', 'rsch:rag:write']);
+
+      // Logged once per dropped key, never on revoked-admin-partial
+      assert.equal(warnSpy.mock.calls.length, 2);
+      // Re-running migration does not log again
+      warnSpy.mockClear();
+      resetMigrationsState();
+      await runMigrations();
+      assert.equal(warnSpy.mock.calls.length, 0);
+    },
+  );
+
+  // 3. Mixed active set stops without writing anything
+  await runWithTempSqlite(
+    [
+      { id: 'k-ok', name: 'ok-key', scopes: ['search', 'scrape'] },
+      { id: 'k-mixed-active', name: 'mixed-active', scopes: ['search', 'scrape', 'openai'] },
+    ],
+    async (sqlite) => {
+      await assert.rejects(() => runMigrations(), /k-mixed-active.*mixed-active/);
+      assert.deepEqual(getScopes(sqlite, 'k-ok'), ['search', 'scrape']);
+      assert.deepEqual(getScopes(sqlite, 'k-mixed-active'), ['search', 'scrape', 'openai']);
+    },
+  );
+});
+
+test(
+  'stored API key rights migration (PostgreSQL): exact-fit, admin, active abort without writes, revoked drop+log',
+  { skip: !process.env.TEST_POSTGRES_URL },
+  async () => {
+    const pgUrl = process.env.TEST_POSTGRES_URL!;
+    const { closeDbConnections, getPgPool } = await import('../src/lib/db/client');
+    const { resetMigrationsState, runMigrations } = await import('../src/lib/db/migrate');
+    const { logger } = await import('../src/lib/logger');
+
+    const prevEnv = {
+      DATA_DIR: process.env.DATA_DIR,
+      DB_BACKEND: process.env.DB_BACKEND,
+      DATABASE_URL: process.env.DATABASE_URL,
+      DB_SSL: process.env.DB_SSL,
+    };
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-key-mig-pg-'));
+    process.env.DATA_DIR = dir;
+    process.env.DB_BACKEND = 'postgres';
+    process.env.DATABASE_URL = pgUrl;
+    process.env.DB_SSL = 'disable';
+
+    try {
+      resetMigrationsState();
+      await closeDbConnections();
+      await runMigrations();
+      const pool = getPgPool();
+
+      const idOk = '00000000-0000-4000-8000-000000000001';
+      const idMixedActive = '00000000-0000-4000-8000-000000000002';
+      const idLive = '00000000-0000-4000-8000-000000000003';
+      const idAllAdmin = '00000000-0000-4000-8000-000000000004';
+      const idRevokedAdmin = '00000000-0000-4000-8000-000000000005';
+      const idRevokedMixed = '00000000-0000-4000-8000-000000000006';
+
+      await pool.query("DELETE FROM ran_migrations WHERE id = 'af_rsch_0020_api_key_rights'");
+      await pool.query('DELETE FROM api_keys');
+      await pool.query(
+        `INSERT INTO api_keys (id, name, key_hash, key_prefix, scopes, revoked_at, tenant_id)
+         VALUES
+           ($1, 'pg-ok', 'h1', 'p1', '["search","scrape"]'::jsonb, NULL, 'default'),
+           ($2, 'pg-mixed-active', 'h2', 'p2', '["search","scrape","openai"]'::jsonb, NULL, 'default')`,
+        [idOk, idMixedActive],
+      );
+
+      resetMigrationsState();
+      await assert.rejects(() => runMigrations(), (err: Error) => {
+        assert.match(err.message, new RegExp(idMixedActive));
+        assert.match(err.message, /pg-mixed-active/);
+        assert.doesNotMatch(err.message, /\bp2\b/);
+        assert.doesNotMatch(err.message, /\bh2\b/);
+        assert.match(err.message, /revoke it or give it other rights, then start again/i);
+        return true;
+      });
+
+      // Neither row modified on rollback
+      const { rows: afterFail } = await pool.query('SELECT id::text, scopes FROM api_keys ORDER BY id');
+      assert.deepEqual(afterFail.find((r) => r.id === idOk)?.scopes, ['search', 'scrape']);
+      assert.deepEqual(afterFail.find((r) => r.id === idMixedActive)?.scopes, ['search', 'scrape', 'openai']);
+
+      // Now replace with valid + revoked mixed keys and migrate
+      await pool.query('DELETE FROM api_keys');
+      await pool.query(
+        `INSERT INTO api_keys (id, name, key_hash, key_prefix, scopes, revoked_at, tenant_id)
+         VALUES
+           ($1, 'pg-live', 'h3', 'p3', '["search","scrape","openai","a2a","agui","rag:read","rag:write"]'::jsonb, NULL, 'default'),
+           ($2, 'pg-all-admin', 'h4', 'p4', '["search","scrape","rag:read","rag:write","openai","a2a","agui","admin"]'::jsonb, NULL, 'default'),
+           ($3, 'pg-revoked-admin', 'h5', 'p5', '["admin","search"]'::jsonb, NOW(), 'default'),
+           ($4, 'pg-revoked-mixed', 'h6', 'p6', '["search","scrape","openai"]'::jsonb, NOW(), 'default')`,
+        [idLive, idAllAdmin, idRevokedAdmin, idRevokedMixed],
+      );
+
+      const warnSpy = vi.spyOn(logger, 'warn');
+      resetMigrationsState();
+      await runMigrations();
+
+      const { rows: afterPass } = await pool.query('SELECT id::text, scopes FROM api_keys');
+      assert.deepEqual(afterPass.find((r) => r.id === idLive)?.scopes.sort(), ['rsch:rag:write', 'rsch:research:run']);
+      assert.deepEqual(afterPass.find((r) => r.id === idAllAdmin)?.scopes, ['rsch:admin']);
+      assert.deepEqual(afterPass.find((r) => r.id === idRevokedAdmin)?.scopes, ['rsch:admin']);
+      assert.deepEqual(afterPass.find((r) => r.id === idRevokedMixed)?.scopes, ['rsch:search:read']);
+      assert.equal(warnSpy.mock.calls.length, 1);
+    } finally {
+      await closeDbConnections();
+      for (const [k, v] of Object.entries(prevEnv)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+      resetMigrationsState();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
