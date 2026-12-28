@@ -7,6 +7,7 @@ import path from 'node:path';
 import {
   getBootstrapConfig,
   getRedactedBootstrapConfig,
+  resetRedisEnvWarningsForTests,
   saveBootstrapConfig,
   type BootstrapConfig,
 } from '../src/lib/config/bootstrap';
@@ -71,8 +72,8 @@ function expectTopologyRefusal(fn: () => unknown): void {
 
 test('loading, reloading, saving and redacting a sentinel config without hosts do not throw', () =>
   withEnv({ REDIS_BACKEND: 'sentinel' }, () => {
-    assert.equal(getBootstrapConfig().redis.backend, 'sentinel');
-    assert.equal(getBootstrapConfig(true).redis.backend, 'sentinel');
+    assert.equal(getBootstrapConfig().redis.backend, 'memory');
+    assert.equal(getBootstrapConfig(true).redis.backend, 'memory');
     saveBootstrapConfig({ redis: { backend: 'sentinel', sentinelHosts: '' } } as Partial<BootstrapConfig>);
     assert.equal(getRedactedBootstrapConfig().redis.backend, 'sentinel');
   }));
@@ -107,21 +108,36 @@ test('explicit env: whitespace-only REDIS_SENTINELS counts as empty (keeps the t
     );
   }));
 
-test('explicit env: sentinel hosts present (canonical or legacy) pass the gate', () => {
+test('explicit env: sentinel hosts present pass the gate', () => {
   withEnv({}, () => {
     assert.doesNotThrow(() =>
       assertRschHaTopology({ REDIS_BACKEND: 'sentinel', REDIS_SENTINELS: 's1:26379', DB_BACKEND: 'sqlite' }),
     );
-    assert.doesNotThrow(() =>
-      assertRschHaTopology({ REDIS_BACKEND: 'sentinel', REDIS_SENTINEL_HOSTS: 's1:26379', DB_BACKEND: 'sqlite' }),
-    );
   });
 });
 
-test('default path: env sentinel without hosts is refused by the gate', () =>
-  withEnv({ REDIS_BACKEND: 'sentinel' }, () => {
-    expectTopologyRefusal(() => assertRschHaTopology());
-  }));
+/** Runs the boot gate and asserts Redis counts as not configured. */
+function assertStartsWithoutRedis(): void {
+  resetRedisEnvWarningsForTests();
+  const lines: string[] = [];
+  const original = console.warn;
+  console.warn = (...args: unknown[]) => void lines.push(args.join(' '));
+  try {
+    assert.doesNotThrow(() => assertRschHaTopology());
+    assert.equal(getBootstrapConfig().redis.backend, 'memory');
+    assert.equal(getBootstrapConfig(true).redis.backend, 'memory');
+  } finally {
+    console.warn = original;
+  }
+  assert.equal(lines.length, 1, `expected one log line, got ${JSON.stringify(lines)}`);
+  assert.match(lines[0], /REDIS_SENTINELS is empty.*not configured/);
+}
+
+test('default path: env sentinel with empty hosts starts, Redis not configured, one log line', () =>
+  withEnv({ REDIS_BACKEND: 'sentinel' }, assertStartsWithoutRedis));
+
+test('default path: a host list of only commas counts as empty', () =>
+  withEnv({ REDIS_SENTINELS: ' , ', REDIS_BACKEND: 'sentinel' }, assertStartsWithoutRedis));
 
 test('default path: hosts only in the saved file pass the gate', () => {
   const dataDir = fs.mkdtempSync(path.join(tmpDir, 'saved-hosts-'));
@@ -131,12 +147,10 @@ test('default path: hosts only in the saved file pass the gate', () => {
   });
 });
 
-test('default path: whitespace-only saved sentinelHosts counts as empty (keeps the trim)', () => {
+test('default path: whitespace-only saved sentinelHosts counts as empty', () => {
   const dataDir = fs.mkdtempSync(path.join(tmpDir, 'saved-ws-'));
   writeSaved(dataDir, { redis: { backend: 'sentinel', sentinelHosts: '   ' } });
-  withEnv({ DATA_DIR: dataDir }, () => {
-    expectTopologyRefusal(() => assertRschHaTopology());
-  });
+  withEnv({ DATA_DIR: dataDir }, assertStartsWithoutRedis);
 });
 
 // ---- 3. Two-save repair: after repair the gate passes ------------------
@@ -144,9 +158,11 @@ test('default path: whitespace-only saved sentinelHosts counts as empty (keeps t
 test('two-save repair: after a second save with hosts the topology gate passes', () =>
   withEnv({}, () => {
     saveBootstrapConfig({ redis: { backend: 'sentinel', sentinelHosts: '' } } as Partial<BootstrapConfig>);
-    expectTopologyRefusal(() => assertRschHaTopology());
+    assert.equal(getBootstrapConfig().redis.backend, 'memory');
+    assert.equal(getRedactedBootstrapConfig().redis.backend, 'sentinel');
     saveBootstrapConfig({ redis: { sentinelHosts: 's1.example:26379' } } as Partial<BootstrapConfig>);
     assert.doesNotThrow(() => assertRschHaTopology());
+    assert.equal(getBootstrapConfig().redis.backend, 'sentinel');
   }));
 
 
@@ -169,42 +185,6 @@ test('explicit env: padded REDIS_BACKEND " memory " with hosts does not throw', 
     assertRschHaTopology({
       REDIS_BACKEND: ' memory ',
       REDIS_SENTINELS: 's1:26379',
-      DB_BACKEND: 'sqlite',
-    }),
-  );
-});
-
-// ---- Explicit env: blank canonical hosts fall through to legacy names ----
-
-test('explicit env: blank REDIS_SENTINELS falls through to REDIS_SENTINEL_HOSTS', () => {
-  assert.doesNotThrow(() =>
-    assertRschHaTopology({
-      REDIS_BACKEND: 'sentinel',
-      REDIS_SENTINELS: '  ',
-      REDIS_SENTINEL_HOSTS: 's1:26379',
-      DB_BACKEND: 'sqlite',
-    }),
-  );
-});
-
-test('explicit env: blank REDIS_SENTINELS falls through to REDIS_SENTINEL_NODES', () => {
-  assert.doesNotThrow(() =>
-    assertRschHaTopology({
-      REDIS_BACKEND: 'sentinel',
-      REDIS_SENTINELS: '  ',
-      REDIS_SENTINEL_NODES: 's2:26379',
-      DB_BACKEND: 'sqlite',
-    }),
-  );
-});
-
-test('explicit env: blank canonical and blank legacy hosts still throw HaTopologyError', () => {
-  expectTopologyRefusal(() =>
-    assertRschHaTopology({
-      REDIS_BACKEND: 'sentinel',
-      REDIS_SENTINELS: '  ',
-      REDIS_SENTINEL_HOSTS: '   ',
-      REDIS_SENTINEL_NODES: ' ',
       DB_BACKEND: 'sqlite',
     }),
   );
