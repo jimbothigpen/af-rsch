@@ -7,6 +7,53 @@ import z from 'zod';
 import { EventType, type BaseEvent } from '@ag-ui/core';
 import { EventEncoder } from '@ag-ui/encoder';
 
+test('SSE adoption: AG-UI routes preserve frames, heartbeat while quiet, and detach on cancellation', async () => {
+const { createApiKey } = await import('../src/lib/auth/apiKeys');
+const { SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
+const { default: SessionManager } = await import('../src/lib/session');
+const { registerPendingAgUiInterrupt } = await import('../src/lib/agui');
+const { registerActiveJob, unregisterActiveJob } = await import('../src/lib/agents/deep/jobControl');
+const { POST } = await import('../src/app/api/ag-ui/route');
+const { POST: presetPost } = await import('../src/app/api/ag-ui/[mode]/route');
+setupTempEnv();
+const { runMigrations } = await import('../src/lib/db/migrate');
+await runMigrations();
+const { token, apiKey } = await createApiKey({ name: 'sse-agui', scopes: ['agui'] }, SYSTEM_ADMIN_ACTOR);
+for (const preset of [false, true]) {
+const session = SessionManager.createSession();
+const jobId = `sse-quiet-${preset}`;
+registerPendingAgUiInterrupt({ interruptId: `plan_approval:${jobId}`, jobId, sessionId: session.id, threadId: 'sse-thread', messageId: 'sse-msg', effort: 'deep', sources: ['web'], createdAt: Date.now() });
+registerActiveJob({ jobId, userId: `key:${apiKey.id}`, approvePlan: () => true, cancelJob: () => {}, cancelSubagent: () => false, retrySubagent: () => ({ ok: false }), steer: () => {} });
+const abort = new AbortController();
+try {
+const req = new Request('http://localhost/api/ag-ui', { method: 'POST', signal: abort.signal, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ threadId: 'sse-thread', runId: 'sse-run', messages: [{ id: 'u', role: 'user', content: 'resume' }], resume: [{ interruptId: `plan_approval:${jobId}`, status: 'resolved', payload: { approved: true } }] }) });
+const res = preset ? await presetPost(req, { params: Promise.resolve({ mode: 'deep' }) }) : await POST(req);
+assert.equal(res.status, 200);
+const reader = res.body!.getReader();
+const first = new TextDecoder().decode((await reader.read()).value);
+const event = JSON.parse(first.slice(6));
+assert.equal(event.type, 'RUN_STARTED');
+assert.equal(first, `data: ${JSON.stringify(event)}\n\n`);
+let heartbeat = '';
+while (heartbeat !== ': heartbeat\n\n') {
+heartbeat = new TextDecoder().decode((await reader.read()).value);
+if (heartbeat.startsWith(':')) assert.equal(heartbeat, ': heartbeat\n\n');
+}
+assert.ok((session as any).emitter.listenerCount('data') > 0);
+if (preset) {
+abort.abort();
+assert.equal((await reader.read()).done, true);
+} else {
+await reader.cancel();
+}
+assert.equal((session as any).emitter.listenerCount('data'), 0);
+} finally {
+abort.abort();
+unregisterActiveJob(jobId);
+}
+}
+});
+
 function setupTempEnv() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-phase9-'));
   process.env.DATA_DIR = dir;
