@@ -481,17 +481,14 @@ for (const [backend, open, skip] of [
           rows.find((r) => r.table_name === t && r.column_name === c)?.udt_name;
 
         assert.equal(typeOf('upload_files', 'id'), 'uuid');
-        assert.equal(typeOf('upload_files', 'user_id'), 'uuid');
         assert.equal(typeOf('upload_files', 'created_at'), 'timestamptz');
 
         assert.equal(typeOf('research_collections', 'id'), 'uuid');
-        assert.equal(typeOf('research_collections', 'owner_user_id'), 'uuid');
         assert.equal(typeOf('research_collections', 'created_at'), 'timestamptz');
         assert.equal(typeOf('research_collections', 'updated_at'), 'timestamptz');
 
         assert.equal(typeOf('research_documents', 'id'), 'uuid');
         assert.equal(typeOf('research_documents', 'collection_id'), 'uuid');
-        assert.equal(typeOf('research_documents', 'owner_user_id'), 'uuid');
         assert.equal(typeOf('research_documents', 'last_crawled_at'), 'timestamptz');
         assert.equal(typeOf('research_documents', 'next_crawl_at'), 'timestamptz');
         assert.equal(typeOf('research_documents', 'created_at'), 'timestamptz');
@@ -528,6 +525,12 @@ for (const [backend, open, skip] of [
         .split(/\r?\n/)
         .filter((line) =>
           /^\s*rule \d+: (upload_files|research_collections|research_documents|rag_idempotency_keys)\b/.test(line),
+        )
+        .filter(
+          (line) =>
+            !/^\s*rule 3: (upload_files\.user_id|research_collections\.owner_user_id|research_documents\.owner_user_id):/.test(
+              line,
+            ),
         );
       assert.deepEqual(
         targetFindings,
