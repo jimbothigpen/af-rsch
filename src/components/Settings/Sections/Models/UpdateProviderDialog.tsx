@@ -57,7 +57,7 @@ const UpdateProvider = ({
         throw new Error('Failed to update provider');
       }
 
-      const data: ConfigModelProvider = (await res.json()).provider;
+      const data: ConfigModelProvider = await res.json();
 
       setProviders((prev) => {
         return prev.map((p) => {

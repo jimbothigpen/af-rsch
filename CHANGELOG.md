@@ -2,6 +2,10 @@
 
 All notable changes to `af-rsch` are documented in this file.
 
+## Unreleased
+
+- Providers: app-owned handlers and `modelProviders` storage -> core provider routes and encrypted `models.providers` store; API keys work with UI disabled, existing providers migrate once.
+
 ## Releases
 
 Image tags of app version 1.12.2. Entries below cover their content.

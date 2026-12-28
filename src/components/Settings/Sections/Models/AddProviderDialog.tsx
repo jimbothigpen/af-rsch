@@ -81,7 +81,7 @@ const AddProvider = ({
         throw new Error('Failed to add provider');
       }
 
-      const data: ConfigModelProvider = (await res.json()).provider;
+      const data: ConfigModelProvider = await res.json();
 
       setProviders((prev) => [...prev, data]);
 
