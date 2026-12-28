@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -248,4 +248,63 @@ test('search providers: a timed-out search says no engine answered and to try ag
   await assert.rejects(searchWeb('q', { skipPiiScrub: true }), {
     message: 'no search engine answered, try again (SearXNG search timed out)',
   });
+});
+
+async function lookupWithStoredAnswer(t: TestContext, answer: string) {
+  const { default: ModelRegistry } = await import('../src/lib/models/registry');
+  const { runWebLookup } = await import('../src/lib/search/webLookup');
+  t.mock.method(ModelRegistry.prototype, 'getActiveProviders', async () => [
+    { id: 'mock', name: 'mock', chatModels: [{ key: 'm' }], embeddingModels: [{ key: 'e' }] },
+  ]);
+  t.mock.method(ModelRegistry.prototype, 'loadChatModel', async () => ({
+    generateText: async () => ({ content: answer }),
+  }));
+  return runWebLookup({
+    query: 'q',
+    rerank: false,
+    searchFn: async () => ({
+      results: [1, 2, 3].map((n) => ({ title: `T${n}`, url: `https://example.com/${n}` })),
+    }),
+  });
+}
+
+test('web lookup summary: a cut answer keeps the summaries that arrived whole', async (t) => {
+  const out = await lookupWithStoredAnswer(
+    t,
+    '{"overview":"Overview.","summaries":["Uses {braces}.","Says \\"two\\".","Thi',
+  );
+  assert.equal(out.overview, 'Overview.');
+  assert.equal(out.summarized, true);
+  assert.deepEqual(out.results.map((r) => r.summary), ['Uses {braces}.', 'Says "two".', undefined]);
+});
+
+test('web lookup summary: unescaped quotes end the summaries at the broken one', async (t) => {
+  const out = await lookupWithStoredAnswer(
+    t,
+    '```json\n{"overview":"Overview.","summaries":["One.","Calls it "fast", then stops.","Three."]}\n```',
+  );
+  assert.equal(out.overview, 'Overview.');
+  assert.deepEqual(out.results.map((r) => r.summary), ['One.', undefined, undefined]);
+});
+
+test('web lookup summary: an answer with a cut overview gives no summary', async (t) => {
+  const out = await lookupWithStoredAnswer(t, '{"overview":"Over');
+  assert.equal(out.overview, null);
+  assert.equal(out.summarized, false);
+  assert.equal(out.results.length, 3);
+});
+
+test('web lookup: a failing summarizer does not fail the search', async () => {
+  const { runWebLookup } = await import('../src/lib/search/webLookup');
+  const out = await runWebLookup({
+    query: 'q',
+    rerank: false,
+    searchFn: async () => ({ results: [{ title: 'T', url: 'https://example.com/1' }] }),
+    summarizerFn: async () => {
+      throw new Error('boom');
+    },
+  });
+  assert.equal(out.results.length, 1);
+  assert.equal(out.overview, null);
+  assert.equal(out.summarized, false);
 });
