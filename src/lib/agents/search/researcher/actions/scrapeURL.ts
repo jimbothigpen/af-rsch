@@ -3,7 +3,7 @@ import { ResearchAction } from '../../types';
 import { Chunk, ReadingResearchBlock } from '@/lib/types';
 import Scraper from '@/lib/scraper';
 import { resolveRoleLLM } from '@/lib/models/roles';
-import { splitText } from '@/lib/utils/splitText';
+import { splitText } from '@agent-fabric/core/ai';
 
 const extractorPrompt = `
                   Assistant is an AI information extractor. Assistant will be shared with scraped information from a website along with the queries used to retrieve that information. Assistant's task is to extract relevant facts from the scraped data to answer the queries.
