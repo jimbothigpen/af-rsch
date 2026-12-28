@@ -530,6 +530,85 @@ test('Phase 8: SSE routes preserve frames and clean up quiet subscriptions', asy
         });
       }
     }
+
+    await t.test('a2a: DB error in getResearchJobSnapshot on terminal event closes stream without unhandled rejection', async (st) => {
+      const jobId = 'job_sse_a2a_db_error';
+      const now = new Date().toISOString();
+      await dbRepo.createResearchJob({
+        id: jobId,
+        chatId: `chat_${jobId}`,
+        messageId: `msg_${jobId}`,
+        userId: 'u_sse_owner',
+        status: 'running',
+        effort: 'deep',
+        query: 'Isolated SSE DB error test',
+        configJson: {},
+        sourceRegistryJson: [],
+        createdAt: now,
+        updatedAt: now,
+      });
+      const snapshot = await getResearchJobSnapshot(jobId);
+      const abort = new AbortController();
+      const rejections: unknown[] = [];
+      const onRejection = (reason: unknown) => {
+        rejections.push(reason);
+      };
+      process.on('unhandledRejection', onRejection);
+      try {
+        const response = await POST(
+          new Request('http://localhost:3000/api/a2a', {
+            method: 'POST',
+            signal: abort.signal,
+            headers: {
+              Authorization: `Bearer ${token}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              jsonrpc: '2.0',
+              id: 99,
+              method: 'tasks/resubscribe',
+              params: { id: jobId },
+            }),
+          }),
+        );
+        assert.equal(response.status, 200);
+        const emitter = (globalThis as any).__afRschJobEmitter;
+        assert.equal(emitter.listenerCount(`job:${jobId}`), 1);
+        const reader = response.body!.getReader();
+        const initial = `data: ${JSON.stringify({ jsonrpc: '2.0', id: 99, result: snapshotToA2ATask(snapshot!) })}\n\n`;
+        assert.equal(decoder.decode((await bounded(reader.read())).value), initial);
+
+        st.mock.method(dbRepo, 'getResearchJob', async () => {
+          throw new Error('DB connection lost');
+        });
+
+        const env = publishJobEvent(jobId, 'completed', {});
+        const terminalChunk = decoder.decode((await bounded(reader.read())).value);
+        const expectedFallback = `data: ${JSON.stringify({
+          jsonrpc: '2.0',
+          id: 99,
+          result: {
+            kind: 'status-update',
+            taskId: jobId,
+            contextId: jobId,
+            final: true,
+            status: {
+              state: 'completed',
+              timestamp: env.timestamp,
+            },
+          },
+        })}\n\n`;
+        assert.equal(terminalChunk, expectedFallback);
+        assert.equal((await bounded(reader.read())).done, true);
+        assert.equal(emitter.listenerCount(`job:${jobId}`), 0);
+        assert.equal(rejections.length, 0);
+      } finally {
+        process.off('unhandledRejection', onRejection);
+        abort.abort();
+        (globalThis as any).__afRschJobEmitter?.removeAllListeners(`job:${jobId}`);
+        st.mock.restoreAll();
+      }
+    });
   } finally {
     await closeDbConnections();
     fs.rmSync(tmpDir, { recursive: true, force: true });
