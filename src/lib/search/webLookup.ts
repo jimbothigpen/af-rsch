@@ -158,6 +158,38 @@ function cleanSnippet(raw?: string): string {
   return raw.replace(/\s+/g, ' ').trim();
 }
 
+/**
+ * Reads what arrived whole from an answer that is not valid JSON (cut off, or
+ * with unescaped quotes): the overview, then each summary up to the first
+ * broken one.
+ */
+function salvageSummaries(raw: string) {
+  const text = '("(?:[^"\\\\]|\\\\.)*")';
+  const head = new RegExp(`"overview"\\s*:\\s*${text}\\s*(?=[,}])`).exec(raw);
+  if (!head) return null;
+
+  const summaries: string[] = [];
+  const list = /"summaries"\s*:\s*\[/.exec(raw);
+  if (list) {
+    const item = new RegExp(`\\s*${text}\\s*(?:\\]|,(?=\\s*(?:"|$)))`, 'y');
+    item.lastIndex = list.index + list[0].length;
+    try {
+      for (let m = item.exec(raw); m; m = item.exec(raw)) {
+        summaries.push(JSON.parse(m[1]));
+        if (m[0].endsWith(']')) break;
+      }
+    } catch {
+      // A string JSON cannot read ends the list.
+    }
+  }
+
+  try {
+    return { overview: JSON.parse(head[1]) as string, summaries };
+  } catch {
+    return null;
+  }
+}
+
 async function defaultSummarizeResults(
   query: string,
   items: { rank: number; title: string; domain: string; snippet: string }[],
@@ -208,8 +240,13 @@ async function defaultSummarizeResults(
     try {
       parsed = JSON.parse(candidate);
     } catch {
-      const repaired = repairJson(candidate);
-      parsed = typeof repaired === 'string' ? JSON.parse(repaired) : repaired;
+      try {
+        const repaired = repairJson(candidate);
+        parsed = typeof repaired === 'string' ? JSON.parse(repaired) : repaired;
+      } catch (err) {
+        parsed = salvageSummaries(raw);
+        if (!parsed) throw err;
+      }
     }
 
     if (!parsed || typeof parsed.overview !== 'string') return null;
@@ -339,7 +376,13 @@ export async function runWebLookup(
         domain: r.domain,
         snippet: r.snippet,
       })),
-    );
+    ).catch((err) => {
+      console.warn(
+        '[webLookup] Summarizer failed (fail-open):',
+        err instanceof Error ? err.message : err,
+      );
+      return null;
+    });
     if (summaryRes) {
       overview = summaryRes.overview;
       summarized = true;
