@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { cacheGet, cacheSet } from './cache';
+import { errorFields, logger } from './logger';
 import { validateScrapeUrl } from './utils/urlSecurity';
 import { getActivePipelineTrace } from './telemetry/traceCollector';
 import { getScrapingConfig } from './scraper/config';
@@ -141,7 +142,10 @@ class Scraper {
       } catch (err: any) {
         const msg = `${provider.name}: ${err?.message || String(err)}`;
         errors.push(msg);
-        console.warn(`Scraper provider "${provider.name}" failed for ${normalizedUrl}:`, msg);
+        logger.warn('scraper provider failed', {
+          provider: provider.name,
+          ...errorFields(err),
+        });
       }
     }
 

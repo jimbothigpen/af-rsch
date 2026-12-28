@@ -9,6 +9,7 @@ import {
   type FallbackLLM as CoreFallbackLLM,
 } from '@agent-fabric/core/ai';
 import { toChatModel, type BaseModelProvider } from '@agent-fabric/models';
+import { errorFields, logger } from '@/lib/logger';
 import BaseLLM from './base/llm';
 import type {
   GenerateObjectInput,
@@ -130,10 +131,12 @@ class FallbackLLM extends BaseLLM<FallbackLLMConfig> {
         const cooldownSec = event.cooldown
           ? Math.round(event.cooldown.cooldownMs / 1000)
           : 0;
-        console.warn(
-          `Role "${this.role}" target "${event.target}" failed (cooldown=${cooldownSec}s), trying fallback:`,
-          event.error,
-        );
+        logger.warn('model target failed; trying fallback', {
+          role: this.role,
+          target: event.target,
+          cooldownSec,
+          ...errorFields(event.error),
+        });
       },
     });
   }

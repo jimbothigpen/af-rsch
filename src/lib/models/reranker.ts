@@ -18,6 +18,7 @@ type ResolvedGatewayEndpoint,
 type RoleTarget,
 } from './roles';
 import { getEnvInt } from '../config/env';
+import { errorFields, logger } from '../logger';
 import { getActivePipelineTrace } from '../telemetry/traceCollector';
 import { safeFetchService } from '../utils/urlSecurity';
 
@@ -118,10 +119,10 @@ async function attempt(
     recorded = true;
     if (timedOut) recordTargetTimeout(key);
     else recordTargetFailure(key, err);
-    console.warn(
-      `Reranker target "${target.modelKey}" failed (fail-open):`,
-      err instanceof Error ? err.message : err,
-    );
+    logger.warn('reranker target failed (fail-open)', {
+      modelKey: target.modelKey,
+      ...errorFields(err),
+    });
   };
 
   const client = new RerankerClient({

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
 import dns from 'node:dns/promises';
 import { chromium } from 'playwright';
 import configManager from '../src/lib/config';
@@ -217,6 +218,87 @@ test('FetchScraper and Crawl4AIScraper forward configured timeoutMs > 15s to saf
     assert.ok(
       ms > 20000 && ms <= 25000,
       `expected safeFetch transport timeout ~25000ms (not clipped to 15000ms default), got ${ms}ms`,
+    );
+  }
+});
+
+test('one failed page fetch writes one JSON line without console calls or driver/request text', async (t) => {
+  const secretDriverMsg = 'secret-driver-error-details';
+  const secretUrl = 'https://example.com/private?token=secret-query-token';
+  t.mock.method(configManager, 'getConfig', () => ({
+    backend: 'fetch',
+    cacheTtlSeconds: 0,
+    failOpenFallback: false,
+  }));
+  t.mock.method(dns, 'lookup', async () => [{ address: '93.184.216.34', family: 4 }]);
+  t.mock.method(FetchScraper.prototype, 'scrape', async () => {
+    throw Object.assign(new Error(secretDriverMsg), { code: 'ECONNRESET' });
+  });
+
+  const lines: string[] = [];
+  const consoleCalls: string[] = [];
+  t.mock.method(process.stdout, 'write', (chunk: unknown) => {
+    const text = typeof chunk === 'string' ? chunk : String(chunk);
+    for (const part of text.split('\n')) {
+      if (part.trim().length > 0) lines.push(part);
+    }
+    return true;
+  });
+  for (const method of ['log', 'warn', 'error', 'info', 'debug'] as const) {
+    t.mock.method(console, method, (...args: unknown[]) => {
+      consoleCalls.push(`${method}: ${args.map(String).join(' ')}`);
+    });
+  }
+
+  const { Scraper } = loadScraper();
+  const res = await Scraper.scrapeRich(secretUrl, { bypassCache: true });
+  assert.equal(res.backend, 'error');
+  assert.deepEqual(consoleCalls, [], 'expected no console.* calls on failed page fetch');
+
+  const parsed = lines
+    .map((l) => {
+      try {
+        return JSON.parse(l) as Record<string, unknown>;
+      } catch {
+        return null;
+      }
+    })
+    .filter((r): r is Record<string, unknown> => r !== null);
+  const warnLines = parsed.filter((r) => r.level === 'warn');
+  assert.equal(warnLines.length, 1, 'expected exactly one JSON warn line for failed page fetch');
+  const warnLine = warnLines[0];
+  assert.equal(warnLine.service, 'af-rsch');
+  assert.equal(warnLine.errorKind, 'Error');
+  assert.equal(warnLine.errorCode, 'ECONNRESET');
+  assert.equal(warnLine.provider, 'fetch');
+  const serialized = JSON.stringify(warnLine);
+  assert.ok(!serialized.includes(secretDriverMsg), 'log line must not include driver error text');
+  assert.ok(!serialized.includes('secret-query-token'), 'log line must not include request URL/query');
+});
+
+test('named instrumentation and src/lib files contain no console.* calls', () => {
+  const repoRoot = path.resolve(__dirname, '..');
+  const namedFiles = [
+    'src/instrumentation.ts',
+    'src/lib/mcp/client.ts',
+    'src/lib/mcp/server.ts',
+    'src/lib/models/fallbackLLM.ts',
+    'src/lib/models/reranker.ts',
+    'src/lib/models/systemOne.ts',
+    'src/lib/rag/embeddings.ts',
+    'src/lib/rag/repository.ts',
+    'src/lib/rag/scheduler.ts',
+    'src/lib/rag/service.ts',
+    'src/lib/scraper.ts',
+    'src/lib/scraper/fetchScraper.ts',
+    'src/lib/search/webLookup.ts',
+  ];
+  for (const relPath of namedFiles) {
+    const content = fs.readFileSync(path.join(repoRoot, relPath), 'utf8');
+    assert.equal(
+      /\bconsole\.(log|warn|error|info|debug)\b/.test(content),
+      false,
+      `${relPath} must not call console.*`,
     );
   }
 });

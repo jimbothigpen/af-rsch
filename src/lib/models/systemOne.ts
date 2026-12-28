@@ -17,6 +17,7 @@ import {
   resolveGatewayEndpoint,
 } from './roles';
 import type { ClassifierOutput } from '../agents/search/types';
+import { errorFields, logger } from '../logger';
 import type { ChatTurnMessage } from '../types';
 import formatChatHistoryAsString from '../utils/formatHistory';
 import { safeFetchService } from '../utils/urlSecurity';
@@ -178,10 +179,7 @@ async function rewriteFollowUp(
     const cleaned = (res.content || '').trim().replace(/^["']|["']$/g, '');
     return cleaned || query;
   } catch (err) {
-    console.warn(
-      'Follow-up rewrite failed (using original query):',
-      err instanceof Error ? err.message : err,
-    );
+    logger.warn('follow-up rewrite failed; using original query', errorFields(err));
     return query;
   }
 }
@@ -252,10 +250,10 @@ export async function classifyWithSystemOne(input: {
         continue;
       }
       recordTargetFailure(key, err);
-      console.warn(
-        `System-1 classifier target "${endpoint.modelKey}" failed (falling back):`,
-        err instanceof Error ? err.message : err,
-      );
+      logger.warn('System-1 classifier target failed; falling back', {
+        modelKey: endpoint.modelKey,
+        ...errorFields(err),
+      });
     }
   }
 

@@ -4,6 +4,7 @@ import { PDFParse } from 'pdf-parse';
 import { CanvasFactory } from 'pdf-parse/worker';
 import { extractTextWithOcr } from '../models/specialists';
 import { getScrapingConfig } from './config';
+import { errorFields, logger } from '../logger';
 import { fetchWithUrlValidation } from '../utils/urlSecurity';
 import {
   getPdfMaxBytes,
@@ -67,10 +68,7 @@ export async function extractPdfFromBuffer(
     const parsed = await pdf.getText();
     text = (parsed.text || '').trim();
   } catch (err) {
-    console.warn(
-      `PDF text extraction failed for ${url}:`,
-      err instanceof Error ? err.message : err,
-    );
+    logger.warn('PDF text extraction failed', errorFields(err));
   }
 
   if (text.length < 20) {

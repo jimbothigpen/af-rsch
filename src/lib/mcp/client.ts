@@ -16,6 +16,7 @@ import {
   REDACTED_SECRET,
 } from '../config/secrets';
 import { cacheDel, cacheGet, cacheSet } from '../cache';
+import { errorFields, logger } from '../logger';
 import type { RagActor } from '../rag/types';
 import type { Chunk } from '../types';
 import type { Tool } from '../models/types';
@@ -676,10 +677,10 @@ export async function buildNativeMcpTools(
         const discovered = await discoverMcpServerTools(srv, false);
         return { srv, discovered };
       } catch (err) {
-        console.warn(
-          `[mcp] Tool discovery failed for "${srv.name}" (fail-open):`,
-          err instanceof Error ? err.message : err,
-        );
+        logger.warn('MCP tool discovery failed (fail-open)', {
+          serverName: srv.name,
+          ...errorFields(err),
+        });
         return { srv, discovered: [] as McpDiscoveredTool[] };
       }
     }),
