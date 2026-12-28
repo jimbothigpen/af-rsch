@@ -1,7 +1,7 @@
-import { cn } from '@/lib/utils';
+import { Button, DataTable } from '@agent-fabric/core/ui';
 import { Popover, PopoverButton, PopoverPanel } from '@headlessui/react';
 import { File, LoaderCircle, Paperclip, Plus, Trash } from 'lucide-react';
-import { Fragment, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useChat } from '@/lib/hooks/useChat';
 import { AnimatePresence } from 'motion/react';
 import { motion } from 'framer-motion';
@@ -69,19 +69,38 @@ const Attach = () => {
     }
   };
 
+  const columns = [
+    {
+      key: 'fileName',
+      header: 'File',
+      render: (file: any) => (
+        <p className="text-af-dark-primary/70 dark:text-af-light-primary/70 text-xs">
+          {file.fileName.length > 25
+            ? file.fileName.replace(/\.\w+$/, '').substring(0, 25) +
+              '...' +
+              file.fileExtension
+            : file.fileName}
+        </p>
+      ),
+    },
+  ];
+
   return loading ? (
-    <div className="active:border-none hover:bg-light-200 hover:dark:bg-dark-200 p-2 rounded-lg focus:outline-none text-af-dark-primary/50 dark:text-af-light-primary/50 transition duration-200">
-      <LoaderCircle size={16} className="text-af-accent-500 animate-spin" />
+    <div className="p-2">
+      <LoaderCircle size={16} className="animate-spin" />
     </div>
   ) : files.length > 0 ? (
     <Popover className="relative w-full max-w-60 md:max-w-md lg:max-w-lg">
       {({ open }) => (
         <>
           <PopoverButton
+            as={Button}
+            variant="secondary"
             type="button"
-            className="active:border-none hover:bg-light-200 hover:dark:bg-dark-200 p-2 rounded-lg focus:outline-none headless-open:text-af-dark-primary dark:headless-open:text-af-light-primary text-af-dark-primary/50 dark:text-af-light-primary/50 active:scale-95 transition duration-200 hover:text-af-dark-primary dark:hover:text-af-light-primary"
+            aria-label="Attached files"
+            className="p-2"
           >
-            <File size={16} className="text-af-accent-500" />
+            <File size={16} />
           </PopoverButton>
           <AnimatePresence>
             {open && (
@@ -101,10 +120,11 @@ const Attach = () => {
                       Attached files
                     </h4>
                     <div className="flex flex-row items-center space-x-4">
-                      <button
+                      <Button
                         type="button"
+                        variant="secondary"
+                        size="sm"
                         onClick={() => fileInputRef.current?.click()}
-                        className="flex flex-row items-center space-x-1 text-af-dark-primary/70 dark:text-af-light-primary/70 hover:text-af-dark-primary hover:dark:text-af-light-primary transition duration-200 focus:outline-none"
                       >
                         <input
                           type="file"
@@ -116,44 +136,23 @@ const Attach = () => {
                         />
                         <Plus size={16} />
                         <p className="text-xs">Add</p>
-                      </button>
-                      <button
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
                         onClick={() => {
                           setFiles([]);
                           setFileIds([]);
                         }}
-                        className="flex flex-row items-center space-x-1 text-af-dark-primary/70 dark:text-af-light-primary/70 hover:text-af-dark-primary hover:dark:text-af-light-primary transition duration-200 focus:outline-none"
                       >
                         <Trash size={13} />
                         <p className="text-xs">Clear</p>
-                      </button>
+                      </Button>
                     </div>
                   </div>
                   <div className="h-px mx-2 bg-af-light-primary/10" />
-                  <div className="flex flex-col items-center">
-                    {files.map((file, i) => (
-                      <div
-                        key={i}
-                        className="flex flex-row items-center justify-start w-full space-x-3 p-3"
-                      >
-                        <div className="bg-light-100 dark:bg-dark-100 flex items-center justify-center w-9 h-9 rounded-md">
-                          <File
-                            size={16}
-                            className="text-af-dark-primary/70 dark:text-af-light-primary/70"
-                          />
-                        </div>
-                        <p className="text-af-dark-primary/70 dark:text-af-light-primary/70 text-xs">
-                          {file.fileName.length > 25
-                            ? file.fileName
-                                .replace(/\.\w+$/, '')
-                                .substring(0, 25) +
-                              '...' +
-                              file.fileExtension
-                            : file.fileName}
-                        </p>
-                      </div>
-                    ))}
-                  </div>
+                  <DataTable columns={columns} rows={files} />
                 </motion.div>
               </PopoverPanel>
             )}
@@ -162,12 +161,12 @@ const Attach = () => {
       )}
     </Popover>
   ) : (
-    <button
+    <Button
       type="button"
+      variant="secondary"
+      aria-label="Attach files"
       onClick={() => fileInputRef.current?.click()}
-      className={cn(
-        'flex items-center justify-center active:border-none hover:bg-light-200 hover:dark:bg-dark-200 p-2 rounded-lg focus:outline-none headless-open:text-af-dark-primary dark:headless-open:text-af-light-primary text-af-dark-primary/50 dark:text-af-light-primary/50 active:scale-95 transition duration-200 hover:text-af-dark-primary dark:hover:text-af-light-primary',
-      )}
+      className="p-2"
     >
       <input
         type="file"
@@ -178,7 +177,7 @@ const Attach = () => {
         hidden
       />
       <Paperclip size={16} />
-    </button>
+    </Button>
   );
 };
 

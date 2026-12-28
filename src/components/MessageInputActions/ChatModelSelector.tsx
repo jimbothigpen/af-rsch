@@ -1,7 +1,7 @@
 'use client';
 
 import { Cpu, Loader2, Search } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { Button, Input } from '@agent-fabric/core/ui';
 import { Popover, PopoverButton, PopoverPanel } from '@headlessui/react';
 import { useEffect, useMemo, useState } from 'react';
 import { MinimalProvider } from '@/lib/models/types';
@@ -78,10 +78,13 @@ const ModelSelector = () => {
       {({ open }) => (
         <>
           <PopoverButton
+            as={Button}
+            variant="secondary"
             type="button"
-            className="active:border-none hover:bg-light-200  hover:dark:bg-dark-200 p-2 rounded-lg focus:outline-none headless-open:text-af-dark-primary dark:headless-open:text-af-light-primary text-af-dark-primary/50 dark:text-af-light-primary/50 active:scale-95 transition duration-200 hover:text-af-dark-primary dark:hover:text-af-light-primary"
+            aria-label="Choose model"
+            className="p-2"
           >
-            <Cpu size={16} className="text-af-accent-500" />
+            <Cpu size={16} />
           </PopoverButton>
           <AnimatePresence>
             {open && (
@@ -102,12 +105,13 @@ const ModelSelector = () => {
                         size={16}
                         className="absolute left-3 top-1/2 -translate-y-1/2 text-af-dark-primary/40 dark:text-af-light-primary/40"
                       />
-                      <input
+                      <Input
                         type="text"
+                        aria-label="Search models"
                         placeholder="Search models..."
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
-                        className="w-full pl-8 pr-3 py-2 bg-light-secondary dark:bg-dark-secondary rounded-lg placeholder:text-xs placeholder:-translate-y-[1.5px] text-xs text-af-dark-primary dark:text-af-light-primary placeholder:text-af-dark-primary/40 dark:placeholder:text-af-light-primary/40 focus:outline-none border border-transparent transition duration-200"
+                        className="w-full pl-8 pr-3 py-2 text-xs"
                       />
                     </div>
                   </div>
@@ -138,47 +142,33 @@ const ModelSelector = () => {
 
                             <div className="flex flex-col px-2 py-2 space-y-0.5">
                               {provider.chatModels.map((model) => (
-                                <button
+                                <Button
                                   key={model.key}
                                   onClick={() =>
                                     handleModelSelect(provider.id, model.key)
                                   }
                                   type="button"
-                                  className={cn(
-                                    'px-3 py-2 flex items-center justify-between text-start duration-200 cursor-pointer transition rounded-lg group',
+                                  variant={
                                     chatModelProvider?.providerId ===
                                       provider.id &&
-                                      chatModelProvider?.key === model.key
-                                      ? 'bg-light-secondary dark:bg-dark-secondary'
-                                      : 'hover:bg-light-secondary dark:hover:bg-dark-secondary',
-                                  )}
+                                    chatModelProvider?.key === model.key
+                                      ? 'primary'
+                                      : 'secondary'
+                                  }
+                                  aria-pressed={
+                                    chatModelProvider?.providerId ===
+                                      provider.id &&
+                                    chatModelProvider?.key === model.key
+                                  }
+                                  className="px-3 py-2 flex items-center justify-between text-start"
                                 >
                                   <div className="flex items-center space-x-2.5 min-w-0 flex-1">
-                                    <Cpu
-                                      size={15}
-                                      className={cn(
-                                        'shrink-0',
-                                        chatModelProvider?.providerId ===
-                                          provider.id &&
-                                          chatModelProvider?.key === model.key
-                                          ? 'text-af-accent-500'
-                                          : 'text-af-dark-primary/50 dark:text-af-light-primary/50 group-hover:text-af-dark-primary/70 group-hover:dark:text-af-light-primary/70',
-                                      )}
-                                    />
-                                    <p
-                                      className={cn(
-                                        'text-xs truncate',
-                                        chatModelProvider?.providerId ===
-                                          provider.id &&
-                                          chatModelProvider?.key === model.key
-                                          ? 'text-af-accent-500 font-medium'
-                                          : 'text-af-dark-primary/70 dark:text-af-light-primary/70 group-hover:text-af-dark-primary dark:group-hover:text-af-light-primary',
-                                      )}
-                                    >
+                                    <Cpu size={15} className="shrink-0" />
+                                    <p className="text-xs truncate">
                                       {model.name}
                                     </p>
                                   </div>
-                                </button>
+                                </Button>
                               ))}
                             </div>
 
