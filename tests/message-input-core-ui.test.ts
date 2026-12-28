@@ -399,7 +399,7 @@ for (const file of ['MessageInput', 'EmptyChatMessageInput']) {
       await type(textarea, 'a');
       await type(textarea, '');
       const initialHeight = parseFloat(textarea.style.height);
-      await act(async () => chat.onTranscript('dictated words '.repeat(14)));
+      await act(async () => chat.onTranscript('dictated words '.repeat(12)));
       assert.equal(textarea.style.height, '116px');
       assert.ok(116 > initialHeight);
       if (file === 'MessageInput')
