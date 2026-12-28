@@ -1,4 +1,5 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { apiError } from '@agent-fabric/core/ops';
+import { NextRequest } from 'next/server';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
 import { enforceCsrf } from '@/lib/auth/session';
 import { synthesizeSpeech } from '@/lib/models/specialists';
@@ -19,14 +20,15 @@ export const POST = async (req: NextRequest) => {
   try {
     const body = parsed.data;
     if (!body.text || !body.text.trim()) {
-      return NextResponse.json({ error: 'missing_text' }, { status: 400 });
+      return apiError(400, 'missing_text', 'Text is required');
     }
 
     const result = await synthesizeSpeech(body.text, body.voice);
     if (!result) {
-      return NextResponse.json(
-        { error: 'tts_unavailable', fallback: 'browser' },
-        { status: 503 },
+      return apiError(
+        503,
+        'tts_unavailable',
+        'Text-to-speech is unavailable',
       );
     }
 
@@ -40,9 +42,6 @@ export const POST = async (req: NextRequest) => {
     });
   } catch (err) {
     console.error('TTS endpoint error:', err);
-    return NextResponse.json(
-      { error: 'tts_failed', fallback: 'browser' },
-      { status: 500 },
-    );
+    return apiError(500, 'tts_failed', 'Text-to-speech failed');
   }
 };

@@ -8,22 +8,26 @@ import {
   pgTable,
   serial,
   text,
+  timestamp,
   integer,
   boolean,
   jsonb,
   uniqueIndex,
+  uuid,
 } from 'drizzle-orm/pg-core';
 import type { Block } from '../types';
 import type { SearchSources } from '../agents/search/types';
 import type { DBFile, ResearchCitation } from './schema.sqlite';
 
 export const messagesPg = pgTable('messages', {
-  id: serial('id').primaryKey(),
-  messageId: text('message_id').notNull(),
-  chatId: text('chat_id').notNull(),
+  id: uuid('id').primaryKey().defaultRandom(),
+  externalId: text('external_id').notNull(),
+  chatId: uuid('chat_id')
+    .notNull()
+    .references(() => chatsPg.id, { onDelete: 'cascade' }),
   backendId: text('backend_id').notNull(),
   query: text('query').notNull(),
-  createdAt: text('created_at').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
   responseBlocks: jsonb('response_blocks')
     .$type<Block[]>()
     .notNull()
@@ -32,13 +36,17 @@ export const messagesPg = pgTable('messages', {
   status: text('status', { enum: ['answering', 'completed', 'error'] })
     .notNull()
     .default('answering'),
+  tenantId: text('tenant_id').notNull().default('default'),
 });
 
 export const chatsPg = pgTable('chats', {
-  id: text('id').primaryKey(),
-  userId: text('user_id'),
+  id: uuid('id').primaryKey().defaultRandom(),
+  externalId: text('external_id'),
+  userId: uuid('user_id').references(() => usersPg.id, {
+    onDelete: 'set null',
+  }),
   title: text('title').notNull(),
-  createdAt: text('created_at').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
   sources: jsonb('sources')
     .$type<SearchSources[]>()
     .notNull()
@@ -55,7 +63,8 @@ export const chatsPg = pgTable('chats', {
 });
 
 export const uploadFilesPg = pgTable('upload_files', {
-  id: text('id').primaryKey(),
+  id: uuid('id').primaryKey().defaultRandom(),
+  externalId: text('external_id'),
   userId: text('user_id'),
   name: text('name').notNull(),
   mimeType: text('mime_type').notNull().default('application/octet-stream'),
@@ -63,17 +72,19 @@ export const uploadFilesPg = pgTable('upload_files', {
   s3Key: text('s3_key'),
   localPath: text('local_path'),
   embeddingModel: text('embedding_model'),
-  createdAt: text('created_at').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
   tenantId: text('tenant_id').notNull().default('default'),
 });
 
 export const uploadChunksPg = pgTable('upload_chunks', {
   id: serial('id').primaryKey(),
-  fileId: text('file_id').notNull(),
+  fileId: uuid('file_id')
+    .notNull()
+    .references(() => uploadFilesPg.id, { onDelete: 'cascade' }),
   chunkIndex: integer('chunk_index').notNull(),
   content: text('content').notNull(),
   embeddingJson: jsonb('embedding_json').$type<number[]>().notNull(),
-  createdAt: text('created_at').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
 });
 
 export const usersPg = usersExtendedPg;
@@ -81,7 +92,8 @@ export const usersPg = usersExtendedPg;
 export const researchCollectionsPg = pgTable(
   'research_collections',
   {
-    id: text('id').primaryKey(),
+    id: uuid('id').primaryKey().defaultRandom(),
+    externalId: text('external_id'),
     slug: text('slug').notNull(),
     name: text('name').notNull(),
     description: text('description').notNull().default(''),
@@ -93,12 +105,12 @@ export const researchCollectionsPg = pgTable(
       .$type<string[]>()
       .notNull()
       .default(sql`'[]'::jsonb`),
-    createdAt: text('created_at').notNull(),
-    updatedAt: text('updated_at').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
     tenantId: text('tenant_id').notNull().default('default'),
   },
   (table) => [
-    uniqueIndex('idx_research_collections_tenant_slug').on(
+    uniqueIndex('research_collections_tenant_id_slug_key').on(
       table.tenantId,
       table.slug,
     ),
@@ -106,8 +118,11 @@ export const researchCollectionsPg = pgTable(
 );
 
 export const researchDocumentsPg = pgTable('research_documents', {
-  id: text('id').primaryKey(),
-  collectionId: text('collection_id').notNull(),
+  id: uuid('id').primaryKey().defaultRandom(),
+  externalId: text('external_id'),
+  collectionId: uuid('collection_id')
+    .notNull()
+    .references(() => researchCollectionsPg.id, { onDelete: 'cascade' }),
   ownerUserId: text('owner_user_id'),
   kind: text('kind', { enum: ['report', 'url', 'file', 'note'] })
     .notNull()
@@ -132,55 +147,59 @@ export const researchDocumentsPg = pgTable('research_documents', {
   embeddingModel: text('embedding_model'),
   chunkCount: integer('chunk_count').notNull().default(0),
   refreshIntervalHours: integer('refresh_interval_hours'),
-  lastCrawledAt: text('last_crawled_at'),
-  nextCrawlAt: text('next_crawl_at'),
+  lastCrawledAt: timestamp('last_crawled_at', { withTimezone: true }),
+  nextCrawlAt: timestamp('next_crawl_at', { withTimezone: true }),
   crawlStatus: text('crawl_status', {
     enum: ['idle', 'ok', 'unchanged', 'error'],
   })
     .notNull()
     .default('idle'),
   crawlError: text('crawl_error'),
-  createdAt: text('created_at').notNull(),
-  updatedAt: text('updated_at').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
   tenantId: text('tenant_id').notNull().default('default'),
 });
 
 export const researchIdempotencyKeysPg = pgTable(
   'rag_idempotency_keys',
   {
+    id: uuid('id').primaryKey().defaultRandom(),
     tenantId: text('tenant_id').notNull().default('default'),
     actorKey: text('actor_key').notNull(),
     idempotencyKey: text('idempotency_key').notNull(),
-    documentId: text('document_id').notNull(),
-    createdAt: text('created_at').notNull(),
+    documentId: uuid('document_id')
+      .notNull()
+      .references(() => researchDocumentsPg.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
   },
   (table) => [
-    uniqueIndex('idx_rag_idempotency_keys_unique').on(
-      table.tenantId,
-      table.actorKey,
-      table.idempotencyKey,
-    ),
+    uniqueIndex(
+      'rag_idempotency_keys_tenant_id_actor_key_idempotency_key_key',
+    ).on(table.tenantId, table.actorKey, table.idempotencyKey),
   ],
 );
 
 export const researchChunksPg = pgTable('research_chunks', {
   id: serial('id').primaryKey(),
-  documentId: text('document_id').notNull(),
+  documentId: uuid('document_id')
+    .notNull()
+    .references(() => researchDocumentsPg.id, { onDelete: 'cascade' }),
   collectionId: text('collection_id').notNull(),
   chunkIndex: integer('chunk_index').notNull(),
   headingPath: text('heading_path').notNull().default(''),
   content: text('content').notNull(),
   embeddingJson: jsonb('embedding_json').$type<number[]>().notNull(),
-  createdAt: text('created_at').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
 });
 
 export const apiKeysPg = apiKeysExtendedPg;
 
 export const mcpClientServersPg = pgTable('mcp_client_servers', {
-  id: text('id').primaryKey(),
+  id: uuid('id').primaryKey().defaultRandom(),
+  externalId: text('external_id'),
   name: text('name').notNull(),
   url: text('url').notNull(),
-  enabled: boolean('enabled').notNull().default(true),
+  isEnabled: boolean('is_enabled').notNull().default(true),
   authHeaderName: text('auth_header_name').notNull().default('Authorization'),
   authHeaderEnc: text('auth_header_enc'),
   allowedTools: jsonb('allowed_tools')
@@ -193,63 +212,102 @@ export const mcpClientServersPg = pgTable('mcp_client_servers', {
     .default(sql`'[]'::jsonb`),
   timeoutMs: integer('timeout_ms').notNull().default(10000),
   scope: text('scope').notNull().default('global_optional'),
-  ownerUserId: text('owner_user_id'),
-  defaultEnabled: boolean('default_enabled').notNull().default(false),
-  createdAt: text('created_at').notNull(),
-  updatedAt: text('updated_at').notNull(),
+  ownerUserId: uuid('owner_user_id').references(() => usersPg.id, {
+    onDelete: 'set null',
+  }),
+  isDefaultEnabled: boolean('is_default_enabled').notNull().default(false),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
   tenantId: text('tenant_id').notNull().default('default'),
 });
 
 export const researchJobsPg = pgTable('research_jobs', {
-  id: text('id').primaryKey(),
-  chatId: text('chat_id').notNull(),
-  messageId: text('message_id').notNull(),
-  userId: text('user_id'),
-  status: text('status').notNull().default('queued'),
+  id: uuid('id').primaryKey().defaultRandom(),
+  externalId: text('external_id'),
+  chatId: uuid('chat_id').references(() => chatsPg.id, {
+    onDelete: 'set null',
+  }),
+  messageId: uuid('message_id').references(() => messagesPg.id, {
+    onDelete: 'set null',
+  }),
+  userId: uuid('user_id').references(() => usersPg.id, {
+    onDelete: 'set null',
+  }),
+  createdBy: text('created_by').notNull().default(''),
+  status: text('status', {
+    enum: [
+      'queued',
+      'planning',
+      'awaiting_approval',
+      'running',
+      'verifying',
+      'synthesizing',
+      'completed',
+      'failed',
+      'cancelled',
+    ],
+  })
+    .$type<string>()
+    .notNull()
+    .default('queued'),
   effort: text('effort').notNull().default('deep'),
   query: text('query').notNull(),
-  configJson: jsonb('config_json')
+  configJson: jsonb('config')
     .$type<Record<string, any>>()
     .notNull()
     .default(sql`'{}'::jsonb`),
-  planJson: jsonb('plan_json').$type<Record<string, any> | null>(),
-  sourceRegistryJson: jsonb('source_registry_json')
+  planJson: jsonb('plan').$type<Record<string, any> | null>(),
+  sourceRegistryJson: jsonb('source_registry')
     .$type<Record<string, any>[]>()
     .notNull()
     .default(sql`'[]'::jsonb`),
   agenticDigest: text('agentic_digest'),
   error: text('error'),
-  createdAt: text('created_at').notNull(),
-  updatedAt: text('updated_at').notNull(),
-  completedAt: text('completed_at'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+  completedAt: timestamp('completed_at', { withTimezone: true }),
   tenantId: text('tenant_id').notNull().default('default'),
 });
 
 export const localUsersPg = corePgTables.localUsers;
 
 export const researchJobSubagentsPg = pgTable('research_job_subagents', {
-  id: text('id').primaryKey(),
-  jobId: text('job_id').notNull(),
+  id: uuid('id').primaryKey().defaultRandom(),
+  externalId: text('external_id'),
+  jobId: uuid('job_id')
+    .notNull()
+    .references(() => researchJobsPg.id, { onDelete: 'cascade' }),
   specialist: text('specialist').notNull(),
   goal: text('goal').notNull(),
   modelRole: text('model_role').notNull().default('deepSubagent'),
-  status: text('status').notNull().default('queued'),
+  status: text('status', {
+    enum: ['queued', 'running', 'completed', 'failed', 'cancelled'],
+  })
+    .$type<string>()
+    .notNull()
+    .default('queued'),
   stepsUsed: integer('steps_used').notNull().default(0),
   maxSteps: integer('max_steps').notNull().default(5),
   summary: text('summary'),
   scratchpadKey: text('scratchpad_key'),
-  startedAt: text('started_at'),
-  finishedAt: text('finished_at'),
+  startedAt: timestamp('started_at', { withTimezone: true }),
+  finishedAt: timestamp('finished_at', { withTimezone: true }),
   error: text('error'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  tenantId: text('tenant_id').notNull().default('default'),
 });
 
 export const researchJobArtifactsPg = pgTable('research_job_artifacts', {
-  id: text('id').primaryKey(),
-  jobId: text('job_id').notNull(),
+  id: uuid('id').primaryKey().defaultRandom(),
+  externalId: text('external_id'),
+  jobId: uuid('job_id')
+    .notNull()
+    .references(() => researchJobsPg.id, { onDelete: 'cascade' }),
   key: text('key').notNull(),
   kind: text('kind').notNull().default('note'),
   contentText: text('content_text'),
   s3Key: text('s3_key'),
   createdBy: text('created_by').notNull().default('orchestrator'),
-  createdAt: text('created_at').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  tenantId: text('tenant_id').notNull().default('default'),
 });

@@ -279,7 +279,8 @@ test('POST /api/v1/chat/completions supports brief and rejects brief streaming',
   const briefStream = await POST(v1Request({ format: 'brief', stream: true }));
   assert.equal(briefStream.status, 400);
   const briefStreamBody = await briefStream.json();
-  assert.match(briefStreamBody.error.message, /not supported with stream/);
+  assert.equal(briefStreamBody.error, 'invalid_request');
+  assert.match(briefStreamBody.message, /not supported with stream/);
 
   const invalid = await POST(v1Request({ format: 'terse' }));
   assert.equal(invalid.status, 400);
@@ -287,6 +288,17 @@ test('POST /api/v1/chat/completions supports brief and rejects brief streaming',
 
 test('GET /api/chats/[id] exposes nullable agenticDigest on messages', async () => {
   const { GET } = await import('../src/app/api/chats/[id]/route');
+  const { getSqliteDb } = await import('../src/lib/db/client');
+  const { users } = await import('../src/lib/db/schema.sqlite');
+  await getSqliteDb()
+    .insert(users)
+    .values({
+      id: 'rest-user',
+      username: 'rest-user',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    })
+    .onConflictDoNothing();
 
   await dbRepo.ensureChatExists({
     id: 'chat-rest',

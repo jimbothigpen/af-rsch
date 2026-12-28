@@ -448,7 +448,7 @@ test('Phase 6: System-1 /v1/systemone classifier parses noul probabilities and f
     );
     resetCircuitBreakers();
     await saveModelRolesConfig({
-      classifier: {
+      decision: {
         enabled: true,
         targets: [{ modelKey: 'decision-local' }],
         failOpen: true,
@@ -481,7 +481,7 @@ test('Phase 6: System-1 /v1/systemone classifier parses noul probabilities and f
       '../src/lib/models/roles'
     );
     assert.equal(
-      isCircuitOpen(circuitKey('classifier', { modelKey: 'decision-local' })),
+      isCircuitOpen(circuitKey('decision', { modelKey: 'decision-local' })),
       false,
     );
   } finally {

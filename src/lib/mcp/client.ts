@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { desc, eq } from 'drizzle-orm';
+import { desc, eq, or } from 'drizzle-orm';
 import {
   connectDb,
   getDbBackend,
@@ -140,14 +140,21 @@ export function isReadOnlyMcpTool(tool: {
   return READ_TOOL_REGEX.test(name);
 }
 
+function toIsoString(value: Date | string): string {
+  return value instanceof Date ? value.toISOString() : String(value);
+}
+
+const MCP_UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 function mapRow(row: any): McpClientServerRecord {
   const enc = row.authHeaderEnc || '';
   const decrypted = enc ? decryptString(enc) : '';
   return {
-    id: row.id,
+    id: row.externalId ?? row.id,
     name: row.name,
     url: row.url,
-    enabled: Boolean(row.enabled),
+    enabled: Boolean(row.isEnabled ?? row.enabled),
     authHeaderName: row.authHeaderName || 'Authorization',
     authHeader: decrypted,
     allowedTools: Array.isArray(row.allowedTools) ? row.allowedTools : [],
@@ -155,11 +162,42 @@ function mapRow(row: any): McpClientServerRecord {
     timeoutMs: Number(row.timeoutMs ?? 10000),
     scope: normalizeMcpScope(row.scope),
     ownerUserId: row.ownerUserId ? String(row.ownerUserId) : null,
-    defaultEnabled: Boolean(row.defaultEnabled),
+    defaultEnabled: Boolean(row.isDefaultEnabled ?? row.defaultEnabled),
     tenantId: normalizeTenantId(row.tenantId),
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
+    createdAt: toIsoString(row.createdAt),
+    updatedAt: toIsoString(row.updatedAt),
   };
+}
+
+async function resolveMcpServerRow(idOrExternalId: string): Promise<any | null> {
+  if (getDbBackend() === 'postgres') {
+    const db = getPgReadDb();
+    const cond = MCP_UUID_RE.test(idOrExternalId)
+      ? or(
+          eq(mcpClientServersPg.id, idOrExternalId),
+          eq(mcpClientServersPg.externalId, idOrExternalId),
+        )
+      : eq(mcpClientServersPg.externalId, idOrExternalId);
+    const rows = await db
+      .select()
+      .from(mcpClientServersPg)
+      .where(cond)
+      .limit(1);
+    return rows[0] ?? null;
+  }
+  const db = getSqliteDb();
+  const cond = MCP_UUID_RE.test(idOrExternalId)
+    ? or(
+        eq(mcpClientServers.id, idOrExternalId),
+        eq(mcpClientServers.externalId, idOrExternalId),
+      )
+    : eq(mcpClientServers.externalId, idOrExternalId);
+  const rows = await db
+    .select()
+    .from(mcpClientServers)
+    .where(cond)
+    .limit(1);
+  return rows[0] ?? null;
 }
 
 export function redactMcpServer(
@@ -200,22 +238,8 @@ export async function getMcpClientServerById(
   id: string,
 ): Promise<McpClientServerRecord | null> {
   await connectDb();
-  if (getDbBackend() === 'postgres') {
-    const db = getPgReadDb();
-    const rows = await db
-      .select()
-      .from(mcpClientServersPg)
-      .where(eq(mcpClientServersPg.id, id))
-      .limit(1);
-    return rows[0] ? mapRow(rows[0]) : null;
-  }
-  const db = getSqliteDb();
-  const rows = await db
-    .select()
-    .from(mcpClientServers)
-    .where(eq(mcpClientServers.id, id))
-    .limit(1);
-  return rows[0] ? mapRow(rows[0]) : null;
+  const row = await resolveMcpServerRow(id);
+  return row ? mapRow(row) : null;
 }
 
 function parseList(raw: unknown): string[] {
@@ -258,15 +282,16 @@ export async function createMcpClientServer(input: {
   if (!/^https?:\/\//i.test(url)) throw new Error('valid http(s) url required');
   await assertMcpServerUrlSafe(url);
 
-  const now = new Date().toISOString();
+  const now = new Date();
   const authHeader = (input.authHeader || '').trim();
   const authHeaderEnc = authHeader ? encryptString(authHeader) : null;
   const scope = normalizeMcpScope(input.scope);
   const record = {
     id: crypto.randomUUID(),
+    externalId: null as string | null,
     name,
     url,
-    enabled: input.enabled !== false,
+    isEnabled: input.enabled !== false,
     authHeaderName: (input.authHeaderName || 'Authorization').trim(),
     authHeaderEnc,
     allowedTools: parseList(input.allowedTools),
@@ -277,7 +302,7 @@ export async function createMcpClientServer(input: {
     ),
     scope,
     ownerUserId: scope === 'user' ? (input.ownerUserId ?? null) : null,
-    defaultEnabled:
+    isDefaultEnabled:
       scope === 'global_required' ? true : Boolean(input.defaultEnabled),
     tenantId: normalizeTenantId(input.tenantId),
     createdAt: now,
@@ -312,9 +337,11 @@ export async function updateMcpClientServer(
   tenantId?: string,
 ): Promise<McpClientServerRecord> {
   await connectDb();
-  const existing = await getMcpClientServerById(id);
+  const existingRow = await resolveMcpServerRow(id);
+  const existing = existingRow ? mapRow(existingRow) : null;
   if (
     !existing ||
+    !existingRow ||
     (tenantId !== undefined &&
       normalizeTenantId(existing.tenantId) !== normalizeTenantId(tenantId))
   ) {
@@ -343,7 +370,7 @@ export async function updateMcpClientServer(
   const next = {
     name: patch.name?.trim() || existing.name,
     url: patch.url?.trim() || existing.url,
-    enabled:
+    isEnabled:
       patch.enabled !== undefined ? Boolean(patch.enabled) : existing.enabled,
     authHeaderName: patch.authHeaderName?.trim() || existing.authHeaderName,
     authHeaderEnc: authHeader ? encryptString(authHeader) : null,
@@ -366,13 +393,13 @@ export async function updateMcpClientServer(
         : existing.timeoutMs,
     scope: nextScope,
     ownerUserId: nextScope === 'user' ? existing.ownerUserId : null,
-    defaultEnabled:
+    isDefaultEnabled:
       nextScope === 'global_required'
         ? true
         : patch.defaultEnabled !== undefined
           ? Boolean(patch.defaultEnabled)
           : existing.defaultEnabled,
-    updatedAt: new Date().toISOString(),
+    updatedAt: new Date(),
   };
 
   if (getDbBackend() === 'postgres') {
@@ -380,13 +407,13 @@ export async function updateMcpClientServer(
     await db
       .update(mcpClientServersPg)
       .set(next)
-      .where(eq(mcpClientServersPg.id, id));
+      .where(eq(mcpClientServersPg.id, existingRow.id));
   } else {
     const db = getSqliteDb();
     await db
       .update(mcpClientServers)
       .set(next)
-      .where(eq(mcpClientServers.id, id));
+      .where(eq(mcpClientServers.id, existingRow.id));
   }
 
   await cacheDel(`mcp:tools:${id}`).catch(() => undefined);
@@ -398,21 +425,26 @@ export async function deleteMcpClientServer(
   tenantId?: string,
 ): Promise<void> {
   await connectDb();
+  const existingRow = await resolveMcpServerRow(id);
+  if (!existingRow) {
+    if (tenantId !== undefined) throw new Error('MCP server not found');
+    return;
+  }
   if (tenantId !== undefined) {
-    const existing = await getMcpClientServerById(id);
-    if (
-      !existing ||
-      normalizeTenantId(existing.tenantId) !== normalizeTenantId(tenantId)
-    ) {
+    if (normalizeTenantId(existingRow.tenantId) !== normalizeTenantId(tenantId)) {
       throw new Error('MCP server not found');
     }
   }
   if (getDbBackend() === 'postgres') {
     const db = getPgDb();
-    await db.delete(mcpClientServersPg).where(eq(mcpClientServersPg.id, id));
+    await db
+      .delete(mcpClientServersPg)
+      .where(eq(mcpClientServersPg.id, existingRow.id));
   } else {
     const db = getSqliteDb();
-    await db.delete(mcpClientServers).where(eq(mcpClientServers.id, id));
+    await db
+      .delete(mcpClientServers)
+      .where(eq(mcpClientServers.id, existingRow.id));
   }
   await cacheDel(`mcp:tools:${id}`).catch(() => undefined);
 }

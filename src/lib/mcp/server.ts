@@ -864,7 +864,7 @@ const snap = await getResearchJobSnapshot(args.jobId);
 if (
 !snap ||
 normalizeTenantId(snap.tenantId) !== normalizeTenantId(actor.tenantId) ||
-(actor.role !== 'admin' && (!callerSubject || snap.userId !== callerSubject))
+(actor.role !== 'admin' && (!callerSubject || (snap.createdBy ?? snap.userId) !== callerSubject))
 ) {
 throw jobNotFound(args.jobId);
 }
@@ -928,7 +928,7 @@ const snap = await getResearchJobSnapshot(args.jobId);
 if (
 !snap ||
 normalizeTenantId(snap.tenantId) !== normalizeTenantId(actor.tenantId) ||
-(actor.role !== 'admin' && (!callerSubject || snap.userId !== callerSubject))
+(actor.role !== 'admin' && (!callerSubject || (snap.createdBy ?? snap.userId) !== callerSubject))
 ) {
 throw jobNotFound(args.jobId);
 }
@@ -1022,7 +1022,7 @@ const snap = await getResearchJobSnapshot(args.jobId);
 if (
 !snap ||
 normalizeTenantId(snap.tenantId) !== normalizeTenantId(actor.tenantId) ||
-(actor.role !== 'admin' && (!callerSubject || snap.userId !== callerSubject))
+(actor.role !== 'admin' && (!callerSubject || (snap.createdBy ?? snap.userId) !== callerSubject))
 ) {
 throw jobNotFound(args.jobId);
 }

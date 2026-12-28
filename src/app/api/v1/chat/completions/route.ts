@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import { createSseResponse } from '@agent-fabric/core/agent';
+import { apiError } from '@agent-fabric/core/ops';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
 import {
   resolveDefaultModels,
@@ -54,12 +56,7 @@ export async function POST(req: Request) {
     ? body.messages
     : [];
   if (messages.length === 0) {
-    return Response.json(
-      {
-        error: { message: 'messages required', type: 'invalid_request_error' },
-      },
-      { status: 400 },
-    );
+    return apiError(400, 'invalid_request', 'messages required');
   }
 
   if (
@@ -67,26 +64,18 @@ export async function POST(req: Request) {
     body.format !== 'brief' &&
     body.format !== 'full'
   ) {
-    return Response.json(
-      {
-        error: {
-          message: "format must be 'brief' or 'full'",
-          type: 'invalid_request_error',
-        },
-      },
-      { status: 400 },
+    return apiError(
+      400,
+      'invalid_request',
+      "format must be 'brief' or 'full'",
     );
   }
 
   if (body?.stream && body.format === 'brief') {
-    return Response.json(
-      {
-        error: {
-          message: "format 'brief' is not supported with stream: true",
-          type: 'invalid_request_error',
-        },
-      },
-      { status: 400 },
+    return apiError(
+      400,
+      'invalid_request',
+      "format 'brief' is not supported with stream: true",
     );
   }
 
@@ -104,15 +93,7 @@ export async function POST(req: Request) {
 
   const lastUserIdx = [...turns].reverse().findIndex((t) => t.role === 'user');
   if (lastUserIdx === -1) {
-    return Response.json(
-      {
-        error: {
-          message: 'user message required',
-          type: 'invalid_request_error',
-        },
-      },
-      { status: 400 },
-    );
+    return apiError(400, 'invalid_request', 'user message required');
   }
   const actualIdx = turns.length - 1 - lastUserIdx;
   const followUp = turns[actualIdx].content;
@@ -137,16 +118,8 @@ export async function POST(req: Request) {
     const loaded = await resolveDefaultModels();
     llm = loaded.llm;
     embedding = loaded.embedding;
-  } catch (err: any) {
-    return Response.json(
-      {
-        error: {
-          message: err?.message || 'no active models configured',
-          type: 'server_error',
-        },
-      },
-      { status: 503 },
-    );
+  } catch {
+    return apiError(503, 'service_unavailable', 'No active models configured');
   }
 
   const session = SessionManager.createSession();
@@ -253,22 +226,33 @@ export async function POST(req: Request) {
           })),
         });
       },
-    ).catch((err: any) =>
-      Response.json(
-        {
-          error: {
-            message: err?.message || 'search failed',
-            type: 'server_error',
-          },
-        },
-        { status: 500 },
-      ),
+    ).catch(() =>
+      apiError(500, 'internal_error', 'Search failed'),
     );
   }
 
-  const encoder = new TextEncoder();
-  const stream = new ReadableStream({
+  let closed = false;
+  let disconnect: (() => void) | undefined;
+  let onAbort: (() => void) | undefined;
+  const cleanup = () => {
+    closed = true;
+    disconnect?.();
+    disconnect = undefined;
+    if (onAbort) req.signal.removeEventListener('abort', onAbort);
+  };
+  const stream = new ReadableStream<string>({
     start(controller) {
+      const close = () => {
+        if (closed) return;
+        cleanup();
+        controller.close();
+      };
+      onAbort = close;
+      if (req.signal.aborted) {
+        close();
+        return;
+      }
+      req.signal.addEventListener('abort', onAbort, { once: true });
       let foundSources: any[] = [];
       let sentRole = false;
 
@@ -283,56 +267,73 @@ export async function POST(req: Request) {
           model: modelName,
           choices: [{ index: 0, delta, finish_reason: finishReason }],
         };
-        controller.enqueue(
-          encoder.encode(`data: ${JSON.stringify(payload)}\n\n`),
-        );
+        controller.enqueue(JSON.stringify(payload));
       };
 
-      session.subscribe((event: string, data: Record<string, any>) => {
-        try {
-          if (event === 'data') {
-            if (data.type === 'searchResults') {
-              foundSources = data.data || [];
-            } else if (data.type === 'response' && data.data) {
-              if (!sentRole) {
-                sentRole = true;
-                sendChunk({ role: 'assistant', content: data.data });
-              } else {
-                sendChunk({ content: data.data });
-              }
-            }
-          } else if (event === 'end') {
-            const footer = formatCitationsFooter(foundSources);
-            if (footer) {
-              sendChunk({ content: footer });
-            }
-            sendChunk({}, 'stop');
-            controller.enqueue(encoder.encode('data: [DONE]\n\n'));
-            controller.close();
-          } else if (event === 'error') {
-            sendChunk(
-              { content: `\n[Error: ${data?.data || 'search failed'}]` },
-              'stop',
-            );
-            controller.enqueue(encoder.encode('data: [DONE]\n\n'));
-            controller.close();
-          }
-        } catch {
+      const unsubscribe = session.subscribe(
+        (event: string, data: Record<string, any>) => {
+          if (closed) return;
           try {
-            controller.close();
-          } catch {}
-        }
-      });
-
-      runSearch();
+            if (event === 'data') {
+              if (data.type === 'searchResults') {
+                foundSources = data.data || [];
+              } else if (data.type === 'response' && data.data) {
+                if (!sentRole) {
+                  sentRole = true;
+                  sendChunk({ role: 'assistant', content: data.data });
+                } else {
+                  sendChunk({ content: data.data });
+                }
+              }
+            } else if (event === 'end') {
+              const footer = formatCitationsFooter(foundSources);
+              if (footer) {
+                sendChunk({ content: footer });
+              }
+              sendChunk({}, 'stop');
+              controller.enqueue('[DONE]');
+              close();
+            } else if (event === 'error') {
+              sendChunk(
+                { content: `\n[Error: ${data?.data || 'search failed'}]` },
+                'stop',
+              );
+              controller.enqueue('[DONE]');
+              close();
+            }
+          } catch {
+            close();
+          }
+        },
+      );
+      disconnect = unsubscribe;
+      if (closed) {
+        disconnect();
+        disconnect = undefined;
+      } else {
+        runSearch();
+      }
+    },
+    cancel() {
+      cleanup();
     },
   });
-
-  return new Response(stream, {
-    headers: {
-      'Content-Type': 'text/event-stream; charset=utf-8',
-      'Cache-Control': 'no-cache, no-transform',
-      Connection: 'keep-alive',
+  const reader = stream.getReader();
+  const source: AsyncIterableIterator<string> = {
+    [Symbol.asyncIterator]() {
+      return this;
     },
-  });
+    async next() {
+      const result = await reader.read();
+      return result.done
+        ? { value: undefined, done: true }
+        : { value: result.value, done: false };
+    },
+    async return() {
+      await reader.cancel();
+      return { value: undefined, done: true };
+    },
+  };
+
+  return createSseResponse(source, { signal: req.signal });
 }

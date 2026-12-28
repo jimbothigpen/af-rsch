@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
+import { apiError } from '@agent-fabric/core/ops';
 import { requireAuth } from '@/lib/auth/session';
 import dbRepo from '@/lib/db/repository';
 
@@ -14,12 +15,12 @@ export async function GET(
 
   const { id } = await context.params;
   if (!id) {
-    return NextResponse.json({ error: 'Job ID required' }, { status: 400 });
+    return apiError(400, 'invalid_request', 'Job ID required');
   }
 
   const job = await dbRepo.getResearchJob(id);
   if (!job) {
-    return NextResponse.json({ error: 'Research job not found' }, { status: 404 });
+    return apiError(404, 'not_found', 'Research job not found');
   }
 
   const callerTenantId = normalizeTenantId(auth.user?.tenantId);
@@ -29,9 +30,9 @@ export async function GET(
 
   if (
     jobTenantId !== callerTenantId ||
-    (callerRole !== 'admin' && (!callerUserId || job.userId !== callerUserId))
+    (callerRole !== 'admin' && (!callerUserId || job.createdBy !== callerUserId))
   ) {
-    return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+    return apiError(403, 'forbidden', 'Access to this research job is denied');
   }
 
   const [subagents, artifacts] = await Promise.all([

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
+import { apiError } from '@agent-fabric/core/ops';
 import z from 'zod';
 import { enforceCsrf, requireAuth } from '@/lib/auth/session';
 import { logAuditEvent } from '@/lib/audit/logger';
@@ -70,10 +71,10 @@ export async function POST(
   const jobRecord = await dbRepo.getResearchJob(id).catch(() => null);
 
   if (!active && !jobRecord) {
-    return NextResponse.json({ error: 'Research job not found' }, { status: 404 });
+    return apiError(404, 'not_found', 'Research job not found');
   }
 
-  const ownerId = active?.userId ?? jobRecord?.userId ?? null;
+  const ownerId = active?.createdBy ?? active?.userId ?? jobRecord?.createdBy ?? null;
   const ownerTenantId = normalizeTenantId(active?.tenantId ?? jobRecord?.tenantId);
   const callerTenantId = normalizeTenantId(auth.user?.tenantId);
   const callerUserId = auth.user?.id ?? null;
@@ -83,40 +84,24 @@ export async function POST(
     ownerTenantId !== callerTenantId ||
     (callerRole !== 'admin' && (!callerUserId || ownerId !== callerUserId))
   ) {
-    return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+    return apiError(403, 'forbidden', 'Access to this research job is denied');
   }
 
   const parsedJson = await parseJsonBody<unknown>(req);
   if (!parsedJson.ok) return parsedJson.response;
 
-  let body: z.infer<typeof controlSchema>;
-  try {
-    const raw = parsedJson.data;
-    const parsed = controlSchema.safeParse(raw);
-    if (!parsed.success) {
-      return NextResponse.json(
-        { error: 'Invalid control payload', issues: parsed.error.issues },
-        { status: 400 },
-      );
-    }
-    body = parsed.data;
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+  const parsed = controlSchema.safeParse(parsedJson.data);
+  if (!parsed.success) {
+    return apiError(400, 'invalid_request', 'Invalid control payload');
   }
-
-  if (!active && !jobRecord) {
-    return NextResponse.json({ error: 'Research job not found' }, { status: 404 });
-  }
+  const body = parsed.data;
 
   if (
     !active &&
     jobRecord &&
     ['completed', 'failed', 'cancelled'].includes(jobRecord.status)
   ) {
-    return NextResponse.json(
-      { error: 'Job is no longer actively running' },
-      { status: 409 },
-    );
+    return apiError(409, 'conflict', 'Job is no longer actively running');
   }
 
   const res = await dispatchJobControl(id, body);
@@ -133,8 +118,8 @@ export async function POST(
     outcome: res.ok ? 'success' : 'failure',
     tenantId: callerTenantId,
   });
-  return NextResponse.json(
-    { ...res, action: body.action },
-    { status: res.ok ? 200 : 400 },
-  );
+  if (!res.ok) {
+    return apiError(400, 'invalid_request', res.error ?? 'Control action failed');
+  }
+  return NextResponse.json({ ...res, action: body.action });
 }

@@ -1,5 +1,6 @@
+import { filterAvailableTargets } from '@agent-fabric/core/ai';
 import BaseLLM from './base/llm';
-import { SystemOneClient, SystemOneError } from '@agent-fabric/models';
+import { askSystemOne, SystemOneError } from '@agent-fabric/models';
 import type {
   FetchLike,
   SystemOneAnswersResponse,
@@ -23,23 +24,37 @@ import { safeFetchService } from '../utils/urlSecurity';
 export type { SystemOneNoulAnswer, SystemOneQuestion };
 export type SystemOneResponse = SystemOneAnswersResponse;
 
-/**
- * `FetchLike` adapter for the operator-configured SSRF-guarded transport,
- * used to inject `safeFetchService` into `SystemOneClient` / `askSystemOne`.
- */
-export const safeSystemOneFetch: FetchLike = (
+/** `FetchLike` adapter for the operator-configured SSRF-guarded transport. */
+const safeSystemOneFetch: FetchLike = (
   input: RequestInfo | URL,
   init?: RequestInit,
 ) =>
-  safeFetchService(
-    typeof input === 'string' ? input : input.toString(),
+  safeFetchService(typeof input === 'string' ? input : input.toString(), {
+    method: init?.method,
+    headers: init?.headers as Record<string, string> | undefined,
+    body: typeof init?.body === 'string' ? init.body : undefined,
+    signal: init?.signal ?? undefined,
+  });
+
+/**
+ * The one call to the decision model (`POST /v1/systemone`). The caller picks
+ * the target of the `decision` role and handles a `SystemOneError`.
+ */
+export function askDecisionModel(
+  endpoint: NonNullable<ReturnType<typeof resolveGatewayEndpoint>>,
+  state: string,
+  questions: Record<string, SystemOneQuestion>,
+): Promise<SystemOneResponse> {
+  return askSystemOne(
+    { model: endpoint.modelKey, state, questions },
     {
-      method: init?.method,
-      headers: init?.headers as Record<string, string> | undefined,
-      body: typeof init?.body === 'string' ? init.body : undefined,
-      signal: init?.signal ?? undefined,
+      baseUrl: endpoint.baseURL,
+      headers: endpoint.headers,
+      timeoutMs: endpoint.timeoutMs,
+      fetch: safeSystemOneFetch,
     },
   );
+}
 
 const CLASSIFIER_SYSTEMONE_QUESTIONS: Record<string, SystemOneQuestion> = {
   skipSearch: {
@@ -173,8 +188,7 @@ async function rewriteFollowUp(
 
 /**
  * Attempts single-forward-pass System-1 classification via `POST /v1/systemone`
- * (e.g., Decision 3.0 / d3-mini) using `SystemOneClient.ask()` with the
- * SSRF-guarded `safeFetchService` transport. Returns null cleanly if unsupported
+ * (e.g., Decision 3.0 / d3-mini) using `askDecisionModel()`. Returns null cleanly if unsupported
  * (404/405/501) or unavailable so caller can fall back to standard LLM generateObject().
  */
 export async function classifyWithSystemOne(input: {
@@ -182,7 +196,7 @@ export async function classifyWithSystemOne(input: {
   chatHistory: ChatTurnMessage[];
   rewriteLlm?: BaseLLM<any>;
 }): Promise<ClassifierOutput | null> {
-  const roleCfg = getModelRolesConfig().classifier;
+  const roleCfg = getModelRolesConfig().decision;
   if (!roleCfg || !roleCfg.enabled || !roleCfg.targets.length) {
     return null;
   }
@@ -193,31 +207,25 @@ export async function classifyWithSystemOne(input: {
       : '';
   const state = `${historyText}User query: ${input.query}`;
 
-  const healthy = roleCfg.targets.filter(
-    (t) => !isCircuitOpen(circuitKey('classifier', t)),
+  const healthy = filterAvailableTargets(roleCfg.targets, (t) =>
+    isCircuitOpen(circuitKey('decision', t)),
   );
-  const candidates = await prioritizeByLlamaSlotAvailability(
-    healthy.length > 0 ? healthy : roleCfg.targets,
-    (t) => resolveGatewayEndpoint(t, t.timeoutMs || 10_000),
+  const candidates = await prioritizeByLlamaSlotAvailability(healthy, (t) =>
+    resolveGatewayEndpoint(t, t.timeoutMs || 10_000),
   );
 
   for (const target of candidates) {
-    const key = circuitKey('classifier', target);
+    const key = circuitKey('decision', target);
 
     const endpoint = resolveGatewayEndpoint(target, target.timeoutMs || 10_000);
     if (!endpoint) continue;
 
     try {
-      const data = await new SystemOneClient({
-        baseUrl: endpoint.baseURL,
-        headers: endpoint.headers,
-        timeoutMs: endpoint.timeoutMs,
-        fetch: safeSystemOneFetch,
-      }).ask({
-        model: endpoint.modelKey,
+      const data = await askDecisionModel(
+        endpoint,
         state,
-        questions: CLASSIFIER_SYSTEMONE_QUESTIONS,
-      });
+        CLASSIFIER_SYSTEMONE_QUESTIONS,
+      );
 
       recordTargetSuccess(key);
       const classification = mapSystemOneAnswersToClassification(data.answers);

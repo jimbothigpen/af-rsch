@@ -13,8 +13,9 @@ import {
   type RunAgentInput,
   type Tool as AgUiTool,
 } from '@ag-ui/core';
-import { EventEncoder } from '@ag-ui/encoder';
+import { createSseResponse } from '@agent-fabric/core/agent';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
+import { apiError } from '@agent-fabric/core/ops';
 import { NextResponse } from 'next/server';
 import SessionManager from '../session';
 import SearchAgent from '../agents/search';
@@ -1278,7 +1279,27 @@ export class AgUiSessionBridge {
  */
 export async function authorizeAgUiRequest(req: Request) {
   const auth = await requireApiKeyOrSession(req);
-  if (!auth.ok) return auth;
+  if (!auth.ok) {
+    if (auth.response.status === 503 || auth.response.status === 429) {
+      const body = await auth.response.clone().json();
+      const message =
+        typeof body?.message === 'string' && body.message
+          ? body.message
+          : 'Authentication unavailable';
+      return {
+        ok: false as const,
+        response: apiError(
+          auth.response.status,
+          auth.response.status === 503 ? 'auth_unavailable' : 'rate_limited',
+          message,
+          {
+            retryAfter: Number(auth.response.headers.get('Retry-After')) || 1,
+          },
+        ),
+      };
+    }
+    return auth;
+  }
 
   if (auth.apiKey) {
     const hasAgUi = hasScopes(auth.apiKey.scopes, ['agui']).ok;
@@ -1286,9 +1307,10 @@ export async function authorizeAgUiRequest(req: Request) {
     if (!hasAgUi && !hasSearch) {
       return {
         ok: false as const,
-        response: NextResponse.json(
-          { error: 'forbidden: requires "agui" or "search" scope' },
-          { status: 403 },
+        response: apiError(
+          403,
+          'forbidden',
+          'Requires "agui" or "search" scope',
         ),
       };
     }
@@ -1332,21 +1354,36 @@ export async function handleAgUiCapabilitiesGet(
     const check = await authenticateApiKey(req);
     if (!check.ok) {
       if (check.fromIntrospection && (check.status === 503 || check.status === 429)) {
-        return NextResponse.json(
+        return apiError(
+          check.status,
+          check.status === 503 ? 'auth_unavailable' : 'rate_limited',
+          check.error,
           {
-            error: check.status === 503 ? 'auth_unavailable' : 'rate_limited',
-            message: check.error,
-          },
-          {
-            status: check.status,
-            headers: { ...check.headers, 'cache-control': 'no-store' },
+            headers: check.headers,
+            retryAfter:
+              check.status === 429
+                ? Number(check.headers?.['Retry-After']) || 1
+                : undefined,
           },
         );
       }
-      return NextResponse.json(
-        { error: check.error },
-        { status: check.status, headers: check.headers },
-      );
+      const code =
+        check.status === 403
+          ? check.error === 'user account is disabled'
+            ? 'account_disabled'
+            : 'forbidden'
+          : check.error === 'missing api key'
+            ? 'missing_token'
+            : check.error === 'api key expired'
+              ? 'expired'
+              : check.error === 'api key revoked'
+                ? 'revoked'
+                : check.error === 'invalid api key'
+                  ? 'invalid_token'
+                  : 'unauthorized';
+      return apiError(check.status, code, check.error, {
+        headers: check.headers,
+      });
     }
   }
   const origin = resolvePublicOrigin(req);
@@ -1372,7 +1409,7 @@ export async function handleAgUiRunPost(
 
   const parsed = parseAgUiRunInput(rawBody, presetMode);
   if (!parsed.ok) {
-    return NextResponse.json({ error: parsed.error }, { status: 400 });
+    return apiError(400, 'invalid_request', parsed.error);
   }
 
   const input = parsed.data;
@@ -1381,9 +1418,10 @@ export async function handleAgUiRunPost(
     auth.apiKey &&
     !hasScopes(auth.apiKey.scopes, ['rag:write']).ok
   ) {
-    return NextResponse.json(
-      { error: 'forbidden: requires "rag:write" scope for saveToCollection' },
-      { status: 403 },
+    return apiError(
+      403,
+      'forbidden',
+      'Requires "rag:write" scope for saveToCollection',
     );
   }
   const callerSubject = getActorOwnerSubject(auth.actor);
@@ -1399,19 +1437,17 @@ export async function handleAgUiRunPost(
     const active = getActiveJob(jobId);
     const jobRecord = await dbRepo.getResearchJob(jobId).catch(() => null);
     if (!active && !jobRecord) {
-      return NextResponse.json(
-        { error: 'Research job not found' },
-        { status: 404 },
-      );
+      return apiError(404, 'not_found', 'Research job not found');
     }
     const jobTenantId = normalizeTenantId(active?.tenantId ?? jobRecord?.tenantId);
-    const ownerSubject = active?.userId ?? jobRecord?.userId ?? null;
+    const ownerSubject =
+      active?.createdBy ?? active?.userId ?? jobRecord?.createdBy ?? null;
     if (
       jobTenantId !== callerTenantId ||
       (auth.actor.role !== 'admin' &&
         (!callerSubject || ownerSubject !== callerSubject))
     ) {
-      return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+      return apiError(403, 'forbidden', 'Forbidden');
     }
   } else {
     const existingChat = await dbRepo.findChatById(input.threadId);
@@ -1422,7 +1458,7 @@ export async function handleAgUiRunPost(
         (auth.actor.role !== 'admin' &&
           (!callerSubject || existingChat.userId !== callerSubject))
       ) {
-        return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+        return apiError(403, 'forbidden', 'Forbidden');
       }
     }
   }
@@ -1431,67 +1467,44 @@ export async function handleAgUiRunPost(
     req,
     input.enableA2UI ? true : undefined,
   );
-  const encoder = new EventEncoder({
-    accept: req.headers.get('accept') || 'text/event-stream',
-  });
-  const textEncoder = new TextEncoder();
-  const responseStream = new TransformStream();
-  const writer = responseStream.writable.getWriter();
-
   let closed = false;
-  let keepaliveTimer: ReturnType<typeof setInterval> | null = null;
   let unsubscribeSession: (() => void) | null = null;
-
-  const writeRaw = (chunk: string) => {
-    if (closed) return;
-    writer.write(textEncoder.encode(chunk)).catch(() => {
-      closed = true;
-      if (keepaliveTimer) {
-        clearInterval(keepaliveTimer);
-        keepaliveTimer = null;
-      }
-    });
-  };
+  let controller: ReadableStreamDefaultController<string>;
+  const events = new ReadableStream<string>({
+    start(value) { controller = value; },
+    cancel() { closeStream(); },
+  });
+  const reader = events.getReader();
 
   const emitEvent = (event: BaseEvent) => {
-    if (closed) return;
-    writeRaw(encoder.encodeSSE(event));
+    if (!closed) controller.enqueue(JSON.stringify(event));
   };
 
   const closeStream = () => {
     if (closed) return;
     closed = true;
-    if (keepaliveTimer) {
-      clearInterval(keepaliveTimer);
-      keepaliveTimer = null;
-    }
-    if (unsubscribeSession) {
-      try {
-        unsubscribeSession();
-      } catch {}
-      unsubscribeSession = null;
-    }
-    writer.close().catch(() => {});
+    unsubscribeSession?.();
+    unsubscribeSession = null;
+    try { controller.close(); } catch {}
   };
 
-  keepaliveTimer = setInterval(() => {
-    writeRaw(': keepalive\n\n');
-  }, 15_000);
-  if (typeof (keepaliveTimer as any).unref === 'function') {
-    (keepaliveTimer as any).unref();
-  }
-
-  req.signal.addEventListener(
-    'abort',
-    () => {
-      closeStream();
+  const response = createSseResponse({
+    [Symbol.asyncIterator]() {
+      return {
+        next: () => reader.read(),
+        return: async () => {
+          closeStream();
+          await reader.cancel();
+          return { done: true as const, value: undefined };
+        },
+      };
     },
-    { once: true },
-  );
+  }, { signal: req.signal });
 
   // Run execution asynchronously so the SSE Response starts streaming immediately
   void (async () => {
     try {
+      if (closed) return;
       // -----------------------------------------------------------------------
       // Tier 2A: Resume a paused Plan Approval Gate interrupt
       // -----------------------------------------------------------------------
@@ -1571,6 +1584,7 @@ export async function handleAgUiRunPost(
         bridge.startResume();
 
         // Attach to session BEFORE approving so zero post-approval events are missed
+        if (closed) return;
         unsubscribeSession = session.subscribe((event: string, data: any) => {
           bridge.onSessionEvent(event, data);
           if (event === 'end' || event === 'error') {
@@ -1857,6 +1871,7 @@ export async function handleAgUiRunPost(
 
       bridge.start(true);
 
+      if (closed) return;
       unsubscribeSession = session.subscribe((event: string, data: any) => {
         bridge.onSessionEvent(event, data);
         if (event === 'end' || event === 'error') {
@@ -1899,12 +1914,5 @@ export async function handleAgUiRunPost(
     }
   })();
 
-  return new Response(responseStream.readable, {
-    headers: {
-      'Content-Type': encoder.getContentType(),
-      'Cache-Control': 'no-cache, no-transform',
-      Connection: 'keep-alive',
-      'X-Accel-Buffering': 'no',
-    },
-  });
+  return response;
 }

@@ -251,7 +251,7 @@ test('bootstrap config reads core DB_* names (DB_HOST, DB_PORT, DB_NAME, DB_USER
   process.env.DATA_DIR = tmpDir;
   delete process.env.DB_BACKEND;
   delete process.env.DATABASE_URL;
-  process.env.DB_HOST = 'pg.core.internal';
+  process.env.DB_HOST = 'db.example.test';
   process.env.DB_PORT = '5433';
   process.env.DB_NAME = 'core_db';
   process.env.DB_USER = 'core_user';
@@ -262,7 +262,7 @@ test('bootstrap config reads core DB_* names (DB_HOST, DB_PORT, DB_NAME, DB_USER
   try {
     const cfg = getBootstrapConfig(true);
     assert.equal(cfg.dbBackend, 'postgres');
-    assert.equal(cfg.postgres.host, 'pg.core.internal');
+    assert.equal(cfg.postgres.host, 'db.example.test');
     assert.equal(cfg.postgres.port, 5433);
     assert.equal(cfg.postgres.database, 'core_db');
     assert.equal(cfg.postgres.user, 'core_user');
@@ -734,8 +734,8 @@ for (const [backend, open, skip] of [
   };
   const sqlite = backend === 'SQLite';
   const names = sqlite
-    ? { digest: 'agenticDigest', chat: `INSERT INTO chats (id, userId, title, createdAt) VALUES ('c1', 'u1', 'kept', '2026-12-01')` }
-    : { digest: 'agentic_digest', chat: `INSERT INTO chats (id, user_id, title, created_at) VALUES ('c1', 'u1', 'kept', '2026-12-01')` };
+    ? { digest: 'agentic_digest', chat: `INSERT INTO chats (id, user_id, title, created_at) VALUES ('00000000-0000-4000-8000-0000000000c1', NULL, 'kept', 1733011200000)` }
+    : { digest: 'agentic_digest', chat: `INSERT INTO chats (id, user_id, title, created_at) VALUES ('00000000-0000-4000-8000-0000000000c1', NULL, 'kept', '2026-12-01T00:00:00Z')` };
 
   test(`${backend}: an empty database gets the schema and every step is recorded once`, { skip }, async () => {
     const db = await openWithFiles();
@@ -1069,7 +1069,7 @@ test('PostgreSQL: the read replica serves reads only', { skip: PG_SKIP }, async 
   const ids = async (name: string) => {
     const client = new Client({ connectionString: urlOf(name) });
     await client.connect();
-    const res = await client.query('SELECT id FROM chats ORDER BY id');
+    const res = await client.query('SELECT COALESCE(external_id, id::text) AS id FROM chats ORDER BY id');
     await client.end();
     return res.rows.map((r) => r.id);
   };

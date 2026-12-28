@@ -1,4 +1,5 @@
-import { and, asc, desc, eq, inArray, lte } from 'drizzle-orm';
+import crypto from 'node:crypto';
+import { and, asc, desc, eq, inArray, lte, or } from 'drizzle-orm';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
 import { idempotencyMigrations, runAdvisoryMigrations } from '@agent-fabric/core/db';
 import { createSqlIdempotencyStore } from '@agent-fabric/core/ops';
@@ -36,9 +37,135 @@ const idempotencyStores = new WeakMap<
   Promise<ReturnType<typeof createSqlIdempotencyStore>>
 >();
 
+function toIso(value: Date | string): string {
+  return value instanceof Date ? value.toISOString() : String(value);
+}
+
+function toNullableIso(value: Date | string | null | undefined): string | null {
+  if (value === null || value === undefined) return null;
+  return toIso(value);
+}
+
+function toDbDate(value: Date | string): Date {
+  return value instanceof Date ? value : new Date(value);
+}
+
+function toNullableDbDate(
+  value: Date | string | null | undefined,
+): Date | null {
+  if (value === null || value === undefined) return null;
+  return toDbDate(value);
+}
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isUuidString(value: string): boolean {
+  return UUID_RE.test(value);
+}
+
+async function resolveCollectionInternalId(
+  idOrExternalId: string,
+): Promise<string> {
+  if (getDbBackend() === 'postgres') {
+    const db = getPgReadDb();
+    const rows = await db
+      .select({ id: researchCollectionsPg.id })
+      .from(researchCollectionsPg)
+      .where(
+        isUuidString(idOrExternalId)
+          ? or(
+              eq(researchCollectionsPg.id, idOrExternalId),
+              eq(researchCollectionsPg.externalId, idOrExternalId),
+            )
+          : eq(researchCollectionsPg.externalId, idOrExternalId),
+      )
+      .limit(1);
+    return rows[0]?.id ?? idOrExternalId;
+  }
+  const db = getSqliteDb();
+  const rows = await db
+    .select({ id: researchCollections.id })
+    .from(researchCollections)
+    .where(
+      or(
+        eq(researchCollections.id, idOrExternalId),
+        eq(researchCollections.externalId, idOrExternalId),
+      ),
+    )
+    .limit(1);
+  return rows[0]?.id ?? idOrExternalId;
+}
+
+async function resolveCollectionInternalIds(
+  idsOrExternalIds: string[],
+): Promise<string[]> {
+  if (idsOrExternalIds.length === 0) return [];
+  if (getDbBackend() === 'postgres') {
+    const db = getPgReadDb();
+    const uuidIds = idsOrExternalIds.filter(isUuidString);
+    const rows = await db
+      .select({ id: researchCollectionsPg.id })
+      .from(researchCollectionsPg)
+      .where(
+        uuidIds.length > 0
+          ? or(
+              inArray(researchCollectionsPg.id, uuidIds),
+              inArray(researchCollectionsPg.externalId, idsOrExternalIds),
+            )
+          : inArray(researchCollectionsPg.externalId, idsOrExternalIds),
+      );
+    return rows.map((r) => r.id);
+  }
+  const db = getSqliteDb();
+  const rows = await db
+    .select({ id: researchCollections.id })
+    .from(researchCollections)
+    .where(
+      or(
+        inArray(researchCollections.id, idsOrExternalIds),
+        inArray(researchCollections.externalId, idsOrExternalIds),
+      ),
+    );
+  return rows.map((r) => r.id);
+}
+
+async function resolveDocumentInternalId(
+  idOrExternalId: string,
+): Promise<string> {
+  if (getDbBackend() === 'postgres') {
+    const db = getPgReadDb();
+    const rows = await db
+      .select({ id: researchDocumentsPg.id })
+      .from(researchDocumentsPg)
+      .where(
+        isUuidString(idOrExternalId)
+          ? or(
+              eq(researchDocumentsPg.id, idOrExternalId),
+              eq(researchDocumentsPg.externalId, idOrExternalId),
+            )
+          : eq(researchDocumentsPg.externalId, idOrExternalId),
+      )
+      .limit(1);
+    return rows[0]?.id ?? idOrExternalId;
+  }
+  const db = getSqliteDb();
+  const rows = await db
+    .select({ id: researchDocuments.id })
+    .from(researchDocuments)
+    .where(
+      or(
+        eq(researchDocuments.id, idOrExternalId),
+        eq(researchDocuments.externalId, idOrExternalId),
+      ),
+    )
+    .limit(1);
+  return rows[0]?.id ?? idOrExternalId;
+}
+
 function mapCollection(row: any): ResearchCollectionRecord {
   return {
-    id: row.id,
+    id: row.externalId ?? row.id,
     slug: row.slug,
     name: row.name,
     description: row.description || '',
@@ -46,14 +173,14 @@ function mapCollection(row: any): ResearchCollectionRecord {
     visibility: row.visibility || 'private',
     allowedGroups: Array.isArray(row.allowedGroups) ? row.allowedGroups : [],
     tenantId: normalizeTenantId(row.tenantId),
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
+    createdAt: toIso(row.createdAt),
+    updatedAt: toIso(row.updatedAt),
   };
 }
 
 function mapDocument(row: any): ResearchDocumentRecord {
   return {
-    id: row.id,
+    id: row.externalId ?? row.id,
     collectionId: row.collectionId,
     ownerUserId: row.ownerUserId ?? null,
     kind: row.kind || 'note',
@@ -74,13 +201,13 @@ function mapDocument(row: any): ResearchDocumentRecord {
       row.refreshIntervalHours !== null && row.refreshIntervalHours !== undefined
         ? Number(row.refreshIntervalHours)
         : null,
-    lastCrawledAt: row.lastCrawledAt ?? null,
-    nextCrawlAt: row.nextCrawlAt ?? null,
+    lastCrawledAt: toNullableIso(row.lastCrawledAt),
+    nextCrawlAt: toNullableIso(row.nextCrawlAt),
     crawlStatus: row.crawlStatus || 'idle',
     crawlError: row.crawlError ?? null,
     tenantId: normalizeTenantId(row.tenantId),
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
+    createdAt: toIso(row.createdAt),
+    updatedAt: toIso(row.updatedAt),
   };
 }
 
@@ -138,16 +265,16 @@ export const ragRepo = {
       resolvedTenant !== null
         ? sqlite
             .prepare(
-              'SELECT collectionId, COUNT(*) AS cnt FROM research_documents WHERE tenant_id = ? GROUP BY collectionId',
+              'SELECT collection_id, COUNT(*) AS cnt FROM research_documents WHERE tenant_id = ? GROUP BY collection_id',
             )
             .all(resolvedTenant)
         : sqlite
             .prepare(
-              'SELECT collectionId, COUNT(*) AS cnt FROM research_documents GROUP BY collectionId',
+              'SELECT collection_id, COUNT(*) AS cnt FROM research_documents GROUP BY collection_id',
             )
             .all()
-    ) as { collectionId: string; cnt: number }[];
-    const countMap = new Map(counts.map((c) => [c.collectionId, Number(c.cnt)]));
+    ) as { collection_id: string; cnt: number }[];
+    const countMap = new Map(counts.map((c) => [c.collection_id, Number(c.cnt)]));
     return rows.map((r) => ({
       ...mapCollection(r),
       documentCount: countMap.get(r.id) ?? 0,
@@ -163,31 +290,35 @@ export const ragRepo = {
       tenantId !== undefined ? normalizeTenantId(tenantId) : null;
     if (getDbBackend() === 'postgres') {
       const db = getPgReadDb();
+      const idCond = isUuidString(id)
+        ? or(
+            eq(researchCollectionsPg.id, id),
+            eq(researchCollectionsPg.externalId, id),
+          )
+        : eq(researchCollectionsPg.externalId, id);
       const rows = await db
         .select()
         .from(researchCollectionsPg)
         .where(
           resolvedTenant !== null
-            ? and(
-                eq(researchCollectionsPg.id, id),
-                eq(researchCollectionsPg.tenantId, resolvedTenant),
-              )
-            : eq(researchCollectionsPg.id, id),
+            ? and(idCond, eq(researchCollectionsPg.tenantId, resolvedTenant))
+            : idCond,
         )
         .limit(1);
       return rows[0] ? mapCollection(rows[0]) : null;
     }
     const db = getSqliteDb();
+    const idCond = or(
+      eq(researchCollections.id, id),
+      eq(researchCollections.externalId, id),
+    );
     const rows = await db
       .select()
       .from(researchCollections)
       .where(
         resolvedTenant !== null
-          ? and(
-              eq(researchCollections.id, id),
-              eq(researchCollections.tenantId, resolvedTenant),
-            )
-          : eq(researchCollections.id, id),
+          ? and(idCond, eq(researchCollections.tenantId, resolvedTenant))
+          : idCond,
       )
       .limit(1);
     return rows[0] ? mapCollection(rows[0]) : null;
@@ -236,10 +367,14 @@ export const ragRepo = {
     col: ResearchCollectionRecord,
   ): Promise<ResearchCollectionRecord> {
     await connectDb();
+    const isUuid = isUuidString(col.id);
+    const id = isUuid ? col.id : crypto.randomUUID();
+    const externalId = isUuid ? null : col.id;
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       await db.insert(researchCollectionsPg).values({
-        id: col.id,
+        id,
+        externalId,
         slug: col.slug,
         name: col.name,
         description: col.description,
@@ -247,14 +382,15 @@ export const ragRepo = {
         visibility: col.visibility,
         allowedGroups: col.allowedGroups,
         tenantId: normalizeTenantId(col.tenantId),
-        createdAt: col.createdAt,
-        updatedAt: col.updatedAt,
+        createdAt: toDbDate(col.createdAt),
+        updatedAt: toDbDate(col.updatedAt),
       });
       return col;
     }
     const db = getSqliteDb();
     await db.insert(researchCollections).values({
-      id: col.id,
+      id,
+      externalId,
       slug: col.slug,
       name: col.name,
       description: col.description,
@@ -262,8 +398,8 @@ export const ragRepo = {
       visibility: col.visibility,
       allowedGroups: col.allowedGroups,
       tenantId: normalizeTenantId(col.tenantId),
-      createdAt: col.createdAt,
-      updatedAt: col.updatedAt,
+      createdAt: toDbDate(col.createdAt),
+      updatedAt: toDbDate(col.updatedAt),
     });
     return col;
   },
@@ -278,38 +414,47 @@ export const ragRepo = {
     >,
   ): Promise<void> {
     await connectDb();
+    const internalId = await resolveCollectionInternalId(id);
+    const { updatedAt, ...rest } = patch;
+    const values = {
+      ...rest,
+      ...(updatedAt !== undefined ? { updatedAt: toDbDate(updatedAt) } : {}),
+    };
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       await db
         .update(researchCollectionsPg)
-        .set(patch)
-        .where(eq(researchCollectionsPg.id, id));
+        .set(values)
+        .where(eq(researchCollectionsPg.id, internalId));
       return;
     }
     const db = getSqliteDb();
     await db
       .update(researchCollections)
-      .set(patch)
-      .where(eq(researchCollections.id, id));
+      .set(values)
+      .where(eq(researchCollections.id, internalId));
   },
 
   async deleteCollection(id: string): Promise<void> {
     await connectDb();
+    const internalId = await resolveCollectionInternalId(id);
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       await db
         .delete(researchCollectionsPg)
-        .where(eq(researchCollectionsPg.id, id));
+        .where(eq(researchCollectionsPg.id, internalId));
       return;
     }
     const db = getSqliteDb();
-    await db.delete(researchChunks).where(eq(researchChunks.collectionId, id));
+    await db
+      .delete(researchChunks)
+      .where(eq(researchChunks.collectionId, internalId));
     await db
       .delete(researchDocuments)
-      .where(eq(researchDocuments.collectionId, id));
+      .where(eq(researchDocuments.collectionId, internalId));
     await db
       .delete(researchCollections)
-      .where(eq(researchCollections.id, id));
+      .where(eq(researchCollections.id, internalId));
   },
 
   async listDocumentsByCollectionIds(
@@ -319,6 +464,8 @@ export const ragRepo = {
   ): Promise<ResearchDocumentRecord[]> {
     await connectDb();
     if (collectionIds.length === 0) return [];
+    const internalColIds = await resolveCollectionInternalIds(collectionIds);
+    if (internalColIds.length === 0) return [];
     const resolvedTenant =
       tenantId !== undefined ? normalizeTenantId(tenantId) : null;
     if (getDbBackend() === 'postgres') {
@@ -329,10 +476,10 @@ export const ragRepo = {
         .where(
           resolvedTenant !== null
             ? and(
-                inArray(researchDocumentsPg.collectionId, collectionIds),
+                inArray(researchDocumentsPg.collectionId, internalColIds),
                 eq(researchDocumentsPg.tenantId, resolvedTenant),
               )
-            : inArray(researchDocumentsPg.collectionId, collectionIds),
+            : inArray(researchDocumentsPg.collectionId, internalColIds),
         )
         .orderBy(desc(researchDocumentsPg.updatedAt))
         .limit(limit);
@@ -345,10 +492,10 @@ export const ragRepo = {
       .where(
         resolvedTenant !== null
           ? and(
-              inArray(researchDocuments.collectionId, collectionIds),
+              inArray(researchDocuments.collectionId, internalColIds),
               eq(researchDocuments.tenantId, resolvedTenant),
             )
-          : inArray(researchDocuments.collectionId, collectionIds),
+          : inArray(researchDocuments.collectionId, internalColIds),
       )
       .orderBy(desc(researchDocuments.updatedAt))
       .limit(limit);
@@ -364,31 +511,35 @@ export const ragRepo = {
       tenantId !== undefined ? normalizeTenantId(tenantId) : null;
     if (getDbBackend() === 'postgres') {
       const db = getPgReadDb();
+      const idCond = isUuidString(id)
+        ? or(
+            eq(researchDocumentsPg.id, id),
+            eq(researchDocumentsPg.externalId, id),
+          )
+        : eq(researchDocumentsPg.externalId, id);
       const rows = await db
         .select()
         .from(researchDocumentsPg)
         .where(
           resolvedTenant !== null
-            ? and(
-                eq(researchDocumentsPg.id, id),
-                eq(researchDocumentsPg.tenantId, resolvedTenant),
-              )
-            : eq(researchDocumentsPg.id, id),
+            ? and(idCond, eq(researchDocumentsPg.tenantId, resolvedTenant))
+            : idCond,
         )
         .limit(1);
       return rows[0] ? mapDocument(rows[0]) : null;
     }
     const db = getSqliteDb();
+    const idCond = or(
+      eq(researchDocuments.id, id),
+      eq(researchDocuments.externalId, id),
+    );
     const rows = await db
       .select()
       .from(researchDocuments)
       .where(
         resolvedTenant !== null
-          ? and(
-              eq(researchDocuments.id, id),
-              eq(researchDocuments.tenantId, resolvedTenant),
-            )
-          : eq(researchDocuments.id, id),
+          ? and(idCond, eq(researchDocuments.tenantId, resolvedTenant))
+          : idCond,
       )
       .limit(1);
     return rows[0] ? mapDocument(rows[0]) : null;
@@ -405,33 +556,47 @@ export const ragRepo = {
       tenantId !== undefined ? normalizeTenantId(tenantId) : null;
     if (getDbBackend() === 'postgres') {
       const db = getPgReadDb();
+      const uuidIds = ids.filter(isUuidString);
+      const idCond =
+        uuidIds.length > 0
+          ? or(
+              inArray(researchDocumentsPg.id, uuidIds),
+              inArray(researchDocumentsPg.externalId, ids),
+            )
+          : inArray(researchDocumentsPg.externalId, ids);
       const rows = await db
         .select()
         .from(researchDocumentsPg)
         .where(
           resolvedTenant !== null
-            ? and(
-                inArray(researchDocumentsPg.id, ids),
-                eq(researchDocumentsPg.tenantId, resolvedTenant),
-              )
-            : inArray(researchDocumentsPg.id, ids),
+            ? and(idCond, eq(researchDocumentsPg.tenantId, resolvedTenant))
+            : idCond,
         );
-      for (const r of rows) out.set(r.id, mapDocument(r));
+      for (const r of rows) {
+        const mapped = mapDocument(r);
+        out.set(r.id, mapped);
+        if (r.externalId) out.set(r.externalId, mapped);
+      }
       return out;
     }
     const db = getSqliteDb();
+    const idCond = or(
+      inArray(researchDocuments.id, ids),
+      inArray(researchDocuments.externalId, ids),
+    );
     const rows = await db
       .select()
       .from(researchDocuments)
       .where(
         resolvedTenant !== null
-          ? and(
-              inArray(researchDocuments.id, ids),
-              eq(researchDocuments.tenantId, resolvedTenant),
-            )
-          : inArray(researchDocuments.id, ids),
+          ? and(idCond, eq(researchDocuments.tenantId, resolvedTenant))
+          : idCond,
       );
-    for (const r of rows) out.set(r.id, mapDocument(r));
+    for (const r of rows) {
+      const mapped = mapDocument(r);
+      out.set(r.id, mapped);
+      if (r.externalId) out.set(r.externalId, mapped);
+    }
     return out;
   },
 
@@ -440,6 +605,7 @@ export const ragRepo = {
     canonicalUrl: string,
   ): Promise<ResearchDocumentRecord | null> {
     await connectDb();
+    const internalColId = await resolveCollectionInternalId(collectionId);
     if (getDbBackend() === 'postgres') {
       const db = getPgReadDb();
       const rows = await db
@@ -447,7 +613,7 @@ export const ragRepo = {
         .from(researchDocumentsPg)
         .where(
           and(
-            eq(researchDocumentsPg.collectionId, collectionId),
+            eq(researchDocumentsPg.collectionId, internalColId),
             eq(researchDocumentsPg.canonicalUrl, canonicalUrl),
           ),
         )
@@ -460,7 +626,7 @@ export const ragRepo = {
       .from(researchDocuments)
       .where(
         and(
-          eq(researchDocuments.collectionId, collectionId),
+          eq(researchDocuments.collectionId, internalColId),
           eq(researchDocuments.canonicalUrl, canonicalUrl),
         ),
       )
@@ -473,6 +639,7 @@ export const ragRepo = {
     contentHash: string,
   ): Promise<ResearchDocumentRecord | null> {
     await connectDb();
+    const internalColId = await resolveCollectionInternalId(collectionId);
     if (getDbBackend() === 'postgres') {
       const db = getPgReadDb();
       const rows = await db
@@ -480,7 +647,7 @@ export const ragRepo = {
         .from(researchDocumentsPg)
         .where(
           and(
-            eq(researchDocumentsPg.collectionId, collectionId),
+            eq(researchDocumentsPg.collectionId, internalColId),
             eq(researchDocumentsPg.contentHash, contentHash),
           ),
         )
@@ -493,7 +660,7 @@ export const ragRepo = {
       .from(researchDocuments)
       .where(
         and(
-          eq(researchDocuments.collectionId, collectionId),
+          eq(researchDocuments.collectionId, internalColId),
           eq(researchDocuments.contentHash, contentHash),
         ),
       )
@@ -578,18 +745,31 @@ export const ragRepo = {
 
   async upsertDocument(doc: ResearchDocumentRecord): Promise<void> {
     await connectDb();
+    const internalColId = await resolveCollectionInternalId(doc.collectionId);
+    const isUuid = isUuidString(doc.id);
+    const lastCrawledAt = toNullableDbDate(doc.lastCrawledAt);
+    const nextCrawlAt = toNullableDbDate(doc.nextCrawlAt);
+    const createdAt = toDbDate(doc.createdAt);
+    const updatedAt = toDbDate(doc.updatedAt);
+
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
+      const idCond = isUuid
+        ? or(
+            eq(researchDocumentsPg.id, doc.id),
+            eq(researchDocumentsPg.externalId, doc.id),
+          )
+        : eq(researchDocumentsPg.externalId, doc.id);
       const existing = await db
         .select({ id: researchDocumentsPg.id })
         .from(researchDocumentsPg)
-        .where(eq(researchDocumentsPg.id, doc.id))
+        .where(idCond)
         .limit(1);
       if (existing.length > 0) {
         await db
           .update(researchDocumentsPg)
           .set({
-            collectionId: doc.collectionId,
+            collectionId: internalColId,
             kind: doc.kind,
             title: doc.title,
             sourceUrl: doc.sourceUrl,
@@ -605,23 +785,30 @@ export const ragRepo = {
             embeddingModel: doc.embeddingModel,
             chunkCount: doc.chunkCount,
             refreshIntervalHours: doc.refreshIntervalHours,
-            lastCrawledAt: doc.lastCrawledAt,
-            nextCrawlAt: doc.nextCrawlAt,
+            lastCrawledAt,
+            nextCrawlAt,
             crawlStatus: doc.crawlStatus,
             crawlError: doc.crawlError,
-            updatedAt: doc.updatedAt,
+            updatedAt,
           })
-          .where(eq(researchDocumentsPg.id, doc.id));
+          .where(eq(researchDocumentsPg.id, existing[0].id));
       } else {
         await db.insert(researchDocumentsPg).values({
           ...doc,
+          id: isUuid ? doc.id : crypto.randomUUID(),
+          externalId: isUuid ? null : doc.id,
+          collectionId: internalColId,
+          lastCrawledAt,
+          nextCrawlAt,
+          createdAt,
+          updatedAt,
           tenantId: normalizeTenantId(doc.tenantId),
         });
       }
       await db
         .update(researchCollectionsPg)
-        .set({ updatedAt: doc.updatedAt })
-        .where(eq(researchCollectionsPg.id, doc.collectionId));
+        .set({ updatedAt })
+        .where(eq(researchCollectionsPg.id, internalColId));
       return;
     }
 
@@ -629,13 +816,18 @@ export const ragRepo = {
     const existing = await db
       .select({ id: researchDocuments.id })
       .from(researchDocuments)
-      .where(eq(researchDocuments.id, doc.id))
+      .where(
+        or(
+          eq(researchDocuments.id, doc.id),
+          eq(researchDocuments.externalId, doc.id),
+        ),
+      )
       .limit(1);
     if (existing.length > 0) {
       await db
         .update(researchDocuments)
         .set({
-          collectionId: doc.collectionId,
+          collectionId: internalColId,
           kind: doc.kind,
           title: doc.title,
           sourceUrl: doc.sourceUrl,
@@ -651,23 +843,30 @@ export const ragRepo = {
           embeddingModel: doc.embeddingModel,
           chunkCount: doc.chunkCount,
           refreshIntervalHours: doc.refreshIntervalHours,
-          lastCrawledAt: doc.lastCrawledAt,
-          nextCrawlAt: doc.nextCrawlAt,
+          lastCrawledAt,
+          nextCrawlAt,
           crawlStatus: doc.crawlStatus,
           crawlError: doc.crawlError,
-          updatedAt: doc.updatedAt,
+          updatedAt,
         })
-        .where(eq(researchDocuments.id, doc.id));
+        .where(eq(researchDocuments.id, existing[0].id));
     } else {
       await db.insert(researchDocuments).values({
         ...doc,
+        id: isUuid ? doc.id : crypto.randomUUID(),
+        externalId: isUuid ? null : doc.id,
+        collectionId: internalColId,
+        lastCrawledAt,
+        nextCrawlAt,
+        createdAt,
+        updatedAt,
         tenantId: normalizeTenantId(doc.tenantId),
       });
     }
     await db
       .update(researchCollections)
-      .set({ updatedAt: doc.updatedAt })
-      .where(eq(researchCollections.id, doc.collectionId));
+      .set({ updatedAt })
+      .where(eq(researchCollections.id, internalColId));
   },
 
   async replaceDocumentChunks(
@@ -676,7 +875,9 @@ export const ragRepo = {
     chunks: ResearchChunkRecord[],
   ): Promise<void> {
     await connectDb();
-    const now = new Date().toISOString();
+    const internalDocId = await resolveDocumentInternalId(documentId);
+    const internalColId = await resolveCollectionInternalId(collectionId);
+    const now = new Date();
 
     if (getDbBackend() === 'postgres') {
       const pool = getPgPool();
@@ -685,7 +886,7 @@ export const ragRepo = {
         await client.query('BEGIN');
         await client.query(
           'DELETE FROM research_chunks WHERE document_id = $1',
-          [documentId],
+          [internalDocId],
         );
         for (const c of chunks) {
           const canStoreHalfvec =
@@ -699,8 +900,8 @@ export const ragRepo = {
                (document_id, collection_id, chunk_index, heading_path, content, embedding_json, embedding, created_at)
              VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::halfvec(${PGVECTOR_HALFVEC_DIMS}), $8)`,
             [
-              documentId,
-              collectionId,
+              internalDocId,
+              internalColId,
               c.chunkIndex,
               c.headingPath || '',
               c.content,
@@ -723,11 +924,11 @@ export const ragRepo = {
     const db = getSqliteDb();
     await db
       .delete(researchChunks)
-      .where(eq(researchChunks.documentId, documentId));
+      .where(eq(researchChunks.documentId, internalDocId));
     for (const c of chunks) {
       await db.insert(researchChunks).values({
-        documentId,
-        collectionId,
+        documentId: internalDocId,
+        collectionId: internalColId,
         chunkIndex: c.chunkIndex,
         headingPath: c.headingPath || '',
         content: c.content,
@@ -739,16 +940,21 @@ export const ragRepo = {
 
   async deleteDocument(id: string): Promise<void> {
     await connectDb();
+    const internalDocId = await resolveDocumentInternalId(id);
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       await db
         .delete(researchDocumentsPg)
-        .where(eq(researchDocumentsPg.id, id));
+        .where(eq(researchDocumentsPg.id, internalDocId));
       return;
     }
     const db = getSqliteDb();
-    await db.delete(researchChunks).where(eq(researchChunks.documentId, id));
-    await db.delete(researchDocuments).where(eq(researchDocuments.id, id));
+    await db
+      .delete(researchChunks)
+      .where(eq(researchChunks.documentId, internalDocId));
+    await db
+      .delete(researchDocuments)
+      .where(eq(researchDocuments.id, internalDocId));
   },
 
   async listDueDocumentsForRecrawl(
@@ -756,6 +962,7 @@ export const ragRepo = {
     limit = 5,
   ): Promise<ResearchDocumentRecord[]> {
     await connectDb();
+    const nowDate = toDbDate(nowIso);
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       const rows = await db
@@ -764,7 +971,7 @@ export const ragRepo = {
         .where(
           and(
             eq(researchDocumentsPg.kind, 'url'),
-            lte(researchDocumentsPg.nextCrawlAt, nowIso),
+            lte(researchDocumentsPg.nextCrawlAt, nowDate),
           ),
         )
         .orderBy(asc(researchDocumentsPg.nextCrawlAt))
@@ -779,7 +986,7 @@ export const ragRepo = {
       .where(
         and(
           eq(researchDocuments.kind, 'url'),
-          lte(researchDocuments.nextCrawlAt, nowIso),
+          lte(researchDocuments.nextCrawlAt, nowDate),
         ),
       )
       .orderBy(asc(researchDocuments.nextCrawlAt))
@@ -806,7 +1013,7 @@ export const ragRepo = {
         headingPath: r.headingPath || '',
         content: r.content,
         embedding: r.embeddingJson || [],
-        createdAt: r.createdAt,
+        createdAt: toIso(r.createdAt),
       }));
     }
 
@@ -823,7 +1030,7 @@ export const ragRepo = {
       headingPath: r.headingPath || '',
       content: r.content,
       embedding: r.embedding || [],
-      createdAt: r.createdAt,
+      createdAt: toIso(r.createdAt),
     }));
   },
 

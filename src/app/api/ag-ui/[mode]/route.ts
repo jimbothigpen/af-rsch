@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { apiError } from '@agent-fabric/core/ops';
 import {
   handleAgUiCapabilitiesGet,
   handleAgUiRunPost,
@@ -24,11 +24,10 @@ export async function GET(
   const { mode } = await context.params;
   const preset = resolvePreset(mode);
   if (!preset) {
-    return NextResponse.json(
-      {
-        error: `Unknown AG-UI preset mode "${mode}". Valid modes: ${VALID_AGUI_PRESETS.join(', ')}`,
-      },
-      { status: 404 },
+    return apiError(
+      404,
+      'not_found',
+      `Unknown AG-UI preset mode "${mode}". Valid modes: ${VALID_AGUI_PRESETS.join(', ')}`,
     );
   }
   return handleAgUiCapabilitiesGet(req, preset);
@@ -41,11 +40,10 @@ export async function POST(
   const { mode } = await context.params;
   const preset = resolvePreset(mode);
   if (!preset) {
-    return NextResponse.json(
-      {
-        error: `Unknown AG-UI preset mode "${mode}". Valid modes: ${VALID_AGUI_PRESETS.join(', ')}`,
-      },
-      { status: 404 },
+    return apiError(
+      404,
+      'not_found',
+      `Unknown AG-UI preset mode "${mode}". Valid modes: ${VALID_AGUI_PRESETS.join(', ')}`,
     );
   }
   return handleAgUiRunPost(req, preset);

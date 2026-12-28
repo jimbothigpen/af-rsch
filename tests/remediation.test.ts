@@ -148,7 +148,7 @@ test('admin roles test route passes >= 4 docs to reranker', async () => {
   );
   const start = src.indexOf("role === 'reranker'");
   assert.ok(start > 0);
-  const end = src.indexOf("role === 'piiGuard'");
+  const end = src.indexOf("role === 'pii_guard'");
   const body = src.slice(start, end);
   assert.match(body, /rerankDocuments\(/);
   const call = body.slice(body.indexOf('rerankDocuments('));

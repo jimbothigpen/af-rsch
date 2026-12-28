@@ -181,9 +181,10 @@ test('Phase 8: A2A Agent Card, state mapping, message parsing, and /api/a2a + /a
     const now = new Date().toISOString();
     await dbRepo.createResearchJob({
       id: jobId,
-      chatId: 'chat_a2a',
-      messageId: 'msg_a2a',
-      userId: 'u_a2a_owner',
+      chatId: null,
+      messageId: null,
+      userId: null,
+      createdBy: 'u_a2a_owner',
       status: 'completed',
       effort: 'deep',
       query: 'Raft vs Paxos',
@@ -403,6 +404,214 @@ test('Phase 8: Inline UI placeholder extraction and direct Google-like web looku
   assert.equal(rawOnly.summarized, false);
   assert.equal(rawOnly.overview, null);
   assert.equal(rawOnly.results.length, 2);
+});
+
+test('Phase 8: SSE routes preserve frames and clean up quiet subscriptions', async (t) => {
+  const tmpDir = await setupIsolatedSqlite();
+  const { POST } = await import('../src/app/api/a2a/route');
+  const { GET } = await import('../src/app/api/jobs/[id]/stream/route');
+  const { token } = await createApiKey(
+    { name: 'sse-routes', scopes: ['a2a', 'search'] },
+    { ...SYSTEM_ADMIN_ACTOR, userId: 'u_sse_owner' },
+  );
+  const decoder = new TextDecoder();
+  const bounded = async <T>(promise: Promise<T>): Promise<T> => {
+    let timer: ReturnType<typeof setTimeout>;
+    try {
+      return await Promise.race([
+        promise,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('quiet stream did not close')), 500);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer!);
+    }
+  };
+  try {
+    for (const route of ['a2a', 'jobs'] as const) {
+      for (const scenario of ['terminal', 'heartbeat', 'abort', 'cancel', 'pre-abort'] as const) {
+        await t.test(`${route}: ${scenario}`, async (st) => {
+          const jobId = `job_sse_${route}_${scenario}`;
+          const now = new Date().toISOString();
+          await dbRepo.createResearchJob({
+            id: jobId,
+            chatId: `chat_${jobId}`,
+            messageId: `msg_${jobId}`,
+            userId: 'u_sse_owner',
+            status: scenario === 'terminal' ? 'completed' : 'running',
+            effort: 'deep',
+            query: 'Isolated SSE test',
+            configJson: {},
+            sourceRegistryJson: [],
+            createdAt: now,
+            updatedAt: now,
+          });
+          const snapshot = await getResearchJobSnapshot(jobId);
+          const abort = new AbortController();
+          const intervals: ReturnType<typeof setInterval>[] = [];
+          const ticks: (() => void)[] = [];
+          const originalSetInterval = globalThis.setInterval;
+          st.mock.method(globalThis, 'setInterval', (callback: () => void, ms: number) => {
+            assert.equal(ms, 15_000);
+            ticks.push(callback);
+            const timer = originalSetInterval(callback, ms);
+            intervals.push(timer);
+            return timer;
+          });
+          if (scenario === 'pre-abort') abort.abort();
+          let response: Response | undefined;
+          try {
+            response = route === 'a2a'
+              ? await POST(new Request('http://localhost:3000/api/a2a', {
+                  method: 'POST',
+                  signal: abort.signal,
+                  headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ jsonrpc: '2.0', id: 42, method: 'tasks/resubscribe', params: { id: jobId } }),
+                }))
+              : await GET(new Request(`http://localhost:3000/api/jobs/${jobId}/stream`, {
+                  signal: abort.signal,
+                  headers: { Authorization: `Bearer ${token}` },
+                }) as any, { params: Promise.resolve({ id: jobId }) });
+            assert.equal(response.status, 200);
+            assert.match(response.headers.get('content-type')!, /^text\/event-stream/);
+            assert.equal(response.headers.get('cache-control'), 'no-cache, no-transform');
+            const initial = route === 'a2a'
+              ? `data: ${JSON.stringify({ jsonrpc: '2.0', id: 42, result: snapshotToA2ATask(snapshot!) })}\n\n`
+              : `event: snapshot\ndata: ${JSON.stringify(snapshot)}\n\n`;
+            if (scenario === 'terminal') {
+              assert.equal(await bounded(response.text()), initial + (route === 'jobs'
+                ? `event: done\ndata: ${JSON.stringify({ jobId, status: 'completed' })}\n\n`
+                : ''));
+              return;
+            }
+            const emitter = (globalThis as any).__afRschJobEmitter;
+            if (scenario === 'pre-abort') {
+              assert.equal(await bounded(response.text()), '');
+              assert.equal(emitter.listenerCount(`job:${jobId}`), 0);
+              return;
+            }
+            assert.equal(emitter.listenerCount(`job:${jobId}`), 1);
+            const reader = response.body!.getReader();
+            assert.equal(decoder.decode((await bounded(reader.read())).value), initial);
+            if (scenario === 'heartbeat') {
+              assert.equal(ticks.length, 1);
+              const heartbeat = reader.read();
+              ticks[0]();
+              assert.equal(decoder.decode((await bounded(heartbeat)).value), ': heartbeat\n\n');
+              const env = publishJobEvent(jobId, 'status', { status: 'running', text: 'one\ntwo' });
+              const expected = route === 'jobs'
+                ? `event: status\ndata: ${JSON.stringify(env)}\n\n`
+                : `data: ${JSON.stringify({ jsonrpc: '2.0', id: 42, result: {
+                    kind: 'status-update', taskId: jobId, contextId: jobId, final: false,
+                    status: { state: 'working', timestamp: env.timestamp, message: {
+                      kind: 'message', role: 'agent', parts: [{ kind: 'data', data: { event: 'status', ...env.data }, mimeType: 'application/json' }],
+                    } },
+                  } })}\n\n`;
+              assert.equal(decoder.decode((await bounded(reader.read())).value), expected);
+            }
+            const pending = reader.read();
+            if (scenario === 'cancel') {
+              reader.releaseLock();
+              await assert.rejects(pending, TypeError);
+              await bounded(response.body!.cancel());
+            } else {
+              abort.abort();
+              assert.equal((await bounded(pending)).done, true);
+            }
+            assert.equal(emitter.listenerCount(`job:${jobId}`), 0);
+            publishJobEvent(jobId, 'status', { status: 'ignored' });
+          } finally {
+            abort.abort();
+            for (const timer of intervals) clearInterval(timer);
+            (globalThis as any).__afRschJobEmitter?.removeAllListeners(`job:${jobId}`);
+            st.mock.restoreAll();
+          }
+        });
+      }
+    }
+  } finally {
+    await closeDbConnections();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Phase 8: AG-UI GET and POST auth refusals match MCP with no-store', async (t) => {
+  const tmpDir = await setupIsolatedSqlite();
+  const previous = {
+    AF_KEYS_URL: process.env.AF_KEYS_URL,
+    AF_KEYS_INTROSPECT_TOKEN: process.env.AF_KEYS_INTROSPECT_TOKEN,
+    MCP_ENABLED: process.env.MCP_ENABLED,
+  };
+  process.env.AF_KEYS_URL = 'https://phase8-af-keys.invalid';
+  process.env.AF_KEYS_INTROSPECT_TOKEN = 'phase8-auth-parity';
+  process.env.MCP_ENABLED = 'true';
+  const { GET, POST } = await import('../src/app/api/ag-ui/route');
+  const { POST: mcpPost } = await import('../src/app/api/mcp/route');
+  let calls = 0;
+  let upstreamStatus = 503;
+  t.mock.method(globalThis, 'fetch', async (input: unknown) => {
+    assert.equal(String(input), 'https://phase8-af-keys.invalid/api/keys/introspect');
+    calls += 1;
+    return upstreamStatus === 503
+      ? new Response('private upstream detail', { status: 503, headers: { 'retry-after': '9' } })
+      : Response.json({ active: true, kill_switch: true });
+  });
+  const request = (method: 'GET' | 'POST', token: string) => new Request('http://localhost:3000/api/ag-ui', {
+    method,
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    ...(method === 'POST' ? { body: '{}' } : {}),
+  });
+  const mcpRequest = (token: string) => new Request('http://localhost:3000/api/mcp', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+  });
+  const check = async (response: Response, status: number, error: string) => {
+    assert.equal(response.status, status);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.match(response.headers.get('retry-after')!, /^[1-9]\d*$/);
+    const body = await response.json();
+    assert.equal(body.error, error);
+    assert.equal(typeof body.message, 'string');
+    assert.ok(body.message.length > 0);
+    assert.ok(!body.message.includes('private upstream detail'));
+    return body;
+  };
+  try {
+    const unavailableToken = 'af_live_phase8_unavailable';
+    const expected = await check(await mcpPost(mcpRequest(unavailableToken)), 503, 'auth_unavailable');
+    for (const method of ['GET', 'POST'] as const) {
+      const response = await (method === 'GET' ? GET : POST)(request(method, unavailableToken));
+      assert.equal(response.headers.get('retry-after'), '9');
+      assert.deepEqual(await check(response, 503, 'auth_unavailable'), expected);
+    }
+    upstreamStatus = 200;
+    const throttleToken = 'af_live_phase8_throttle';
+    let throttled: Response | undefined;
+    for (let i = 0; i < 65; i += 1) {
+      const response = await GET(request('GET', throttleToken));
+      if (response.status === 429) {
+        throttled = response;
+        break;
+      }
+      assert.equal(response.status, 403);
+    }
+    assert.ok(throttled, 'expected shared introspection client RPM limit');
+    const callsBefore = calls;
+    const throttledBody = await check(throttled, 429, 'rate_limited');
+    assert.deepEqual(await check(await POST(request('POST', throttleToken)), 429, 'rate_limited'), throttledBody);
+    assert.deepEqual(await check(await mcpPost(mcpRequest(throttleToken)), 429, 'rate_limited'), throttledBody);
+    assert.equal(calls, callsBefore);
+  } finally {
+    t.mock.restoreAll();
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    await closeDbConnections();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });
 
 test('Phase 8: computeRoleCallTimeoutMs gives generous writerQuality defaults and honors disableTimeouts', async () => {

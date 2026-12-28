@@ -50,7 +50,7 @@ test('DATA_DIR: SQLite database, uploads, blobs, and bootstrap config land below
       const [uploaded] = await manager.processFiles([file]);
       assert.ok(uploaded?.fileId, 'expected processFiles to return fileId');
 
-      const rows = coreDb.sqlite.prepare('SELECT localPath FROM upload_files WHERE id = ?').all(uploaded.fileId);
+      const rows = coreDb.sqlite.prepare('SELECT local_path AS localPath FROM upload_files WHERE id = ? OR external_id = ?').all(uploaded.fileId, uploaded.fileId);
       assert.equal(rows.length, 1);
       const blobRoot = path.join(dataDir, 'data', 'blobs');
       assert.equal(fs.existsSync(blobRoot), true, 'expected blobs directory under DATA_DIR/data/blobs');

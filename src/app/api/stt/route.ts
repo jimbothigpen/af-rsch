@@ -1,3 +1,4 @@
+import { apiError } from '@agent-fabric/core/ops';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
 import { enforceCsrf } from '@/lib/auth/session';
@@ -22,7 +23,7 @@ export const POST = async (req: NextRequest) => {
     const formData = parsed.formData;
     const file = formData.get('file') as File | null;
     if (!file) {
-      return NextResponse.json({ error: 'missing_audio_file' }, { status: 400 });
+      return apiError(400, 'missing_audio_file', 'Audio file is required');
     }
     const sizeRejection = checkUploadedFilesSize([file]);
     if (sizeRejection) return sizeRejection;
@@ -35,15 +36,16 @@ export const POST = async (req: NextRequest) => {
     );
 
     if (!result) {
-      return NextResponse.json(
-        { error: 'stt_unavailable' },
-        { status: 503 },
+      return apiError(
+        503,
+        'stt_unavailable',
+        'Speech-to-text is unavailable',
       );
     }
 
     return NextResponse.json(result, { status: 200 });
   } catch (err) {
     console.error('STT endpoint error:', err);
-    return NextResponse.json({ error: 'stt_failed' }, { status: 500 });
+    return apiError(500, 'stt_failed', 'Speech-to-text failed');
   }
 };

@@ -239,7 +239,7 @@ const ModelRoles = (_props: { fields?: any; values?: any }) => {
                     </button>
                   </div>
 
-                  {def.key === 'piiGuard' && (
+                  {def.key === 'pii_guard' && (
                     <div className="flex items-center justify-between pt-1">
                       <span className="text-xs text-af-dark-primary/60 dark:text-af-light-primary/60">
                         Fail open when unavailable (continue without PII redaction)

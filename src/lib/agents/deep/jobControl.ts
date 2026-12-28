@@ -8,6 +8,7 @@ import {
 export interface ActiveJobController {
   jobId: string;
   userId?: string | null;
+  createdBy?: string | null;
   tenantId?: string | null;
   cancelJob: (reason?: string) => void;
   cancelSubagent: (subagentId: string, reason?: string) => boolean;

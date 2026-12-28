@@ -3,9 +3,22 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
 import { getBootstrapConfig } from '../src/lib/config/bootstrap';
-import { closeDbConnections } from '../src/lib/db/client';
+import { closeDbConnections, getSqliteDb } from '../src/lib/db/client';
 import { resetMigrationsState, runMigrations } from '../src/lib/db/migrate';
 import { dbRepo, ALL_CHATS } from '../src/lib/db/repository';
+import { users } from '../src/lib/db/schema.sqlite';
+
+async function seedUser(id: string) {
+  await getSqliteDb()
+    .insert(users)
+    .values({
+      id,
+      username: id,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    })
+    .onConflictDoNothing();
+}
 
 test('H4: listChats with null userId returns empty array', async () => {
   const tmpDir = fs.mkdtempSync('/var/tmp/af-rsch-h4-test-');
@@ -18,6 +31,8 @@ test('H4: listChats with null userId returns empty array', async () => {
 
   try {
     await runMigrations();
+    await seedUser('user-a');
+    await seedUser('user-b');
 
     // Seed chats owned by a real user
     await dbRepo.ensureChatExists({
@@ -71,6 +86,7 @@ test('H4: findChatById with null/undefined userId returns null', async () => {
 
   try {
     await runMigrations();
+    await seedUser('user-a');
 
     await dbRepo.ensureChatExists({
       id: 'h4-find-a',
@@ -118,6 +134,7 @@ test('H4: deleteChatWithMessages with null userId returns false', async () => {
 
   try {
     await runMigrations();
+    await seedUser('user-a');
 
     await dbRepo.ensureChatExists({
       id: 'h4-del-a',
@@ -159,6 +176,7 @@ test('H4: listChats filters by tenantId when provided', async () => {
 
   try {
     await runMigrations();
+    await seedUser('user-x');
 
     // All chats created without a tenant retain the normalized default tenant.
     await dbRepo.ensureChatExists({

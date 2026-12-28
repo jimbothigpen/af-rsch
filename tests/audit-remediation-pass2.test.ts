@@ -115,7 +115,7 @@ test('F31: migrateLegacyLocalAdminOwnership migrates legacy 04782d2 local-admin 
   await db.insert(chats).values({
     id: chatId,
     title: 'Legacy Chat',
-    createdAt: now,
+    createdAt: nowDate,
     sources: [],
     files: [],
     userId: legacyId,
@@ -127,8 +127,8 @@ test('F31: migrateLegacyLocalAdminOwnership migrates legacy 04782d2 local-admin 
     name: 'Legacy MCP',
     url: 'https://mcp.example.com',
     ownerUserId: legacyId,
-    createdAt: now,
-    updatedAt: now,
+    createdAt: nowDate,
+    updatedAt: nowDate,
     tenantId: 'default',
   });
 
@@ -139,21 +139,22 @@ test('F31: migrateLegacyLocalAdminOwnership migrates legacy 04782d2 local-admin 
     ownerUserId: legacyId,
     visibility: 'private',
     allowedGroups: [],
-    createdAt: now,
-    updatedAt: now,
+    createdAt: nowDate,
+    updatedAt: nowDate,
     tenantId: 'default',
   });
 
   await db.insert(researchJobs).values({
     id: jobId,
     chatId,
-    messageId: `msg-${crypto.randomUUID()}`,
+    messageId: null,
     userId: legacyId,
+    createdBy: legacyId,
     query: 'test',
     effort: 'fast',
     status: 'completed',
-    createdAt: now,
-    updatedAt: now,
+    createdAt: nowDate,
+    updatedAt: nowDate,
     tenantId: 'default',
   });
 
@@ -161,7 +162,7 @@ test('F31: migrateLegacyLocalAdminOwnership migrates legacy 04782d2 local-admin 
     id: fileId,
     name: 'legacy.txt',
     userId: legacyId,
-    createdAt: now,
+    createdAt: nowDate,
     tenantId: 'default',
   });
 
@@ -210,10 +211,11 @@ test('F31: migrateLegacyLocalAdminOwnership migrates legacy 04782d2 local-admin 
     .from(apiKeys)
     .where(eq(apiKeys.id, keyId));
 
-  assert.equal(chatRow?.userId, targetId);
-  assert.equal(mcpRow?.ownerUserId, targetId);
+  assert.equal(chatRow?.userId, null);
+  assert.equal(mcpRow?.ownerUserId, null);
   assert.equal(colRow?.ownerUserId, targetId);
-  assert.equal(jobRow?.userId, targetId);
+  assert.equal(jobRow?.userId, null);
+  assert.equal(jobRow?.createdBy, targetId);
   assert.equal(fileRow?.userId, targetId);
   assert.equal(keyRow?.userId, null);
   assert.equal(keyRow?.createdBy, targetId);

@@ -1,3 +1,4 @@
+import { apiError } from '@agent-fabric/core/ops';
 import searchImages from '@/lib/agents/media/image';
 import ModelRegistry from '@/lib/models/registry';
 import { ModelWithProvider } from '@/lib/models/types';
@@ -46,9 +47,10 @@ export const POST = async (req: Request) => {
     return Response.json({ images }, { status: 200 });
   } catch (err) {
     console.error(`An error occurred while searching images: ${err}`);
-    return Response.json(
-      { message: 'An error occurred while searching images' },
-      { status: 500 },
+    return apiError(
+      500,
+      'internal_error',
+      'An error occurred while searching images',
     );
   }
 };

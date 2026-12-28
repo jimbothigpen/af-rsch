@@ -346,9 +346,10 @@ test('MCP rename: rsch_ names are listed and work', async (t) => {
       const report = 'Detailed finding [1]. '.repeat(2000);
       await dbRepo.createResearchJob({
         id: 'job_rename',
-        chatId: 'async_job_rename',
-        messageId: 'msg_job_rename',
-        userId: `key:${searchOnly.apiKey.id}`,
+        chatId: null,
+        messageId: null,
+        userId: null,
+        createdBy: `key:${searchOnly.apiKey.id}`,
         status: 'completed',
         effort: 'deep',
         query: 'q',

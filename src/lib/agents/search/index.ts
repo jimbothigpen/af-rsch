@@ -61,7 +61,7 @@ class SearchAgent {
         ? { disableTimeouts: true }
         : undefined;
 
-      const classifierLlm = resolveRoleLLM('classifier', input.config.llm);
+      const classifierLlm = resolveRoleLLM('decision', input.config.llm);
       const utilityLlm = resolveRoleLLM('utility', input.config.llm);
       const researcherLlm = resolveRoleLLM(
         'researcher',
@@ -74,8 +74,8 @@ class SearchAgent {
       const classification = await trace.runStage(
         'classify',
         {
-          model: 'classifier',
-          resolveModel: () => describeUsedLlm('classifier', classifierLlm),
+          model: 'decision',
+          resolveModel: () => describeUsedLlm('decision', classifierLlm),
         },
         () =>
           classify({

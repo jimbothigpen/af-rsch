@@ -6,6 +6,7 @@ import {
   convertTable,
   coreMigrations,
   isoTextToTimestamp,
+  normalizeColumns,
   runAdvisoryMigrations,
   toJsonText,
   type DbClient,
@@ -72,16 +73,42 @@ function hasRelation(tx: TransactionClient, name: string): boolean | Promise<boo
 /** A step of `CREATE ... IF NOT EXISTS` statements: present when all they name are. */
 function createStep(id: string, sql: string): Migration {
   const names = [
-    ...sql.matchAll(/CREATE (?:UNIQUE )?(?:TABLE|INDEX) IF NOT EXISTS\s+(\w+)/g),
+    ...sql.matchAll(/CREATE (?:UNIQUE )?TABLE IF NOT EXISTS\s+(\w+)/g),
   ].map((match) => match[1]);
+  const indexNames = [
+    ...sql.matchAll(/CREATE (?:UNIQUE )?INDEX IF NOT EXISTS\s+(\w+)/g),
+  ].map((match) => match[1]);
+  const checkNames = names.length > 0 ? names : indexNames;
   return step(
     id,
     (tx) =>
       tx.backend === 'postgres'
-        ? Promise.all(names.map((n) => hasRelation(tx, n))).then((found) => found.every(Boolean))
-        : names.every((n) => hasRelation(tx, n)),
+        ? Promise.all(checkNames.map((n) => hasRelation(tx, n))).then((found) => found.every(Boolean))
+        : checkNames.every((n) => hasRelation(tx, n)),
     (tx) => execSql(tx, sql),
   );
+}
+
+/** Whether any of the named columns exists on `table`. */
+function hasAnyColumn(
+  tx: TransactionClient,
+  table: string,
+  columns: readonly string[],
+): boolean | Promise<boolean> {
+  if (tx.backend === 'postgres') {
+    return tx.client
+      .query(
+        `SELECT 1 FROM information_schema.columns
+         WHERE table_schema = current_schema() AND table_name = $1 AND column_name = ANY($2::text[]) LIMIT 1`,
+        [table, [...columns]],
+      )
+      .then((res) => res.rows.length > 0);
+  }
+  const cols = tx.sqlite
+    .prepare(`PRAGMA table_info(${table})`)
+    .all() as Array<{ name: string }>;
+  const set = new Set(cols.map((c) => c.name));
+  return columns.some((c) => set.has(c));
 }
 
 /** One added column: core records it without running when the column exists. */
@@ -565,20 +592,46 @@ function sqliteSteps(): Migration[] {
       createdAt TEXT NOT NULL
     );
   `),
-    columnStep('messages', 'agenticDigest', 'ALTER TABLE messages ADD COLUMN agenticDigest TEXT;'),
-    columnStep('research_jobs', 'agenticDigest', 'ALTER TABLE research_jobs ADD COLUMN agenticDigest TEXT;'),
-    columnStep('chats', 'userId', 'ALTER TABLE chats ADD COLUMN userId TEXT;'),
-    columnStep('chats', 'mcpServerIds', "ALTER TABLE chats ADD COLUMN mcpServerIds TEXT DEFAULT '[]';"),
+    step(
+      'messages_agenticdigest',
+      (tx) => hasAnyColumn(tx, 'messages', ['agenticDigest', 'agentic_digest']),
+      (tx) =>
+        hasAnyColumn(tx, 'messages', ['external_id'])
+          ? execSql(tx, 'ALTER TABLE messages ADD COLUMN agentic_digest TEXT;')
+          : execSql(tx, 'ALTER TABLE messages ADD COLUMN agenticDigest TEXT;'),
+    ),
+    step(
+      'research_jobs_agenticdigest',
+      (tx) => hasAnyColumn(tx, 'research_jobs', ['agenticDigest', 'agentic_digest']),
+      (tx) =>
+        hasAnyColumn(tx, 'research_jobs', ['external_id'])
+          ? execSql(tx, 'ALTER TABLE research_jobs ADD COLUMN agentic_digest TEXT;')
+          : execSql(tx, 'ALTER TABLE research_jobs ADD COLUMN agenticDigest TEXT;'),
+    ),
+    step(
+      'chats_userid',
+      (tx) => hasAnyColumn(tx, 'chats', ['userId', 'user_id']),
+      (tx) => execSql(tx, 'ALTER TABLE chats ADD COLUMN userId TEXT;'),
+    ),
+    step(
+      'chats_mcpserverids',
+      (tx) => hasAnyColumn(tx, 'chats', ['mcpServerIds', 'mcp_server_ids']),
+      (tx) => execSql(tx, "ALTER TABLE chats ADD COLUMN mcpServerIds TEXT DEFAULT '[]';"),
+    ),
     columnStep(
       'mcp_client_servers',
       'scope',
       "ALTER TABLE mcp_client_servers ADD COLUMN scope TEXT NOT NULL DEFAULT 'global_optional';",
     ),
-    columnStep('mcp_client_servers', 'ownerUserId', 'ALTER TABLE mcp_client_servers ADD COLUMN ownerUserId TEXT;'),
-    columnStep(
-      'mcp_client_servers',
-      'defaultEnabled',
-      'ALTER TABLE mcp_client_servers ADD COLUMN defaultEnabled INTEGER NOT NULL DEFAULT 0;',
+    step(
+      'mcp_client_servers_owneruserid',
+      (tx) => hasAnyColumn(tx, 'mcp_client_servers', ['ownerUserId', 'owner_user_id']),
+      (tx) => execSql(tx, 'ALTER TABLE mcp_client_servers ADD COLUMN ownerUserId TEXT;'),
+    ),
+    step(
+      'mcp_client_servers_defaultenabled',
+      (tx) => hasAnyColumn(tx, 'mcp_client_servers', ['defaultEnabled', 'is_default_enabled']),
+      (tx) => execSql(tx, 'ALTER TABLE mcp_client_servers ADD COLUMN defaultEnabled INTEGER NOT NULL DEFAULT 0;'),
     ),
     // Phase 2 core: additive tenant_id on core tables + audit_logs
     ...TENANT_TABLES.map((table) =>
@@ -635,7 +688,17 @@ function sqliteSteps(): Migration[] {
     );
     CREATE INDEX IF NOT EXISTS audit_logs_created_at_idx ON audit_logs(created_at);
   `),
-    createStep('indexes', `
+    step(
+      'indexes',
+      (tx) =>
+        (hasRelation(tx, 'idx_chats_user_id') || hasRelation(tx, 'chats_user_id_idx')) &&
+        (hasRelation(tx, 'idx_upload_files_user_id') || hasRelation(tx, 'upload_files_user_id_idx')) &&
+        (hasRelation(tx, 'idx_research_job_artifacts_job_key') ||
+          hasRelation(tx, 'research_job_artifacts_job_id_key_key')),
+      (tx) =>
+        execSql(
+          tx,
+          `
     CREATE INDEX IF NOT EXISTS idx_chats_user_id ON chats(userId);
     CREATE INDEX IF NOT EXISTS idx_chats_created_at ON chats(createdAt);
     CREATE INDEX IF NOT EXISTS idx_messages_chat_id ON messages(chatId);
@@ -655,7 +718,9 @@ function sqliteSteps(): Migration[] {
     CREATE INDEX IF NOT EXISTS idx_research_job_subagents_job ON research_job_subagents(jobId);
     CREATE INDEX IF NOT EXISTS idx_research_job_artifacts_job ON research_job_artifacts(jobId);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_research_job_artifacts_job_key ON research_job_artifacts(jobId, key);
-  `),
+  `,
+        ),
+    ),
   ];
 }
 
@@ -959,14 +1024,29 @@ function postgresSteps(): Migration[] {
       ALTER TABLE mcp_client_servers
       ADD COLUMN IF NOT EXISTS owner_user_id TEXT;
     `),
-    columnStep('mcp_client_servers', 'default_enabled', `
+    step(
+      'mcp_client_servers_default_enabled',
+      (tx) => hasAnyColumn(tx, 'mcp_client_servers', ['default_enabled', 'is_default_enabled']),
+      (tx) => execSql(tx, `
       ALTER TABLE mcp_client_servers
       ADD COLUMN IF NOT EXISTS default_enabled BOOLEAN NOT NULL DEFAULT FALSE;
     `),
-    createStep('mcp_client_servers_owner_index', `
+    ),
+    step(
+      'mcp_client_servers_owner_index',
+      (tx) =>
+        tx.backend === 'postgres'
+          ? Promise.all([
+              hasRelation(tx, 'idx_mcp_client_servers_owner'),
+              hasRelation(tx, 'mcp_client_servers_owner_user_id_idx'),
+            ]).then(([a, b]) => a || b)
+          : hasRelation(tx, 'idx_mcp_client_servers_owner') ||
+            hasRelation(tx, 'mcp_client_servers_owner_user_id_idx'),
+      (tx) => execSql(tx, `
       CREATE INDEX IF NOT EXISTS idx_mcp_client_servers_owner
       ON mcp_client_servers(owner_user_id);
     `),
+    ),
     // Phase 2 core: additive tenant_id on core tables + audit_logs
     ...TENANT_TABLES.map((table) =>
       columnStep(
@@ -979,7 +1059,8 @@ function postgresSteps(): Migration[] {
     step(
       'research_collections_slug_index',
       async (tx) =>
-        (await hasRelation(tx, 'idx_research_collections_tenant_slug')) &&
+        ((await hasRelation(tx, 'idx_research_collections_tenant_slug')) ||
+          (await hasRelation(tx, 'research_collections_tenant_id_slug_key'))) &&
         !(await hasRelation(tx, 'research_collections_slug_key')) &&
         !(await hasRelation(tx, 'idx_research_collections_slug')),
       (tx) => execSql(tx, `
@@ -1061,20 +1142,36 @@ export async function migrateLegacyLocalAdminOwnership(
 
       await client.query('BEGIN');
       try {
-        const updates: ReadonlyArray<[string, string]> = [
+        const fkUserTargets: ReadonlyArray<[string, string]> = [
           ['chats', 'user_id'],
           ['mcp_client_servers', 'owner_user_id'],
+        ];
+        const updates: ReadonlyArray<[string, string]> = [
           ['research_collections', 'owner_user_id'],
           ['research_documents', 'owner_user_id'],
-          ['research_jobs', 'user_id'],
           ['upload_files', 'user_id'],
         ];
+        const { rows: targetUserRows } = await client.query(
+          'SELECT 1 FROM users WHERE id::text = $1 LIMIT 1',
+          [targetOwnerId],
+        );
+        const nextFkUserId = targetUserRows.length > 0 ? targetOwnerId : null;
+        for (const [table, col] of fkUserTargets) {
+          await client.query(
+            `UPDATE ${table} SET ${col} = $1 WHERE ${col}::text = $2`,
+            [nextFkUserId, legacyId],
+          );
+        }
         for (const [table, col] of updates) {
           await client.query(
             `UPDATE ${table} SET ${col} = $1 WHERE ${col} = $2`,
             [targetOwnerId, legacyId],
           );
         }
+        await client.query(
+          'UPDATE research_jobs SET user_id = NULL, created_by = $1 WHERE user_id::text = $2 OR created_by = $2',
+          [targetOwnerId, legacyId],
+        );
         await client.query(
           'UPDATE api_keys SET user_id = NULL, created_by = $1 WHERE user_id::text = $2',
           [targetOwnerId, legacyId],
@@ -1099,21 +1196,35 @@ export async function migrateLegacyLocalAdminOwnership(
   const legacyId = row?.id;
   if (!legacyId || legacyId === targetOwnerId) return;
 
-  const updates: ReadonlyArray<[string, string]> = [
-    ['chats', 'userId'],
-    ['mcp_client_servers', 'ownerUserId'],
-    ['research_collections', 'ownerUserId'],
-    ['research_documents', 'ownerUserId'],
-    ['research_jobs', 'userId'],
-    ['upload_files', 'userId'],
+  const fkUserTargets: ReadonlyArray<[string, string]> = [
+    ['chats', 'user_id'],
+    ['mcp_client_servers', 'owner_user_id'],
   ];
+  const updates: ReadonlyArray<[string, string]> = [
+    ['research_collections', 'owner_user_id'],
+    ['research_documents', 'owner_user_id'],
+    ['upload_files', 'user_id'],
+  ];
+  const targetUserExists = Boolean(
+    db.prepare('SELECT 1 FROM users WHERE id = ? LIMIT 1').get(targetOwnerId),
+  );
+  const nextFkUserId = targetUserExists ? targetOwnerId : null;
   db.transaction(() => {
+    for (const [table, col] of fkUserTargets) {
+      db.prepare(`UPDATE ${table} SET ${col} = ? WHERE ${col} = ?`).run(
+        nextFkUserId,
+        legacyId,
+      );
+    }
     for (const [table, col] of updates) {
       db.prepare(`UPDATE ${table} SET ${col} = ? WHERE ${col} = ?`).run(
         targetOwnerId,
         legacyId,
       );
     }
+    db.prepare(
+      'UPDATE research_jobs SET user_id = NULL, created_by = ? WHERE user_id = ? OR created_by = ?',
+    ).run(targetOwnerId, legacyId, legacyId);
     db.prepare(
       'UPDATE api_keys SET user_id = NULL, created_by = ? WHERE user_id = ?',
     ).run(targetOwnerId, legacyId);
@@ -1163,6 +1274,61 @@ function convertOwnAppConfig(tx: TransactionClient): unknown {
   return isOwn(names)
     ? convertTable(tx, { table: 'app_config', columns: columns('updatedAt') })
     : undefined;
+}
+
+function migrateSavedModelRoles(tx: TransactionClient): void | Promise<void> {
+  const migrate = (row: { key: string; value: string; tenant_id: string }) => {
+    let value: Record<string, unknown>;
+    try {
+      value = JSON.parse(row.value);
+    } catch {
+      return;
+    }
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return;
+    const roles = row.key === 'modelRoles' ? value : value.modelRoles;
+    if (!roles || typeof roles !== 'object' || Array.isArray(roles)) return;
+    const slots = roles as Record<string, unknown>;
+    let changed = false;
+    for (const [oldKey, newKey] of [
+      ['classifier', 'decision'],
+      ['piiGuard', 'pii_guard'],
+    ]) {
+      if (!Object.hasOwn(slots, oldKey)) continue;
+      if (!Object.hasOwn(slots, newKey)) slots[newKey] = slots[oldKey];
+      delete slots[oldKey];
+      changed = true;
+    }
+    if (!changed) return;
+    const json = JSON.stringify(value);
+    return tx.backend === 'postgres'
+      ? tx.client
+          .query(
+            'UPDATE app_config SET value = $1 WHERE tenant_id = $2 AND key = $3',
+            [json, row.tenant_id, row.key],
+          )
+          .then(() => undefined)
+      : void tx.sqlite
+          .prepare(
+            'UPDATE app_config SET value = ? WHERE tenant_id = ? AND key = ?',
+          )
+          .run(json, row.tenant_id, row.key);
+  };
+  const sql =
+    "SELECT key, value, tenant_id FROM app_config WHERE key IN ('modelRoles', 'runtime_config')";
+  if (tx.backend === 'postgres') {
+    return tx.client
+      .query<{ key: string; value: string; tenant_id: string }>(sql)
+      .then(async ({ rows }) => {
+        for (const row of rows) await migrate(row);
+      });
+  }
+  for (const row of tx.sqlite.prepare(sql).all() as {
+    key: string;
+    value: string;
+    tenant_id: string;
+  }[]) {
+    migrate(row);
+  }
 }
 
 const UUID_RE =
@@ -1477,7 +1643,8 @@ async function dropExpiredRagIdempotencyKeys(client: DbClient): Promise<void> {
     1,
     getEnvInt('RAG_IDEMPOTENCY_TTL_SECONDS', 86_400) ?? 86_400,
   );
-  const cutoff = new Date(Date.now() - ttlSeconds * 1000).toISOString();
+  const cutoffMs = Date.now() - ttlSeconds * 1000;
+  const cutoffDate = new Date(cutoffMs);
 
   if (client.backend === 'postgres') {
     const { rows } = await client.pool.query<{ exists: string | null }>(
@@ -1486,7 +1653,7 @@ async function dropExpiredRagIdempotencyKeys(client: DbClient): Promise<void> {
     if (!rows[0]?.exists) return;
     const { rows: active } = await client.pool.query(
       'SELECT 1 FROM rag_idempotency_keys WHERE created_at > $1 LIMIT 1',
-      [cutoff],
+      [cutoffDate],
     );
     if (active.length === 0) {
       await client.pool.query('DROP TABLE IF EXISTS rag_idempotency_keys');
@@ -1502,10 +1669,2313 @@ async function dropExpiredRagIdempotencyKeys(client: DbClient): Promise<void> {
   if (!exists) return;
   const active = client.sqlite
     .prepare('SELECT 1 FROM rag_idempotency_keys WHERE created_at > ? LIMIT 1')
-    .get(cutoff);
+    .get(cutoffMs);
   if (!active) {
     client.sqlite.exec('DROP TABLE IF EXISTS rag_idempotency_keys');
   }
+}
+
+const TEXT_DATE_TABLES_PG: Array<{ table: string; columns: string[] }> = [
+  { table: 'chats', columns: ['created_at'] },
+  { table: 'messages', columns: ['created_at'] },
+  { table: 'upload_files', columns: ['created_at'] },
+  { table: 'upload_chunks', columns: ['created_at'] },
+  { table: 'research_collections', columns: ['created_at', 'updated_at'] },
+  {
+    table: 'research_documents',
+    columns: ['last_crawled_at', 'next_crawl_at', 'created_at', 'updated_at'],
+  },
+  { table: 'research_chunks', columns: ['created_at'] },
+  { table: 'mcp_client_servers', columns: ['created_at', 'updated_at'] },
+  {
+    table: 'research_jobs',
+    columns: ['created_at', 'updated_at', 'completed_at'],
+  },
+  { table: 'research_job_subagents', columns: ['started_at', 'finished_at'] },
+  { table: 'research_job_artifacts', columns: ['created_at'] },
+];
+
+const TEXT_DATE_TABLES_SQLITE: Array<{ table: string; columns: string[] }> = [
+  { table: 'chats', columns: ['createdAt'] },
+  { table: 'messages', columns: ['createdAt'] },
+  { table: 'upload_files', columns: ['createdAt'] },
+  { table: 'upload_chunks', columns: ['createdAt'] },
+  { table: 'research_collections', columns: ['createdAt', 'updatedAt'] },
+  {
+    table: 'research_documents',
+    columns: ['lastCrawledAt', 'nextCrawlAt', 'createdAt', 'updatedAt'],
+  },
+  { table: 'research_chunks', columns: ['createdAt'] },
+  { table: 'mcp_client_servers', columns: ['createdAt', 'updatedAt'] },
+  {
+    table: 'research_jobs',
+    columns: ['createdAt', 'updatedAt', 'completedAt'],
+  },
+  { table: 'research_job_subagents', columns: ['startedAt', 'finishedAt'] },
+  { table: 'research_job_artifacts', columns: ['createdAt'] },
+];
+
+function normalizeTextDateColumns(tx: TransactionClient): void | Promise<void> {
+  if (tx.backend === 'postgres') {
+    return (async () => {
+      for (const { table, columns } of TEXT_DATE_TABLES_PG) {
+        await normalizeColumns(tx, {
+          table,
+          columns: Object.fromEntries(
+            columns.map((col) => [col, { to: 'timestamptz' as const }]),
+          ),
+        });
+      }
+    })();
+  }
+
+  for (const { table, columns } of TEXT_DATE_TABLES_SQLITE) {
+    const existingCols = new Set(
+      (
+        tx.sqlite
+          .prepare(`PRAGMA table_info(${table})`)
+          .all() as Array<{ name: string }>
+      ).map((c) => c.name),
+    );
+    const activeCols = columns.filter((col) => existingCols.has(col));
+    if (activeCols.length === 0) continue;
+    normalizeColumns(tx, {
+      table,
+      columns: Object.fromEntries(
+        activeCols.map((col) => [col, { to: 'timestamptz' as const }]),
+      ),
+    });
+  }
+}
+
+const UUID_PG_REGEX =
+  '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$';
+
+async function migrateChatsTablePg(tx: TransactionClient): Promise<void> {
+  if (tx.backend !== 'postgres') return;
+  await tx.client.query(
+    'ALTER TABLE chats ADD COLUMN IF NOT EXISTS external_id TEXT',
+  );
+
+  const { rows: idColRows } = await tx.client.query<{ udt_name: string }>(
+    `SELECT t.typname::text AS udt_name
+     FROM pg_attribute a
+     JOIN pg_type t ON t.oid = a.atttypid
+     WHERE a.attrelid = to_regclass('chats') AND a.attname = 'id' AND NOT a.attisdropped`,
+  );
+  if (idColRows[0]?.udt_name !== 'uuid') {
+    const { rows: badIds } = await tx.client.query<{ id: string }>(
+      `SELECT id FROM chats WHERE id !~ $1`,
+      [UUID_PG_REGEX],
+    );
+    if (badIds.length > 0) {
+      const { rows: fks } = await tx.client.query<{
+        conname: string;
+        confdeltype: string;
+      }>(
+        `SELECT conname::text, confdeltype::text
+         FROM pg_constraint
+         WHERE contype = 'f'
+           AND conrelid = to_regclass('messages')
+           AND confrelid = to_regclass('chats')`,
+      );
+      for (const fk of fks) {
+        await tx.client.query(
+          `ALTER TABLE messages DROP CONSTRAINT "${fk.conname}"`,
+        );
+      }
+      for (const row of badIds) {
+        const newId = crypto.randomUUID();
+        await tx.client.query(
+          `UPDATE chats SET external_id = COALESCE(external_id, id), id = $1 WHERE id = $2`,
+          [newId, row.id],
+        );
+        await tx.client.query(
+          `UPDATE messages SET chat_id = $1 WHERE chat_id = $2`,
+          [newId, row.id],
+        );
+      }
+      for (const fk of fks) {
+        const onDelete = fk.confdeltype === 'c' ? ' ON DELETE CASCADE' : '';
+        await tx.client.query(
+          `ALTER TABLE messages ADD CONSTRAINT "${fk.conname}" FOREIGN KEY (chat_id) REFERENCES chats(id)${onDelete}`,
+        );
+      }
+    }
+  }
+
+  const { rows: orphanRows } = await tx.client.query<{ n: number }>(
+    `SELECT count(*)::int AS n FROM chats c
+     WHERE c.user_id IS NOT NULL
+       AND (c.user_id::text !~ $1 OR NOT EXISTS (SELECT 1 FROM users u WHERE u.id::text = c.user_id::text))`,
+    [UUID_PG_REGEX],
+  );
+  const orphanUsers = orphanRows[0]?.n ?? 0;
+  if (orphanUsers > 0) {
+    console.warn(
+      `[migrate] chats.user_id has ${orphanUsers} row(s) pointing to no user; skipping foreign key`,
+    );
+  }
+
+  await normalizeColumns(tx, {
+    table: 'chats',
+    columns: {
+      id: { to: 'uuid', default: 'gen_random_uuid()' },
+      ...(orphanUsers === 0 ? { user_id: { to: 'uuid' } } : {}),
+    },
+  });
+
+  if (orphanUsers === 0) {
+    const { rows: fkExists } = await tx.client.query(
+      `SELECT 1 FROM pg_constraint
+       WHERE contype = 'f' AND conrelid = to_regclass('chats') AND confrelid = to_regclass('users')`,
+    );
+    if (fkExists.length === 0) {
+      await tx.client.query(
+        `ALTER TABLE chats ADD CONSTRAINT chats_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL`,
+      );
+    }
+  }
+
+  await tx.client.query('DROP INDEX IF EXISTS idx_chats_created_at');
+  await tx.client.query('DROP INDEX IF EXISTS idx_chats_user_id');
+  await tx.client.query(
+    'CREATE INDEX IF NOT EXISTS chats_created_at_idx ON chats(created_at DESC)',
+  );
+  await tx.client.query(
+    'CREATE INDEX IF NOT EXISTS chats_user_id_idx ON chats(user_id)',
+  );
+  await tx.client.query(
+    'CREATE UNIQUE INDEX IF NOT EXISTS chats_external_id_key ON chats(external_id)',
+  );
+}
+
+function migrateChatsTableSqlite(tx: TransactionClient): void {
+  if (tx.backend !== 'sqlite') return;
+  const cols = tx.sqlite
+    .prepare('PRAGMA table_info(chats)')
+    .all() as Array<{ name: string }>;
+  const colNames = new Set(cols.map((c) => c.name));
+  if (!colNames.has('external_id')) {
+    tx.sqlite.exec('ALTER TABLE chats ADD COLUMN external_id TEXT');
+  }
+
+  const chatRows = tx.sqlite
+    .prepare('SELECT id FROM chats')
+    .all() as Array<{ id: string }>;
+  const msgCols = tx.sqlite
+    .prepare('PRAGMA table_info(messages)')
+    .all() as Array<{ name: string }>;
+  const msgChatCol = msgCols.some((c) => c.name === 'chat_id')
+    ? 'chat_id'
+    : 'chatId';
+  for (const row of chatRows) {
+    if (!UUID_RE.test(row.id)) {
+      const newId = crypto.randomUUID();
+      tx.sqlite
+        .prepare(
+          'UPDATE chats SET external_id = COALESCE(external_id, id), id = ? WHERE id = ?',
+        )
+        .run(newId, row.id);
+      tx.sqlite
+        .prepare(`UPDATE messages SET ${msgChatCol} = ? WHERE ${msgChatCol} = ?`)
+        .run(newId, row.id);
+    }
+  }
+
+  const renameSpec: Record<string, { to: 'timestamptz' | 'text'; rename?: string }> = {};
+  if (colNames.has('userId')) renameSpec.userId = { to: 'text', rename: 'user_id' };
+  if (colNames.has('createdAt')) {
+    renameSpec.createdAt = { to: 'timestamptz', rename: 'created_at' };
+  } else {
+    renameSpec.created_at = { to: 'timestamptz' };
+  }
+  if (colNames.has('mcpServerIds')) {
+    renameSpec.mcpServerIds = { to: 'text', rename: 'mcp_server_ids' };
+  }
+  normalizeColumns(tx, { table: 'chats', columns: renameSpec });
+
+  const orphanUsers = (
+    tx.sqlite
+      .prepare(
+        `SELECT count(*) AS n FROM chats WHERE user_id IS NOT NULL AND user_id NOT IN (SELECT id FROM users)`,
+      )
+      .get() as { n: number }
+  ).n;
+  if (orphanUsers > 0) {
+    console.warn(
+      `[migrate] chats.user_id has ${orphanUsers} row(s) pointing to no user; skipping foreign key`,
+    );
+  }
+
+  const existingFks = tx.sqlite
+    .prepare('PRAGMA foreign_key_list(chats)')
+    .all() as Array<{ from: string; table: string }>;
+  const hasUserFk = existingFks.some(
+    (fk) => fk.from === 'user_id' && fk.table === 'users',
+  );
+  if (orphanUsers === 0 && !hasUserFk) {
+    tx.sqlite.exec(`
+      CREATE TABLE _af_chats_new (
+        id TEXT PRIMARY KEY,
+        external_id TEXT,
+        user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+        title TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        sources TEXT DEFAULT '[]',
+        files TEXT DEFAULT '[]',
+        mcp_server_ids TEXT DEFAULT '[]',
+        tenant_id TEXT NOT NULL DEFAULT 'default'
+      );
+      INSERT INTO _af_chats_new (id, external_id, user_id, title, created_at, sources, files, mcp_server_ids, tenant_id)
+      SELECT id, external_id, user_id, title, created_at, COALESCE(sources, '[]'), COALESCE(files, '[]'), COALESCE(mcp_server_ids, '[]'), COALESCE(tenant_id, 'default') FROM chats;
+      DROP TABLE chats;
+      ALTER TABLE _af_chats_new RENAME TO chats;
+    `);
+  }
+
+  tx.sqlite.exec(`
+    DROP INDEX IF EXISTS idx_chats_created_at;
+    DROP INDEX IF EXISTS idx_chats_user_id;
+    CREATE INDEX IF NOT EXISTS chats_created_at_idx ON chats(created_at);
+    CREATE INDEX IF NOT EXISTS chats_user_id_idx ON chats(user_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS chats_external_id_key ON chats(external_id);
+  `);
+}
+
+async function migrateMcpClientServersTablePg(
+  tx: TransactionClient,
+): Promise<void> {
+  if (tx.backend !== 'postgres') return;
+  await tx.client.query(
+    'ALTER TABLE mcp_client_servers ADD COLUMN IF NOT EXISTS external_id TEXT',
+  );
+
+  const { rows: idColRows } = await tx.client.query<{ udt_name: string }>(
+    `SELECT t.typname::text AS udt_name
+     FROM pg_attribute a
+     JOIN pg_type t ON t.oid = a.atttypid
+     WHERE a.attrelid = to_regclass('mcp_client_servers') AND a.attname = 'id' AND NOT a.attisdropped`,
+  );
+  if (idColRows[0]?.udt_name !== 'uuid') {
+    const { rows: badIds } = await tx.client.query<{ id: string }>(
+      `SELECT id FROM mcp_client_servers WHERE id !~ $1`,
+      [UUID_PG_REGEX],
+    );
+    for (const row of badIds) {
+      const newId = crypto.randomUUID();
+      await tx.client.query(
+        `UPDATE mcp_client_servers SET external_id = COALESCE(external_id, id), id = $1 WHERE id = $2`,
+        [newId, row.id],
+      );
+    }
+  }
+
+  const { rows: orphanRows } = await tx.client.query<{ n: number }>(
+    `SELECT count(*)::int AS n FROM mcp_client_servers m
+     WHERE m.owner_user_id IS NOT NULL
+       AND (m.owner_user_id::text !~ $1 OR NOT EXISTS (SELECT 1 FROM users u WHERE u.id::text = m.owner_user_id::text))`,
+    [UUID_PG_REGEX],
+  );
+  const orphanOwners = orphanRows[0]?.n ?? 0;
+  if (orphanOwners > 0) {
+    console.warn(
+      `[migrate] mcp_client_servers.owner_user_id has ${orphanOwners} row(s) pointing to no user; skipping foreign key`,
+    );
+  }
+
+  const { rows: colRows } = await tx.client.query<{ column_name: string }>(
+    `SELECT column_name FROM information_schema.columns
+     WHERE table_schema = current_schema() AND table_name = 'mcp_client_servers'`,
+  );
+  const colNames = new Set(colRows.map((c) => c.column_name));
+
+  await normalizeColumns(tx, {
+    table: 'mcp_client_servers',
+    columns: {
+      id: { to: 'uuid', default: 'gen_random_uuid()' },
+      ...(colNames.has('enabled')
+        ? { enabled: { to: 'boolean', rename: 'is_enabled' } }
+        : {}),
+      ...(colNames.has('default_enabled')
+        ? { default_enabled: { to: 'boolean', rename: 'is_default_enabled' } }
+        : {}),
+      ...(orphanOwners === 0 ? { owner_user_id: { to: 'uuid' } } : {}),
+    },
+  });
+
+  if (orphanOwners === 0) {
+    const { rows: fkExists } = await tx.client.query(
+      `SELECT 1 FROM pg_constraint
+       WHERE contype = 'f' AND conrelid = to_regclass('mcp_client_servers') AND confrelid = to_regclass('users')`,
+    );
+    if (fkExists.length === 0) {
+      await tx.client.query(
+        `ALTER TABLE mcp_client_servers ADD CONSTRAINT mcp_client_servers_owner_user_id_fkey FOREIGN KEY (owner_user_id) REFERENCES users(id) ON DELETE SET NULL`,
+      );
+    }
+  }
+
+  await tx.client.query('DROP INDEX IF EXISTS idx_mcp_client_servers_owner');
+  await tx.client.query(
+    'CREATE INDEX IF NOT EXISTS mcp_client_servers_owner_user_id_idx ON mcp_client_servers(owner_user_id)',
+  );
+  await tx.client.query(
+    'CREATE UNIQUE INDEX IF NOT EXISTS mcp_client_servers_external_id_key ON mcp_client_servers(external_id)',
+  );
+}
+
+function migrateMcpClientServersTableSqlite(tx: TransactionClient): void {
+  if (tx.backend !== 'sqlite') return;
+  const cols = tx.sqlite
+    .prepare('PRAGMA table_info(mcp_client_servers)')
+    .all() as Array<{ name: string }>;
+  const colNames = new Set(cols.map((c) => c.name));
+  if (!colNames.has('external_id')) {
+    tx.sqlite.exec('ALTER TABLE mcp_client_servers ADD COLUMN external_id TEXT');
+  }
+
+  const rows = tx.sqlite
+    .prepare('SELECT id FROM mcp_client_servers')
+    .all() as Array<{ id: string }>;
+  for (const row of rows) {
+    if (!UUID_RE.test(row.id)) {
+      const newId = crypto.randomUUID();
+      tx.sqlite
+        .prepare(
+          'UPDATE mcp_client_servers SET external_id = COALESCE(external_id, id), id = ? WHERE id = ?',
+        )
+        .run(newId, row.id);
+    }
+  }
+
+  const spec: Record<string, { to: 'timestamptz' | 'text' | 'boolean'; rename?: string }> = {};
+  if (colNames.has('enabled')) spec.enabled = { to: 'boolean', rename: 'is_enabled' };
+  if (colNames.has('authHeaderName')) spec.authHeaderName = { to: 'text', rename: 'auth_header_name' };
+  if (colNames.has('authHeaderEnc')) spec.authHeaderEnc = { to: 'text', rename: 'auth_header_enc' };
+  if (colNames.has('allowedTools')) spec.allowedTools = { to: 'text', rename: 'allowed_tools' };
+  if (colNames.has('allowedGroups')) spec.allowedGroups = { to: 'text', rename: 'allowed_groups' };
+  if (colNames.has('timeoutMs')) spec.timeoutMs = { to: 'text', rename: 'timeout_ms' };
+  if (colNames.has('ownerUserId')) spec.ownerUserId = { to: 'text', rename: 'owner_user_id' };
+  if (colNames.has('defaultEnabled')) spec.defaultEnabled = { to: 'boolean', rename: 'is_default_enabled' };
+  if (colNames.has('createdAt')) {
+    spec.createdAt = { to: 'timestamptz', rename: 'created_at' };
+  } else {
+    spec.created_at = { to: 'timestamptz' };
+  }
+  if (colNames.has('updatedAt')) {
+    spec.updatedAt = { to: 'timestamptz', rename: 'updated_at' };
+  } else {
+    spec.updated_at = { to: 'timestamptz' };
+  }
+  normalizeColumns(tx, { table: 'mcp_client_servers', columns: spec });
+
+  const orphanOwners = (
+    tx.sqlite
+      .prepare(
+        `SELECT count(*) AS n FROM mcp_client_servers WHERE owner_user_id IS NOT NULL AND owner_user_id NOT IN (SELECT id FROM users)`,
+      )
+      .get() as { n: number }
+  ).n;
+  if (orphanOwners > 0) {
+    console.warn(
+      `[migrate] mcp_client_servers.owner_user_id has ${orphanOwners} row(s) pointing to no user; skipping foreign key`,
+    );
+  }
+
+  const sqlRow = tx.sqlite
+    .prepare(
+      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'mcp_client_servers'",
+    )
+    .get() as { sql?: string } | undefined;
+  const ddl = sqlRow?.sql ?? '';
+  const hasChecks =
+    /is_enabled\s+IN\s*\(\s*0\s*,\s*1\s*\)/i.test(ddl) &&
+    /is_default_enabled\s+IN\s*\(\s*0\s*,\s*1\s*\)/i.test(ddl);
+  const existingFks = tx.sqlite
+    .prepare('PRAGMA foreign_key_list(mcp_client_servers)')
+    .all() as Array<{ from: string; table: string }>;
+  const hasOwnerFk = existingFks.some(
+    (fk) => fk.from === 'owner_user_id' && fk.table === 'users',
+  );
+
+  if (!hasChecks || (orphanOwners === 0 && !hasOwnerFk)) {
+    const ownerFkSql =
+      orphanOwners === 0 ? ' REFERENCES users(id) ON DELETE SET NULL' : '';
+    tx.sqlite.exec(`
+      CREATE TABLE _af_mcp_new (
+        id TEXT PRIMARY KEY,
+        external_id TEXT,
+        name TEXT NOT NULL,
+        url TEXT NOT NULL,
+        is_enabled BOOLEAN NOT NULL DEFAULT 1 CHECK (is_enabled IN (0, 1)),
+        auth_header_name TEXT NOT NULL DEFAULT 'Authorization',
+        auth_header_enc TEXT,
+        allowed_tools TEXT NOT NULL DEFAULT '[]',
+        allowed_groups TEXT NOT NULL DEFAULT '[]',
+        timeout_ms INTEGER NOT NULL DEFAULT 10000,
+        scope TEXT NOT NULL DEFAULT 'global_optional',
+        owner_user_id TEXT${ownerFkSql},
+        is_default_enabled BOOLEAN NOT NULL DEFAULT 0 CHECK (is_default_enabled IN (0, 1)),
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        tenant_id TEXT NOT NULL DEFAULT 'default'
+      );
+      INSERT INTO _af_mcp_new (id, external_id, name, url, is_enabled, auth_header_name, auth_header_enc, allowed_tools, allowed_groups, timeout_ms, scope, owner_user_id, is_default_enabled, created_at, updated_at, tenant_id)
+      SELECT id, external_id, name, url, CASE WHEN is_enabled != 0 THEN 1 ELSE 0 END, auth_header_name, auth_header_enc, allowed_tools, allowed_groups, timeout_ms, scope, owner_user_id, CASE WHEN is_default_enabled != 0 THEN 1 ELSE 0 END, created_at, updated_at, COALESCE(tenant_id, 'default') FROM mcp_client_servers;
+      DROP TABLE mcp_client_servers;
+      ALTER TABLE _af_mcp_new RENAME TO mcp_client_servers;
+    `);
+  }
+
+  tx.sqlite.exec(`
+    DROP INDEX IF EXISTS idx_mcp_client_servers_owner;
+    CREATE INDEX IF NOT EXISTS mcp_client_servers_owner_user_id_idx ON mcp_client_servers(owner_user_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS mcp_client_servers_external_id_key ON mcp_client_servers(external_id);
+  `);
+}
+
+async function migrateMessagesTablePg(tx: TransactionClient): Promise<void> {
+  if (tx.backend !== 'postgres') return;
+
+  const { rows: idColRows } = await tx.client.query<{ udt_name: string }>(
+    `SELECT t.typname::text AS udt_name
+     FROM pg_attribute a
+     JOIN pg_type t ON t.oid = a.atttypid
+     WHERE a.attrelid = to_regclass('messages') AND a.attname = 'id' AND NOT a.attisdropped`,
+  );
+  if (idColRows[0]?.udt_name !== 'uuid') {
+    const { rows: pkRows } = await tx.client.query<{ conname: string }>(
+      `SELECT conname::text FROM pg_constraint
+       WHERE contype = 'p' AND conrelid = to_regclass('messages')`,
+    );
+    await tx.client.query(
+      'ALTER TABLE messages ALTER COLUMN id DROP DEFAULT',
+    );
+    for (const pk of pkRows) {
+      await tx.client.query(
+        `ALTER TABLE messages DROP CONSTRAINT "${pk.conname}"`,
+      );
+    }
+    await tx.client.query(
+      'ALTER TABLE messages ALTER COLUMN id TYPE uuid USING gen_random_uuid()',
+    );
+    await tx.client.query(
+      'ALTER TABLE messages ALTER COLUMN id SET DEFAULT gen_random_uuid()',
+    );
+    await tx.client.query('ALTER TABLE messages ADD PRIMARY KEY (id)');
+  }
+
+  const { rows: colRows } = await tx.client.query<{ column_name: string }>(
+    `SELECT column_name FROM information_schema.columns
+     WHERE table_schema = current_schema() AND table_name = 'messages'`,
+  );
+  const colNames = new Set(colRows.map((c) => c.column_name));
+
+  const { rows: orphanChats } = await tx.client.query<{ n: number }>(
+    `SELECT count(*)::int AS n FROM messages m
+     WHERE NOT EXISTS (SELECT 1 FROM chats c WHERE c.id::text = m.chat_id::text)`,
+  );
+  const orphanChatCount = orphanChats[0]?.n ?? 0;
+  if (orphanChatCount > 0) {
+    console.warn(
+      `[migrate] messages.chat_id has ${orphanChatCount} row(s) pointing to no chat; skipping foreign key`,
+    );
+  }
+
+  const normCols: Record<string, { to: 'text' | 'uuid'; rename?: string }> = {};
+  if (colNames.has('message_id')) {
+    normCols.message_id = { to: 'text', rename: 'external_id' };
+  }
+  if (orphanChatCount === 0) {
+    normCols.chat_id = { to: 'uuid' };
+  }
+  if (Object.keys(normCols).length > 0) {
+    await normalizeColumns(tx, { table: 'messages', columns: normCols });
+  }
+
+  if (orphanChatCount === 0) {
+    const { rows: fkExists } = await tx.client.query(
+      `SELECT 1 FROM pg_constraint
+       WHERE contype = 'f' AND conrelid = to_regclass('messages') AND confrelid = to_regclass('chats')`,
+    );
+    if (fkExists.length === 0) {
+      await tx.client.query(
+        `ALTER TABLE messages ADD CONSTRAINT messages_chat_id_fkey FOREIGN KEY (chat_id) REFERENCES chats(id) ON DELETE CASCADE`,
+      );
+    }
+  }
+
+  await tx.client.query(
+    `ALTER TABLE messages ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default'`,
+  );
+  await tx.client.query(
+    `UPDATE messages SET status = 'answering' WHERE status IS NULL`,
+  );
+  await tx.client.query(
+    `ALTER TABLE messages ALTER COLUMN status SET NOT NULL, ALTER COLUMN status SET DEFAULT 'answering'`,
+  );
+  const { rows: checkRows } = await tx.client.query<{ check_clause: string }>(
+    `SELECT pg_get_constraintdef(c.oid) AS check_clause FROM pg_constraint c
+     WHERE c.conrelid = to_regclass('messages') AND c.contype = 'c'`,
+  );
+  const hasStatusCheck = checkRows.some((r) => /\bstatus\b/i.test(r.check_clause));
+  if (!hasStatusCheck) {
+    await tx.client.query(
+      `ALTER TABLE messages ADD CONSTRAINT messages_status_check CHECK (status IN ('answering', 'completed', 'error'))`,
+    );
+  }
+
+  await tx.client.query('DROP INDEX IF EXISTS idx_messages_chat_id');
+  await tx.client.query('DROP INDEX IF EXISTS idx_messages_chat_msg');
+  await tx.client.query(
+    'CREATE INDEX IF NOT EXISTS messages_chat_id_idx ON messages(chat_id)',
+  );
+  await tx.client.query(
+    'CREATE INDEX IF NOT EXISTS messages_chat_id_external_id_idx ON messages(chat_id, external_id)',
+  );
+}
+
+function migrateMessagesTableSqlite(tx: TransactionClient): void {
+  if (tx.backend !== 'sqlite') return;
+  const cols = tx.sqlite
+    .prepare('PRAGMA table_info(messages)')
+    .all() as Array<{ name: string; type: string }>;
+  const colNames = new Set(cols.map((c) => c.name));
+
+  const spec: Record<string, { to: 'timestamptz' | 'text'; rename?: string }> = {};
+  if (colNames.has('messageId')) spec.messageId = { to: 'text', rename: 'external_id' };
+  if (colNames.has('chatId')) spec.chatId = { to: 'text', rename: 'chat_id' };
+  if (colNames.has('backendId')) spec.backendId = { to: 'text', rename: 'backend_id' };
+  if (colNames.has('createdAt')) {
+    spec.createdAt = { to: 'timestamptz', rename: 'created_at' };
+  } else {
+    spec.created_at = { to: 'timestamptz' };
+  }
+  if (colNames.has('responseBlocks')) spec.responseBlocks = { to: 'text', rename: 'response_blocks' };
+  if (colNames.has('agenticDigest')) spec.agenticDigest = { to: 'text', rename: 'agentic_digest' };
+  normalizeColumns(tx, { table: 'messages', columns: spec });
+
+  const afterCols = tx.sqlite
+    .prepare('PRAGMA table_info(messages)')
+    .all() as Array<{ name: string; type: string }>;
+  const idType = afterCols.find((c) => c.name === 'id')?.type.toUpperCase() ?? '';
+  const hasTenant = afterCols.some((c) => c.name === 'tenant_id');
+  const sqlRow = tx.sqlite
+    .prepare(
+      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'messages'",
+    )
+    .get() as { sql?: string } | undefined;
+  const hasStatusCheck = /\bstatus\b[^,)]*CHECK\s*\(/i.test(sqlRow?.sql ?? '');
+  const existingFks = tx.sqlite
+    .prepare('PRAGMA foreign_key_list(messages)')
+    .all() as Array<{ from: string; table: string }>;
+  const hasChatFk = existingFks.some(
+    (fk) => fk.from === 'chat_id' && fk.table === 'chats',
+  );
+
+  const orphanChats = (
+    tx.sqlite
+      .prepare(
+        'SELECT count(*) AS n FROM messages WHERE chat_id NOT IN (SELECT id FROM chats)',
+      )
+      .get() as { n: number }
+  ).n;
+  if (orphanChats > 0) {
+    console.warn(
+      `[migrate] messages.chat_id has ${orphanChats} row(s) pointing to no chat; skipping foreign key`,
+    );
+  }
+
+  if (
+    idType !== 'TEXT' ||
+    !hasTenant ||
+    !hasStatusCheck ||
+    (orphanChats === 0 && !hasChatFk)
+  ) {
+    const existingRows = tx.sqlite
+      .prepare('SELECT * FROM messages')
+      .all() as Array<Record<string, any>>;
+    const chatFkSql =
+      orphanChats === 0 ? ' REFERENCES chats(id) ON DELETE CASCADE' : '';
+    tx.sqlite.exec(`
+      CREATE TABLE _af_messages_new (
+        id TEXT PRIMARY KEY,
+        external_id TEXT NOT NULL,
+        chat_id TEXT NOT NULL${chatFkSql},
+        backend_id TEXT NOT NULL,
+        query TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        response_blocks TEXT DEFAULT '[]',
+        agentic_digest TEXT,
+        status TEXT NOT NULL DEFAULT 'answering' CHECK (status IN ('answering', 'completed', 'error')),
+        tenant_id TEXT NOT NULL DEFAULT 'default'
+      );
+    `);
+    const insert = tx.sqlite.prepare(`
+      INSERT INTO _af_messages_new (id, external_id, chat_id, backend_id, query, created_at, response_blocks, agentic_digest, status, tenant_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    for (const r of existingRows) {
+      const nextId =
+        typeof r.id === 'string' && UUID_RE.test(r.id)
+          ? r.id
+          : crypto.randomUUID();
+      const status =
+        r.status === 'answering' || r.status === 'completed' || r.status === 'error'
+          ? r.status
+          : 'answering';
+      insert.run(
+        nextId,
+        r.external_id,
+        r.chat_id,
+        r.backend_id,
+        r.query,
+        r.created_at,
+        r.response_blocks ?? '[]',
+        r.agentic_digest ?? null,
+        status,
+        r.tenant_id ?? 'default',
+      );
+    }
+    tx.sqlite.exec(`
+      DROP TABLE messages;
+      ALTER TABLE _af_messages_new RENAME TO messages;
+    `);
+  }
+
+  tx.sqlite.exec(`
+    DROP INDEX IF EXISTS idx_messages_chat_id;
+    DROP INDEX IF EXISTS idx_messages_chat_msg;
+    CREATE INDEX IF NOT EXISTS messages_chat_id_idx ON messages(chat_id);
+    CREATE INDEX IF NOT EXISTS messages_chat_id_external_id_idx ON messages(chat_id, external_id);
+  `);
+}
+
+async function migrateResearchJobsTablePg(tx: TransactionClient): Promise<void> {
+  if (tx.backend !== 'postgres') return;
+  await tx.client.query(
+    'ALTER TABLE research_jobs ADD COLUMN IF NOT EXISTS external_id TEXT',
+  );
+
+  const { rows: idColRows } = await tx.client.query<{ udt_name: string }>(
+    `SELECT t.typname::text AS udt_name
+     FROM pg_attribute a
+     JOIN pg_type t ON t.oid = a.atttypid
+     WHERE a.attrelid = to_regclass('research_jobs') AND a.attname = 'id' AND NOT a.attisdropped`,
+  );
+  if (idColRows[0]?.udt_name !== 'uuid') {
+    const { rows: badIds } = await tx.client.query<{ id: string }>(
+      `SELECT id FROM research_jobs WHERE id !~ $1`,
+      [UUID_PG_REGEX],
+    );
+    if (badIds.length > 0) {
+      const { rows: fks } = await tx.client.query<{
+        tbl: string;
+        conname: string;
+        confdeltype: string;
+      }>(
+        `SELECT conrelid::regclass::text AS tbl, conname::text, confdeltype::text
+         FROM pg_constraint
+         WHERE contype = 'f'
+           AND confrelid = to_regclass('research_jobs')`,
+      );
+      for (const fk of fks) {
+        await tx.client.query(
+          `ALTER TABLE ${fk.tbl} DROP CONSTRAINT "${fk.conname}"`,
+        );
+      }
+      for (const row of badIds) {
+        const newId = crypto.randomUUID();
+        await tx.client.query(
+          `UPDATE research_jobs SET external_id = COALESCE(external_id, id), id = $1 WHERE id = $2`,
+          [newId, row.id],
+        );
+        await tx.client.query(
+          `UPDATE research_job_subagents SET job_id = $1 WHERE job_id::text = $2`,
+          [newId, row.id],
+        );
+        await tx.client.query(
+          `UPDATE research_job_artifacts SET job_id = $1 WHERE job_id::text = $2`,
+          [newId, row.id],
+        );
+      }
+      for (const fk of fks) {
+        const onDelete = fk.confdeltype === 'c' ? ' ON DELETE CASCADE' : '';
+        await tx.client.query(
+          `ALTER TABLE ${fk.tbl} ADD CONSTRAINT "${fk.conname}" FOREIGN KEY (job_id) REFERENCES research_jobs(id)${onDelete}`,
+        );
+      }
+    }
+  }
+
+  const { rows: colRows } = await tx.client.query<{ column_name: string }>(
+    `SELECT column_name FROM information_schema.columns
+     WHERE table_schema = current_schema() AND table_name = 'research_jobs'`,
+  );
+  const colNames = new Set(colRows.map((c) => c.column_name));
+
+  await normalizeColumns(tx, {
+    table: 'research_jobs',
+    columns: {
+      id: { to: 'uuid', default: 'gen_random_uuid()' },
+      created_at: { to: 'timestamptz' },
+      updated_at: { to: 'timestamptz' },
+      completed_at: { to: 'timestamptz' },
+      ...(colNames.has('config_json')
+        ? { config_json: { to: 'jsonb', rename: 'config' } }
+        : {}),
+      ...(colNames.has('plan_json')
+        ? { plan_json: { to: 'jsonb', rename: 'plan' } }
+        : {}),
+      ...(colNames.has('source_registry_json')
+        ? { source_registry_json: { to: 'jsonb', rename: 'source_registry' } }
+        : {}),
+    },
+  });
+
+  await tx.client.query(
+    `ALTER TABLE research_jobs ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default'`,
+  );
+
+  const { rows: checkRows } = await tx.client.query<{ check_clause: string }>(
+    `SELECT pg_get_constraintdef(c.oid) AS check_clause FROM pg_constraint c
+     WHERE c.conrelid = to_regclass('research_jobs') AND c.contype = 'c'`,
+  );
+  if (!checkRows.some((r) => /\bstatus\b/i.test(r.check_clause))) {
+    await tx.client.query(
+      `ALTER TABLE research_jobs ADD CONSTRAINT research_jobs_status_check CHECK (status IN ('queued', 'planning', 'awaiting_approval', 'running', 'verifying', 'synthesizing', 'completed', 'failed', 'cancelled'))`,
+    );
+  }
+
+  await tx.client.query('DROP INDEX IF EXISTS idx_research_jobs_chat');
+  await tx.client.query('DROP INDEX IF EXISTS idx_research_jobs_user');
+  await tx.client.query('DROP INDEX IF EXISTS idx_research_jobs_status');
+  await tx.client.query(
+    'CREATE INDEX IF NOT EXISTS research_jobs_chat_id_idx ON research_jobs(chat_id)',
+  );
+  await tx.client.query(
+    'CREATE INDEX IF NOT EXISTS research_jobs_user_id_idx ON research_jobs(user_id)',
+  );
+  await tx.client.query(
+    'CREATE INDEX IF NOT EXISTS research_jobs_status_idx ON research_jobs(status)',
+  );
+  await tx.client.query(
+    'CREATE UNIQUE INDEX IF NOT EXISTS research_jobs_external_id_key ON research_jobs(external_id)',
+  );
+}
+
+function migrateResearchJobsTableSqlite(tx: TransactionClient): void {
+  if (tx.backend !== 'sqlite') return;
+  const cols = tx.sqlite
+    .prepare('PRAGMA table_info(research_jobs)')
+    .all() as Array<{ name: string }>;
+  const colNames = new Set(cols.map((c) => c.name));
+  if (!colNames.has('external_id')) {
+    tx.sqlite.exec('ALTER TABLE research_jobs ADD COLUMN external_id TEXT');
+  }
+
+  const jobRows = tx.sqlite
+    .prepare('SELECT id FROM research_jobs')
+    .all() as Array<{ id: string }>;
+  const subJobCol = (
+    tx.sqlite
+      .prepare('PRAGMA table_info(research_job_subagents)')
+      .all() as Array<{ name: string }>
+  ).some((c) => c.name === 'job_id')
+    ? 'job_id'
+    : 'jobId';
+  const artJobCol = (
+    tx.sqlite
+      .prepare('PRAGMA table_info(research_job_artifacts)')
+      .all() as Array<{ name: string }>
+  ).some((c) => c.name === 'job_id')
+    ? 'job_id'
+    : 'jobId';
+
+  for (const row of jobRows) {
+    if (!UUID_RE.test(row.id)) {
+      const newId = crypto.randomUUID();
+      tx.sqlite
+        .prepare(
+          'UPDATE research_jobs SET external_id = COALESCE(external_id, id), id = ? WHERE id = ?',
+        )
+        .run(newId, row.id);
+      tx.sqlite
+        .prepare(`UPDATE research_job_subagents SET ${subJobCol} = ? WHERE ${subJobCol} = ?`)
+        .run(newId, row.id);
+      tx.sqlite
+        .prepare(`UPDATE research_job_artifacts SET ${artJobCol} = ? WHERE ${artJobCol} = ?`)
+        .run(newId, row.id);
+    }
+  }
+
+  const spec: Record<string, { to: 'timestamptz' | 'text'; rename?: string }> = {};
+  if (colNames.has('chatId')) spec.chatId = { to: 'text', rename: 'chat_id' };
+  if (colNames.has('messageId')) spec.messageId = { to: 'text', rename: 'message_id' };
+  if (colNames.has('userId')) spec.userId = { to: 'text', rename: 'user_id' };
+  if (colNames.has('configJson')) spec.configJson = { to: 'text', rename: 'config' };
+  if (colNames.has('planJson')) spec.planJson = { to: 'text', rename: 'plan' };
+  if (colNames.has('sourceRegistryJson')) spec.sourceRegistryJson = { to: 'text', rename: 'source_registry' };
+  if (colNames.has('agenticDigest')) spec.agenticDigest = { to: 'text', rename: 'agentic_digest' };
+  if (colNames.has('createdAt')) {
+    spec.createdAt = { to: 'timestamptz', rename: 'created_at' };
+  } else {
+    spec.created_at = { to: 'timestamptz' };
+  }
+  if (colNames.has('updatedAt')) {
+    spec.updatedAt = { to: 'timestamptz', rename: 'updated_at' };
+  } else {
+    spec.updated_at = { to: 'timestamptz' };
+  }
+  if (colNames.has('completedAt')) {
+    spec.completedAt = { to: 'timestamptz', rename: 'completed_at' };
+  } else if (colNames.has('completed_at')) {
+    spec.completed_at = { to: 'timestamptz' };
+  }
+  normalizeColumns(tx, { table: 'research_jobs', columns: spec });
+
+  const sqlRow = tx.sqlite
+    .prepare(
+      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'research_jobs'",
+    )
+    .get() as { sql?: string } | undefined;
+  const hasStatusCheck = /\bstatus\b[^,)]*CHECK\s*\(/i.test(sqlRow?.sql ?? '');
+  if (!hasStatusCheck) {
+    tx.sqlite.exec(`
+      CREATE TABLE _af_research_jobs_new (
+        id TEXT PRIMARY KEY,
+        external_id TEXT,
+        chat_id TEXT NOT NULL,
+        message_id TEXT NOT NULL,
+        user_id TEXT,
+        status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'planning', 'awaiting_approval', 'running', 'verifying', 'synthesizing', 'completed', 'failed', 'cancelled')),
+        effort TEXT NOT NULL DEFAULT 'deep',
+        query TEXT NOT NULL,
+        config TEXT NOT NULL DEFAULT '{}',
+        plan TEXT,
+        source_registry TEXT NOT NULL DEFAULT '[]',
+        agentic_digest TEXT,
+        error TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        completed_at INTEGER,
+        tenant_id TEXT NOT NULL DEFAULT 'default'
+      );
+      INSERT INTO _af_research_jobs_new (id, external_id, chat_id, message_id, user_id, status, effort, query, config, plan, source_registry, agentic_digest, error, created_at, updated_at, completed_at, tenant_id)
+      SELECT id, external_id, chat_id, message_id, user_id, status, effort, query, COALESCE(config, '{}'), plan, COALESCE(source_registry, '[]'), agentic_digest, error, created_at, updated_at, completed_at, COALESCE(tenant_id, 'default') FROM research_jobs;
+      DROP TABLE research_jobs;
+      ALTER TABLE _af_research_jobs_new RENAME TO research_jobs;
+    `);
+  }
+
+  tx.sqlite.exec(`
+    DROP INDEX IF EXISTS idx_research_jobs_chat;
+    DROP INDEX IF EXISTS idx_research_jobs_user;
+    DROP INDEX IF EXISTS idx_research_jobs_status;
+    CREATE INDEX IF NOT EXISTS research_jobs_chat_id_idx ON research_jobs(chat_id);
+    CREATE INDEX IF NOT EXISTS research_jobs_user_id_idx ON research_jobs(user_id);
+    CREATE INDEX IF NOT EXISTS research_jobs_status_idx ON research_jobs(status);
+    CREATE UNIQUE INDEX IF NOT EXISTS research_jobs_external_id_key ON research_jobs(external_id);
+  `);
+}
+
+async function migrateResearchJobSubagentsTablePg(
+  tx: TransactionClient,
+): Promise<void> {
+  if (tx.backend !== 'postgres') return;
+  await tx.client.query(
+    'ALTER TABLE research_job_subagents ADD COLUMN IF NOT EXISTS external_id TEXT',
+  );
+
+  const { rows: idColRows } = await tx.client.query<{ udt_name: string }>(
+    `SELECT t.typname::text AS udt_name
+     FROM pg_attribute a
+     JOIN pg_type t ON t.oid = a.atttypid
+     WHERE a.attrelid = to_regclass('research_job_subagents') AND a.attname = 'id' AND NOT a.attisdropped`,
+  );
+  if (idColRows[0]?.udt_name !== 'uuid') {
+    const { rows: badIds } = await tx.client.query<{ id: string }>(
+      `SELECT id FROM research_job_subagents WHERE id !~ $1`,
+      [UUID_PG_REGEX],
+    );
+    for (const row of badIds) {
+      await tx.client.query(
+        `UPDATE research_job_subagents SET external_id = COALESCE(external_id, id), id = $1 WHERE id = $2`,
+        [crypto.randomUUID(), row.id],
+      );
+    }
+  }
+
+  await normalizeColumns(tx, {
+    table: 'research_job_subagents',
+    columns: {
+      id: { to: 'uuid', default: 'gen_random_uuid()' },
+      job_id: { to: 'uuid' },
+      started_at: { to: 'timestamptz' },
+      finished_at: { to: 'timestamptz' },
+    },
+  });
+
+  await tx.client.query(
+    `ALTER TABLE research_job_subagents ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ`,
+  );
+  await tx.client.query(
+    `UPDATE research_job_subagents SET created_at = COALESCE(created_at, started_at, finished_at, now()) WHERE created_at IS NULL`,
+  );
+  await tx.client.query(
+    `ALTER TABLE research_job_subagents ALTER COLUMN created_at SET NOT NULL`,
+  );
+  await tx.client.query(
+    `ALTER TABLE research_job_subagents ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default'`,
+  );
+
+  const { rows: fkExists } = await tx.client.query(
+    `SELECT 1 FROM pg_constraint
+     WHERE contype = 'f' AND conrelid = to_regclass('research_job_subagents') AND confrelid = to_regclass('research_jobs')`,
+  );
+  if (fkExists.length === 0) {
+    await tx.client.query(
+      `ALTER TABLE research_job_subagents ADD CONSTRAINT research_job_subagents_job_id_fkey FOREIGN KEY (job_id) REFERENCES research_jobs(id) ON DELETE CASCADE`,
+    );
+  }
+
+  const { rows: checkRows } = await tx.client.query<{ check_clause: string }>(
+    `SELECT pg_get_constraintdef(c.oid) AS check_clause FROM pg_constraint c
+     WHERE c.conrelid = to_regclass('research_job_subagents') AND c.contype = 'c'`,
+  );
+  if (!checkRows.some((r) => /\bstatus\b/i.test(r.check_clause))) {
+    await tx.client.query(
+      `ALTER TABLE research_job_subagents ADD CONSTRAINT research_job_subagents_status_check CHECK (status IN ('queued', 'running', 'completed', 'failed', 'cancelled'))`,
+    );
+  }
+
+  await tx.client.query('DROP INDEX IF EXISTS idx_research_job_subagents_job');
+  await tx.client.query(
+    'CREATE INDEX IF NOT EXISTS research_job_subagents_job_id_idx ON research_job_subagents(job_id)',
+  );
+  await tx.client.query(
+    'CREATE UNIQUE INDEX IF NOT EXISTS research_job_subagents_external_id_key ON research_job_subagents(external_id)',
+  );
+}
+
+function migrateResearchJobSubagentsTableSqlite(tx: TransactionClient): void {
+  if (tx.backend !== 'sqlite') return;
+  const cols = tx.sqlite
+    .prepare('PRAGMA table_info(research_job_subagents)')
+    .all() as Array<{ name: string }>;
+  const colNames = new Set(cols.map((c) => c.name));
+  if (!colNames.has('external_id')) {
+    tx.sqlite.exec('ALTER TABLE research_job_subagents ADD COLUMN external_id TEXT');
+  }
+
+  const rows = tx.sqlite
+    .prepare('SELECT id FROM research_job_subagents')
+    .all() as Array<{ id: string }>;
+  for (const row of rows) {
+    if (!UUID_RE.test(row.id)) {
+      tx.sqlite
+        .prepare(
+          'UPDATE research_job_subagents SET external_id = COALESCE(external_id, id), id = ? WHERE id = ?',
+        )
+        .run(crypto.randomUUID(), row.id);
+    }
+  }
+
+  const spec: Record<string, { to: 'timestamptz' | 'text'; rename?: string }> = {};
+  if (colNames.has('jobId')) spec.jobId = { to: 'text', rename: 'job_id' };
+  if (colNames.has('modelRole')) spec.modelRole = { to: 'text', rename: 'model_role' };
+  if (colNames.has('stepsUsed')) spec.stepsUsed = { to: 'text', rename: 'steps_used' };
+  if (colNames.has('maxSteps')) spec.maxSteps = { to: 'text', rename: 'max_steps' };
+  if (colNames.has('scratchpadKey')) spec.scratchpadKey = { to: 'text', rename: 'scratchpad_key' };
+  if (colNames.has('startedAt')) {
+    spec.startedAt = { to: 'timestamptz', rename: 'started_at' };
+  } else if (colNames.has('started_at')) {
+    spec.started_at = { to: 'timestamptz' };
+  }
+  if (colNames.has('finishedAt')) {
+    spec.finishedAt = { to: 'timestamptz', rename: 'finished_at' };
+  } else if (colNames.has('finished_at')) {
+    spec.finished_at = { to: 'timestamptz' };
+  }
+  if (colNames.has('created_at')) {
+    spec.created_at = { to: 'timestamptz' };
+  }
+  normalizeColumns(tx, { table: 'research_job_subagents', columns: spec });
+
+  const afterCols = tx.sqlite
+    .prepare('PRAGMA table_info(research_job_subagents)')
+    .all() as Array<{ name: string }>;
+  const hasCreatedAt = afterCols.some((c) => c.name === 'created_at');
+  const hasTenant = afterCols.some((c) => c.name === 'tenant_id');
+  const sqlRow = tx.sqlite
+    .prepare(
+      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'research_job_subagents'",
+    )
+    .get() as { sql?: string } | undefined;
+  const hasStatusCheck = /\bstatus\b[^,)]*CHECK\s*\(/i.test(sqlRow?.sql ?? '');
+  const existingFks = tx.sqlite
+    .prepare('PRAGMA foreign_key_list(research_job_subagents)')
+    .all() as Array<{ from: string; table: string }>;
+  const hasJobFk = existingFks.some(
+    (fk) => fk.from === 'job_id' && fk.table === 'research_jobs',
+  );
+
+  if (!hasCreatedAt || !hasTenant || !hasStatusCheck || !hasJobFk) {
+    const createdExpr = hasCreatedAt
+      ? 'COALESCE(created_at, started_at, finished_at, CAST(unixepoch(\'now\') * 1000 AS INTEGER))'
+      : 'COALESCE(started_at, finished_at, CAST(unixepoch(\'now\') * 1000 AS INTEGER))';
+    const tenantExpr = hasTenant ? "COALESCE(tenant_id, 'default')" : "'default'";
+    tx.sqlite.exec(`
+      CREATE TABLE _af_research_job_subagents_new (
+        id TEXT PRIMARY KEY,
+        external_id TEXT,
+        job_id TEXT NOT NULL REFERENCES research_jobs(id) ON DELETE CASCADE,
+        specialist TEXT NOT NULL,
+        goal TEXT NOT NULL,
+        model_role TEXT NOT NULL DEFAULT 'deepSubagent',
+        status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'running', 'completed', 'failed', 'cancelled')),
+        steps_used INTEGER NOT NULL DEFAULT 0,
+        max_steps INTEGER NOT NULL DEFAULT 5,
+        summary TEXT,
+        scratchpad_key TEXT,
+        started_at INTEGER,
+        finished_at INTEGER,
+        error TEXT,
+        created_at INTEGER NOT NULL,
+        tenant_id TEXT NOT NULL DEFAULT 'default'
+      );
+      INSERT INTO _af_research_job_subagents_new (id, external_id, job_id, specialist, goal, model_role, status, steps_used, max_steps, summary, scratchpad_key, started_at, finished_at, error, created_at, tenant_id)
+      SELECT id, external_id, job_id, specialist, goal, model_role, status, steps_used, max_steps, summary, scratchpad_key, started_at, finished_at, error, ${createdExpr}, ${tenantExpr} FROM research_job_subagents;
+      DROP TABLE research_job_subagents;
+      ALTER TABLE _af_research_job_subagents_new RENAME TO research_job_subagents;
+    `);
+  }
+
+  tx.sqlite.exec(`
+    DROP INDEX IF EXISTS idx_research_job_subagents_job;
+    CREATE INDEX IF NOT EXISTS research_job_subagents_job_id_idx ON research_job_subagents(job_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS research_job_subagents_external_id_key ON research_job_subagents(external_id);
+  `);
+}
+
+async function migrateResearchJobArtifactsTablePg(
+  tx: TransactionClient,
+): Promise<void> {
+  if (tx.backend !== 'postgres') return;
+  await tx.client.query(
+    'ALTER TABLE research_job_artifacts ADD COLUMN IF NOT EXISTS external_id TEXT',
+  );
+
+  const { rows: idColRows } = await tx.client.query<{ udt_name: string }>(
+    `SELECT t.typname::text AS udt_name
+     FROM pg_attribute a
+     JOIN pg_type t ON t.oid = a.atttypid
+     WHERE a.attrelid = to_regclass('research_job_artifacts') AND a.attname = 'id' AND NOT a.attisdropped`,
+  );
+  if (idColRows[0]?.udt_name !== 'uuid') {
+    const { rows: badIds } = await tx.client.query<{ id: string }>(
+      `SELECT id FROM research_job_artifacts WHERE id !~ $1`,
+      [UUID_PG_REGEX],
+    );
+    for (const row of badIds) {
+      await tx.client.query(
+        `UPDATE research_job_artifacts SET external_id = COALESCE(external_id, id), id = $1 WHERE id = $2`,
+        [crypto.randomUUID(), row.id],
+      );
+    }
+  }
+
+  await normalizeColumns(tx, {
+    table: 'research_job_artifacts',
+    columns: {
+      id: { to: 'uuid', default: 'gen_random_uuid()' },
+      job_id: { to: 'uuid' },
+      created_at: { to: 'timestamptz' },
+    },
+  });
+
+  await tx.client.query(
+    `ALTER TABLE research_job_artifacts ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default'`,
+  );
+
+  const { rows: fkExists } = await tx.client.query(
+    `SELECT 1 FROM pg_constraint
+     WHERE contype = 'f' AND conrelid = to_regclass('research_job_artifacts') AND confrelid = to_regclass('research_jobs')`,
+  );
+  if (fkExists.length === 0) {
+    await tx.client.query(
+      `ALTER TABLE research_job_artifacts ADD CONSTRAINT research_job_artifacts_job_id_fkey FOREIGN KEY (job_id) REFERENCES research_jobs(id) ON DELETE CASCADE`,
+    );
+  }
+
+  await tx.client.query('DROP INDEX IF EXISTS idx_research_job_artifacts_job');
+  await tx.client.query('DROP INDEX IF EXISTS idx_research_job_artifacts_job_key');
+  await tx.client.query(
+    'CREATE INDEX IF NOT EXISTS research_job_artifacts_job_id_idx ON research_job_artifacts(job_id)',
+  );
+  await tx.client.query(
+    'CREATE UNIQUE INDEX IF NOT EXISTS research_job_artifacts_job_id_key_key ON research_job_artifacts(job_id, key)',
+  );
+  await tx.client.query(
+    'CREATE UNIQUE INDEX IF NOT EXISTS research_job_artifacts_external_id_key ON research_job_artifacts(external_id)',
+  );
+}
+
+function migrateResearchJobArtifactsTableSqlite(tx: TransactionClient): void {
+  if (tx.backend !== 'sqlite') return;
+  const cols = tx.sqlite
+    .prepare('PRAGMA table_info(research_job_artifacts)')
+    .all() as Array<{ name: string }>;
+  const colNames = new Set(cols.map((c) => c.name));
+  if (!colNames.has('external_id')) {
+    tx.sqlite.exec('ALTER TABLE research_job_artifacts ADD COLUMN external_id TEXT');
+  }
+
+  const rows = tx.sqlite
+    .prepare('SELECT id FROM research_job_artifacts')
+    .all() as Array<{ id: string }>;
+  for (const row of rows) {
+    if (!UUID_RE.test(row.id)) {
+      tx.sqlite
+        .prepare(
+          'UPDATE research_job_artifacts SET external_id = COALESCE(external_id, id), id = ? WHERE id = ?',
+        )
+        .run(crypto.randomUUID(), row.id);
+    }
+  }
+
+  const spec: Record<string, { to: 'timestamptz' | 'text'; rename?: string }> = {};
+  if (colNames.has('jobId')) spec.jobId = { to: 'text', rename: 'job_id' };
+  if (colNames.has('contentText')) spec.contentText = { to: 'text', rename: 'content_text' };
+  if (colNames.has('s3Key')) spec.s3Key = { to: 'text', rename: 's3_key' };
+  if (colNames.has('createdBy')) spec.createdBy = { to: 'text', rename: 'created_by' };
+  if (colNames.has('createdAt')) {
+    spec.createdAt = { to: 'timestamptz', rename: 'created_at' };
+  } else {
+    spec.created_at = { to: 'timestamptz' };
+  }
+  normalizeColumns(tx, { table: 'research_job_artifacts', columns: spec });
+
+  const afterCols = tx.sqlite
+    .prepare('PRAGMA table_info(research_job_artifacts)')
+    .all() as Array<{ name: string }>;
+  const hasTenant = afterCols.some((c) => c.name === 'tenant_id');
+  const existingFks = tx.sqlite
+    .prepare('PRAGMA foreign_key_list(research_job_artifacts)')
+    .all() as Array<{ from: string; table: string }>;
+  const hasJobFk = existingFks.some(
+    (fk) => fk.from === 'job_id' && fk.table === 'research_jobs',
+  );
+
+  if (!hasTenant || !hasJobFk) {
+    const tenantExpr = hasTenant ? "COALESCE(tenant_id, 'default')" : "'default'";
+    tx.sqlite.exec(`
+      CREATE TABLE _af_research_job_artifacts_new (
+        id TEXT PRIMARY KEY,
+        external_id TEXT,
+        job_id TEXT NOT NULL REFERENCES research_jobs(id) ON DELETE CASCADE,
+        key TEXT NOT NULL,
+        kind TEXT NOT NULL DEFAULT 'note',
+        content_text TEXT,
+        s3_key TEXT,
+        created_by TEXT NOT NULL DEFAULT 'orchestrator',
+        created_at INTEGER NOT NULL,
+        tenant_id TEXT NOT NULL DEFAULT 'default'
+      );
+      INSERT INTO _af_research_job_artifacts_new (id, external_id, job_id, key, kind, content_text, s3_key, created_by, created_at, tenant_id)
+      SELECT id, external_id, job_id, key, kind, content_text, s3_key, created_by, created_at, ${tenantExpr} FROM research_job_artifacts;
+      DROP TABLE research_job_artifacts;
+      ALTER TABLE _af_research_job_artifacts_new RENAME TO research_job_artifacts;
+    `);
+  }
+
+  tx.sqlite.exec(`
+    DROP INDEX IF EXISTS idx_research_job_artifacts_job;
+    DROP INDEX IF EXISTS idx_research_job_artifacts_job_key;
+    CREATE INDEX IF NOT EXISTS research_job_artifacts_job_id_idx ON research_job_artifacts(job_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS research_job_artifacts_job_id_key_key ON research_job_artifacts(job_id, key);
+    CREATE UNIQUE INDEX IF NOT EXISTS research_job_artifacts_external_id_key ON research_job_artifacts(external_id);
+  `);
+}
+
+async function migrateUploadFilesTablePg(tx: TransactionClient): Promise<void> {
+  if (tx.backend !== 'postgres') return;
+  await tx.client.query(
+    'ALTER TABLE upload_files ADD COLUMN IF NOT EXISTS external_id TEXT',
+  );
+  await tx.client.query(
+    `ALTER TABLE upload_files ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default'`,
+  );
+
+  const { rows: badIds } = await tx.client.query<{ id: string }>(
+    `SELECT id FROM upload_files WHERE id::text !~ $1`,
+    [UUID_PG_REGEX],
+  );
+  if (badIds.length > 0) {
+    const { rows: fks } = await tx.client.query<{
+      conname: string;
+      confdeltype: string;
+    }>(
+      `SELECT conname, confdeltype FROM pg_constraint
+       WHERE contype = 'f' AND conrelid = to_regclass('upload_chunks') AND confrelid = to_regclass('upload_files')`,
+    );
+    for (const fk of fks) {
+      await tx.client.query(
+        `ALTER TABLE upload_chunks DROP CONSTRAINT "${fk.conname}"`,
+      );
+    }
+    for (const row of badIds) {
+      const newId = crypto.randomUUID();
+      await tx.client.query(
+        `UPDATE upload_files SET external_id = COALESCE(external_id, id), id = $1 WHERE id = $2`,
+        [newId, row.id],
+      );
+      await tx.client.query(
+        `UPDATE upload_chunks SET file_id = $1 WHERE file_id = $2`,
+        [newId, row.id],
+      );
+    }
+    for (const fk of fks) {
+      const onDelete = fk.confdeltype === 'c' ? ' ON DELETE CASCADE' : '';
+      await tx.client.query(
+        `ALTER TABLE upload_chunks ADD CONSTRAINT "${fk.conname}" FOREIGN KEY (file_id) REFERENCES upload_files(id)${onDelete}`,
+      );
+    }
+  }
+
+  await normalizeColumns(tx, {
+    table: 'upload_files',
+    columns: {
+      id: { to: 'uuid', default: 'gen_random_uuid()' },
+      created_at: { to: 'timestamptz' },
+    },
+  });
+
+  await tx.client.query('DROP INDEX IF EXISTS idx_upload_files_user_id');
+  await tx.client.query(
+    'CREATE INDEX IF NOT EXISTS upload_files_user_id_idx ON upload_files(user_id)',
+  );
+  await tx.client.query(
+    'CREATE UNIQUE INDEX IF NOT EXISTS upload_files_external_id_key ON upload_files(external_id)',
+  );
+}
+
+function migrateUploadFilesTableSqlite(tx: TransactionClient): void {
+  if (tx.backend !== 'sqlite') return;
+  const cols = tx.sqlite
+    .prepare('PRAGMA table_info(upload_files)')
+    .all() as Array<{ name: string }>;
+  const colNames = new Set(cols.map((c) => c.name));
+  if (!colNames.has('external_id')) {
+    tx.sqlite.exec('ALTER TABLE upload_files ADD COLUMN external_id TEXT');
+  }
+
+  const chunkCols = tx.sqlite
+    .prepare('PRAGMA table_info(upload_chunks)')
+    .all() as Array<{ name: string }>;
+  const chunkFileCol = chunkCols.some((c) => c.name === 'file_id')
+    ? 'file_id'
+    : 'fileId';
+
+  const fileRows = tx.sqlite
+    .prepare('SELECT id FROM upload_files')
+    .all() as Array<{ id: string }>;
+  for (const row of fileRows) {
+    if (!UUID_RE.test(row.id)) {
+      const newId = crypto.randomUUID();
+      tx.sqlite
+        .prepare(
+          'UPDATE upload_files SET external_id = COALESCE(external_id, id), id = ? WHERE id = ?',
+        )
+        .run(newId, row.id);
+      tx.sqlite
+        .prepare(`UPDATE upload_chunks SET ${chunkFileCol} = ? WHERE ${chunkFileCol} = ?`)
+        .run(newId, row.id);
+    }
+  }
+
+  const spec: Record<string, { to: 'timestamptz' | 'text'; rename?: string }> = {};
+  if (colNames.has('userId')) spec.userId = { to: 'text', rename: 'user_id' };
+  if (colNames.has('mimeType')) spec.mimeType = { to: 'text', rename: 'mime_type' };
+  if (colNames.has('sizeBytes')) spec.sizeBytes = { to: 'text', rename: 'size_bytes' };
+  if (colNames.has('s3Key')) spec.s3Key = { to: 'text', rename: 's3_key' };
+  if (colNames.has('localPath')) spec.localPath = { to: 'text', rename: 'local_path' };
+  if (colNames.has('embeddingModel')) {
+    spec.embeddingModel = { to: 'text', rename: 'embedding_model' };
+  }
+  if (colNames.has('createdAt')) {
+    spec.createdAt = { to: 'timestamptz', rename: 'created_at' };
+  } else {
+    spec.created_at = { to: 'timestamptz' };
+  }
+  normalizeColumns(tx, { table: 'upload_files', columns: spec });
+
+  const afterCols = tx.sqlite
+    .prepare('PRAGMA table_info(upload_files)')
+    .all() as Array<{ name: string }>;
+  const hasTenant = afterCols.some((c) => c.name === 'tenant_id');
+
+  if (!hasTenant) {
+    tx.sqlite.exec(`
+      CREATE TABLE _af_upload_files_new (
+        id TEXT PRIMARY KEY,
+        external_id TEXT,
+        user_id TEXT,
+        name TEXT NOT NULL,
+        mime_type TEXT NOT NULL DEFAULT 'application/octet-stream',
+        size_bytes INTEGER NOT NULL DEFAULT 0,
+        s3_key TEXT,
+        local_path TEXT,
+        embedding_model TEXT,
+        created_at INTEGER NOT NULL,
+        tenant_id TEXT NOT NULL DEFAULT 'default'
+      );
+      INSERT INTO _af_upload_files_new (id, external_id, user_id, name, mime_type, size_bytes, s3_key, local_path, embedding_model, created_at, tenant_id)
+      SELECT id, external_id, user_id, name, mime_type, size_bytes, s3_key, local_path, embedding_model, created_at, 'default' FROM upload_files;
+      DROP TABLE upload_files;
+      ALTER TABLE _af_upload_files_new RENAME TO upload_files;
+    `);
+  }
+
+  tx.sqlite.exec(`
+    DROP INDEX IF EXISTS idx_upload_files_user_id;
+    CREATE INDEX IF NOT EXISTS upload_files_user_id_idx ON upload_files(user_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS upload_files_external_id_key ON upload_files(external_id);
+  `);
+}
+
+async function migrateResearchCollectionsTablePg(
+  tx: TransactionClient,
+): Promise<void> {
+  if (tx.backend !== 'postgres') return;
+  await tx.client.query(
+    'ALTER TABLE research_collections ADD COLUMN IF NOT EXISTS external_id TEXT',
+  );
+  await tx.client.query(
+    `ALTER TABLE research_collections ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default'`,
+  );
+
+  const { rows: badIds } = await tx.client.query<{ id: string }>(
+    `SELECT id FROM research_collections WHERE id::text !~ $1`,
+    [UUID_PG_REGEX],
+  );
+  if (badIds.length > 0) {
+    const { rows: fks } = await tx.client.query<{
+      conname: string;
+      confdeltype: string;
+    }>(
+      `SELECT conname, confdeltype FROM pg_constraint
+       WHERE contype = 'f' AND conrelid = to_regclass('research_documents') AND confrelid = to_regclass('research_collections')`,
+    );
+    for (const fk of fks) {
+      await tx.client.query(
+        `ALTER TABLE research_documents DROP CONSTRAINT "${fk.conname}"`,
+      );
+    }
+    for (const row of badIds) {
+      const newId = crypto.randomUUID();
+      await tx.client.query(
+        `UPDATE research_collections SET external_id = COALESCE(external_id, id), id = $1 WHERE id = $2`,
+        [newId, row.id],
+      );
+      await tx.client.query(
+        `UPDATE research_documents SET collection_id = $1 WHERE collection_id = $2`,
+        [newId, row.id],
+      );
+      await tx.client.query(
+        `UPDATE research_chunks SET collection_id = $1 WHERE collection_id = $2`,
+        [newId, row.id],
+      );
+    }
+    for (const fk of fks) {
+      const onDelete = fk.confdeltype === 'c' ? ' ON DELETE CASCADE' : '';
+      await tx.client.query(
+        `ALTER TABLE research_documents ADD CONSTRAINT "${fk.conname}" FOREIGN KEY (collection_id) REFERENCES research_collections(id)${onDelete}`,
+      );
+    }
+  }
+
+  await normalizeColumns(tx, {
+    table: 'research_collections',
+    columns: {
+      id: { to: 'uuid', default: 'gen_random_uuid()' },
+      created_at: { to: 'timestamptz' },
+      updated_at: { to: 'timestamptz' },
+    },
+  });
+
+  const { rows: checkRows } = await tx.client.query<{ check_clause: string }>(
+    `SELECT pg_get_constraintdef(c.oid) AS check_clause FROM pg_constraint c
+     WHERE c.conrelid = to_regclass('research_collections') AND c.contype = 'c'`,
+  );
+  if (!checkRows.some((r) => /\bvisibility\b/i.test(r.check_clause))) {
+    await tx.client.query(
+      `ALTER TABLE research_collections ADD CONSTRAINT research_collections_visibility_check CHECK (visibility IN ('private', 'group', 'shared'))`,
+    );
+  }
+
+  await tx.client.query('DROP INDEX IF EXISTS idx_research_collections_owner');
+  await tx.client.query(
+    'DROP INDEX IF EXISTS idx_research_collections_tenant_slug',
+  );
+  await tx.client.query(
+    'CREATE INDEX IF NOT EXISTS research_collections_owner_user_id_idx ON research_collections(owner_user_id)',
+  );
+  await tx.client.query(
+    'CREATE UNIQUE INDEX IF NOT EXISTS research_collections_tenant_id_slug_key ON research_collections(tenant_id, slug)',
+  );
+  await tx.client.query(
+    'CREATE UNIQUE INDEX IF NOT EXISTS research_collections_external_id_key ON research_collections(external_id)',
+  );
+}
+
+function migrateResearchCollectionsTableSqlite(tx: TransactionClient): void {
+  if (tx.backend !== 'sqlite') return;
+  const cols = tx.sqlite
+    .prepare('PRAGMA table_info(research_collections)')
+    .all() as Array<{ name: string }>;
+  const colNames = new Set(cols.map((c) => c.name));
+  if (!colNames.has('external_id')) {
+    tx.sqlite.exec(
+      'ALTER TABLE research_collections ADD COLUMN external_id TEXT',
+    );
+  }
+
+  const docCols = tx.sqlite
+    .prepare('PRAGMA table_info(research_documents)')
+    .all() as Array<{ name: string }>;
+  const docColField = docCols.some((c) => c.name === 'collection_id')
+    ? 'collection_id'
+    : 'collectionId';
+  const chunkCols = tx.sqlite
+    .prepare('PRAGMA table_info(research_chunks)')
+    .all() as Array<{ name: string }>;
+  const chunkColField = chunkCols.some((c) => c.name === 'collection_id')
+    ? 'collection_id'
+    : 'collectionId';
+
+  const colRows = tx.sqlite
+    .prepare('SELECT id FROM research_collections')
+    .all() as Array<{ id: string }>;
+  for (const row of colRows) {
+    if (!UUID_RE.test(row.id)) {
+      const newId = crypto.randomUUID();
+      tx.sqlite
+        .prepare(
+          'UPDATE research_collections SET external_id = COALESCE(external_id, id), id = ? WHERE id = ?',
+        )
+        .run(newId, row.id);
+      tx.sqlite
+        .prepare(
+          `UPDATE research_documents SET ${docColField} = ? WHERE ${docColField} = ?`,
+        )
+        .run(newId, row.id);
+      tx.sqlite
+        .prepare(
+          `UPDATE research_chunks SET ${chunkColField} = ? WHERE ${chunkColField} = ?`,
+        )
+        .run(newId, row.id);
+    }
+  }
+
+  const spec: Record<string, { to: 'timestamptz' | 'text'; rename?: string }> = {};
+  if (colNames.has('ownerUserId')) {
+    spec.ownerUserId = { to: 'text', rename: 'owner_user_id' };
+  }
+  if (colNames.has('allowedGroups')) {
+    spec.allowedGroups = { to: 'text', rename: 'allowed_groups' };
+  }
+  if (colNames.has('createdAt')) {
+    spec.createdAt = { to: 'timestamptz', rename: 'created_at' };
+  } else {
+    spec.created_at = { to: 'timestamptz' };
+  }
+  if (colNames.has('updatedAt')) {
+    spec.updatedAt = { to: 'timestamptz', rename: 'updated_at' };
+  } else {
+    spec.updated_at = { to: 'timestamptz' };
+  }
+  normalizeColumns(tx, { table: 'research_collections', columns: spec });
+
+  const sqlRow = tx.sqlite
+    .prepare(
+      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'research_collections'",
+    )
+    .get() as { sql?: string } | undefined;
+  const hasVisibilityCheck = /\bvisibility\b[^,)]*CHECK\s*\(/i.test(
+    sqlRow?.sql ?? '',
+  );
+
+  if (!hasVisibilityCheck) {
+    tx.sqlite.exec(`
+      CREATE TABLE _af_research_collections_new (
+        id TEXT PRIMARY KEY,
+        external_id TEXT,
+        slug TEXT NOT NULL,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        owner_user_id TEXT,
+        visibility TEXT NOT NULL DEFAULT 'private' CHECK (visibility IN ('private', 'group', 'shared')),
+        allowed_groups TEXT NOT NULL DEFAULT '[]',
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        tenant_id TEXT NOT NULL DEFAULT 'default'
+      );
+      INSERT INTO _af_research_collections_new (id, external_id, slug, name, description, owner_user_id, visibility, allowed_groups, created_at, updated_at, tenant_id)
+      SELECT id, external_id, slug, name, description, owner_user_id, visibility, allowed_groups, created_at, updated_at, COALESCE(tenant_id, 'default') FROM research_collections;
+      DROP TABLE research_collections;
+      ALTER TABLE _af_research_collections_new RENAME TO research_collections;
+    `);
+  }
+
+  tx.sqlite.exec(`
+    DROP INDEX IF EXISTS idx_research_collections_owner;
+    DROP INDEX IF EXISTS idx_research_collections_tenant_slug;
+    CREATE INDEX IF NOT EXISTS research_collections_owner_user_id_idx ON research_collections(owner_user_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS research_collections_tenant_id_slug_key ON research_collections(tenant_id, slug);
+    CREATE UNIQUE INDEX IF NOT EXISTS research_collections_external_id_key ON research_collections(external_id);
+  `);
+}
+
+async function migrateResearchDocumentsTablePg(
+  tx: TransactionClient,
+): Promise<void> {
+  if (tx.backend !== 'postgres') return;
+  await tx.client.query(
+    'ALTER TABLE research_documents ADD COLUMN IF NOT EXISTS external_id TEXT',
+  );
+  await tx.client.query(
+    `ALTER TABLE research_documents ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default'`,
+  );
+
+  const { rows: idemExists } = await tx.client.query<{ exists: string | null }>(
+    "SELECT to_regclass('rag_idempotency_keys')::text AS exists",
+  );
+  const hasIdem = Boolean(idemExists[0]?.exists);
+
+  const { rows: badIds } = await tx.client.query<{ id: string }>(
+    `SELECT id FROM research_documents WHERE id::text !~ $1`,
+    [UUID_PG_REGEX],
+  );
+  if (badIds.length > 0) {
+    const { rows: fks } = await tx.client.query<{
+      conname: string;
+      confdeltype: string;
+    }>(
+      `SELECT conname, confdeltype FROM pg_constraint
+       WHERE contype = 'f' AND conrelid = to_regclass('research_chunks') AND confrelid = to_regclass('research_documents')`,
+    );
+    for (const fk of fks) {
+      await tx.client.query(
+        `ALTER TABLE research_chunks DROP CONSTRAINT "${fk.conname}"`,
+      );
+    }
+    for (const row of badIds) {
+      const newId = crypto.randomUUID();
+      await tx.client.query(
+        `UPDATE research_documents SET external_id = COALESCE(external_id, id), id = $1 WHERE id = $2`,
+        [newId, row.id],
+      );
+      await tx.client.query(
+        `UPDATE research_chunks SET document_id = $1 WHERE document_id = $2`,
+        [newId, row.id],
+      );
+      if (hasIdem) {
+        await tx.client.query(
+          `UPDATE rag_idempotency_keys SET document_id = $1 WHERE document_id = $2`,
+          [newId, row.id],
+        );
+      }
+    }
+    for (const fk of fks) {
+      const onDelete = fk.confdeltype === 'c' ? ' ON DELETE CASCADE' : '';
+      await tx.client.query(
+        `ALTER TABLE research_chunks ADD CONSTRAINT "${fk.conname}" FOREIGN KEY (document_id) REFERENCES research_documents(id)${onDelete}`,
+      );
+    }
+  }
+
+  await normalizeColumns(tx, {
+    table: 'research_documents',
+    columns: {
+      id: { to: 'uuid', default: 'gen_random_uuid()' },
+      last_crawled_at: { to: 'timestamptz' },
+      next_crawl_at: { to: 'timestamptz' },
+      created_at: { to: 'timestamptz' },
+      updated_at: { to: 'timestamptz' },
+    },
+  });
+
+  const { rows: checkRows } = await tx.client.query<{ check_clause: string }>(
+    `SELECT pg_get_constraintdef(c.oid) AS check_clause FROM pg_constraint c
+     WHERE c.conrelid = to_regclass('research_documents') AND c.contype = 'c'`,
+  );
+  if (!checkRows.some((r) => /\bkind\b/i.test(r.check_clause))) {
+    await tx.client.query(
+      `ALTER TABLE research_documents ADD CONSTRAINT research_documents_kind_check CHECK (kind IN ('report', 'url', 'file', 'note'))`,
+    );
+  }
+  if (!checkRows.some((r) => /\bcrawl_status\b/i.test(r.check_clause))) {
+    await tx.client.query(
+      `ALTER TABLE research_documents ADD CONSTRAINT research_documents_crawl_status_check CHECK (crawl_status IN ('idle', 'ok', 'unchanged', 'error'))`,
+    );
+  }
+
+  await tx.client.query(
+    'DROP INDEX IF EXISTS idx_research_documents_collection',
+  );
+  await tx.client.query(
+    'DROP INDEX IF EXISTS idx_research_documents_canonical',
+  );
+  await tx.client.query(
+    'DROP INDEX IF EXISTS idx_research_documents_next_crawl',
+  );
+  await tx.client.query(
+    'CREATE INDEX IF NOT EXISTS research_documents_collection_id_idx ON research_documents(collection_id)',
+  );
+  await tx.client.query(
+    'CREATE INDEX IF NOT EXISTS research_documents_collection_id_canonical_url_idx ON research_documents(collection_id, canonical_url)',
+  );
+  await tx.client.query(
+    'CREATE INDEX IF NOT EXISTS research_documents_next_crawl_at_idx ON research_documents(next_crawl_at)',
+  );
+  await tx.client.query(
+    'CREATE UNIQUE INDEX IF NOT EXISTS research_documents_external_id_key ON research_documents(external_id)',
+  );
+}
+
+function migrateResearchDocumentsTableSqlite(tx: TransactionClient): void {
+  if (tx.backend !== 'sqlite') return;
+  const cols = tx.sqlite
+    .prepare('PRAGMA table_info(research_documents)')
+    .all() as Array<{ name: string }>;
+  const colNames = new Set(cols.map((c) => c.name));
+  if (!colNames.has('external_id')) {
+    tx.sqlite.exec(
+      'ALTER TABLE research_documents ADD COLUMN external_id TEXT',
+    );
+  }
+
+  const chunkCols = tx.sqlite
+    .prepare('PRAGMA table_info(research_chunks)')
+    .all() as Array<{ name: string }>;
+  const chunkDocCol = chunkCols.some((c) => c.name === 'document_id')
+    ? 'document_id'
+    : 'documentId';
+  const hasIdem = Boolean(
+    tx.sqlite
+      .prepare(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'rag_idempotency_keys'",
+      )
+      .get(),
+  );
+
+  const docRows = tx.sqlite
+    .prepare('SELECT id FROM research_documents')
+    .all() as Array<{ id: string }>;
+  for (const row of docRows) {
+    if (!UUID_RE.test(row.id)) {
+      const newId = crypto.randomUUID();
+      tx.sqlite
+        .prepare(
+          'UPDATE research_documents SET external_id = COALESCE(external_id, id), id = ? WHERE id = ?',
+        )
+        .run(newId, row.id);
+      tx.sqlite
+        .prepare(
+          `UPDATE research_chunks SET ${chunkDocCol} = ? WHERE ${chunkDocCol} = ?`,
+        )
+        .run(newId, row.id);
+      if (hasIdem) {
+        tx.sqlite
+          .prepare(
+            'UPDATE rag_idempotency_keys SET document_id = ? WHERE document_id = ?',
+          )
+          .run(newId, row.id);
+      }
+    }
+  }
+
+  const spec: Record<string, { to: 'timestamptz' | 'text'; rename?: string }> = {};
+  if (colNames.has('collectionId')) {
+    spec.collectionId = { to: 'text', rename: 'collection_id' };
+  }
+  if (colNames.has('ownerUserId')) {
+    spec.ownerUserId = { to: 'text', rename: 'owner_user_id' };
+  }
+  if (colNames.has('sourceUrl')) {
+    spec.sourceUrl = { to: 'text', rename: 'source_url' };
+  }
+  if (colNames.has('canonicalUrl')) {
+    spec.canonicalUrl = { to: 'text', rename: 'canonical_url' };
+  }
+  if (colNames.has('contentHash')) {
+    spec.contentHash = { to: 'text', rename: 'content_hash' };
+  }
+  if (colNames.has('s3RawKey')) {
+    spec.s3RawKey = { to: 'text', rename: 's3_raw_key' };
+  }
+  if (colNames.has('s3MarkdownKey')) {
+    spec.s3MarkdownKey = { to: 'text', rename: 's3_markdown_key' };
+  }
+  if (colNames.has('mimeType')) {
+    spec.mimeType = { to: 'text', rename: 'mime_type' };
+  }
+  if (colNames.has('embeddingModel')) {
+    spec.embeddingModel = { to: 'text', rename: 'embedding_model' };
+  }
+  if (colNames.has('chunkCount')) {
+    spec.chunkCount = { to: 'text', rename: 'chunk_count' };
+  }
+  if (colNames.has('refreshIntervalHours')) {
+    spec.refreshIntervalHours = {
+      to: 'text',
+      rename: 'refresh_interval_hours',
+    };
+  }
+  if (colNames.has('lastCrawledAt')) {
+    spec.lastCrawledAt = { to: 'timestamptz', rename: 'last_crawled_at' };
+  } else if (colNames.has('last_crawled_at')) {
+    spec.last_crawled_at = { to: 'timestamptz' };
+  }
+  if (colNames.has('nextCrawlAt')) {
+    spec.nextCrawlAt = { to: 'timestamptz', rename: 'next_crawl_at' };
+  } else if (colNames.has('next_crawl_at')) {
+    spec.next_crawl_at = { to: 'timestamptz' };
+  }
+  if (colNames.has('crawlStatus')) {
+    spec.crawlStatus = { to: 'text', rename: 'crawl_status' };
+  }
+  if (colNames.has('crawlError')) {
+    spec.crawlError = { to: 'text', rename: 'crawl_error' };
+  }
+  if (colNames.has('createdAt')) {
+    spec.createdAt = { to: 'timestamptz', rename: 'created_at' };
+  } else {
+    spec.created_at = { to: 'timestamptz' };
+  }
+  if (colNames.has('updatedAt')) {
+    spec.updatedAt = { to: 'timestamptz', rename: 'updated_at' };
+  } else {
+    spec.updated_at = { to: 'timestamptz' };
+  }
+  normalizeColumns(tx, { table: 'research_documents', columns: spec });
+
+  const afterCols = tx.sqlite
+    .prepare('PRAGMA table_info(research_documents)')
+    .all() as Array<{ name: string }>;
+  const hasTenant = afterCols.some((c) => c.name === 'tenant_id');
+  const sqlRow = tx.sqlite
+    .prepare(
+      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'research_documents'",
+    )
+    .get() as { sql?: string } | undefined;
+  const hasKindCheck = /\bkind\b[^,)]*CHECK\s*\(/i.test(sqlRow?.sql ?? '');
+  const hasCrawlCheck = /\bcrawl_status\b[^,)]*CHECK\s*\(/i.test(
+    sqlRow?.sql ?? '',
+  );
+  const existingFks = tx.sqlite
+    .prepare('PRAGMA foreign_key_list(research_documents)')
+    .all() as Array<{ from: string; table: string }>;
+  const hasColFk = existingFks.some(
+    (fk) => fk.from === 'collection_id' && fk.table === 'research_collections',
+  );
+
+  const orphanCols = (
+    tx.sqlite
+      .prepare(
+        `SELECT count(*) AS n FROM research_documents WHERE collection_id NOT IN (SELECT id FROM research_collections)`,
+      )
+      .get() as { n: number }
+  ).n;
+  if (orphanCols > 0) {
+    console.warn(
+      `[migrate] research_documents.collection_id has ${orphanCols} orphan row(s); skipping foreign key`,
+    );
+  }
+
+  if (
+    !hasTenant ||
+    !hasKindCheck ||
+    !hasCrawlCheck ||
+    (orphanCols === 0 && !hasColFk)
+  ) {
+    const tenantExpr = hasTenant ? "COALESCE(tenant_id, 'default')" : "'default'";
+    const colFkClause =
+      orphanCols === 0
+        ? ' REFERENCES research_collections(id) ON DELETE CASCADE'
+        : '';
+    tx.sqlite.exec(`
+      CREATE TABLE _af_research_documents_new (
+        id TEXT PRIMARY KEY,
+        external_id TEXT,
+        collection_id TEXT NOT NULL${colFkClause},
+        owner_user_id TEXT,
+        kind TEXT NOT NULL DEFAULT 'note' CHECK (kind IN ('report', 'url', 'file', 'note')),
+        title TEXT NOT NULL,
+        source_url TEXT,
+        canonical_url TEXT,
+        content_hash TEXT NOT NULL,
+        markdown TEXT NOT NULL,
+        summary TEXT,
+        tags TEXT NOT NULL DEFAULT '[]',
+        citations TEXT NOT NULL DEFAULT '[]',
+        s3_raw_key TEXT,
+        s3_markdown_key TEXT,
+        mime_type TEXT,
+        embedding_model TEXT,
+        chunk_count INTEGER NOT NULL DEFAULT 0,
+        refresh_interval_hours INTEGER,
+        last_crawled_at INTEGER,
+        next_crawl_at INTEGER,
+        crawl_status TEXT NOT NULL DEFAULT 'idle' CHECK (crawl_status IN ('idle', 'ok', 'unchanged', 'error')),
+        crawl_error TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        tenant_id TEXT NOT NULL DEFAULT 'default'
+      );
+      INSERT INTO _af_research_documents_new (id, external_id, collection_id, owner_user_id, kind, title, source_url, canonical_url, content_hash, markdown, summary, tags, citations, s3_raw_key, s3_markdown_key, mime_type, embedding_model, chunk_count, refresh_interval_hours, last_crawled_at, next_crawl_at, crawl_status, crawl_error, created_at, updated_at, tenant_id)
+      SELECT id, external_id, collection_id, owner_user_id, kind, title, source_url, canonical_url, content_hash, markdown, summary, tags, citations, s3_raw_key, s3_markdown_key, mime_type, embedding_model, chunk_count, refresh_interval_hours, last_crawled_at, next_crawl_at, crawl_status, crawl_error, created_at, updated_at, ${tenantExpr} FROM research_documents;
+      DROP TABLE research_documents;
+      ALTER TABLE _af_research_documents_new RENAME TO research_documents;
+    `);
+  }
+
+  tx.sqlite.exec(`
+    DROP INDEX IF EXISTS idx_research_documents_collection;
+    DROP INDEX IF EXISTS idx_research_documents_canonical;
+    DROP INDEX IF EXISTS idx_research_documents_next_crawl;
+    CREATE INDEX IF NOT EXISTS research_documents_collection_id_idx ON research_documents(collection_id);
+    CREATE INDEX IF NOT EXISTS research_documents_collection_id_canonical_url_idx ON research_documents(collection_id, canonical_url);
+    CREATE INDEX IF NOT EXISTS research_documents_next_crawl_at_idx ON research_documents(next_crawl_at);
+    CREATE UNIQUE INDEX IF NOT EXISTS research_documents_external_id_key ON research_documents(external_id);
+  `);
+}
+
+async function migrateRagIdempotencyKeysTablePg(
+  tx: TransactionClient,
+): Promise<void> {
+  if (tx.backend !== 'postgres') return;
+  const { rows: existsRows } = await tx.client.query<{ exists: string | null }>(
+    "SELECT to_regclass('rag_idempotency_keys')::text AS exists",
+  );
+  if (!existsRows[0]?.exists) return;
+
+  const { rows: colRows } = await tx.client.query<{ column_name: string }>(
+    `SELECT column_name FROM information_schema.columns
+     WHERE table_schema = current_schema() AND table_name = 'rag_idempotency_keys'`,
+  );
+  const colNames = new Set(colRows.map((c) => c.column_name));
+  if (!colNames.has('id')) {
+    await tx.client.query(
+      'ALTER TABLE rag_idempotency_keys ADD COLUMN id UUID NOT NULL DEFAULT gen_random_uuid()',
+    );
+  }
+  const { rows: pkRows } = await tx.client.query(
+    `SELECT 1 FROM pg_constraint
+     WHERE conrelid = to_regclass('rag_idempotency_keys') AND contype = 'p'`,
+  );
+  if (pkRows.length === 0) {
+    await tx.client.query(
+      'ALTER TABLE rag_idempotency_keys ADD PRIMARY KEY (id)',
+    );
+  }
+
+  const { rows: orphanRows } = await tx.client.query<{ n: number }>(
+    `SELECT count(*)::int AS n FROM rag_idempotency_keys t
+     WHERE t.document_id::text !~ $1
+        OR NOT EXISTS (SELECT 1 FROM research_documents d WHERE d.id::text = t.document_id::text)`,
+    [UUID_PG_REGEX],
+  );
+  const orphanDocs = orphanRows[0]?.n ?? 0;
+  if (orphanDocs > 0) {
+    console.warn(
+      `[migrate] rag_idempotency_keys.document_id has ${orphanDocs} row(s) pointing to no document; skipping foreign key`,
+    );
+  }
+
+  await normalizeColumns(tx, {
+    table: 'rag_idempotency_keys',
+    columns: {
+      id: { to: 'uuid', default: 'gen_random_uuid()' },
+      created_at: { to: 'timestamptz' },
+      ...(orphanDocs === 0 ? { document_id: { to: 'uuid' } } : {}),
+    },
+  });
+
+  if (orphanDocs === 0) {
+    const { rows: fkExists } = await tx.client.query(
+      `SELECT 1 FROM pg_constraint
+       WHERE contype = 'f' AND conrelid = to_regclass('rag_idempotency_keys') AND confrelid = to_regclass('research_documents')`,
+    );
+    if (fkExists.length === 0) {
+      await tx.client.query(
+        `ALTER TABLE rag_idempotency_keys ADD CONSTRAINT rag_idempotency_keys_document_id_fkey FOREIGN KEY (document_id) REFERENCES research_documents(id) ON DELETE CASCADE`,
+      );
+    }
+  }
+
+  await tx.client.query(
+    'DROP INDEX IF EXISTS idx_rag_idempotency_keys_unique',
+  );
+  await tx.client.query(
+    'CREATE UNIQUE INDEX IF NOT EXISTS rag_idempotency_keys_tenant_id_actor_key_idempotency_key_key ON rag_idempotency_keys(tenant_id, actor_key, idempotency_key)',
+  );
+}
+
+function migrateRagIdempotencyKeysTableSqlite(tx: TransactionClient): void {
+  if (tx.backend !== 'sqlite') return;
+  const exists = tx.sqlite
+    .prepare(
+      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'rag_idempotency_keys'",
+    )
+    .get();
+  if (!exists) return;
+
+  normalizeColumns(tx, {
+    table: 'rag_idempotency_keys',
+    columns: {
+      created_at: { to: 'timestamptz' },
+    },
+  });
+
+  const cols = tx.sqlite
+    .prepare('PRAGMA table_info(rag_idempotency_keys)')
+    .all() as Array<{ name: string; pk: number }>;
+  const hasPkId = cols.some((c) => c.name === 'id' && c.pk > 0);
+  const existingFks = tx.sqlite
+    .prepare('PRAGMA foreign_key_list(rag_idempotency_keys)')
+    .all() as Array<{ from: string; table: string }>;
+  const hasDocFk = existingFks.some(
+    (fk) => fk.from === 'document_id' && fk.table === 'research_documents',
+  );
+  const orphanDocs = (
+    tx.sqlite
+      .prepare(
+        `SELECT count(*) AS n FROM rag_idempotency_keys WHERE document_id NOT IN (SELECT id FROM research_documents)`,
+      )
+      .get() as { n: number }
+  ).n;
+  if (orphanDocs > 0) {
+    console.warn(
+      `[migrate] rag_idempotency_keys.document_id has ${orphanDocs} row(s) pointing to no document; skipping foreign key`,
+    );
+  }
+
+  if (!hasPkId || (orphanDocs === 0 && !hasDocFk)) {
+    const docFkClause =
+      orphanDocs === 0
+        ? ' REFERENCES research_documents(id) ON DELETE CASCADE'
+        : '';
+    const existingRows = tx.sqlite
+      .prepare(
+        'SELECT tenant_id, actor_key, idempotency_key, document_id, created_at FROM rag_idempotency_keys',
+      )
+      .all() as Array<{
+      tenant_id: string;
+      actor_key: string;
+      idempotency_key: string;
+      document_id: string;
+      created_at: number;
+    }>;
+    tx.sqlite.exec(`
+      CREATE TABLE _af_rag_idempotency_keys_new (
+        id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL DEFAULT 'default',
+        actor_key TEXT NOT NULL,
+        idempotency_key TEXT NOT NULL,
+        document_id TEXT NOT NULL${docFkClause},
+        created_at INTEGER NOT NULL
+      );
+    `);
+    const ins = tx.sqlite.prepare(
+      'INSERT INTO _af_rag_idempotency_keys_new (id, tenant_id, actor_key, idempotency_key, document_id, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+    );
+    for (const r of existingRows) {
+      ins.run(
+        crypto.randomUUID(),
+        r.tenant_id,
+        r.actor_key,
+        r.idempotency_key,
+        r.document_id,
+        r.created_at,
+      );
+    }
+    tx.sqlite.exec(`
+      DROP TABLE rag_idempotency_keys;
+      ALTER TABLE _af_rag_idempotency_keys_new RENAME TO rag_idempotency_keys;
+    `);
+  }
+
+  tx.sqlite.exec(`
+    DROP INDEX IF EXISTS idx_rag_idempotency_keys_unique;
+    CREATE UNIQUE INDEX IF NOT EXISTS rag_idempotency_keys_tenant_id_actor_key_idempotency_key_key ON rag_idempotency_keys(tenant_id, actor_key, idempotency_key);
+  `);
+}
+
+async function migrateResearchJobsOption2Pg(
+  tx: TransactionClient,
+): Promise<void> {
+  if (tx.backend !== 'postgres') return;
+
+  const { rows: colRows } = await tx.client.query<{
+    column_name: string;
+    udt_name: string;
+  }>(
+    `SELECT a.attname AS column_name, t.typname::text AS udt_name
+     FROM pg_attribute a
+     JOIN pg_type t ON t.oid = a.atttypid
+     WHERE a.attrelid = to_regclass('research_jobs')
+       AND a.attnum > 0
+       AND NOT a.attisdropped`,
+  );
+  const colType = new Map(colRows.map((c) => [c.column_name, c.udt_name]));
+
+  if (!colType.has('created_by')) {
+    await tx.client.query(
+      'ALTER TABLE research_jobs ADD COLUMN created_by TEXT',
+    );
+    await tx.client.query(
+      `UPDATE research_jobs SET created_by = COALESCE(user_id::text, '') WHERE created_by IS NULL`,
+    );
+    await tx.client.query(
+      `ALTER TABLE research_jobs ALTER COLUMN created_by SET DEFAULT ''`,
+    );
+    await tx.client.query(
+      'ALTER TABLE research_jobs ALTER COLUMN created_by SET NOT NULL',
+    );
+  }
+
+  await tx.client.query(
+    'ALTER TABLE research_jobs ALTER COLUMN chat_id DROP NOT NULL',
+  );
+  await tx.client.query(
+    'ALTER TABLE research_jobs ALTER COLUMN message_id DROP NOT NULL',
+  );
+
+  const { rows: regRows } = await tx.client.query<{
+    has_chats: boolean;
+    has_messages: boolean;
+    has_users: boolean;
+  }>(
+    `SELECT
+       to_regclass('chats') IS NOT NULL AS has_chats,
+       to_regclass('messages') IS NOT NULL AS has_messages,
+       to_regclass('users') IS NOT NULL AS has_users`,
+  );
+  const { has_chats, has_messages, has_users } = regRows[0] ?? {
+    has_chats: false,
+    has_messages: false,
+    has_users: false,
+  };
+
+  if (colType.get('chat_id') !== 'uuid') {
+    if (has_chats) {
+      await tx.client.query(
+        `UPDATE research_jobs r
+         SET chat_id = c.id::text
+         FROM chats c
+         WHERE r.chat_id IS NOT NULL
+           AND c.external_id IS NOT NULL
+           AND r.chat_id = c.external_id
+           AND r.chat_id NOT IN (SELECT id::text FROM chats)`,
+      );
+      await tx.client.query(
+        `UPDATE research_jobs
+         SET chat_id = NULL
+         WHERE chat_id IS NOT NULL
+           AND chat_id NOT IN (SELECT id::text FROM chats)`,
+      );
+    } else {
+      await tx.client.query('UPDATE research_jobs SET chat_id = NULL');
+    }
+    await tx.client.query(
+      'ALTER TABLE research_jobs ALTER COLUMN chat_id TYPE uuid USING chat_id::uuid',
+    );
+  }
+
+  if (colType.get('message_id') !== 'uuid') {
+    if (has_messages) {
+      await tx.client.query(
+        `UPDATE research_jobs r
+         SET message_id = (
+           SELECT m.id::text
+           FROM messages m
+           WHERE m.external_id = r.message_id
+             AND (r.chat_id IS NULL OR m.chat_id = r.chat_id)
+           LIMIT 1
+         )
+         WHERE r.message_id IS NOT NULL
+           AND r.message_id NOT IN (SELECT id::text FROM messages)
+           AND EXISTS (
+             SELECT 1
+             FROM messages m
+             WHERE m.external_id = r.message_id
+               AND (r.chat_id IS NULL OR m.chat_id = r.chat_id)
+           )`,
+      );
+      await tx.client.query(
+        `UPDATE research_jobs
+         SET message_id = NULL
+         WHERE message_id IS NOT NULL
+           AND message_id NOT IN (SELECT id::text FROM messages)`,
+      );
+    } else {
+      await tx.client.query('UPDATE research_jobs SET message_id = NULL');
+    }
+    await tx.client.query(
+      'ALTER TABLE research_jobs ALTER COLUMN message_id TYPE uuid USING message_id::uuid',
+    );
+  }
+
+  if (colType.get('user_id') !== 'uuid') {
+    if (has_users) {
+      await tx.client.query(
+        `UPDATE research_jobs
+         SET user_id = NULL
+         WHERE user_id IS NOT NULL
+           AND user_id NOT IN (SELECT id::text FROM users)`,
+      );
+    } else {
+      await tx.client.query('UPDATE research_jobs SET user_id = NULL');
+    }
+    await tx.client.query(
+      'ALTER TABLE research_jobs ALTER COLUMN user_id TYPE uuid USING user_id::uuid',
+    );
+  }
+
+  const { rows: fkRows } = await tx.client.query<{ col: string }>(
+    `SELECT a.attname AS col
+     FROM pg_constraint c
+     JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey)
+     WHERE c.conrelid = to_regclass('research_jobs')
+       AND c.contype = 'f'`,
+  );
+  const existingFks = new Set(fkRows.map((r) => r.col));
+
+  if (has_chats && !existingFks.has('chat_id')) {
+    await tx.client.query(
+      `ALTER TABLE research_jobs ADD CONSTRAINT research_jobs_chat_id_fkey FOREIGN KEY (chat_id) REFERENCES chats(id) ON DELETE SET NULL`,
+    );
+  }
+  if (has_messages && !existingFks.has('message_id')) {
+    await tx.client.query(
+      `ALTER TABLE research_jobs ADD CONSTRAINT research_jobs_message_id_fkey FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE SET NULL`,
+    );
+  }
+  if (has_users && !existingFks.has('user_id')) {
+    await tx.client.query(
+      `ALTER TABLE research_jobs ADD CONSTRAINT research_jobs_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL`,
+    );
+  }
+
+  await tx.client.query(
+    'CREATE INDEX IF NOT EXISTS research_jobs_created_by_idx ON research_jobs(created_by)',
+  );
+}
+
+function migrateResearchJobsOption2Sqlite(tx: TransactionClient): void {
+  if (tx.backend !== 'sqlite') return;
+  const cols = tx.sqlite
+    .prepare('PRAGMA table_info(research_jobs)')
+    .all() as Array<{ name: string; notnull: number }>;
+  const colByName = new Map(cols.map((c) => [c.name, c]));
+  const fks = tx.sqlite
+    .prepare('PRAGMA foreign_key_list(research_jobs)')
+    .all() as Array<{ from: string; table: string }>;
+
+  const hasCreatedBy = colByName.has('created_by');
+  const chatNullable = colByName.get('chat_id')?.notnull === 0;
+  const msgNullable = colByName.get('message_id')?.notnull === 0;
+  const hasChatFk = fks.some(
+    (fk) => fk.from === 'chat_id' && fk.table === 'chats',
+  );
+  const hasMsgFk = fks.some(
+    (fk) => fk.from === 'message_id' && fk.table === 'messages',
+  );
+  const hasUserFk = fks.some(
+    (fk) => fk.from === 'user_id' && fk.table === 'users',
+  );
+
+  if (
+    !hasCreatedBy ||
+    !chatNullable ||
+    !msgNullable ||
+    !hasChatFk ||
+    !hasMsgFk ||
+    !hasUserFk
+  ) {
+    const hasTable = (name: string) =>
+      Boolean(
+        tx.sqlite
+          .prepare(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1",
+          )
+          .get(name),
+      );
+    const hasChats = hasTable('chats');
+    const hasMessages = hasTable('messages');
+    const hasUsers = hasTable('users');
+
+    const createdByExpr = hasCreatedBy
+      ? "COALESCE(created_by, user_id, '')"
+      : "COALESCE(user_id, '')";
+    const chatExpr = hasChats
+      ? `CASE
+           WHEN chat_id IN (SELECT id FROM chats) THEN chat_id
+           WHEN chat_id IN (SELECT external_id FROM chats WHERE external_id IS NOT NULL)
+             THEN (SELECT id FROM chats WHERE external_id = research_jobs.chat_id LIMIT 1)
+           ELSE NULL
+         END`
+      : 'NULL';
+    const msgExpr = hasMessages
+      ? `CASE
+           WHEN message_id IN (SELECT id FROM messages) THEN message_id
+           WHEN message_id IN (SELECT external_id FROM messages)
+             THEN (SELECT id FROM messages WHERE external_id = research_jobs.message_id LIMIT 1)
+           ELSE NULL
+         END`
+      : 'NULL';
+    const userExpr = hasUsers
+      ? `CASE WHEN user_id IN (SELECT id FROM users) THEN user_id ELSE NULL END`
+      : 'NULL';
+
+    tx.sqlite.exec(`
+      CREATE TABLE _af_research_jobs_new (
+        id TEXT PRIMARY KEY,
+        external_id TEXT,
+        chat_id TEXT REFERENCES chats(id) ON DELETE SET NULL,
+        message_id TEXT REFERENCES messages(id) ON DELETE SET NULL,
+        user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+        created_by TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'planning', 'awaiting_approval', 'running', 'verifying', 'synthesizing', 'completed', 'failed', 'cancelled')),
+        effort TEXT NOT NULL DEFAULT 'deep',
+        query TEXT NOT NULL,
+        config TEXT NOT NULL DEFAULT '{}',
+        plan TEXT,
+        source_registry TEXT NOT NULL DEFAULT '[]',
+        agentic_digest TEXT,
+        error TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        completed_at INTEGER,
+        tenant_id TEXT NOT NULL DEFAULT 'default'
+      );
+      INSERT INTO _af_research_jobs_new (id, external_id, chat_id, message_id, user_id, created_by, status, effort, query, config, plan, source_registry, agentic_digest, error, created_at, updated_at, completed_at, tenant_id)
+      SELECT id, external_id, ${chatExpr}, ${msgExpr}, ${userExpr}, ${createdByExpr}, status, effort, query, COALESCE(config, '{}'), plan, COALESCE(source_registry, '[]'), agentic_digest, error, created_at, updated_at, completed_at, COALESCE(tenant_id, 'default') FROM research_jobs;
+      DROP TABLE research_jobs;
+      ALTER TABLE _af_research_jobs_new RENAME TO research_jobs;
+    `);
+  }
+
+  tx.sqlite.exec(`
+    CREATE INDEX IF NOT EXISTS research_jobs_chat_id_idx ON research_jobs(chat_id);
+    CREATE INDEX IF NOT EXISTS research_jobs_user_id_idx ON research_jobs(user_id);
+    CREATE INDEX IF NOT EXISTS research_jobs_created_by_idx ON research_jobs(created_by);
+    CREATE INDEX IF NOT EXISTS research_jobs_status_idx ON research_jobs(status);
+    CREATE UNIQUE INDEX IF NOT EXISTS research_jobs_external_id_key ON research_jobs(external_id);
+  `);
 }
 
 /** Runs `steps` under one lock; an unavailable optional step is left out and stays open. */
@@ -1570,6 +4040,129 @@ export async function runMigrations(): Promise<void> {
           run: convertOwnUserSessions,
         },
         ...coreMigrations,
+        {
+          id: 'af_rsch_0007_model_role_names',
+          pg: [],
+          sqlite: [],
+          run: migrateSavedModelRoles,
+        },
+        {
+          id: 'af_rsch_0006_normalize_text_dates',
+          pg: [],
+          sqlite: [],
+          sqliteForeignKeysOff: true,
+          run: normalizeTextDateColumns,
+        },
+        {
+          id: 'af_rsch_0007_chats_rules',
+          pg: [],
+          sqlite: [],
+          sqliteForeignKeysOff: true,
+          run: (tx) =>
+            tx.backend === 'postgres'
+              ? migrateChatsTablePg(tx)
+              : migrateChatsTableSqlite(tx),
+        },
+        {
+          id: 'af_rsch_0008_mcp_client_servers_rules',
+          pg: [],
+          sqlite: [],
+          sqliteForeignKeysOff: true,
+          run: (tx) =>
+            tx.backend === 'postgres'
+              ? migrateMcpClientServersTablePg(tx)
+              : migrateMcpClientServersTableSqlite(tx),
+        },
+        {
+          id: 'af_rsch_0009_messages_rules',
+          pg: [],
+          sqlite: [],
+          sqliteForeignKeysOff: true,
+          run: (tx) =>
+            tx.backend === 'postgres'
+              ? migrateMessagesTablePg(tx)
+              : migrateMessagesTableSqlite(tx),
+        },
+        {
+          id: 'af_rsch_0010_research_jobs_rules',
+          pg: [],
+          sqlite: [],
+          sqliteForeignKeysOff: true,
+          run: (tx) =>
+            tx.backend === 'postgres'
+              ? migrateResearchJobsTablePg(tx)
+              : migrateResearchJobsTableSqlite(tx),
+        },
+        {
+          id: 'af_rsch_0011_research_job_subagents_rules',
+          pg: [],
+          sqlite: [],
+          sqliteForeignKeysOff: true,
+          run: (tx) =>
+            tx.backend === 'postgres'
+              ? migrateResearchJobSubagentsTablePg(tx)
+              : migrateResearchJobSubagentsTableSqlite(tx),
+        },
+        {
+          id: 'af_rsch_0012_research_job_artifacts_rules',
+          pg: [],
+          sqlite: [],
+          sqliteForeignKeysOff: true,
+          run: (tx) =>
+            tx.backend === 'postgres'
+              ? migrateResearchJobArtifactsTablePg(tx)
+              : migrateResearchJobArtifactsTableSqlite(tx),
+        },
+        {
+          id: 'af_rsch_0013_upload_files_rules',
+          pg: [],
+          sqlite: [],
+          sqliteForeignKeysOff: true,
+          run: (tx) =>
+            tx.backend === 'postgres'
+              ? migrateUploadFilesTablePg(tx)
+              : migrateUploadFilesTableSqlite(tx),
+        },
+        {
+          id: 'af_rsch_0014_research_collections_rules',
+          pg: [],
+          sqlite: [],
+          sqliteForeignKeysOff: true,
+          run: (tx) =>
+            tx.backend === 'postgres'
+              ? migrateResearchCollectionsTablePg(tx)
+              : migrateResearchCollectionsTableSqlite(tx),
+        },
+        {
+          id: 'af_rsch_0015_research_documents_rules',
+          pg: [],
+          sqlite: [],
+          sqliteForeignKeysOff: true,
+          run: (tx) =>
+            tx.backend === 'postgres'
+              ? migrateResearchDocumentsTablePg(tx)
+              : migrateResearchDocumentsTableSqlite(tx),
+        },
+        {
+          id: 'af_rsch_0016_rag_idempotency_keys_rules',
+          pg: [],
+          sqlite: [],
+          sqliteForeignKeysOff: true,
+          run: (tx) =>
+            tx.backend === 'postgres'
+              ? migrateRagIdempotencyKeysTablePg(tx)
+              : migrateRagIdempotencyKeysTableSqlite(tx),
+        },
+        {
+          id: 'af_rsch_0017_research_jobs_option2',
+          pg: [],
+          sqlite: [],
+          sqliteForeignKeysOff: true,
+          run: (tx) =>
+            tx.backend === 'postgres'
+              ? migrateResearchJobsOption2Pg(tx)
+              : migrateResearchJobsOption2Sqlite(tx),
+        },
         createStep(
           'users_issuer_sub_idx',
           'CREATE UNIQUE INDEX IF NOT EXISTS idx_users_issuer_sub ON users(issuer, oidc_subject);',
