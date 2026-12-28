@@ -140,6 +140,10 @@ export function isReadOnlyMcpTool(tool: {
   return READ_TOOL_REGEX.test(name);
 }
 
+function toIsoString(value: Date | string): string {
+  return value instanceof Date ? value.toISOString() : String(value);
+}
+
 function mapRow(row: any): McpClientServerRecord {
   const enc = row.authHeaderEnc || '';
   const decrypted = enc ? decryptString(enc) : '';
@@ -157,8 +161,8 @@ function mapRow(row: any): McpClientServerRecord {
     ownerUserId: row.ownerUserId ? String(row.ownerUserId) : null,
     defaultEnabled: Boolean(row.defaultEnabled),
     tenantId: normalizeTenantId(row.tenantId),
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
+    createdAt: toIsoString(row.createdAt),
+    updatedAt: toIsoString(row.updatedAt),
   };
 }
 
@@ -258,7 +262,7 @@ export async function createMcpClientServer(input: {
   if (!/^https?:\/\//i.test(url)) throw new Error('valid http(s) url required');
   await assertMcpServerUrlSafe(url);
 
-  const now = new Date().toISOString();
+  const now = new Date();
   const authHeader = (input.authHeader || '').trim();
   const authHeaderEnc = authHeader ? encryptString(authHeader) : null;
   const scope = normalizeMcpScope(input.scope);
@@ -372,7 +376,7 @@ export async function updateMcpClientServer(
         : patch.defaultEnabled !== undefined
           ? Boolean(patch.defaultEnabled)
           : existing.defaultEnabled,
-    updatedAt: new Date().toISOString(),
+    updatedAt: new Date(),
   };
 
   if (getDbBackend() === 'postgres') {

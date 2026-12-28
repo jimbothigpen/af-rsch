@@ -201,6 +201,24 @@ function toIsoString(value: Date | string | null | undefined): string {
   return new Date().toISOString();
 }
 
+function toNullableIsoString(
+  value: Date | string | null | undefined,
+): string | null {
+  if (value === null || value === undefined) return null;
+  return toIsoString(value);
+}
+
+function toDbDate(value: Date | string): Date {
+  return value instanceof Date ? value : new Date(value);
+}
+
+function toNullableDbDate(
+  value: Date | string | null | undefined,
+): Date | null {
+  if (value === null || value === undefined) return null;
+  return toDbDate(value);
+}
+
 function mapUserRow(r: any): UserRecord {
   const { preferences, personalization } = splitUserPreferences(r.preferences);
   return {
@@ -270,7 +288,7 @@ export const dbRepo = {
         userId: r.userId,
         tenantId: r.tenantId,
         title: r.title,
-        createdAt: r.createdAt,
+        createdAt: toIsoString(r.createdAt),
         sources: r.sources || [],
         files: r.files || [],
         mcpServerIds: Array.isArray(r.mcpServerIds) ? r.mcpServerIds : [],
@@ -288,7 +306,7 @@ export const dbRepo = {
       userId: r.userId,
       tenantId: r.tenantId,
       title: r.title,
-      createdAt: r.createdAt,
+      createdAt: toIsoString(r.createdAt),
       sources: r.sources || [],
       files: r.files || [],
       mcpServerIds: Array.isArray(r.mcpServerIds) ? r.mcpServerIds : [],
@@ -320,7 +338,7 @@ export const dbRepo = {
         userId: r.userId,
         tenantId: r.tenantId,
         title: r.title,
-        createdAt: r.createdAt,
+        createdAt: toIsoString(r.createdAt),
         sources: r.sources || [],
         files: r.files || [],
         mcpServerIds: Array.isArray(r.mcpServerIds) ? r.mcpServerIds : [],
@@ -337,7 +355,7 @@ export const dbRepo = {
       userId: r.userId,
       tenantId: r.tenantId,
       title: r.title,
-      createdAt: r.createdAt,
+      createdAt: toIsoString(r.createdAt),
       sources: r.sources || [],
       files: r.files || [],
       mcpServerIds: Array.isArray(r.mcpServerIds) ? r.mcpServerIds : [],
@@ -359,7 +377,7 @@ export const dbRepo = {
           userId: chat.userId ?? null,
           tenantId,
           title: chat.title,
-          createdAt: chat.createdAt,
+          createdAt: toDbDate(chat.createdAt),
           sources: chat.sources,
           files: chat.files,
           mcpServerIds,
@@ -376,7 +394,7 @@ export const dbRepo = {
         userId: chat.userId ?? null,
         tenantId,
         title: chat.title,
-        createdAt: chat.createdAt,
+        createdAt: toDbDate(chat.createdAt),
         sources: chat.sources,
         files: chat.files,
         mcpServerIds,
@@ -451,7 +469,7 @@ export const dbRepo = {
         chatId: r.chatId,
         backendId: r.backendId,
         query: r.query,
-        createdAt: r.createdAt,
+        createdAt: toIsoString(r.createdAt),
         responseBlocks: r.responseBlocks || [],
         agenticDigest: r.agenticDigest ?? null,
         status: r.status || 'answering',
@@ -470,7 +488,7 @@ export const dbRepo = {
       chatId: r.chatId,
       backendId: r.backendId,
       query: r.query,
-      createdAt: r.createdAt,
+      createdAt: toIsoString(r.createdAt),
       responseBlocks: r.responseBlocks || [],
       agenticDigest: r.agenticDigest ?? null,
       status: r.status || 'answering',
@@ -502,7 +520,7 @@ export const dbRepo = {
         chatId: r.chatId,
         backendId: r.backendId,
         query: r.query,
-        createdAt: r.createdAt,
+        createdAt: toIsoString(r.createdAt),
         responseBlocks: r.responseBlocks || [],
         agenticDigest: r.agenticDigest ?? null,
         status: r.status || 'answering',
@@ -525,7 +543,7 @@ export const dbRepo = {
       chatId: r.chatId,
       backendId: r.backendId,
       query: r.query,
-      createdAt: r.createdAt,
+      createdAt: toIsoString(r.createdAt),
       responseBlocks: r.responseBlocks || [],
       agenticDigest: r.agenticDigest ?? null,
       status: r.status || 'answering',
@@ -603,7 +621,7 @@ export const dbRepo = {
       const db = getPgDb();
       await db
         .update(researchJobsPg)
-        .set({ agenticDigest: digest, updatedAt: new Date().toISOString() })
+        .set({ agenticDigest: digest, updatedAt: new Date() })
         .where(eq(researchJobsPg.id, jobId));
       return;
     }
@@ -611,7 +629,7 @@ export const dbRepo = {
     const db = getSqliteDb();
     await db
       .update(researchJobs)
-      .set({ agenticDigest: digest, updatedAt: new Date().toISOString() })
+      .set({ agenticDigest: digest, updatedAt: new Date() })
       .where(eq(researchJobs.id, jobId))
       .execute();
   },
@@ -643,7 +661,7 @@ export const dbRepo = {
           messageId: input.messageId,
           backendId: input.backendId,
           query: input.query,
-          createdAt: new Date().toISOString(),
+          createdAt: new Date(),
           status: 'answering',
           responseBlocks: [],
         });
@@ -690,7 +708,7 @@ export const dbRepo = {
         messageId: input.messageId,
         backendId: input.backendId,
         query: input.query,
-        createdAt: new Date().toISOString(),
+        createdAt: new Date(),
         status: 'answering',
         responseBlocks: [],
       });
@@ -774,7 +792,7 @@ export const dbRepo = {
           s3Key: record.s3Key ?? null,
           localPath: record.localPath ?? null,
           embeddingModel: record.embeddingModel ?? null,
-          createdAt: record.createdAt,
+          createdAt: toDbDate(record.createdAt),
           tenantId: normalizeTenantId(record.tenantId),
         })
         .onConflictDoNothing({ target: uploadFilesPg.id });
@@ -793,7 +811,7 @@ export const dbRepo = {
         s3Key: record.s3Key ?? null,
         localPath: record.localPath ?? null,
         embeddingModel: record.embeddingModel ?? null,
-        createdAt: record.createdAt,
+        createdAt: toDbDate(record.createdAt),
         tenantId: normalizeTenantId(record.tenantId),
       })
       .onConflictDoNothing({ target: uploadFiles.id });
@@ -815,7 +833,7 @@ export const dbRepo = {
         .where(whereClause)
         .limit(1);
       const r = rows[0];
-      return r ?? null;
+      return r ? { ...r, createdAt: toIsoString(r.createdAt) } : null;
     }
 
     const db = getSqliteDb();
@@ -828,13 +846,13 @@ export const dbRepo = {
       .where(whereClause)
       .limit(1);
     const r = rows[0];
-    return r ?? null;
+    return r ? { ...r, createdAt: toIsoString(r.createdAt) } : null;
   },
 
   async insertUploadChunks(chunks: UploadChunkRecord[]): Promise<void> {
     await connectDb();
     if (chunks.length === 0) return;
-    const now = new Date().toISOString();
+    const now = new Date();
 
     if (getDbBackend() === 'postgres') {
       const pool = getPgPool();
@@ -1229,9 +1247,9 @@ export const dbRepo = {
           sourceRegistryJson: job.sourceRegistryJson || [],
           agenticDigest: job.agenticDigest ?? null,
           error: job.error ?? null,
-          createdAt: job.createdAt,
-          updatedAt: job.updatedAt,
-          completedAt: job.completedAt ?? null,
+          createdAt: toDbDate(job.createdAt),
+          updatedAt: toDbDate(job.updatedAt),
+          completedAt: toNullableDbDate(job.completedAt),
         })
         .onConflictDoNothing();
       return;
@@ -1254,9 +1272,9 @@ export const dbRepo = {
         sourceRegistryJson: job.sourceRegistryJson || [],
         agenticDigest: job.agenticDigest ?? null,
         error: job.error ?? null,
-        createdAt: job.createdAt,
-        updatedAt: job.updatedAt,
-        completedAt: job.completedAt ?? null,
+        createdAt: toDbDate(job.createdAt),
+        updatedAt: toDbDate(job.updatedAt),
+        completedAt: toNullableDbDate(job.completedAt),
       })
       .onConflictDoNothing()
       .execute();
@@ -1272,7 +1290,7 @@ export const dbRepo = {
     >,
   ): Promise<void> {
     await connectDb();
-    const updatedAt = new Date().toISOString();
+    const updatedAt = new Date();
     const values: Record<string, any> = { updatedAt };
     if (patch.status !== undefined) values.status = patch.status;
     if (patch.planJson !== undefined) values.planJson = patch.planJson;
@@ -1280,7 +1298,9 @@ export const dbRepo = {
       values.sourceRegistryJson = patch.sourceRegistryJson;
     }
     if (patch.error !== undefined) values.error = patch.error;
-    if (patch.completedAt !== undefined) values.completedAt = patch.completedAt;
+    if (patch.completedAt !== undefined) {
+      values.completedAt = toNullableDbDate(patch.completedAt);
+    }
 
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
@@ -1324,9 +1344,9 @@ export const dbRepo = {
         sourceRegistryJson: r.sourceRegistryJson || [],
         agenticDigest: r.agenticDigest ?? null,
         error: r.error,
-        createdAt: r.createdAt,
-        updatedAt: r.updatedAt,
-        completedAt: r.completedAt,
+        createdAt: toIsoString(r.createdAt),
+        updatedAt: toIsoString(r.updatedAt),
+        completedAt: toNullableIsoString(r.completedAt),
       };
     }
 
@@ -1349,9 +1369,9 @@ export const dbRepo = {
       sourceRegistryJson: r.sourceRegistryJson || [],
         agenticDigest: r.agenticDigest ?? null,
       error: r.error,
-      createdAt: r.createdAt,
-      updatedAt: r.updatedAt,
-      completedAt: r.completedAt,
+      createdAt: toIsoString(r.createdAt),
+      updatedAt: toIsoString(r.updatedAt),
+      completedAt: toNullableIsoString(r.completedAt),
     };
   },
 
@@ -1378,9 +1398,9 @@ export const dbRepo = {
         sourceRegistryJson: r.sourceRegistryJson || [],
         agenticDigest: r.agenticDigest ?? null,
         error: r.error,
-        createdAt: r.createdAt,
-        updatedAt: r.updatedAt,
-        completedAt: r.completedAt,
+        createdAt: toIsoString(r.createdAt),
+        updatedAt: toIsoString(r.updatedAt),
+        completedAt: toNullableIsoString(r.completedAt),
       }));
     }
 
@@ -1404,9 +1424,9 @@ export const dbRepo = {
       sourceRegistryJson: r.sourceRegistryJson || [],
         agenticDigest: r.agenticDigest ?? null,
       error: r.error,
-      createdAt: r.createdAt,
-      updatedAt: r.updatedAt,
-      completedAt: r.completedAt,
+      createdAt: toIsoString(r.createdAt),
+      updatedAt: toIsoString(r.updatedAt),
+      completedAt: toNullableIsoString(r.completedAt),
     }));
   },
 
@@ -1414,6 +1434,8 @@ export const dbRepo = {
     sub: ResearchJobSubagentRecord,
   ): Promise<void> {
     await connectDb();
+    const startedAt = toNullableDbDate(sub.startedAt);
+    const finishedAt = toNullableDbDate(sub.finishedAt);
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
       await db
@@ -1429,8 +1451,8 @@ export const dbRepo = {
           maxSteps: sub.maxSteps,
           summary: sub.summary ?? null,
           scratchpadKey: sub.scratchpadKey ?? null,
-          startedAt: sub.startedAt ?? null,
-          finishedAt: sub.finishedAt ?? null,
+          startedAt,
+          finishedAt,
           error: sub.error ?? null,
         })
         .onConflictDoUpdate({
@@ -1441,8 +1463,8 @@ export const dbRepo = {
             maxSteps: sub.maxSteps,
             summary: sub.summary ?? null,
             scratchpadKey: sub.scratchpadKey ?? null,
-            startedAt: sub.startedAt ?? null,
-            finishedAt: sub.finishedAt ?? null,
+            startedAt,
+            finishedAt,
             error: sub.error ?? null,
           },
         });
@@ -1463,8 +1485,8 @@ export const dbRepo = {
         maxSteps: sub.maxSteps,
         summary: sub.summary ?? null,
         scratchpadKey: sub.scratchpadKey ?? null,
-        startedAt: sub.startedAt ?? null,
-        finishedAt: sub.finishedAt ?? null,
+        startedAt,
+        finishedAt,
         error: sub.error ?? null,
       })
       .onConflictDoUpdate({
@@ -1475,8 +1497,8 @@ export const dbRepo = {
           maxSteps: sub.maxSteps,
           summary: sub.summary ?? null,
           scratchpadKey: sub.scratchpadKey ?? null,
-          startedAt: sub.startedAt ?? null,
-          finishedAt: sub.finishedAt ?? null,
+          startedAt,
+          finishedAt,
           error: sub.error ?? null,
         },
       })
@@ -1504,8 +1526,8 @@ export const dbRepo = {
         maxSteps: r.maxSteps,
         summary: r.summary,
         scratchpadKey: r.scratchpadKey,
-        startedAt: r.startedAt,
-        finishedAt: r.finishedAt,
+        startedAt: toNullableIsoString(r.startedAt),
+        finishedAt: toNullableIsoString(r.finishedAt),
         error: r.error,
       }));
     }
@@ -1526,8 +1548,8 @@ export const dbRepo = {
       maxSteps: r.maxSteps,
       summary: r.summary,
       scratchpadKey: r.scratchpadKey,
-      startedAt: r.startedAt,
-      finishedAt: r.finishedAt,
+      startedAt: toNullableIsoString(r.startedAt),
+      finishedAt: toNullableIsoString(r.finishedAt),
       error: r.error,
     }));
   },
@@ -1548,7 +1570,7 @@ export const dbRepo = {
           contentText: artifact.contentText ?? null,
           s3Key: artifact.s3Key ?? null,
           createdBy: artifact.createdBy,
-          createdAt: artifact.createdAt,
+          createdAt: toDbDate(artifact.createdAt),
         })
         .onConflictDoUpdate({
           target: researchJobArtifactsPg.id,
@@ -1573,7 +1595,7 @@ export const dbRepo = {
         contentText: artifact.contentText ?? null,
         s3Key: artifact.s3Key ?? null,
         createdBy: artifact.createdBy,
-        createdAt: artifact.createdAt,
+        createdAt: toDbDate(artifact.createdAt),
       })
       .onConflictDoUpdate({
         target: researchJobArtifacts.id,
@@ -1606,7 +1628,7 @@ export const dbRepo = {
         contentText: r.contentText,
         s3Key: r.s3Key,
         createdBy: r.createdBy,
-        createdAt: r.createdAt,
+        createdAt: toIsoString(r.createdAt),
       }));
     }
 
@@ -1624,7 +1646,7 @@ export const dbRepo = {
       contentText: r.contentText,
       s3Key: r.s3Key,
       createdBy: r.createdBy,
-      createdAt: r.createdAt,
+      createdAt: toIsoString(r.createdAt),
     }));
   },
 };

@@ -8,6 +8,7 @@ import {
   pgTable,
   serial,
   text,
+  timestamp,
   integer,
   boolean,
   jsonb,
@@ -23,7 +24,7 @@ export const messagesPg = pgTable('messages', {
   chatId: text('chat_id').notNull(),
   backendId: text('backend_id').notNull(),
   query: text('query').notNull(),
-  createdAt: text('created_at').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
   responseBlocks: jsonb('response_blocks')
     .$type<Block[]>()
     .notNull()
@@ -38,7 +39,7 @@ export const chatsPg = pgTable('chats', {
   id: text('id').primaryKey(),
   userId: text('user_id'),
   title: text('title').notNull(),
-  createdAt: text('created_at').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
   sources: jsonb('sources')
     .$type<SearchSources[]>()
     .notNull()
@@ -63,7 +64,7 @@ export const uploadFilesPg = pgTable('upload_files', {
   s3Key: text('s3_key'),
   localPath: text('local_path'),
   embeddingModel: text('embedding_model'),
-  createdAt: text('created_at').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
   tenantId: text('tenant_id').notNull().default('default'),
 });
 
@@ -73,7 +74,7 @@ export const uploadChunksPg = pgTable('upload_chunks', {
   chunkIndex: integer('chunk_index').notNull(),
   content: text('content').notNull(),
   embeddingJson: jsonb('embedding_json').$type<number[]>().notNull(),
-  createdAt: text('created_at').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
 });
 
 export const usersPg = usersExtendedPg;
@@ -93,8 +94,8 @@ export const researchCollectionsPg = pgTable(
       .$type<string[]>()
       .notNull()
       .default(sql`'[]'::jsonb`),
-    createdAt: text('created_at').notNull(),
-    updatedAt: text('updated_at').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
     tenantId: text('tenant_id').notNull().default('default'),
   },
   (table) => [
@@ -132,16 +133,16 @@ export const researchDocumentsPg = pgTable('research_documents', {
   embeddingModel: text('embedding_model'),
   chunkCount: integer('chunk_count').notNull().default(0),
   refreshIntervalHours: integer('refresh_interval_hours'),
-  lastCrawledAt: text('last_crawled_at'),
-  nextCrawlAt: text('next_crawl_at'),
+  lastCrawledAt: timestamp('last_crawled_at', { withTimezone: true }),
+  nextCrawlAt: timestamp('next_crawl_at', { withTimezone: true }),
   crawlStatus: text('crawl_status', {
     enum: ['idle', 'ok', 'unchanged', 'error'],
   })
     .notNull()
     .default('idle'),
   crawlError: text('crawl_error'),
-  createdAt: text('created_at').notNull(),
-  updatedAt: text('updated_at').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
   tenantId: text('tenant_id').notNull().default('default'),
 });
 
@@ -171,7 +172,7 @@ export const researchChunksPg = pgTable('research_chunks', {
   headingPath: text('heading_path').notNull().default(''),
   content: text('content').notNull(),
   embeddingJson: jsonb('embedding_json').$type<number[]>().notNull(),
-  createdAt: text('created_at').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
 });
 
 export const apiKeysPg = apiKeysExtendedPg;
@@ -195,8 +196,8 @@ export const mcpClientServersPg = pgTable('mcp_client_servers', {
   scope: text('scope').notNull().default('global_optional'),
   ownerUserId: text('owner_user_id'),
   defaultEnabled: boolean('default_enabled').notNull().default(false),
-  createdAt: text('created_at').notNull(),
-  updatedAt: text('updated_at').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
   tenantId: text('tenant_id').notNull().default('default'),
 });
 
@@ -219,9 +220,9 @@ export const researchJobsPg = pgTable('research_jobs', {
     .default(sql`'[]'::jsonb`),
   agenticDigest: text('agentic_digest'),
   error: text('error'),
-  createdAt: text('created_at').notNull(),
-  updatedAt: text('updated_at').notNull(),
-  completedAt: text('completed_at'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+  completedAt: timestamp('completed_at', { withTimezone: true }),
   tenantId: text('tenant_id').notNull().default('default'),
 });
 
@@ -238,8 +239,8 @@ export const researchJobSubagentsPg = pgTable('research_job_subagents', {
   maxSteps: integer('max_steps').notNull().default(5),
   summary: text('summary'),
   scratchpadKey: text('scratchpad_key'),
-  startedAt: text('started_at'),
-  finishedAt: text('finished_at'),
+  startedAt: timestamp('started_at', { withTimezone: true }),
+  finishedAt: timestamp('finished_at', { withTimezone: true }),
   error: text('error'),
 });
 
@@ -251,5 +252,5 @@ export const researchJobArtifactsPg = pgTable('research_job_artifacts', {
   contentText: text('content_text'),
   s3Key: text('s3_key'),
   createdBy: text('created_by').notNull().default('orchestrator'),
-  createdAt: text('created_at').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
 });

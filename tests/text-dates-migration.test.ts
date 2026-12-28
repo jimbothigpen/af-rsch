@@ -601,14 +601,14 @@ for (const [backend, open, skip] of [
         await runMigrations();
 
         const chats = await dbRepo.listChats(ALL_CHATS, 'default');
-        const chat1 = await dbRepo.findChatById('chat-1', 'default');
+        const chat1 = await dbRepo.findChatById('chat-1', 'u1', 'default');
         const msg1 = await dbRepo.findMessageById('chat-1', 'msg-1');
-        const file1 = await dbRepo.getUploadFile('file-1', 'default');
+        const file1 = await dbRepo.getUploadFile('file-1');
         const cols = await ragRepo.listCollections('default');
-        const doc1 = await ragRepo.getDocumentById('doc-1', 'default');
-        const doc2 = await ragRepo.getDocumentById('doc-2', 'default');
-        const job1 = await dbRepo.getResearchJob('job-1', 'default');
-        const job2 = await dbRepo.getResearchJob('job-2', 'default');
+        const doc1 = await ragRepo.getDocumentById('doc-1');
+        const doc2 = await ragRepo.getDocumentById('doc-2');
+        const job1 = await dbRepo.getResearchJob('job-1');
+        const job2 = await dbRepo.getResearchJob('job-2');
         const sub1 = await dbRepo.listResearchJobSubagents('job-1');
         const sub2 = await dbRepo.listResearchJobSubagents('job-2');
         const art1 = await dbRepo.listResearchJobArtifacts('job-1');
