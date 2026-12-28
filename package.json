@@ -11,6 +11,7 @@
     "lint": "eslint .",
     "test": "npx tsx --test tests/*.test.ts",
     "verify": "af-verify --strict-adapters --strict-ui",
+    "icons": "node scripts/generate-icons.mjs",
     "format:write": "prettier . --write"
   },
   "dependencies": {

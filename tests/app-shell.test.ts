@@ -7,6 +7,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ts from 'typescript';
 import { serviceMetadata } from '@agent-fabric/core/icons';
+import { ThemeProvider } from '@agent-fabric/core/ui';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 
@@ -107,13 +108,17 @@ test('RschShell renders the version from package.json', async () => {
   const { default: RschShell } = await import('../src/components/RschShell');
   const html = renderToStaticMarkup(
     React.createElement(
-      RschShell as unknown as React.ComponentType<Record<string, unknown>>,
-      {
-        service: { slug: 'af-rsch', name: 'af-rsch', version: pkg.version },
-        nav: [{ id: 'home', label: 'Home', href: '/', icon: 'home' }],
-        session: null,
-      },
-      React.createElement('div', null, 'content'),
+      ThemeProvider,
+      { defaultMode: 'system', darkMode: 'data-attribute' } as React.ComponentProps<typeof ThemeProvider>,
+      React.createElement(
+        RschShell as unknown as React.ComponentType<Record<string, unknown>>,
+        {
+          service: { slug: 'af-rsch', name: 'af-rsch', version: pkg.version },
+          nav: [{ id: 'home', label: 'Home', href: '/', icon: 'home' }],
+          session: null,
+        },
+        React.createElement('div', null, 'content'),
+      ),
     ),
   );
   assert.match(html, new RegExp(`v${pkg.version.replaceAll('.', '\\.')}`));
