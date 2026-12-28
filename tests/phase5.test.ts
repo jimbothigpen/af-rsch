@@ -285,7 +285,7 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
       );
     }
 
-    // Scope gate: read-only key cannot call rsch_rag_store -> HTTP 403
+    // Scope gate: read-only key cannot call rsch_rag_store -> MCP tool error
     const forbidden = await POST(
       mcpRequest(
         {
@@ -300,7 +300,13 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
         readOnlyToken,
       ),
     );
-    assert.equal(forbidden.status, 403);
+    assert.equal(forbidden.status, 200);
+    const forbiddenBody = await forbidden.json();
+    assert.equal(forbiddenBody.result?.isError, true);
+    assert.match(
+      String(forbiddenBody.result?.content?.[0]?.text ?? ''),
+      /Missing required scope\(s\):.*rag:write/,
+    );
 
     // Round-trip: rsch_rag_ingest_url -> rsch_rag_store -> rsch_rag_search -> rsch_rag_get_document -> rsch_web_fetch -> rsch_rag_delete_document
     const ingestRes = await POST(
