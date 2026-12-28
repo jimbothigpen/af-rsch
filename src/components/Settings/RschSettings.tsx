@@ -25,8 +25,6 @@ import {
 import { Switch } from '@headlessui/react';
 import { toast } from 'sonner';
 import Infrastructure from './Sections/Infrastructure';
-import ModelRoles from './Sections/ModelRoles';
-import Models from './Sections/Models/Section';
 import Personalization from './Sections/Personalization';
 import Preferences from './Sections/Preferences';
 import Scraping from './Sections/Scraping';
@@ -534,8 +532,6 @@ function buildSections({
       Personalization,
       'personalization',
     ),
-    own('models', 'Models', Models, 'modelProviders', true),
-    own('model-roles', 'Model Roles', ModelRoles, 'modelRoles', true),
     own('search', 'Search', Search, 'search', true),
     own('scraping', 'Scraping / Crawl4AI', Scraping, 'scraping', true),
     own(
@@ -557,6 +553,8 @@ function buildSections({
     standardSettingsSections({
       authentication: signIn,
       apiKeys: { canManageAll: isAdmin },
+      providers: true,
+      modelRoles: true,
       mcpServers: {
         api: mcpServersApi(),
         isAdmin,
