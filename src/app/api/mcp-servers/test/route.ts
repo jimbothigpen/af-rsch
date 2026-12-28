@@ -1,5 +1,7 @@
-import { mcpServerHandlers } from '@/lib/mcp/routes';
+import { mcpServerHandlers, mcpServerUnavailable } from '@/lib/mcp/routes';
 
 export async function POST(req: Request) {
-  return (await mcpServerHandlers()).test(req);
+  const handlers = await mcpServerHandlers();
+  if (!handlers) return mcpServerUnavailable();
+  return handlers.test(req);
 }
