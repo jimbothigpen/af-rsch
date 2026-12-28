@@ -439,6 +439,18 @@ test('csrf: a session cookie with a foreign bearer key does not pass, for both k
   clearLocalEnv();
 });
 
+test('sessions: an OIDC session keeps the configured length', async () => {
+  clearLocalEnv();
+  const { getSessionManager } = await import('../src/lib/auth/session');
+  const { getOidcConfig } = await import('../src/lib/auth/config');
+  const cookie = await oidcCookie();
+  const session = await getSessionManager().get(
+    new Request('http://localhost/', { headers: { cookie } }),
+  );
+  assert.ok(session);
+  assert.equal(session.exp - session.iat, getOidcConfig().sessionTtlSeconds);
+});
+
 test.after(() => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });

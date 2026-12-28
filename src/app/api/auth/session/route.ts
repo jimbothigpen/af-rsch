@@ -92,7 +92,7 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   const manager = getSessionManager();
-  const session = createLocalUserSession(manager, user);
+  const session = await createLocalUserSession(manager, user);
   const headers = new Headers(NO_STORE_HEADERS);
   headers.append('set-cookie', session.setCookie);
 
@@ -114,12 +114,12 @@ export async function POST(req: Request): Promise<Response> {
 
 export async function GET(req: Request): Promise<Response> {
   const manager = getSessionManager();
-  const payload = manager.get(req);
-  if (payload) {
+  const payload = await manager.get(req);
+  if (payload?.data?.authMethod === 'local') {
     const localActor = await authenticateLocalSession(req);
     if (!localActor?.subject) {
       const headers = new Headers(NO_STORE_HEADERS);
-      headers.append('set-cookie', manager.destroy());
+      headers.append('set-cookie', await manager.destroy(req));
       return NextResponse.json(
         { authenticated: false, error: 'authentication_required' },
         { status: 401, headers },

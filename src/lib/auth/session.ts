@@ -7,18 +7,22 @@ import {
   createLocalSessionAuthenticator,
   createLocalUsersHandlers,
   createSessionManager,
+  createSqlSessionStore,
   getSessionSecret,
   isSecureCookie,
   normalizeTenantId,
+  type AsyncSessionManager,
   resolveLocalUserBySubject,
   type LocalSessionActor,
   type LocalUsersHandlers,
-  type SessionManager,
+  type SessionStore,
 } from '@agent-fabric/core/auth';
 import { NextResponse } from 'next/server';
-import { isPlaceholderSecret } from '@agent-fabric/core/config';
+import { assertSecrets } from '@agent-fabric/core/config';
 import { logAuditEvent, type AuditOutcome } from '../audit/logger';
 import { cacheDel, cacheGet, cacheSet, isRedisEnabled } from '../cache';
+import { getCoreDbClient } from '../db/client';
+import { runMigrations } from '../db/migrate';
 import { dbRepo, UserRecord } from '../db/repository';
 import { getAuthMode, getOidcConfig } from './config';
 import { getLocalUserStore } from './local';
@@ -35,26 +39,19 @@ const PLACEHOLDER_PREFIXES = [
   'dev-encryption-key',
 ];
 
-function isWeakProductionSecret(secret: string): boolean {
-  const trimmed = secret.trim();
-  if (trimmed.length < 16) return true;
-  if (isPlaceholderSecret(trimmed)) return true;
-  const lower = trimmed.toLowerCase();
-  if (lower.includes('change-me') || lower.includes('changeme')) return true;
-  return PLACEHOLDER_PREFIXES.some((prefix) => lower.startsWith(prefix));
-}
-
 export function resolveSessionSecret(env: NodeJS.ProcessEnv = process.env): string {
   const configured = getSessionSecret(env)?.trim();
   if (env.NODE_ENV === 'production') {
     if (!configured) {
       throw new Error('AUTH_SESSION_SECRET is required in production');
     }
-    if (isWeakProductionSecret(configured)) {
-      throw new Error(
-        'AUTH_SESSION_SECRET must be at least 16 characters and not a placeholder in production',
-      );
-    }
+    assertSecrets([{ name: 'AUTH_SESSION_SECRET', value: configured }], {
+      env,
+      extraPlaceholders: {
+        prefixes: PLACEHOLDER_PREFIXES,
+        contains: ['change-me', 'changeme'],
+      },
+    });
     return configured;
   }
   if (configured) return configured;
@@ -63,13 +60,43 @@ export function resolveSessionSecret(env: NodeJS.ProcessEnv = process.env): stri
   return bag[DEV_SESSION_SECRET_KEY];
 }
 
+const sqlStores = new WeakMap<object, SessionStore>();
+
+/** Core's SQL store on the current connection, opened on first use. */
+async function sqlSessionStore(): Promise<SessionStore> {
+  await runMigrations();
+  const client = getCoreDbClient();
+  const connection = client.backend === 'postgres' ? client.pool : client.sqlite;
+  let store = sqlStores.get(connection);
+  if (!store) {
+    store = createSqlSessionStore(client);
+    sqlStores.set(connection, store);
+  }
+  return store;
+}
+
+const sessionStore: SessionStore = {
+  create: async (input) => (await sqlSessionStore()).create(input),
+  get: async (...args) => (await sqlSessionStore()).get(...args),
+  touch: async (...args) => (await sqlSessionStore()).touch(...args),
+  revoke: async (...args) => (await sqlSessionStore()).revoke(...args),
+  revokeSubject: async (...args) => (await sqlSessionStore()).revokeSubject(...args),
+};
+
+/**
+ * The one session manager of local and OIDC users. `maxAgeSeconds` only
+ * applies to sessions it creates; core's default applies when it is omitted.
+ */
 export function getSessionManager(
   env: NodeJS.ProcessEnv = process.env,
-): SessionManager {
+  maxAgeSeconds?: number,
+): AsyncSessionManager {
   const publicUrl = getOidcConfig().publicUrl || env.PUBLIC_URL || undefined;
   return createSessionManager({
     service: 'af-rsch',
     secret: resolveSessionSecret(env),
+    store: sessionStore,
+    maxAgeSeconds,
     publicUrl,
     secure: isSecureCookie(publicUrl),
     env,
@@ -159,10 +186,6 @@ export interface OidcTransaction {
   createdAt: number;
 }
 
-function hashToken(rawToken: string): string {
-  return crypto.createHash('sha256').update(rawToken, 'utf8').digest('hex');
-}
-
 function toAuthUser(u: UserRecord): AuthUser {
   const actor = createActor({
     subject: u.id,
@@ -188,64 +211,38 @@ export async function createAuthSession(user: UserRecord): Promise<{
   expiresAt: Date;
   tenantId: string;
 }> {
-  const cfg = getOidcConfig();
+  const ttlSeconds = getOidcConfig().sessionTtlSeconds;
   const tenantId = normalizeTenantId(
     (user as { tenantId?: string | null }).tenantId,
   );
-  const ttlSeconds = cfg.sessionTtlSeconds;
-  const rawToken = crypto.randomBytes(32).toString('base64url');
-  const sessionId = hashToken(rawToken);
-  const now = new Date();
-  const expiresAt = new Date(now.getTime() + ttlSeconds * 1000);
-
-  // Persist to DB as durable source of truth (works on both SQLite and Postgres)
-  await dbRepo.createUserSession({
-    id: sessionId,
-    userId: user.id,
-    expiresAt: expiresAt.toISOString(),
-    createdAt: now.toISOString(),
+  const expiresAt = new Date(Date.now() + ttlSeconds * 1000);
+  const { token } = await getSessionManager(process.env, ttlSeconds).create({
+    sub: user.id,
+    tenantId,
+    authMethod: 'oidc_session',
+    roles: [user.role],
   });
+  return { rawToken: token, expiresAt, tenantId };
+}
 
-  // Also cache in Redis for fast multi-replica lookups
-  if (isRedisEnabled()) {
-    await cacheSet(
-      `auth:sess:${sessionId}`,
-      { userId: user.id, expiresAt: expiresAt.toISOString() },
-      ttlSeconds,
-    );
-  }
-
-  return { rawToken, expiresAt, tenantId };
+function sessionRequest(rawToken: string): Request {
+  return new Request('http://localhost/', {
+    headers: { cookie: `${SESSION_COOKIE_NAME}=${encodeURIComponent(rawToken)}` },
+  });
 }
 
 export async function destroyAuthSession(rawToken: string): Promise<void> {
   if (!rawToken) return;
-  const sessionId = hashToken(rawToken);
-  await Promise.all([
-    dbRepo.deleteUserSession(sessionId).catch(() => undefined),
-    cacheDel(`auth:sess:${sessionId}`).catch(() => undefined),
-  ]);
+  await getSessionManager().destroy(sessionRequest(rawToken));
 }
 
-function extractSessionCookieFromHeader(cookieHeader: string | null): string | null {
-  if (!cookieHeader) return null;
-  const parts = cookieHeader.split(';');
-  for (const part of parts) {
-    const [rawName, ...rest] = part.trim().split('=');
-    if (rawName === SESSION_COOKIE_NAME) {
-      return decodeURIComponent(rest.join('='));
-    }
-  }
-  return null;
-}
-
-async function resolveSessionToken(req?: Request): Promise<string | null> {
-  if (req) {
-    return extractSessionCookieFromHeader(req.headers.get('cookie'));
-  }
+/** The request itself, else one carrying the session cookie of `next/headers`. */
+async function resolveCookieRequest(req?: Request): Promise<Request | null> {
+  if (req) return req;
   try {
     const store = await cookies();
-    return store.get(SESSION_COOKIE_NAME)?.value ?? null;
+    const rawToken = store.get(SESSION_COOKIE_NAME)?.value;
+    return rawToken ? sessionRequest(rawToken) : null;
   } catch {
     return null;
   }
@@ -259,83 +256,52 @@ export async function getAuthContext(req?: Request): Promise<AuthContext> {
     return { oidcEnabled: cfg.enabled, authenticated: false, user: null, openDev: true };
   }
 
-  const rawToken = await resolveSessionToken(req);
-  if (!rawToken) {
-    return { oidcEnabled: cfg.enabled, authenticated: false, user: null, openDev: false };
-  }
+  const anonymous: AuthContext = {
+    oidcEnabled: cfg.enabled,
+    authenticated: false,
+    user: null,
+    openDev: false,
+  };
+  const cookieReq = await resolveCookieRequest(req);
+  if (!cookieReq) return anonymous;
+  const session = await getSessionManager().get(cookieReq);
+  if (!session) return anonymous;
 
-  // Check signed v2 local session cookies first (with live DB revocation).
-  const cookieReq =
-    req ??
-    new Request('http://localhost/', {
-      headers: { cookie: `${SESSION_COOKIE_NAME}=${encodeURIComponent(rawToken)}` },
-    });
-  const sessionManager = getSessionManager();
-  const signedPayload = sessionManager.get(cookieReq);
-  if (signedPayload) {
-    const localActor = await authenticateLocalSession(cookieReq);
-    if (!localActor?.subject) {
-      return { oidcEnabled: cfg.enabled, authenticated: false, user: null, openDev: false };
-    }
-    const store = await getLocalUserStore();
-    const record = store
-      ? await resolveLocalUserBySubject(store, localActor.subject, localActor.tenantId, process.env, {
-          authMethod: localActor.authMethod,
-        })
-      : null;
-    const role: 'admin' | 'user' = localActor.roles?.includes('admin') ? 'admin' : 'user';
+  if (session.data?.authMethod === 'oidc_session') {
+    const user = await dbRepo.findUserById(session.sub);
+    if (!user) return anonymous;
     return {
       oidcEnabled: cfg.enabled,
       authenticated: true,
-      user: {
-        id: localActor.subject,
-        username: record?.username ?? localActor.subject,
-        email: record?.email ?? null,
-        name: record?.displayName ?? record?.username ?? localActor.subject,
-        groups: role === 'admin' ? ['local-admins'] : [],
-        role,
-        preferences: {},
-        personalization: {},
-        tenantId: normalizeTenantId(localActor.tenantId),
-      },
+      user: toAuthUser(user),
       openDev: false,
     };
   }
 
-  const sessionId = hashToken(rawToken);
-  let sessionMeta: { userId: string; expiresAt: string } | null = null;
-
-  if (isRedisEnabled()) {
-    sessionMeta = await cacheGet<{ userId: string; expiresAt: string }>(
-      `auth:sess:${sessionId}`,
-    );
-  }
-
-  if (!sessionMeta) {
-    const dbSess = await dbRepo.getUserSession(sessionId);
-    if (dbSess) {
-      sessionMeta = { userId: dbSess.userId, expiresAt: dbSess.expiresAt };
-    }
-  }
-
-  if (!sessionMeta) {
-    return { oidcEnabled: cfg.enabled, authenticated: false, user: null, openDev: false };
-  }
-
-  if (Date.parse(sessionMeta.expiresAt) <= Date.now()) {
-    await destroyAuthSession(rawToken);
-    return { oidcEnabled: cfg.enabled, authenticated: false, user: null, openDev: false };
-  }
-
-  const user = await dbRepo.findUserById(sessionMeta.userId);
-  if (!user) {
-    return { oidcEnabled: cfg.enabled, authenticated: false, user: null, openDev: false };
-  }
-
+  // Local sessions are also checked against the live user record.
+  const localActor = await authenticateLocalSession(cookieReq);
+  if (!localActor?.subject) return anonymous;
+  const store = await getLocalUserStore();
+  const record = store
+    ? await resolveLocalUserBySubject(store, localActor.subject, localActor.tenantId, process.env, {
+        authMethod: localActor.authMethod,
+      })
+    : null;
+  const role: 'admin' | 'user' = localActor.roles?.includes('admin') ? 'admin' : 'user';
   return {
     oidcEnabled: cfg.enabled,
     authenticated: true,
-    user: toAuthUser(user),
+    user: {
+      id: localActor.subject,
+      username: record?.username ?? localActor.subject,
+      email: record?.email ?? null,
+      name: record?.displayName ?? record?.username ?? localActor.subject,
+      groups: role === 'admin' ? ['local-admins'] : [],
+      role,
+      preferences: {},
+      personalization: {},
+      tenantId: normalizeTenantId(localActor.tenantId),
+    },
     openDev: false,
   };
 }
@@ -383,8 +349,8 @@ export async function requireAdmin(req?: Request): Promise<
 /**
 * Enforces CSRF for cookie-authenticated mutation requests.
 *
-* Bearer-authenticated requests bypass the check automatically, and requests
-* without the session cookie are allowed (single-user/local mode and tests).
+* A request carrying the session cookie is checked even if it also sends a
+* Bearer or API key header. Requests without the cookie are allowed.
 * Returns a 403 `Response` on rejection, or `null` when the request may
 * proceed.
 */
@@ -393,6 +359,7 @@ try {
 assertCsrf(req, {
 sessionCookieName: SESSION_COOKIE_NAME,
 publicUrl: getOidcConfig().publicUrl || undefined,
+prefersBearer: false,
 });
 return null;
 } catch (err) {
