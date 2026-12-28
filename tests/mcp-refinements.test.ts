@@ -717,7 +717,7 @@ test('mcp-refinements: rsch_rag_get_document lowers default and large maxChars t
   assert.ok(tool, 'rsch_rag_get_document tool not found');
 
   const defaultArgs = tool.inputSchema.parse({ id: 'doc-1' });
-  const page0 = (await tool.handler(defaultArgs, {
+  const page0 = (await (tool as any).handler(defaultArgs, {
     tenantId: 't-default',
   })) as Record<string, unknown>;
   const budgeted0 = applyOutputBudget(page0, DEFAULT_MAX_OUTPUT_CHARS);
@@ -730,7 +730,7 @@ test('mcp-refinements: rsch_rag_get_document lowers default and large maxChars t
     offsetChars: page0.nextOffsetChars,
     maxChars: 200000,
   });
-  const page1 = (await tool.handler(largeArgs, {
+  const page1 = (await (tool as any).handler(largeArgs, {
     tenantId: 't-default',
   })) as Record<string, unknown>;
   const budgeted1 = applyOutputBudget(page1, DEFAULT_MAX_OUTPUT_CHARS);

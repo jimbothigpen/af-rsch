@@ -112,13 +112,14 @@ test('rsch_rag_get_document: long document with many quotes and line breaks read
 
     // Heavy JSON escaping: quotes, backslashes, and line breaks double in size when serialized.
     const unit = '"quoted line\\with\\slashes"\n';
-    const full = `# Escaped Paging Test\n\n` + unit.repeat(2500);
+    const full = `# Escaped Paging Test\n\n` + unit.repeat(2500) + 'end';
     assert.ok(full.length > 60000);
 
     const stored = await upsertNote(
       { title: 'Escaped Paging Doc', markdown: full },
       adminActor,
     );
+    assert.equal(stored.document.markdown, full);
 
     const tools = createAfRschMcpTools({
       actor: adminActor,
