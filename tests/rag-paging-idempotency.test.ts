@@ -159,6 +159,24 @@ test('rsch_rag_store: idempotencyKey dedup and bounded-latency save', async () =
     );
     assert.notEqual(third.document.id, first.document.id);
 
+    // Same key with different content is refused with 409.
+    await assert.rejects(
+      () =>
+        upsertNote(
+          {
+            title: 'Idempotent Note',
+            markdown: markdown + '\n\nconflicting content',
+            idempotencyKey: 'req-12345',
+            boundedIndexing: true,
+          },
+          adminActor,
+        ),
+      (err: unknown) => {
+        const e = err as { status?: number; code?: string };
+        return e.status === 409 && e.code === 'idempotency_conflict';
+      },
+    );
+
     // The record is persisted immediately, regardless of indexing status.
     const fetched = await getAccessibleDocument(first.document.id, adminActor);
     assert.ok(fetched);
@@ -176,6 +194,115 @@ test('rsch_rag_store: idempotencyKey dedup and bounded-latency save', async () =
       settled.document.chunkCount > 0,
       `chunks should materialize, got chunkCount=${settled.document.chunkCount}`,
     );
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('rsch_rag_store: recognises keys from legacy research_idempotency_keys without deleting them', async () => {
+  const tmpDir = await freshDb();
+  try {
+    const { upsertNote, getActorOwnerSubject } = await import(
+      '../src/lib/rag/service'
+    );
+    const { getSqliteDb } = await import('../src/lib/db/client');
+    const { researchIdempotencyKeys } = await import('../src/lib/db/schema.sqlite');
+    const { eq } = await import('drizzle-orm');
+
+    const stored = await upsertNote(
+      {
+        title: 'Legacy Idempotent Doc',
+        markdown: '# Legacy\n\nStored before core idempotency.',
+        boundedIndexing: true,
+      },
+      adminActor,
+    );
+
+    const actorKey = getActorOwnerSubject(adminActor)!;
+    const db = getSqliteDb();
+    await db.insert(researchIdempotencyKeys).values({
+      tenantId: 'default',
+      actorKey,
+      idempotencyKey: 'legacy-key-1',
+      documentId: stored.document.id,
+      createdAt: new Date().toISOString(),
+    });
+
+    // Core does not know the key yet, so it looks in the legacy table once.
+    const replayed = await upsertNote(
+      {
+        title: 'Legacy Idempotent Doc',
+        markdown: '# Legacy\n\nStored before core idempotency.',
+        idempotencyKey: 'legacy-key-1',
+        boundedIndexing: true,
+      },
+      adminActor,
+    );
+    assert.equal(replayed.document.id, stored.document.id);
+    assert.equal(replayed.deduplicated, true);
+
+    // The legacy table row is only read, not deleted.
+    const legacyRows = await db
+      .select()
+      .from(researchIdempotencyKeys)
+      .where(eq(researchIdempotencyKeys.idempotencyKey, 'legacy-key-1'));
+    assert.equal(legacyRows.length, 1);
+
+    // Now core knows the key, so reusing it with different content is refused with 409.
+    await assert.rejects(
+      () =>
+        upsertNote(
+          {
+            title: 'Legacy Idempotent Doc',
+            markdown: '# Legacy\n\nDifferent content now.',
+            idempotencyKey: 'legacy-key-1',
+            boundedIndexing: true,
+          },
+          adminActor,
+        ),
+      (err: unknown) => (err as { status?: number }).status === 409,
+    );
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('rsch_rag_store: two concurrent calls with the same idempotencyKey make one document', async () => {
+  const tmpDir = await freshDb();
+  try {
+    const { upsertNote } = await import('../src/lib/rag/service');
+    const { ragRepo } = await import('../src/lib/rag/repository');
+
+    const input = {
+      title: 'Concurrent Doc',
+      markdown: '# Concurrent\n\nOnly one document should be created.',
+      idempotencyKey: 'concurrent-key-1',
+      boundedIndexing: true,
+    };
+
+    const results = await Promise.allSettled([
+      upsertNote(input, adminActor),
+      upsertNote(input, adminActor),
+    ]);
+
+    const fulfilled = results.filter(
+      (r): r is PromiseFulfilledResult<Awaited<ReturnType<typeof upsertNote>>> =>
+        r.status === 'fulfilled',
+    );
+    const rejected = results.filter(
+      (r): r is PromiseRejectedResult => r.status === 'rejected',
+    );
+
+    assert.ok(fulfilled.length >= 1, 'at least one concurrent call should succeed');
+    for (const rej of rejected) {
+      assert.equal((rej.reason as { status?: number }).status, 409);
+    }
+
+    const col = await ragRepo.getCollectionBySlug('general', 'default');
+    assert.ok(col);
+    const docs = await ragRepo.listDocuments(col.id, 'default');
+    const matching = docs.filter((d) => d.title === 'Concurrent Doc');
+    assert.equal(matching.length, 1);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
