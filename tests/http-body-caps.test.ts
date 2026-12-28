@@ -14,13 +14,13 @@ process.env.AUTH_MODE = 'open-dev';
 process.env.HOSTNAME = '127.0.0.1';
 
 const ENV_KEYS = [
-  'SCRAPER_MAX_BYTES',
-  'SCRAPER_MAX_PDF_BYTES',
-  'SEARCH_MAX_RESPONSE_BYTES',
-  'BRAVE_SEARCH_API_KEY',
-  'BRAVE_SEARCH_API_URL',
-  'SEARCH_PROVIDER',
-  'SEARXNG_API_URL',
+  'AF_RSCH_SCRAPER_MAX_BYTES',
+  'AF_RSCH_SCRAPER_MAX_PDF_BYTES',
+  'AF_RSCH_SEARCH_MAX_RESPONSE_BYTES',
+  'AF_RSCH_BRAVE_SEARCH_API_KEY',
+  'AF_RSCH_BRAVE_SEARCH_API_URL',
+  'AF_RSCH_SEARCH_PROVIDER',
+  'AF_RSCH_SEARXNG_API_URL',
 ] as const;
 
 function saveEnv(): Record<string, string | undefined> {
@@ -92,7 +92,7 @@ test('fetchScraper: oversized HTML is truncated, not buffered whole', async (t) 
   const saved = saveEnv();
   clearEnv();
   // getTextMaxBytes() clamps to a 64 KiB floor, so drive the cap with a larger body.
-  process.env.SCRAPER_MAX_BYTES = '65536';
+  process.env.AF_RSCH_SCRAPER_MAX_BYTES = '65536';
   try {
     const html = `<html><head><title>Big</title></head><body><p>${'a'.repeat(300000)}</p></body></html>`;
     mockSafeFetchTransport(t, () =>
@@ -117,12 +117,12 @@ test('fetchScraper: oversized HTML is truncated, not buffered whole', async (t) 
 test('brave: oversized JSON response is rejected', async (t) => {
   const saved = saveEnv();
   clearEnv();
-  process.env.BRAVE_SEARCH_API_KEY = 'brave-key';
+  process.env.AF_RSCH_BRAVE_SEARCH_API_KEY = 'brave-key';
   mockSafeFetchTransport(t, () =>
     Response.json({ web: { results: [{ title: 'x'.repeat(200000), url: 'https://example.com' }] } }),
   );
   try {
-    process.env.SEARCH_MAX_RESPONSE_BYTES = '1024';
+    process.env.AF_RSCH_SEARCH_MAX_RESPONSE_BYTES = '1024';
     const { createBraveProvider } = await import('../src/lib/search/providers/brave');
     await assert.rejects(() => createBraveProvider().search('q'), /cap|exceeded/i);
   } finally {
@@ -133,7 +133,7 @@ test('brave: oversized JSON response is rejected', async (t) => {
 test('brave: offset is a zero-based page index clamped to 0..9', async (t) => {
   const saved = saveEnv();
   clearEnv();
-  process.env.BRAVE_SEARCH_API_KEY = 'brave-key';
+  process.env.AF_RSCH_BRAVE_SEARCH_API_KEY = 'brave-key';
   const offsets: (string | null)[] = [];
   mockSafeFetchTransport(t, (req) => {
     offsets.push(new URL(req.url).searchParams.get('offset'));
@@ -165,7 +165,7 @@ test('brave: language mapping drops unsupported codes', async () => {
 test('brave: non-https endpoint override is refused', async () => {
   const saved = saveEnv();
   clearEnv();
-  process.env.BRAVE_SEARCH_API_URL = 'http://brave.test/search';
+  process.env.AF_RSCH_BRAVE_SEARCH_API_URL = 'http://brave.test/search';
   try {
     const { getBraveSearchUrl } = await import('../src/lib/search/providers/brave');
     assert.throws(() => getBraveSearchUrl(), /must use https/);

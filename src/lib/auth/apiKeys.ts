@@ -487,7 +487,7 @@ function resolveCentralKeyRateLimitRpm(local?: ApiKeyRecord | null): number {
   const raw =
     local?.rateLimitRpm && local.rateLimitRpm > 0
       ? local.rateLimitRpm
-      : Number(process.env.AF_CENTRAL_KEY_DEFAULT_RPM || 60);
+      : Number(process.env.AF_RSCH_CENTRAL_KEY_DEFAULT_RPM || 60);
   return Math.max(1, Math.min(6000, Math.round(raw || 60)));
 }
 

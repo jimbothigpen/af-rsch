@@ -19,7 +19,7 @@ export async function runDueRecrawlsOnce(batchSize?: number): Promise<{
 
   const limit = Math.max(
     1,
-    Math.min(50, batchSize ?? getEnvInt('RAG_REFRESH_BATCH_SIZE', 5) ?? 5),
+    Math.min(50, batchSize ?? getEnvInt('AF_RSCH_RAG_REFRESH_BATCH_SIZE', 5) ?? 5),
   );
   const lock = await acquireLockHandle('rag:refresh:leader', 240_000);
   if (!lock) {
@@ -66,13 +66,13 @@ export async function runDueRecrawlsOnce(batchSize?: number): Promise<{
 
 export function startRagRefreshScheduler(): void {
   if (schedulerTimer) return;
-  if (!getEnvBool('RAG_REFRESH_SCHEDULER_ENABLED', true)) {
+  if (!getEnvBool('AF_RSCH_RAG_REFRESH_SCHEDULER_ENABLED', true)) {
     return;
   }
 
   const pollSeconds = Math.max(
     30,
-    Math.min(86400, getEnvInt('RAG_REFRESH_POLL_SECONDS', 300) ?? 300),
+    Math.min(86400, getEnvInt('AF_RSCH_RAG_REFRESH_POLL_SECONDS', 300) ?? 300),
   );
 
   schedulerTimer = setInterval(() => {

@@ -41,9 +41,9 @@ export interface RerankOutcome {
 }
 
 /**
- * Two limits. `RERANK_BUDGET_MS` bounds one request to one target, counted from
+ * Two limits. `AF_RSCH_RERANK_BUDGET_MS` bounds one request to one target, counted from
  * the start of that request (a shorter `timeoutMs` on the target still applies).
- * `RERANK_TOTAL_MS` bounds the caller, including the wait for a free target.
+ * `AF_RSCH_RERANK_TOTAL_MS` bounds the caller, including the wait for a free target.
  * Median/maximum on a quiet server, 5 queries, 450 characters per document:
  * target A 16 documents 7628/8308 ms, 12 documents 5595/6014 ms;
  * target B 16 documents 10541/17162 ms, 12 documents 8199/8536 ms (4 queries).
@@ -262,16 +262,16 @@ export async function rerankWithStatus(
     return { results: null, reason: 'no_targets' };
   }
 
-  const maxDocs = positiveSetting('RERANK_MAX_DOCS', MAX_RERANK_DOCS);
+  const maxDocs = positiveSetting('AF_RSCH_RERANK_MAX_DOCS', MAX_RERANK_DOCS);
   const sent = Math.min(documents.length, maxDocs);
   return firstAnswer([...candidates.values()], {
     query,
     documents,
     topN: topN ? Math.min(topN, sent) : undefined,
-    budgetMs: positiveSetting('RERANK_BUDGET_MS', DEFAULT_RERANK_BUDGET_MS),
-    totalMs: positiveSetting('RERANK_TOTAL_MS', DEFAULT_RERANK_TOTAL_MS),
+    budgetMs: positiveSetting('AF_RSCH_RERANK_BUDGET_MS', DEFAULT_RERANK_BUDGET_MS),
+    totalMs: positiveSetting('AF_RSCH_RERANK_TOTAL_MS', DEFAULT_RERANK_TOTAL_MS),
     maxDocs,
-    maxDocChars: positiveSetting('RERANK_MAX_DOC_CHARS', MAX_RERANK_DOC_CHARS),
+    maxDocChars: positiveSetting('AF_RSCH_RERANK_MAX_DOC_CHARS', MAX_RERANK_DOC_CHARS),
   });
 }
 

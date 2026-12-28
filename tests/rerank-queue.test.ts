@@ -28,7 +28,7 @@ function configure(
   t.after(resetCircuitBreakers);
   const keepAlive = setInterval(() => {}, 1000);
   t.after(() => clearInterval(keepAlive));
-  const env = { RERANK_BUDGET_MS: opts.budget ?? 2000, RERANK_TOTAL_MS: opts.total ?? 5000 };
+  const env = { AF_RSCH_RERANK_BUDGET_MS: opts.budget ?? 2000, AF_RSCH_RERANK_TOTAL_MS: opts.total ?? 5000 };
   for (const [name, value] of Object.entries(env)) {
     const before = process.env[name];
     process.env[name] = String(value);

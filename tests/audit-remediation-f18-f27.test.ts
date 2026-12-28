@@ -166,12 +166,12 @@ test('F19: central af_live_* API keys are rate-limited per key', async () => {
 
   const prevUrl = process.env.AF_KEYS_URL;
   const prevTok = process.env.AF_KEYS_INTROSPECT_TOKEN;
-  const prevRpm = process.env.AF_CENTRAL_KEY_DEFAULT_RPM;
+  const prevRpm = process.env.AF_RSCH_CENTRAL_KEY_DEFAULT_RPM;
   const origFetch = globalThis.fetch;
 
   process.env.AF_KEYS_URL = 'https://keys.example.com';
   process.env.AF_KEYS_INTROSPECT_TOKEN = 'introspect-secret';
-  process.env.AF_CENTRAL_KEY_DEFAULT_RPM = '2';
+  process.env.AF_RSCH_CENTRAL_KEY_DEFAULT_RPM = '2';
 
   globalThis.fetch = (async () =>
     new Response(
@@ -213,8 +213,8 @@ test('F19: central af_live_* API keys are rate-limited per key', async () => {
     else process.env.AF_KEYS_URL = prevUrl;
     if (prevTok === undefined) delete process.env.AF_KEYS_INTROSPECT_TOKEN;
     else process.env.AF_KEYS_INTROSPECT_TOKEN = prevTok;
-    if (prevRpm === undefined) delete process.env.AF_CENTRAL_KEY_DEFAULT_RPM;
-    else process.env.AF_CENTRAL_KEY_DEFAULT_RPM = prevRpm;
+    if (prevRpm === undefined) delete process.env.AF_RSCH_CENTRAL_KEY_DEFAULT_RPM;
+    else process.env.AF_RSCH_CENTRAL_KEY_DEFAULT_RPM = prevRpm;
   }
 });
 

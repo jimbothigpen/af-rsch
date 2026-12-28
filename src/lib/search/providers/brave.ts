@@ -61,20 +61,20 @@ export function mapBraveLanguage(
 }
 
 export function getBraveSearchApiKey(): string {
-  return (getEnvOrFile('BRAVE_SEARCH_API_KEY', '') || '').trim();
+  return (getEnvOrFile('AF_RSCH_BRAVE_SEARCH_API_KEY', '') || '').trim();
 }
 
 export function getBraveSearchUrl(): string {
-  const raw = (getEnvOrFile('BRAVE_SEARCH_API_URL', '') || '').trim();
+  const raw = (getEnvOrFile('AF_RSCH_BRAVE_SEARCH_API_URL', '') || '').trim();
   if (!raw) return DEFAULT_BRAVE_URL;
   let parsed: URL;
   try {
     parsed = new URL(raw);
   } catch {
-    throw new Error('BRAVE_SEARCH_API_URL is not a valid URL');
+    throw new Error('AF_RSCH_BRAVE_SEARCH_API_URL is not a valid URL');
   }
   if (parsed.protocol !== 'https:') {
-    throw new Error('BRAVE_SEARCH_API_URL must use https');
+    throw new Error('AF_RSCH_BRAVE_SEARCH_API_URL must use https');
   }
   return parsed.toString();
 }
@@ -88,8 +88,8 @@ interface BraveWebResult {
 }
 
 /**
- * Brave Search API adapter (keyed, JSON). Requires `BRAVE_SEARCH_API_KEY`;
- * `BRAVE_SEARCH_API_URL` overrides the endpoint for compatible gateways (https
+ * Brave Search API adapter (keyed, JSON). Requires `AF_RSCH_BRAVE_SEARCH_API_KEY`;
+ * `AF_RSCH_BRAVE_SEARCH_API_URL` overrides the endpoint for compatible gateways (https
  * only). Brave has no `engines`/`categories` concept, so those options are
  * ignored — image/video searches therefore return no results on a Brave-only
  * deployment.
@@ -104,7 +104,7 @@ export function createBraveProvider(): SearchProvider {
       const apiKey = getBraveSearchApiKey();
       if (!apiKey) {
         throw new Error(
-          'Brave search is not configured (BRAVE_SEARCH_API_KEY is empty)',
+          'Brave search is not configured (AF_RSCH_BRAVE_SEARCH_API_KEY is empty)',
         );
       }
 
