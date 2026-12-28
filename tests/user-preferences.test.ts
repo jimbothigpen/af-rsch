@@ -149,7 +149,7 @@ function change(cookie: string, body: unknown, origin = ORIGIN) {
   );
 }
 
-const expected = (id: typeof ALICE) => ({
+const expected = (id: keyof typeof OLD) => ({
   ...OLD[id].preferences,
   personalization: OLD[id].personalization,
 });

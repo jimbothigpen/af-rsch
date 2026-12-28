@@ -18,7 +18,7 @@ process.env.REDIS_ENABLED = 'false';
 process.env.S3_ENABLED = 'false';
 
 import configManager from '../src/lib/config';
-import { closeDbConnections, getSqliteDb } from '../src/lib/db/client';
+import { closeDbConnections, getCoreDbClient, getSqliteDb } from '../src/lib/db/client';
 import { resetMigrationsState, runMigrations } from '../src/lib/db/migrate';
 import dbRepo from '../src/lib/db/repository';
 import { createApiKey } from '../src/lib/auth/apiKeys';
@@ -271,7 +271,9 @@ test('api/user/preferences: PATCH db failure returns apiError 503 service_unavai
     authMethod: 'local',
   });
   const cookie = `${SESSION_COOKIE_NAME}=${encodeURIComponent(sessionToken)}`;
-  const db = getSqliteDb().$client;
+  const client = getCoreDbClient();
+  assert.ok(client.backend === 'sqlite');
+  const db = client.sqlite;
   const prepare = db.prepare.bind(db);
   t.mock.method(db, 'prepare', (sql: string) => {
     if (sql.startsWith('UPDATE local_users SET preferences')) {
