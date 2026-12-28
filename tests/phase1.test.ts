@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
+import { promisify } from 'node:util';
 import Database from 'better-sqlite3';
 import { Client } from 'pg';
 
@@ -635,6 +636,198 @@ for (const [backend, open, skip] of [
     }
   });
 }
+
+/** One start that only migrates; `at` lets two processes begin together. */
+function migrateStart(env: Record<string, string>, at = 0): Promise<unknown> {
+  const script = path.join(env.DATA_DIR, 'migrate.cts');
+  const src = (p: string) => JSON.stringify(path.join(process.cwd(), 'src', p));
+  fs.writeFileSync(
+    script,
+    `(async () => {
+      const { runMigrations } = require(${src('lib/db/migrate')});
+      await new Promise((r) => setTimeout(r, Math.max(0, Number(process.env.START_AT) - Date.now())));
+      await runMigrations();
+      process.exit(0);
+    })().catch((err) => { console.error(err); process.exit(1); });`,
+  );
+  return promisify(execFile)(process.execPath, ['--import', 'tsx', script], {
+    env: { PATH: process.env.PATH!, HOME: process.env.HOME!, NODE_ENV: 'test', AUTH_MODE: 'open-dev', APP_ENCRYPTION_KEY: SETTINGS_KEY, START_AT: String(at), ...env },
+  });
+}
+
+const PG_SCHEMA = [
+  `SELECT table_name, column_name, udt_name, is_nullable, column_default FROM information_schema.columns
+   WHERE table_schema = 'public' AND table_name <> 'ddl_log' ORDER BY 1, 2`,
+  `SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' ORDER BY 1`,
+  `SELECT conname, pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE connamespace = 'public'::regnamespace ORDER BY 1, 2`,
+];
+
+async function schemaOf(backend: string, db: SettingsDb): Promise<unknown[]> {
+  if (backend === 'SQLite') return db.query('SELECT type, name, sql FROM sqlite_master ORDER BY type, name');
+  const out: unknown[] = [];
+  for (const sql of PG_SCHEMA) out.push(await db.query(sql));
+  return out;
+}
+
+async function ledger(db: SettingsDb): Promise<string[]> {
+  const rows = (await db.query('SELECT id FROM ran_migrations ORDER BY id')) as { id: string }[];
+  return rows.map((r) => r.id);
+}
+
+for (const [backend, open, skip] of [
+  ['SQLite', sqliteSettings, false],
+  ['PostgreSQL', postgresSettings, process.env.TEST_POSTGRES_URL ? false : 'set TEST_POSTGRES_URL to run'],
+] as const) {
+  // The SQL files sit in DATA_DIR/drizzle, as in the container image.
+  const openWithFiles = async () => {
+    const db = await open();
+    fs.cpSync(path.join(process.cwd(), 'drizzle'), path.join(db.env.DATA_DIR, 'drizzle'), { recursive: true });
+    return db;
+  };
+  const sqlite = backend === 'SQLite';
+  const names = sqlite
+    ? { digest: 'agenticDigest', chat: `INSERT INTO chats (id, userId, title, createdAt) VALUES ('c1', 'u1', 'kept', '2026-12-01')` }
+    : { digest: 'agentic_digest', chat: `INSERT INTO chats (id, user_id, title, created_at) VALUES ('c1', 'u1', 'kept', '2026-12-01')` };
+
+  test(`${backend}: an empty database gets the schema and every step is recorded once`, { skip }, async () => {
+    const db = await openWithFiles();
+    try {
+      await migrateStart(db.env);
+      await db.exec(names.chat);
+      const ids = await ledger(db);
+      for (const id of ['af_rsch_schema_tables', 'af_rsch_schema_audit_logs', 'af_rsch_schema_chats_tenant_id', 'af_rsch_0001_app_config_to_core']) {
+        assert.ok(ids.includes(id), `${id} is not recorded`);
+      }
+      if (sqlite) {
+        assert.ok(ids.includes('af_rsch_schema_drizzle_0002'));
+        assert.deepEqual(await db.query('SELECT name FROM drizzle_migrations ORDER BY name'), [{ name: '0000' }, { name: '0001' }, { name: '0002' }]);
+      } else {
+        // An optional step is recorded only when its extension is there.
+        const vector = (await db.query(`SELECT 1 FROM pg_extension WHERE extname = 'vector'`)).length > 0;
+        assert.equal(ids.includes('af_rsch_schema_upload_chunks_embedding'), vector);
+        assert.equal(ids.includes('af_rsch_schema_extension_vector'), vector);
+      }
+      const schema = await schemaOf(backend, db);
+      await migrateStart(db.env);
+      assert.deepEqual(await ledger(db), ids);
+      assert.deepEqual(await schemaOf(backend, db), schema);
+    } finally {
+      await db.close();
+    }
+  });
+
+  test(`${backend}: a database of the version before is recorded, not changed`, { skip }, async () => {
+    const db = await openWithFiles();
+    try {
+      await migrateStart(db.env);
+      const ids = await ledger(db);
+      assert.ok(ids.includes('af_rsch_schema_tables'));
+      // That version had the same schema and recorded only core's steps.
+      await db.exec(`DELETE FROM ran_migrations WHERE id LIKE 'af_rsch_schema_%'`);
+      await db.exec(names.chat);
+      const chats = await db.query('SELECT * FROM chats');
+      const schema = await schemaOf(backend, db);
+      const version = sqlite ? await db.query('PRAGMA schema_version') : [];
+      if (!sqlite) {
+        await db.exec(`
+          CREATE TABLE ddl_log (query text);
+          CREATE FUNCTION log_ddl() RETURNS event_trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO ddl_log VALUES (current_query()); END $$;
+          CREATE EVENT TRIGGER log_ddl ON ddl_command_start EXECUTE FUNCTION log_ddl();`);
+      }
+      await migrateStart(db.env);
+      assert.deepEqual(await ledger(db), ids);
+      assert.deepEqual(await db.query('SELECT * FROM chats'), chats);
+      if (sqlite) {
+        assert.deepEqual(await db.query('PRAGMA schema_version'), version);
+      } else {
+        // Only core's own ledger may run DDL; an extension that is absent is tried again.
+        const ran = ((await db.query('SELECT query FROM ddl_log')) as { query: string }[])
+          .map((r) => r.query)
+          .filter((q) => !/ran_migrations|CREATE EXTENSION IF NOT EXISTS vector/.test(q));
+        assert.deepEqual(ran, []);
+        await db.exec('DROP EVENT TRIGGER log_ddl');
+      }
+      assert.deepEqual(await schemaOf(backend, db), schema);
+
+      // A step that such a database lacks still runs.
+      await db.exec(`ALTER TABLE messages DROP COLUMN ${names.digest}`);
+      await db.exec(`DELETE FROM ran_migrations WHERE id LIKE 'af_rsch_schema_%'`);
+      await migrateStart(db.env);
+      await db.query(`SELECT ${names.digest} FROM messages`);
+      assert.deepEqual(await ledger(db), ids);
+    } finally {
+      await db.close();
+    }
+  });
+
+  test(`${backend}: two parallel starts both succeed and record each step once`, { skip }, async () => {
+    const db = await openWithFiles();
+    const single = await openWithFiles();
+    try {
+      const at = Date.now() + 4000;
+      await Promise.all([migrateStart(db.env, at), migrateStart(db.env, at)]);
+      await migrateStart(single.env);
+      assert.deepEqual(await ledger(db), await ledger(single));
+      assert.ok((await ledger(db)).includes('af_rsch_schema_tables'));
+      assert.deepEqual(await schemaOf(backend, db), await schemaOf(backend, single));
+    } finally {
+      await db.close();
+      await single.close();
+    }
+  });
+}
+
+test('PostgreSQL: a step whose extension cannot be created stays open and runs later', { skip: process.env.TEST_POSTGRES_URL ? false : 'set TEST_POSTGRES_URL to run' }, async () => {
+  const db = await postgresSettings();
+  const owner = `plain_${process.pid}_${Date.now()}`;
+  try {
+    // `vector` needs a superuser; this role only owns the database's schema.
+    const url = new URL(db.env.DATABASE_URL);
+    await db.exec(`CREATE ROLE ${owner} LOGIN;
+      GRANT CREATE ON DATABASE ${url.pathname.slice(1)} TO ${owner};
+      GRANT ALL ON SCHEMA public TO ${owner}`);
+    url.username = owner;
+    url.password = '';
+    const env = { ...db.env, DATABASE_URL: url.href };
+    const column = `SELECT 1 FROM information_schema.columns WHERE table_name = 'research_chunks' AND column_name = 'embedding'`;
+
+    await migrateStart(env);
+    let ids = await ledger(db);
+    assert.ok(ids.includes('af_rsch_schema_tables'));
+    assert.ok(ids.includes('af_rsch_schema_extension_pg_trgm'));
+    assert.ok(!ids.includes('af_rsch_schema_extension_vector'));
+    assert.ok(!ids.includes('af_rsch_schema_research_chunks_embedding'));
+    assert.deepEqual(await db.query(column), []);
+
+    await db.exec('CREATE EXTENSION vector');
+    await migrateStart(env);
+    ids = await ledger(db);
+    assert.ok(ids.includes('af_rsch_schema_research_chunks_embedding'));
+    assert.equal((await db.query(column)).length, 1);
+  } finally {
+    await db.exec(`DROP OWNED BY ${owner} CASCADE`).catch(() => undefined);
+    await db.close();
+    const admin = new Client({ connectionString: process.env.TEST_POSTGRES_URL });
+    await admin.connect();
+    await admin.query(`DROP ROLE IF EXISTS ${owner}`);
+    await admin.end();
+  }
+});
+
+test('SQLite: the old ledger named ran_migrations is moved aside and its files are not run again', async () => {
+  const db = await sqliteSettings();
+  try {
+    fs.cpSync(path.join(process.cwd(), 'drizzle'), path.join(db.env.DATA_DIR, 'drizzle'), { recursive: true });
+    await migrateStart(db.env);
+    await db.exec(`DROP TABLE ran_migrations; ALTER TABLE drizzle_migrations RENAME TO ran_migrations`);
+    const at = Date.now() + 4000;
+    await Promise.all([migrateStart(db.env, at), migrateStart(db.env, at)]);
+    assert.ok((await ledger(db)).includes('af_rsch_schema_drizzle_0002'));
+    assert.equal((await db.query('SELECT name FROM drizzle_migrations')).length, 3);
+  } finally {
+    await db.close();
+  }
+});
 
 test('SQLite: an old clear config.json moves into the database once', async () => {
   const db = await sqliteSettings();
