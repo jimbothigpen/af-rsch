@@ -3,6 +3,7 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- `rsch-905`: tests `audit-*` to `openapi-routes`: `node:test` -> vitest (`vitest.config.ts`); `npm test`: `tsx --test tests/*.test.ts` -> `vitest run`, then `tsx --test` for the remaining files.
 - `91722c5b`: tsconfig.json noUncheckedIndexedAccess off -> on; typecheck rejects unhandled missing entries
 - `rsch-940`: `tsconfig.json`: `noUncheckedIndexedAccess` off -> on; `npx tsc --noEmit` now rejects unhandled missing entries across `src` and `tests` (tests: 205 reports -> 0).
 - `69cee5e3`: rsch-939: src/components: 31 reports under noUncheckedIndexedAccess -> 0, guarded by tests/strict-index-rule.test.ts.

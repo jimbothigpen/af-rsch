@@ -1,8 +1,10 @@
-import test from 'node:test';
+import { test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
+// Native require cannot load this app's TypeScript sources; tsx's can.
+import { require as tsxRequire } from 'tsx/cjs/api';
 import ts from 'typescript';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
@@ -27,7 +29,7 @@ function loadModule<T = any>(
   const localRequire = (specifier: string) => {
     if (specifier in mocks) return mocks[specifier];
     if (specifier.startsWith('@/')) {
-      return require(join(REPO_ROOT, 'src', specifier.slice(2)));
+      return tsxRequire(join(REPO_ROOT, 'src', specifier.slice(2)), import.meta.url);
     }
     return require(specifier);
   };
@@ -129,8 +131,8 @@ test('target message action and answer components use @agent-fabric/core/ui Butt
   }
 });
 
-test('Copy uses core Button with a label and shows that copying worked', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+test('Copy uses core Button with a label and shows that copying worked', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const Copy = loadModule<{ default: React.ComponentType<any> }>(
     'src/components/MessageActions/Copy.tsx',
   ).default;
@@ -200,8 +202,8 @@ test('Copy uses core Button with a label and shows that copying worked', async (
   });
 });
 
-test('CopyAgenticDigest, Rewrite, and ReadAloud render core icon Buttons with labels', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+test('CopyAgenticDigest, Rewrite, and ReadAloud render core icon Buttons with labels', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const toastMessages: string[] = [];
   const CopyAgenticDigest = loadModule<{ default: React.ComponentType<any> }>(
     'src/components/MessageActions/CopyAgenticDigest.tsx',

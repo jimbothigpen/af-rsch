@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { afterAll, describe, it, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -17,6 +17,14 @@ import ModelRegistry from '../src/lib/models/registry';
 import { closeDbConnections } from '../src/lib/db/client';
 import { runMigrations } from '../src/lib/db/migrate';
 import { dbRepo } from '../src/lib/db/repository';
+
+// The shape tests/mockSafeFetch.ts takes, while node:test files still share it (rsch-941).
+const transportMock = {
+  mock: {
+    method: (target: any, name: string, impl: (...args: any[]) => any) =>
+      vi.spyOn(target, name as never).mockImplementation(impl as never),
+  },
+};
 
 const OLD_NAMES = [
   'web_search',
@@ -39,6 +47,9 @@ const BARE_OLD_NAME = new RegExp(
   `(?<![a-z_])(${OLD_NAMES.join('|')})(?![a-z_])`,
 );
 
+type Route = typeof import('../src/app/api/mcp/route');
+type Key = Awaited<ReturnType<typeof import('../src/lib/auth/apiKeys').createApiKey>>;
+
 function rpc(token: string, method: string, params: unknown) {
   return new Request('http://localhost:3000/api/mcp', {
     method: 'POST',
@@ -51,15 +62,36 @@ function rpc(token: string, method: string, params: unknown) {
   });
 }
 
-test('MCP rename: rsch_ names are listed and work', async (t) => {
-  try {
+describe('MCP rename: rsch_ names are listed and work', () => {
+  let APISearchAgent: typeof import('../src/lib/agents/search/api').default;
+  let POST: Route['POST'];
+  let GET: Route['GET'];
+  let DELETE: Route['DELETE'];
+  let full: Key, none: Key, searchOnly: Key, scrapeOnly: Key;
+  let ragReadOnly: Key, ragWriteOnly: Key, ragWriteAndScrape: Key, searchAndRagWrite: Key;
+  let call: (name: string, args: Record<string, unknown>, token?: string) => Promise<any>;
+  let callDenied: (
+    name: string,
+    args: Record<string, unknown>,
+    token: string,
+    expectedScope: string,
+  ) => Promise<void>;
+  const used = new Set<string>();
+
+  afterAll(async () => {
+    vi.restoreAllMocks();
+    await closeDbConnections();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it('sets up the keys and the fixtures', async () => {
     await runMigrations();
     const { createApiKey } = await import('../src/lib/auth/apiKeys');
     const { SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
     const { saveScrapingConfig } = await import('../src/lib/scraper/config');
-    const { default: APISearchAgent } =
-      await import('../src/lib/agents/search/api');
-    const { POST, GET, DELETE } = await import('../src/app/api/mcp/route');
+    ({ default: APISearchAgent } =
+      await import('../src/lib/agents/search/api'));
+    ({ POST, GET, DELETE } = await import('../src/app/api/mcp/route'));
 
     const { default: configManager } = await import('../src/lib/config');
     await configManager.updateConfig('search.searxngURL', 'http://searxng.invalid');
@@ -69,7 +101,7 @@ test('MCP rename: rsch_ names are listed and work', async (t) => {
       failOpenFallback: true,
       cacheTtlSeconds: 0,
     });
-    mockSafeFetchTransport(t, (req) =>
+    mockSafeFetchTransport(transportMock, (req) =>
       req.url.includes('format=json')
         ? Response.json({
             results: [
@@ -87,34 +119,33 @@ test('MCP rename: rsch_ names are listed and work', async (t) => {
         { name, scopes, rateLimitRpm: 1000 },
         userId ? { ...SYSTEM_ADMIN_ACTOR, userId } : SYSTEM_ADMIN_ACTOR,
       );
-    const full = await mint('rename-full', [
+    full = await mint('rename-full', [
       'admin',
       'search',
       'scrape',
       'rag:read',
       'rag:write',
     ]);
-    const none = await mint('rename-none', ['agui']);
-    const searchOnly = await mint('rename-search', ['search']);
+    none = await mint('rename-none', ['agui']);
+    searchOnly = await mint('rename-search', ['search']);
 
-    const scrapeOnly = await mint('rename-scrape', ['scrape']);
-    const ragReadOnly = await mint('rename-rag-read', ['rag:read']);
-    const ragWriteOnly = await mint(
+    scrapeOnly = await mint('rename-scrape', ['scrape']);
+    ragReadOnly = await mint('rename-rag-read', ['rag:read']);
+    ragWriteOnly = await mint(
       'rename-rag-write',
       ['rag:write'],
       'user-rag-write',
     );
-    const ragWriteAndScrape = await mint('rename-rag-write-scrape', [
+    ragWriteAndScrape = await mint('rename-rag-write-scrape', [
       'rag:write',
       'scrape',
     ]);
-    const searchAndRagWrite = await mint('rename-search-rag-write', [
+    searchAndRagWrite = await mint('rename-search-rag-write', [
       'search',
       'rag:write',
     ]);
 
-    const used = new Set<string>();
-    const call = async (
+    call = async (
       name: string,
       args: Record<string, unknown>,
       token = full.token,
@@ -129,7 +160,7 @@ test('MCP rename: rsch_ names are listed and work', async (t) => {
       used.add(name);
       return JSON.parse(text);
     };
-    const callDenied = async (
+    callDenied = async (
       name: string,
       args: Record<string, unknown>,
       token: string,
@@ -147,8 +178,9 @@ test('MCP rename: rsch_ names are listed and work', async (t) => {
         name,
       );
     };
+  });
 
-    await t.test('tools/list returns only the 14 new names', async () => {
+    it('tools/list returns only the 14 new names', async () => {
       const res = await POST(rpc(full.token, 'tools/list', {}));
       const { tools } = (await res.json()).result;
       assert.deepEqual(
@@ -164,7 +196,7 @@ test('MCP rename: rsch_ names are listed and work', async (t) => {
       }
     });
 
-    await t.test('skills name only the new tools', async () => {
+    it('skills name only the new tools', async () => {
       const list = await POST(rpc(full.token, 'resources/list', {}));
       const { resources } = (await list.json()).result;
       const skills = resources.filter((r: any) =>
@@ -178,7 +210,7 @@ test('MCP rename: rsch_ names are listed and work', async (t) => {
       }
     });
 
-    await t.test('scope gates apply to every tool', async () => {
+    it('scope gates apply to every tool', async () => {
       const minimalDeniedCases: Array<[string, Record<string, unknown>, string]> = [
         ['rsch_research_search', { query: 'q' }, 'search'],
         ['rsch_web_search', { query: 'q' }, 'search'],
@@ -226,7 +258,7 @@ test('MCP rename: rsch_ names are listed and work', async (t) => {
       );
     });
 
-    await t.test('every tool succeeds', async () => {
+    it('every tool succeeds', async () => {
       const collection = await call(
         'rsch_rag_create_collection',
         {
@@ -275,37 +307,21 @@ test('MCP rename: rsch_ names are listed and work', async (t) => {
         searchOnly.token,
       );
 
-      const providers = t.mock.method(
-        ModelRegistry.prototype,
-        'getActiveProviders',
-        async () => [
+      const providers = vi.spyOn(ModelRegistry.prototype, 'getActiveProviders').mockImplementation(async () => [
           {
             id: 'mock',
             name: 'mock',
             chatModels: [{ key: 'm' }],
             embeddingModels: [{ key: 'e' }],
           },
-        ],
-      );
-      const llm = t.mock.method(
-        ModelRegistry.prototype,
-        'loadChatModel',
-        async () => ({}) as any,
-      );
-      const embedding = t.mock.method(
-        ModelRegistry.prototype,
-        'loadEmbeddingModel',
-        async () => ({}) as any,
-      );
-      const agent = t.mock.method(
-        APISearchAgent.prototype,
-        'searchAsync',
-        async (session: any, input: any) => {
+        ] as never);
+      const llm = vi.spyOn(ModelRegistry.prototype, 'loadChatModel').mockImplementation(async () => ({}) as any);
+      const embedding = vi.spyOn(ModelRegistry.prototype, 'loadEmbeddingModel').mockImplementation(async () => ({}) as any);
+      const agent = vi.spyOn(APISearchAgent.prototype, 'searchAsync').mockImplementation(async (session: any, input: any) => {
           session.emit('data', { type: 'response', data: 'Answer' });
           session.emit('end', {});
           setImmediate(() => input.config.onDigestSettled?.(null));
-        },
-      );
+        });
       await call(
         'rsch_research_search',
         { query: 'q', format: 'full' },
@@ -316,19 +332,15 @@ test('MCP rename: rsch_ names are listed and work', async (t) => {
         { query: 'q', format: 'full', saveToCollection: collection.id },
         searchAndRagWrite.token,
       );
-      agent.mock.restore();
-      llm.mock.restore();
-      embedding.mock.restore();
-      providers.mock.restore();
+      agent.mockRestore();
+      llm.mockRestore();
+      embedding.mockRestore();
+      providers.mockRestore();
 
       // With no models the background job fails fast; the start call succeeds.
-      const noModels = t.mock.method(
-        ModelRegistry.prototype,
-        'getActiveProviders',
-        async () => {
+      const noModels = vi.spyOn(ModelRegistry.prototype, 'getActiveProviders').mockImplementation(async () => {
           throw new Error('models unavailable');
-        },
-      );
+        });
       const started = await call(
         'rsch_research_start',
         { query: 'q' },
@@ -339,7 +351,7 @@ test('MCP rename: rsch_ names are listed and work', async (t) => {
         if (job?.status === 'failed') break;
         await new Promise((resolve) => setTimeout(resolve, 25));
       }
-      noModels.mock.restore();
+      noModels.mockRestore();
       await call('rsch_research_status', { jobId: started.jobId }, searchOnly.token);
 
       const now = new Date().toISOString();
@@ -386,7 +398,7 @@ test('MCP rename: rsch_ names are listed and work', async (t) => {
       assert.deepEqual([...used].sort(), [...NEW_NAMES].sort());
     });
 
-    await t.test('MCP_ENABLED=false disables POST, GET, and DELETE with 404', async () => {
+    it('MCP_ENABLED=false disables POST, GET, and DELETE with 404', async () => {
       const prev = process.env.MCP_ENABLED;
       process.env.MCP_ENABLED = 'false';
       try {
@@ -412,7 +424,7 @@ test('MCP rename: rsch_ names are listed and work', async (t) => {
       }
     });
 
-    await t.test('four refusals: 401 challenge, 403 kill-switch, 429 retry-after, 503 retry-after', async (st) => {
+    it('four refusals: 401 challenge, 403 kill-switch, 429 retry-after, 503 retry-after', async () => {
       const unauth = await POST(rpc('invalid-token', 'tools/list', {}));
       assert.equal(unauth.status, 401);
       assert.match(unauth.headers.get('www-authenticate') ?? '', /^Bearer\b/);
@@ -425,7 +437,7 @@ test('MCP rename: rsch_ names are listed and work', async (t) => {
         const centralToken = 'af_live_refusals_test';
         let nextResponse: () => Response = () =>
           new Response('unavailable', { status: 503 });
-        st.mock.method(globalThis, 'fetch', async () => nextResponse());
+        vi.spyOn(globalThis, 'fetch').mockImplementation(async () => nextResponse());
 
         nextResponse = () =>
           new Response(JSON.stringify({ active: true, kill_switch: true }), {
@@ -472,8 +484,4 @@ test('MCP rename: rsch_ names are listed and work', async (t) => {
         else process.env.AF_KEYS_INTROSPECT_TOKEN = prevToken;
       }
     });
-  } finally {
-    await closeDbConnections();
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  }
 });

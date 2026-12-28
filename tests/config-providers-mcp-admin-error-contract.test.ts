@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import { afterAll, afterEach, beforeAll, test, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-311-'));
@@ -41,6 +41,10 @@ import {
 } from '../src/lib/auth/session';
 import { getRedisClient } from '../src/lib/cache';
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 async function assertApiError(
   res: Response,
   expectedStatus: number,
@@ -68,11 +72,11 @@ function jsonReq(
   });
 }
 
-test.before(async () => {
+beforeAll(async () => {
   await runMigrations();
 });
 
-test.after(async () => {
+afterAll(async () => {
   getRedisClient()?.disconnect();
   await closeDbConnections();
   resetMigrationsState();
@@ -193,8 +197,8 @@ test('api/settings: API key with UI_ENABLED=false reads all, changes one, refuse
   }
 });
 
-test('api/config/setup-complete: POST failure returns apiError 500 internal_error', async (t) => {
-  t.mock.method(configManager, 'markSetupComplete', async () => {
+test('api/config/setup-complete: POST failure returns apiError 500 internal_error', async () => {
+  vi.spyOn(configManager, 'markSetupComplete').mockImplementation(async () => {
     throw new Error('DISK_FULL: driver detail');
   });
   const { POST } = await import('../src/app/api/config/setup-complete/route');
@@ -399,8 +403,8 @@ test('api/admin/audit-logs: GET db failure returns apiError 500 audit_logs_unava
   }
 });
 
-test('api/admin/auth: POST save failure returns apiError 500 failed_to_save_oidc_config', async (t) => {
-  t.mock.method(configManager, 'updateConfig', async () => {
+test('api/admin/auth: POST save failure returns apiError 500 failed_to_save_oidc_config', async () => {
+  vi.spyOn(configManager, 'updateConfig').mockImplementation(async () => {
     throw new Error('SQLITE_BUSY: driver text');
   });
   const { POST } = await import('../src/app/api/admin/auth/route');
@@ -444,8 +448,8 @@ test('api/admin/infra/test: POST invalid target returns apiError 400 invalid_tar
   await assertApiError(res, 400, 'invalid_target');
 });
 
-test('api/model-roles: PUT save failure returns apiError 503 service_unavailable', async (t) => {
-  t.mock.method(configManager, 'updateConfig', async () => {
+test('api/model-roles: PUT save failure returns apiError 503 service_unavailable', async () => {
+  vi.spyOn(configManager, 'updateConfig').mockImplementation(async () => {
     throw new Error('EACCES: driver text');
   });
   const { PUT } = await import('../src/app/api/model-roles/route');
@@ -477,8 +481,8 @@ test('api/model-roles/test: POST unauthenticated returns apiError 401 unauthoriz
   }
 });
 
-test('api/admin/scraping: POST save failure returns apiError 400 invalid_request', async (t) => {
-  t.mock.method(configManager, 'updateConfig', async () => {
+test('api/admin/scraping: POST save failure returns apiError 400 invalid_request', async () => {
+  vi.spyOn(configManager, 'updateConfig').mockImplementation(async () => {
     throw new Error('SQLITE_ERROR: driver text');
   });
   const { POST } = await import('../src/app/api/admin/scraping/route');
@@ -501,7 +505,7 @@ test('api/admin/scraping/test: POST blocked URL returns apiError 400 blocked_add
   await assertApiError(res, 400, 'blocked_address');
 });
 
-test('api/user/preferences: PATCH db failure returns apiError 503 service_unavailable', async (t) => {
+test('api/user/preferences: PATCH db failure returns apiError 503 service_unavailable', async () => {
   const store = await getLocalUserStore();
   assert.ok(store);
   const user = await store.createUser({
@@ -524,7 +528,7 @@ test('api/user/preferences: PATCH db failure returns apiError 503 service_unavai
   assert.ok(client.backend === 'sqlite');
   const db = client.sqlite;
   const prepare = db.prepare.bind(db);
-  t.mock.method(db, 'prepare', (sql: string) => {
+  vi.spyOn(db, 'prepare').mockImplementation((sql: string) => {
     if (sql.startsWith('UPDATE local_users SET preferences')) {
       throw new Error('SQLITE_CORRUPT: driver text');
     }

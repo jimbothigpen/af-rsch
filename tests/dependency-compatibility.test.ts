@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import { onTestFinished, test } from 'vitest';
 
 import { isPublicError } from '@agent-fabric/core/ops';
 import officeParser from 'officeparser';
@@ -82,14 +82,14 @@ test('no OpenBao configured means no bao resolver, not a startup error', async (
   }
 });
 
-test('MCP refusals keep their text as PublicError; login without a trusted IP is throttled per username only', async (t) => {
+test('MCP refusals keep their text as PublicError; login without a trusted IP is throttled per username only', async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-compat-'));
   process.env.DATA_DIR = dataDir;
   process.env.DB_BACKEND = 'sqlite';
   const { runMigrations } = await import('../src/lib/db/migrate');
   const { closeDbConnections, getSqliteDb } = await import('../src/lib/db/client');
   await runMigrations();
-  t.after(async () => {
+  onTestFinished(async () => {
     await closeDbConnections();
     fs.rmSync(dataDir, { recursive: true, force: true });
   });

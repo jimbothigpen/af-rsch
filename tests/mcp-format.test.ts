@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { afterEach, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -16,6 +16,10 @@ import ModelRegistry from '../src/lib/models/registry';
 import { closeDbConnections } from '../src/lib/db/client';
 import { runMigrations } from '../src/lib/db/migrate';
 import { dbRepo } from '../src/lib/db/repository';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const ANSWER = 'Full human answer [1]';
 
@@ -95,7 +99,7 @@ async function call(
   return JSON.parse(body.result.content[0].text);
 }
 
-test('executeSearch formats preserve source detail, complete full output, and bounded fallback', async (t) => {
+test('executeSearch formats preserve source detail, complete full output, and bounded fallback', async () => {
   const { executeSearch } = await import('../src/lib/search/executeSearch');
   const { default: APISearchAgent } = await import('../src/lib/agents/search/api');
   const { fallbackAgenticDigest } = await import('../src/lib/agents/search/digest');
@@ -104,9 +108,9 @@ test('executeSearch formats preserve source detail, complete full output, and bo
     content: 'Evidence '.repeat(100),
     metadata: { title: 'Doc', url: 'https://example.com/a' },
   }];
-  t.mock.method(ModelRegistry.prototype, 'loadChatModel', async () => new FormatMockLLM());
-  t.mock.method(ModelRegistry.prototype, 'loadEmbeddingModel', async () => new MockEmbedding({}));
-  t.mock.method(APISearchAgent.prototype, 'searchAsync', async (session: import('../src/lib/session').default, input: import('../src/lib/agents/search/types').SearchAgentInput) => {
+  vi.spyOn(ModelRegistry.prototype, 'loadChatModel').mockImplementation(async () => new FormatMockLLM());
+  vi.spyOn(ModelRegistry.prototype, 'loadEmbeddingModel').mockImplementation(async () => new MockEmbedding({}));
+  vi.spyOn(APISearchAgent.prototype, 'searchAsync').mockImplementation(async (session: import('../src/lib/session').default, input: import('../src/lib/agents/search/types').SearchAgentInput) => {
     session.emit('data', { type: 'response', data: answer });
     session.emit('data', { type: 'searchResults', data: rawSources });
     session.emit('end', {});
@@ -138,22 +142,18 @@ test('executeSearch formats preserve source detail, complete full output, and bo
   assert.equal(fallbackAgenticDigest('<think>hidden</think>Visible<uiblock>hidden</uiblock>'), 'Visible');
 });
 
-test('MCP format: precedence, backcompat, digest fallback, and deep digest caching', async (t) => {
+test('MCP format: precedence, backcompat, digest fallback, and deep digest caching', async () => {
   const llm = new FormatMockLLM();
-  t.mock.method(ModelRegistry.prototype, 'getActiveProviders', async () => [
+  vi.spyOn(ModelRegistry.prototype, 'getActiveProviders').mockImplementation(async () => [
     {
       id: 'mock',
       name: 'mock',
       chatModels: [{ key: 'm' }],
       embeddingModels: [{ key: 'e' }],
     },
-  ]);
-  t.mock.method(ModelRegistry.prototype, 'loadChatModel', async () => llm);
-  t.mock.method(
-    ModelRegistry.prototype,
-    'loadEmbeddingModel',
-    async () => new MockEmbedding({}),
-  );
+  ] as never);
+  vi.spyOn(ModelRegistry.prototype, 'loadChatModel').mockImplementation(async () => llm);
+  vi.spyOn(ModelRegistry.prototype, 'loadEmbeddingModel').mockImplementation(async () => new MockEmbedding({}));
 
   try {
     await runMigrations();
@@ -268,11 +268,14 @@ test('MCP format: precedence, backcompat, digest fallback, and deep digest cachi
       'Terse digest [1]',
     );
 
-    const noModelLookup = t.mock.method(ModelRegistry.prototype, 'getActiveProviders', async () => {
+    const noModelLookup = vi.spyOn(ModelRegistry.prototype, 'getActiveProviders');
+    // vi.spyOn hands back the spy installed above: keep its models for later, drop its calls.
+    const withModels = noModelLookup.getMockImplementation()!;
+    noModelLookup.mockClear().mockImplementation(async () => {
       throw new Error('models unavailable');
     });
     const cached = await deep({ format: 'brief' });
-    assert.equal(noModelLookup.mock.callCount(), 0);
+    assert.equal(noModelLookup.mock.calls.length, 0);
     assert.equal(cached.message, 'Terse digest [1]');
     assert.equal(llm.digestCalls, 1);
 
@@ -305,8 +308,8 @@ test('MCP format: precedence, backcompat, digest fallback, and deep digest cachi
     assert.equal(legacyDeepMeta.message, undefined);
     assert.deepEqual(legacyDeepMeta.uiBlockKinds, []);
     assert.equal(llm.digestCalls, 1);
-    assert.equal(noModelLookup.mock.callCount(), 0);
-    noModelLookup.mock.restore();
+    assert.equal(noModelLookup.mock.calls.length, 0);
+    noModelLookup.mockImplementation(withModels);
 
     const failJobId = 'job_fmt_fail';
     await dbRepo.createResearchJob({

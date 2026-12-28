@@ -5,7 +5,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import { onTestFinished, test } from 'vitest';
 import { NextRequest } from 'next/server';
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-mcp-api-'));
@@ -24,7 +24,7 @@ Object.assign(process.env, {
 const ORIGIN = 'http://localhost:3000';
 const SECRET = 'Bearer mcp-api-secret';
 
-test('add, change, test and remove by API key with UI_ENABLED=false', async (t) => {
+test('add, change, test and remove by API key with UI_ENABLED=false', async () => {
   const seen: string[] = [];
   const fake = http.createServer((req, res) => {
     let raw = '';
@@ -57,7 +57,7 @@ test('add, change, test and remove by API key with UI_ENABLED=false', async (t) 
   const one = await import('../src/app/api/mcp-servers/[id]/route');
   const probe = await import('../src/app/api/mcp-servers/test/route');
   await runMigrations();
-  t.after(async () => {
+  onTestFinished(async () => {
     fake.close();
     await closeDbConnections();
     resetMigrationsState();
@@ -133,7 +133,7 @@ test('the admin addresses are gone', () => {
   assert.equal(fs.existsSync(path.join(process.cwd(), 'src/app/api/admin/mcp-servers')), false);
 });
 
-test('returns 503 without internal driver text when connectDb() fails', async (t) => {
+test('returns 503 without internal driver text when connectDb() fails', async () => {
   const { closeDbConnections } = await import('../src/lib/db/client');
   const { resetMigrationsState } = await import('../src/lib/db/migrate');
   const list = await import('../src/app/api/mcp-servers/route');
@@ -147,7 +147,7 @@ test('returns 503 without internal driver text when connectDb() fails', async (t
   await closeDbConnections();
   resetMigrationsState();
 
-  t.after(async () => {
+  onTestFinished(async () => {
     process.env.DATA_DIR = prevDataDir;
     await closeDbConnections();
     resetMigrationsState();

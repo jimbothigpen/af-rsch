@@ -1,4 +1,4 @@
-import test, { type TestContext } from 'node:test';
+import { afterEach, onTestFinished, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 
 import configManager from '../src/lib/config';
@@ -6,12 +6,24 @@ import { resetCircuitBreakers } from '../src/lib/models/roles';
 import { embedTextsForRag } from '../src/lib/rag/embeddings';
 import { mockSafeFetchTransport } from './mockSafeFetch';
 
+// The shape tests/mockSafeFetch.ts takes, while node:test files still share it (rsch-941).
+const transportMock = {
+  mock: {
+    method: (target: any, name: string, impl: (...args: any[]) => any) =>
+      vi.spyOn(target, name as never).mockImplementation(impl as never),
+  },
+};
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 delete process.env.AF_RSCH_ROLE_EMBEDDING;
 
-function setup(t: TestContext, modelKey?: string) {
+function setup(modelKey?: string) {
   resetCircuitBreakers();
-  t.after(resetCircuitBreakers);
-  t.mock.method(configManager, 'getConfig', (key: string, fallback?: unknown) => {
+  onTestFinished(resetCircuitBreakers);
+  vi.spyOn(configManager, 'getConfig').mockImplementation((key: string, fallback?: unknown) => {
     if (key === 'modelRoles') {
       return modelKey
         ? { embedding: { enabled: true, targets: [{ providerId: 'embed', modelKey }] } }
@@ -22,7 +34,7 @@ function setup(t: TestContext, modelKey?: string) {
     }
     return fallback;
   });
-  return mockSafeFetchTransport(t, (req) => {
+  return mockSafeFetchTransport(transportMock, (req) => {
     const numbers = [0.25, 0.5];
     // The client may ask for the numbers as base64.
     const embedding =
@@ -37,8 +49,8 @@ function setup(t: TestContext, modelKey?: string) {
   });
 }
 
-test('embedding calls the model of the embedding role', async (t) => {
-  const calls = setup(t, 'chosen-embedder');
+test('embedding calls the model of the embedding role', async () => {
+  const calls = setup('chosen-embedder');
   const out = await embedTextsForRag(['text']);
   assert.equal(out.modelName, 'chosen-embedder');
   assert.deepEqual(out.vectors, [[0.25, 0.5]]);
@@ -47,8 +59,8 @@ test('embedding calls the model of the embedding role', async (t) => {
   assert.equal(JSON.parse(calls[0].body).model, 'chosen-embedder');
 });
 
-test('embedding without a model for the role calls none and returns no vectors', async (t) => {
-  const calls = setup(t);
+test('embedding without a model for the role calls none and returns no vectors', async () => {
+  const calls = setup();
   assert.deepEqual(await embedTextsForRag(['text']), {
     vectors: [[]],
     modelName: null,
