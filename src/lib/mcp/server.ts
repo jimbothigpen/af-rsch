@@ -9,6 +9,7 @@ import {
 } from '@agent-fabric/core/mcp';
 import { PublicError } from '@agent-fabric/core/ops';
 import { hasScopes, type ApiKeyScope } from '@/lib/auth/apiKeys';
+import { logger } from '@/lib/logger';
 import type { RagActor } from '@/lib/rag/types';
 import {
 createCollection,
@@ -148,7 +149,7 @@ await dbRepo
 .catch(() => {});
 return digest;
 } catch {
-console.warn('On-demand digest generation failed; using fallback');
+logger.warn('On-demand digest generation failed; using fallback');
 return null;
 }
 })().finally(() => deepDigestInFlight.delete(jobId));

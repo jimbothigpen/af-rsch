@@ -180,7 +180,12 @@ export function createNdjsonResponse(
 
   const send = (payload: Record<string, unknown>) => {
     if (closed) return;
-    controller.enqueue(encoder.encode(JSON.stringify(payload) + '\n'));
+    const chunk = encoder.encode(JSON.stringify(payload) + '\n');
+    try {
+      controller.enqueue(chunk);
+    } catch {
+      cleanup();
+    }
   };
 
   const close = () => {

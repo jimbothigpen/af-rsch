@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { and, asc, desc, eq, inArray, lte, or } from 'drizzle-orm';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
+import { errorFields, logger } from '../logger';
 import {
   idempotencyMigrations,
   runAdvisoryMigrations,
@@ -1092,9 +1093,9 @@ export const ragRepo = {
         }))
         .filter((h) => h.score >= 0.35);
     } catch (err) {
-      console.warn(
-        'pgvector RAG search failed, falling back to in-memory cosine:',
-        err instanceof Error ? err.message : err,
+      logger.warn(
+        'pgvector RAG search failed; falling back to in-memory cosine',
+        errorFields(err),
       );
       return null;
     }
@@ -1230,13 +1231,9 @@ export const ragRepo = {
       }
       return results;
     } catch (err) {
-      const kind = err instanceof Error ? err.name : typeof err;
-      const code =
-        err && typeof err === 'object' && 'code' in err && err.code !== undefined
-          ? String(err.code)
-          : 'none';
-      console.warn(
-        `Postgres lexical RAG search failed (kind=${kind}, code=${code}), falling back to in-memory lexical`,
+      logger.warn(
+        'Postgres lexical RAG search failed; falling back to in-memory lexical',
+        errorFields(err),
       );
       return null;
     }

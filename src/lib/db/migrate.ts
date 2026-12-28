@@ -7,6 +7,7 @@ import {
   coreMigrations,
   fullTextMigrations,
   isoTextToTimestamp,
+  mcpServersMigrations,
   normalizeColumns,
   runAdvisoryMigrations,
   toJsonText,
@@ -626,7 +627,8 @@ function sqliteSteps(): Migration[] {
     ),
     step(
       'mcp_client_servers_owneruserid',
-      (tx) => hasAnyColumn(tx, 'mcp_client_servers', ['ownerUserId', 'owner_user_id']),
+      // Core's table names the owner `owner_subject`.
+      (tx) => hasAnyColumn(tx, 'mcp_client_servers', ['ownerUserId', 'owner_user_id', 'owner_subject']),
       (tx) => execSql(tx, 'ALTER TABLE mcp_client_servers ADD COLUMN ownerUserId TEXT;'),
     ),
     step(
@@ -1030,10 +1032,15 @@ function postgresSteps(): Migration[] {
       ALTER TABLE mcp_client_servers
       ADD COLUMN IF NOT EXISTS scope TEXT NOT NULL DEFAULT 'global_optional';
     `),
-    columnStep('mcp_client_servers', 'owner_user_id', `
+    step(
+      'mcp_client_servers_owner_user_id',
+      // Core's table names the owner `owner_subject`.
+      (tx) => hasAnyColumn(tx, 'mcp_client_servers', ['owner_user_id', 'owner_subject']),
+      (tx) => execSql(tx, `
       ALTER TABLE mcp_client_servers
       ADD COLUMN IF NOT EXISTS owner_user_id TEXT;
     `),
+    ),
     step(
       'mcp_client_servers_default_enabled',
       (tx) => hasAnyColumn(tx, 'mcp_client_servers', ['default_enabled', 'is_default_enabled']),
@@ -1049,7 +1056,8 @@ function postgresSteps(): Migration[] {
           ? Promise.all([
               hasRelation(tx, 'idx_mcp_client_servers_owner'),
               hasRelation(tx, 'mcp_client_servers_owner_user_id_idx'),
-            ]).then(([a, b]) => a || b)
+              hasAnyColumn(tx, 'mcp_client_servers', ['owner_subject']),
+            ]).then((found) => found.some(Boolean))
           : hasRelation(tx, 'idx_mcp_client_servers_owner') ||
             hasRelation(tx, 'mcp_client_servers_owner_user_id_idx'),
       (tx) => execSql(tx, `
@@ -1154,12 +1162,12 @@ export async function migrateLegacyLocalAdminOwnership(
       try {
         const fkUserTargets: ReadonlyArray<[string, string]> = [
           ['chats', 'user_id'],
-          ['mcp_client_servers', 'owner_user_id'],
         ];
         const updates: ReadonlyArray<[string, string]> = [
           ['research_collections', 'owner_user_id'],
           ['research_documents', 'owner_user_id'],
           ['upload_files', 'user_id'],
+          ['mcp_client_servers', 'owner_subject'],
         ];
         const { rows: targetUserRows } = await client.query(
           'SELECT 1 FROM users WHERE id::text = $1 LIMIT 1',
@@ -1178,6 +1186,14 @@ export async function migrateLegacyLocalAdminOwnership(
             [targetOwnerId, legacyId],
           );
         }
+        // A choice the target already made wins over the legacy one.
+        await client.query(
+          `UPDATE mcp_client_server_choices c SET subject = $1 WHERE subject = $2
+           AND NOT EXISTS (SELECT 1 FROM mcp_client_server_choices o WHERE o.subject = $1
+             AND o.tenant_id = c.tenant_id AND o.mcp_client_server_id = c.mcp_client_server_id)`,
+          [targetOwnerId, legacyId],
+        );
+        await client.query('DELETE FROM mcp_client_server_choices WHERE subject = $1', [legacyId]);
         await client.query(
           'UPDATE research_jobs SET user_id = NULL, created_by = $1 WHERE user_id::text = $2 OR created_by = $2',
           [targetOwnerId, legacyId],
@@ -1208,12 +1224,12 @@ export async function migrateLegacyLocalAdminOwnership(
 
   const fkUserTargets: ReadonlyArray<[string, string]> = [
     ['chats', 'user_id'],
-    ['mcp_client_servers', 'owner_user_id'],
   ];
   const updates: ReadonlyArray<[string, string]> = [
     ['research_collections', 'owner_user_id'],
     ['research_documents', 'owner_user_id'],
     ['upload_files', 'user_id'],
+    ['mcp_client_servers', 'owner_subject'],
   ];
   const targetUserExists = Boolean(
     db.prepare('SELECT 1 FROM users WHERE id = ? LIMIT 1').get(targetOwnerId),
@@ -1232,6 +1248,11 @@ export async function migrateLegacyLocalAdminOwnership(
         legacyId,
       );
     }
+    // A choice the target already made wins over the legacy one.
+    db.prepare(
+      'UPDATE OR IGNORE mcp_client_server_choices SET subject = ? WHERE subject = ?',
+    ).run(targetOwnerId, legacyId);
+    db.prepare('DELETE FROM mcp_client_server_choices WHERE subject = ?').run(legacyId);
     db.prepare(
       'UPDATE research_jobs SET user_id = NULL, created_by = ? WHERE user_id = ? OR created_by = ?',
     ).run(targetOwnerId, legacyId, legacyId);
@@ -2041,8 +2062,13 @@ function migrateMcpClientServersTableSqlite(tx: TransactionClient): void {
     .prepare('PRAGMA table_info(mcp_client_servers)')
     .all() as Array<{ name: string }>;
   const colNames = new Set(cols.map((c) => c.name));
+  // Core's table: it is already converted, and this step runs again when the ledger was lost.
+  if (colNames.has('encrypted_auth_header_value')) return;
   if (!colNames.has('external_id')) {
     tx.sqlite.exec('ALTER TABLE mcp_client_servers ADD COLUMN external_id TEXT');
+  }
+  if (!colNames.has('auth_header_enc') && !colNames.has('authHeaderEnc')) {
+    tx.sqlite.exec('ALTER TABLE mcp_client_servers ADD COLUMN auth_header_enc TEXT');
   }
 
   const rows = tx.sqlite
@@ -2065,7 +2091,10 @@ function migrateMcpClientServersTableSqlite(tx: TransactionClient): void {
   if (colNames.has('authHeaderEnc')) spec.authHeaderEnc = { to: 'text', rename: 'auth_header_enc' };
   if (colNames.has('allowedTools')) spec.allowedTools = { to: 'text', rename: 'allowed_tools' };
   if (colNames.has('allowedGroups')) spec.allowedGroups = { to: 'text', rename: 'allowed_groups' };
-  if (colNames.has('timeoutMs')) spec.timeoutMs = { to: 'text', rename: 'timeout_ms' };
+  // A plain rename: a 'text' conversion would write the number as a date.
+  if (colNames.has('timeoutMs')) {
+    tx.sqlite.exec('ALTER TABLE mcp_client_servers RENAME COLUMN timeoutMs TO timeout_ms');
+  }
   if (colNames.has('ownerUserId')) spec.ownerUserId = { to: 'text', rename: 'owner_user_id' };
   if (colNames.has('defaultEnabled')) spec.defaultEnabled = { to: 'boolean', rename: 'is_default_enabled' };
   if (colNames.has('createdAt')) {
@@ -3988,6 +4017,138 @@ function migrateResearchJobsOption2Sqlite(tx: TransactionClient): void {
   `);
 }
 
+const MCP_SCOPES = new Set(['global_required', 'global_optional', 'user']);
+
+/** `ids` with old server ids replaced by their UUID; ids of no server are dropped. */
+function currentServerIds(ids: unknown, known: Map<string, string>): string[] {
+  if (!Array.isArray(ids)) return [];
+  const found = ids.map((id) => known.get(String(id))).filter((id): id is string => !!id);
+  return [...new Set(found)];
+}
+
+/** `choices` keyed by UUID. A choice under the old id is the one the service read. */
+function currentChoices(
+  choices: Record<string, unknown>,
+  known: Map<string, string>,
+): Record<string, unknown> {
+  const next: Record<string, unknown> = {};
+  const oldLast = Object.entries(choices).sort(
+    ([a], [b]) => Number(known.get(a) !== a) - Number(known.get(b) !== b),
+  );
+  for (const [key, value] of oldLast) {
+    const id = known.get(key);
+    if (id) next[id] = value;
+  }
+  return next;
+}
+
+/**
+ * Prepares af-rsch's own `mcp_client_servers` for core's migration, which
+ * brings it to core's table. Saved server ids become UUIDs, and the old table
+ * stays as `mcp_client_servers_before_core`.
+ */
+function prepareMcpServersForCore(tx: TransactionClient): void | Promise<void> {
+  const parse = (value: unknown): any => {
+    if (typeof value !== 'string') return value;
+    try {
+      return JSON.parse(value);
+    } catch {
+      return null;
+    }
+  };
+  function* steps(): Generator<[string, unknown[]?], void, Record<string, any>[]> {
+    const columns = yield [
+      tx.backend === 'postgres'
+        ? `SELECT column_name AS name FROM information_schema.columns
+           WHERE table_schema = current_schema() AND table_name = 'mcp_client_servers'`
+        : `SELECT name FROM pragma_table_info('mcp_client_servers')`,
+    ];
+    if (!columns.some((column) => column.name === 'auth_header_enc')) return;
+
+    const servers = yield ['SELECT id, external_id, scope, timeout_ms FROM mcp_client_servers'];
+    if (servers.length > 0) {
+      yield ['CREATE TABLE mcp_client_servers_before_core AS SELECT * FROM mcp_client_servers'];
+    }
+    const known = new Map<string, string>();
+    for (const server of servers) {
+      known.set(String(server.id), String(server.id));
+      if (server.external_id) known.set(String(server.external_id), String(server.id));
+      // Earlier starts wrote a SQLite timeout as that many ms after 1970.
+      if (typeof server.timeout_ms === 'string' && server.timeout_ms.startsWith('1970-')) {
+        yield [
+          'UPDATE mcp_client_servers SET timeout_ms = $1 WHERE id = $2',
+          [Date.parse(server.timeout_ms), server.id],
+        ];
+      }
+      if (!MCP_SCOPES.has(server.scope)) {
+        yield [
+          "UPDATE mcp_client_servers SET scope = 'global_optional' WHERE id = $1",
+          [server.id],
+        ];
+      }
+    }
+
+    for (const chat of yield ['SELECT id, mcp_server_ids FROM chats']) {
+      const ids = parse(chat.mcp_server_ids);
+      if (!Array.isArray(ids) || ids.length === 0) continue;
+      const next = JSON.stringify(currentServerIds(ids, known));
+      if (next !== JSON.stringify(ids)) {
+        yield ['UPDATE chats SET mcp_server_ids = $1 WHERE id = $2', [next, chat.id]];
+      }
+    }
+
+    for (const user of yield ['SELECT id, preferences FROM users']) {
+      const preferences = parse(user.preferences);
+      const choices = preferences?.mcpDefaultServerIds;
+      if (!choices || typeof choices !== 'object' || Array.isArray(choices)) continue;
+      preferences.mcpDefaultServerIds = currentChoices(choices, known);
+      yield [
+        'UPDATE users SET preferences = $1 WHERE id = $2',
+        [JSON.stringify(preferences), user.id],
+      ];
+    }
+
+    // The names by which core knows a table that is still to convert.
+    yield ['ALTER TABLE mcp_client_servers RENAME COLUMN is_enabled TO enabled'];
+    yield ['ALTER TABLE mcp_client_servers RENAME COLUMN is_default_enabled TO default_enabled'];
+  }
+
+  const script = steps();
+  if (tx.backend === 'postgres') {
+    return (async () => {
+      let step = script.next();
+      while (!step.done) {
+        const [sql, values = []] = step.value;
+        step = script.next((await tx.client.query(sql, values)).rows);
+      }
+    })();
+  }
+  let step = script.next();
+  while (!step.done) {
+    const [sql, values = []] = step.value;
+    const statement = tx.sqlite.prepare(sql.replace(/\$\d+/g, '?'));
+    let found: Record<string, any>[] = [];
+    if (statement.reader) found = statement.all(...values) as Record<string, any>[];
+    else statement.run(...values);
+    step = script.next(found);
+  }
+}
+
+/** The choices now stand in `mcp_client_server_choices` alone. */
+function dropMcpChoicePreference(tx: TransactionClient): void | Promise<void> {
+  if (tx.backend === 'postgres') {
+    return tx.client
+      .query(
+        "UPDATE users SET preferences = preferences - 'mcpDefaultServerIds' WHERE preferences ? 'mcpDefaultServerIds'",
+      )
+      .then(() => undefined);
+  }
+  tx.sqlite.exec(
+    `UPDATE users SET preferences = json_remove(preferences, '$.mcpDefaultServerIds')
+     WHERE json_valid(preferences) AND json_type(preferences, '$.mcpDefaultServerIds') IS NOT NULL`,
+  );
+}
+
 /** Runs `steps` under one lock; an unavailable optional step is left out and stays open. */
 async function runSteps(client: DbClient, steps: Migration[]): Promise<void> {
   let migrations = steps;
@@ -4172,6 +4333,22 @@ export async function runMigrations(): Promise<void> {
             tx.backend === 'postgres'
               ? migrateResearchJobsOption2Pg(tx)
               : migrateResearchJobsOption2Sqlite(tx),
+        },
+        {
+          id: 'af_rsch_0018_mcp_servers_for_core',
+          pg: [],
+          sqlite: [],
+          sqliteForeignKeysOff: true,
+          run: prepareMcpServersForCore,
+        },
+        // Core checks every open step before the first one runs, when the table
+        // is not yet prepared; its `run` checks the values again.
+        ...mcpServersMigrations.map((migration) => ({ ...migration, check: undefined })),
+        {
+          id: 'af_rsch_0019_mcp_choices_only',
+          pg: [],
+          sqlite: [],
+          run: dropMcpChoicePreference,
         },
         createStep(
           'users_issuer_sub_idx',

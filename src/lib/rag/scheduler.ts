@@ -1,4 +1,5 @@
 import { acquireLockHandle } from '../cache';
+import { errorFields, logger } from '../logger';
 import { getEnvBool, getEnvInt } from '../config/env';
 import { ragRepo } from './repository';
 import { recrawlDocument, SYSTEM_ADMIN_ACTOR } from './service';
@@ -50,10 +51,10 @@ export async function runDueRecrawlsOnce(batchSize?: number): Promise<{
         }
       } catch (err) {
         errors++;
-        console.warn(
-          `Scheduled RAG recrawl failed for doc ${doc.id} (${doc.sourceUrl}):`,
-          err instanceof Error ? err.message : err,
-        );
+        logger.warn('scheduled RAG recrawl failed', {
+          documentId: doc.id,
+          ...errorFields(err),
+        });
       }
     }
   } finally {
@@ -77,10 +78,7 @@ export function startRagRefreshScheduler(): void {
 
   schedulerTimer = setInterval(() => {
     runDueRecrawlsOnce().catch((err) => {
-      console.warn(
-        'RAG refresh scheduler tick error:',
-        err instanceof Error ? err.message : err,
-      );
+      logger.warn('RAG refresh scheduler tick error', errorFields(err));
     });
   }, pollSeconds * 1000);
 

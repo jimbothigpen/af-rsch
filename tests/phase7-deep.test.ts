@@ -687,7 +687,6 @@ function createToolTestContext(overrides?: Partial<OrchestratorToolContext>): {
     emitOrUpdatePlanBlock: () => {},
     persistJob: async () => {},
     waitForPlanApproval: async () => true,
-    getCleanText: () => '',
     setSynthesisOutline: () => {},
     setFinished: () => {},
     ...overrides,
@@ -1072,6 +1071,159 @@ test('Phase 7: DeepResearchOrchestrator ends run with partial findings when time
     assert.equal(result.sources.length, 1);
     assert.equal(result.scratchpadNotes.length, 1);
     assert.equal(result.synthesisOutline, undefined);
+  } finally {
+    t.mock.timers.reset();
+    await closeDbConnections();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+function orchestratorInput(
+  jobId: string,
+  plannerLlm: MockPlannerLLM,
+): Parameters<DeepResearchOrchestrator['run']>[1] {
+  return {
+    jobId,
+    query: 'Cache failover',
+    standaloneQuery: 'Cache failover',
+    chatHistory: [],
+    effort: 'deep',
+    sources: ['web'],
+    fileIds: [],
+    classification: {
+      classification: {
+        skipSearch: false,
+        personalSearch: false,
+        academicSearch: false,
+        discussionSearch: false,
+        showCalculationWidget: false,
+      },
+      standaloneFollowUp: 'Cache failover',
+    },
+    plannerLlm,
+    subagentLlm: plannerLlm,
+    verifierLlm: plannerLlm,
+    embedding: new MockEmbedding(),
+    persistToDb: false,
+  };
+}
+
+const planCall = {
+  id: 'tc_plan',
+  name: 'create_plan',
+  arguments: {
+    title: 'Plan',
+    steps: [{ id: 's1', title: 'First step', specialist: 'web_researcher' }],
+  },
+};
+const spawnCall = {
+  id: 'tc_spawn',
+  name: 'spawn_subagent',
+  arguments: { specialist: 'web_researcher', goal: 'Angle', planStepId: 's1' },
+};
+
+async function drainUntil(done: () => boolean) {
+  for (let i = 0; i < 200 && !done(); i++) {
+    await new Promise((r) => setImmediate(r));
+  }
+}
+
+test('Phase 7: cancel while the model answers stops the run at once and starts no helper', async () => {
+  const tmpDir = await setupIsolatedSqlite();
+  try {
+    let answer: (() => void) | undefined;
+    let modelSignal: AbortSignal | undefined;
+    let helpersStarted = 0;
+    // A model that ignores the abort and still answers with tool calls.
+    const plannerLlm = new MockPlannerLLM((_turn, input) => {
+      modelSignal = input.signal;
+      return new Promise<GenerateTextOutput>((resolve) => {
+        answer = () => resolve({ content: '', toolCalls: [planCall, spawnCall] });
+      });
+    });
+
+    const runPromise = new DeepResearchOrchestrator().run(SessionManager.createSession(), {
+      ...orchestratorInput('job_cancel_answer', plannerLlm),
+      subagentRunnerOverride: async () => {
+        helpersStarted++;
+        return { summary: 's', chunks: [], pagesRead: 0, stepsUsed: 1 };
+      },
+    });
+
+    await drainUntil(() => Boolean(answer));
+    getActiveJob('job_cancel_answer')!.cancelJob('stop');
+    const abortedAtOnce = modelSignal?.aborted;
+    answer!();
+
+    const result = await runPromise;
+    assert.equal(abortedAtOnce, true, 'Expected the model call to be aborted');
+    assert.equal(result.status, 'cancelled');
+    assert.equal(result.plan, undefined, 'Expected no tool call of the answer to run');
+    assert.equal(result.subagents.length, 0);
+    assert.equal(helpersStarted, 0);
+  } finally {
+    await closeDbConnections();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Phase 7: time spent waiting for plan approval does not count for the time limit', async (t) => {
+  const tmpDir = await setupIsolatedSqlite();
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  try {
+    const jobId = 'job_slow_approval';
+    let lastTurnStarted = false;
+    let ended = false;
+    const plannerLlm = new MockPlannerLLM((turn, input) => {
+      if (turn === 0) return { content: '', toolCalls: [planCall] };
+      if (turn === 1) return { content: '', toolCalls: [spawnCall] };
+      if (turn === 2) {
+        return {
+          content: '',
+          toolCalls: [{ id: 'tc_wait', name: 'wait_subagents', arguments: { mode: 'all' } }],
+        };
+      }
+      // Never answers: only the time limit ends the run.
+      lastTurnStarted = true;
+      return new Promise<GenerateTextOutput>((_resolve, reject) => {
+        input.signal?.addEventListener('abort', () => reject(new Error('aborted')), {
+          once: true,
+        });
+      });
+    });
+
+    const runPromise = new DeepResearchOrchestrator().run(SessionManager.createSession(), {
+      ...orchestratorInput(jobId, plannerLlm),
+      reviewPlanFirst: true,
+      maxDurationSeconds: 15,
+      subagentRunnerOverride: async (state) => ({
+        summary: `Notes for ${state.goal}`,
+        chunks: [
+          { content: 'c', metadata: { title: 't', url: 'https://example.com/approval' } },
+        ],
+        pagesRead: 1,
+        stepsUsed: 1,
+      }),
+    });
+    void runPromise.finally(() => {
+      ended = true;
+    });
+
+    await drainUntil(() => plannerLlm.seenMessages.length === 1);
+    await drainUntil(() => false);
+    t.mock.timers.tick(60_000);
+    await drainUntil(() => ended);
+    assert.equal(ended, false, 'A plan waiting for approval must not end the run');
+    assert.equal(getActiveJob(jobId)!.approvePlan(), true);
+
+    await drainUntil(() => lastTurnStarted);
+    assert.equal(lastTurnStarted, true, 'Expected the research to run after approval');
+
+    // The limit still applies to the time that is not spent waiting.
+    t.mock.timers.tick(15_500);
+    const result = await runPromise;
+    assert.equal(result.status, 'completed');
+    assert.equal(result.sources.length, 1);
   } finally {
     t.mock.timers.reset();
     await closeDbConnections();

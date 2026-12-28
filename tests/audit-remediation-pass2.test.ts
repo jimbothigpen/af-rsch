@@ -126,7 +126,7 @@ test('F31: migrateLegacyLocalAdminOwnership migrates legacy 04782d2 local-admin 
     id: mcpId,
     name: 'Legacy MCP',
     url: 'https://mcp.example.com',
-    ownerUserId: legacyId,
+    ownerSubject: legacyId,
     createdAt: nowDate,
     updatedAt: nowDate,
     tenantId: 'default',
@@ -212,7 +212,7 @@ test('F31: migrateLegacyLocalAdminOwnership migrates legacy 04782d2 local-admin 
     .where(eq(apiKeys.id, keyId));
 
   assert.equal(chatRow?.userId, null);
-  assert.equal(mcpRow?.ownerUserId, null);
+  assert.equal(mcpRow?.ownerSubject, targetId);
   assert.equal(colRow?.ownerUserId, targetId);
   assert.equal(jobRow?.userId, null);
   assert.equal(jobRow?.createdBy, targetId);

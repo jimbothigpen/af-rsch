@@ -94,6 +94,34 @@ test('createNdjsonResponse & createSseStreamResponse: emit frames, keepalive, er
     assert.equal(await res.text(), '');
   });
 
+  await t.test('createNdjsonResponse send() does not throw after controller close and runs cleanup', async (st) => {
+    let cleaned = 0;
+    let sendFn!: (payload: Record<string, unknown>) => void;
+    let closedGetter!: () => boolean;
+    const res = createNdjsonResponse((stream) => {
+      sendFn = stream.send;
+      closedGetter = () => stream.closed;
+      return () => {
+        cleaned += 1;
+      };
+    });
+
+    st.mock.method(
+      ReadableStreamDefaultController.prototype,
+      'enqueue',
+      () => {
+        throw new TypeError('Invalid state: Controller is already closed');
+      },
+    );
+
+    assert.doesNotThrow(() => {
+      sendFn({ type: 'late' });
+    });
+    assert.equal(closedGetter(), true);
+    assert.equal(cleaned, 1);
+    await res.body!.cancel();
+  });
+
   await t.test('createSseStreamResponse streams events and cleans up on cancel', async () => {
     let cleaned = 0;
     let pushFn: ((ev: { event?: string; data: string }) => void) | undefined;

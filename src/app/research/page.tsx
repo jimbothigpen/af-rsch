@@ -1,20 +1,18 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { ConfirmDialog, EmptyState, PageHeader, RequestState, SearchField } from '@agent-fabric/core/ui';
 import {
-  BookMarked,
   FileText,
   Globe,
   Loader2,
   Plus,
   RefreshCw,
-  Search,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import PageHeader from '@/components/PageHeader';
 
 type Collection = {
   id: string;
@@ -64,6 +62,12 @@ export default function ResearchLibraryPage() {
   const [selectedCollection, setSelectedCollection] = useState<string>('');
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [collectionsError, setCollectionsError] = useState<string | null>(null);
+  const [documentsError, setDocumentsError] = useState<string | null>(null);
+  const [pendingDeletion, setPendingDeletion] = useState<
+    { kind: 'collection'; item: Collection } | { kind: 'document'; item: DocumentItem } | null
+  >(null);
+  const [deleting, setDeleting] = useState(false);
 
   // Create collection form
   const [showNewCol, setShowNewCol] = useState(false);
@@ -83,8 +87,6 @@ export default function ResearchLibraryPage() {
   const [noteTags, setNoteTags] = useState('');
 
   // Search KB
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searching, setSearching] = useState(false);
   const [searchHits, setSearchHits] = useState<SearchHit[] | null>(null);
 
   // Active document drawer
@@ -92,25 +94,33 @@ export default function ResearchLibraryPage() {
   const [recrawlingId, setRecrawlingId] = useState<string | null>(null);
 
   const loadCollections = async () => {
-    const res = await fetch('/api/rag/collections');
-    if (res.ok) {
+    try {
+      const res = await fetch('/api/rag/collections');
+      if (!res.ok) throw new Error();
       const data = await res.json();
       const cols: Collection[] = data.collections || [];
       setCollections(cols);
+      setCollectionsError(null);
       if (!selectedCollection && cols.length > 0) {
         setSelectedCollection(cols[0].id);
       }
       return cols;
+    } catch {
+      setCollectionsError('Failed to load collections.');
+      return [];
     }
-    return [];
   };
 
   const loadDocuments = async (colId?: string) => {
     const qs = colId ? `?collectionId=${encodeURIComponent(colId)}` : '';
-    const res = await fetch(`/api/rag/documents${qs}`);
-    if (res.ok) {
+    try {
+      const res = await fetch(`/api/rag/documents${qs}`);
+      if (!res.ok) throw new Error();
       const data = await res.json();
       setDocuments(data.documents || []);
+      setDocumentsError(null);
+    } catch {
+      setDocumentsError('Failed to load documents.');
     }
   };
 
@@ -164,7 +174,6 @@ export default function ResearchLibraryPage() {
   };
 
   const handleDeleteCollection = async (col: Collection) => {
-    if (!confirm(`Delete collection "${col.name}" and all its documents?`)) return;
     try {
       const res = await fetch(`/api/rag/collections/${col.id}`, {
         method: 'DELETE',
@@ -265,29 +274,30 @@ export default function ResearchLibraryPage() {
     }
   };
 
-  const handleSearch = async () => {
-    if (!searchQuery.trim()) {
+  const handleSearch = async (query: string, signal: AbortSignal) => {
+    if (!query.trim()) {
       setSearchHits(null);
       return;
     }
-    setSearching(true);
     try {
       const res = await fetch('/api/rag/search', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal,
         body: JSON.stringify({
-          query: searchQuery,
+          query,
           collectionId: selectedCollection || undefined,
           topK: 10,
         }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Search failed');
-      setSearchHits(json.hits || []);
+      if (!signal.aborted) {
+        setSearchHits(json.hits || []);
+      }
     } catch (err: any) {
+      if (signal.aborted || err?.name === 'AbortError') return;
       toast.error(err?.message || 'Search failed.');
-    } finally {
-      setSearching(false);
     }
   };
 
@@ -335,10 +345,39 @@ export default function ResearchLibraryPage() {
     }
   };
 
+  const confirmDeletion = async () => {
+    if (!pendingDeletion || deleting) return;
+    setDeleting(true);
+    try {
+      if (pendingDeletion.kind === 'collection') {
+        await handleDeleteCollection(pendingDeletion.item);
+      } else {
+        await handleDeleteDoc(pendingDeletion.item.id);
+      }
+    } finally {
+      setDeleting(false);
+      setPendingDeletion(null);
+    }
+  };
+
   return (
     <div className="py-8 lg:py-10 pb-28 lg:pb-12 space-y-6">
+      <ConfirmDialog
+        open={pendingDeletion !== null}
+        title={pendingDeletion ? `Delete ${pendingDeletion.kind} "${pendingDeletion.kind === 'collection' ? pendingDeletion.item.name : pendingDeletion.item.title}"?` : 'Delete'}
+        confirmLabel={`Delete ${pendingDeletion?.kind || 'item'}`}
+        destructive
+        busy={deleting}
+        onConfirm={confirmDeletion}
+        onCancel={() => {
+          if (!deleting) setPendingDeletion(null);
+        }}
+      >
+        {pendingDeletion?.kind === 'collection'
+          ? `Delete collection "${pendingDeletion.item.name}" and all its documents?`
+          : pendingDeletion ? `Delete document "${pendingDeletion.item.title}"?` : null}
+      </ConfirmDialog>
       <PageHeader
-        icon={BookMarked}
         title="Research Knowledge Base"
         description="Archive reports, crawl URLs with freshness schedules, upload docs, and search them directly from af-rsch or MCP agents."
         actions={
@@ -430,7 +469,7 @@ export default function ResearchLibraryPage() {
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  handleDeleteCollection(col);
+                  setPendingDeletion({ kind: 'collection', item: col });
                 }}
                 className="opacity-0 group-hover:opacity-100 p-1 text-af-status-error hover:bg-af-status-error/10 rounded"
                 title="Delete collection"
@@ -559,40 +598,12 @@ export default function ResearchLibraryPage() {
           </div>
 
           {/* Hybrid Search Bar */}
-          <div className="flex gap-2">
-            <input
-              className={inputCls}
-              placeholder="Hybrid search across Knowledge Base (vector + lexical + rerank)..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
-            />
-            <button
-              type="button"
-              disabled={searching}
-              onClick={handleSearch}
-              className="shrink-0 px-3.5 py-2 rounded-lg text-xs border border-light-200 dark:border-dark-200 hover:bg-light-200 dark:hover:bg-dark-200 flex items-center gap-1.5"
-            >
-              {searching ? (
-                <Loader2 size={13} className="animate-spin" />
-              ) : (
-                <Search size={13} />
-              )}
-              Search
-            </button>
-            {searchHits !== null && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchHits(null);
-                  setSearchQuery('');
-                }}
-                className="shrink-0 px-2.5 py-2 rounded-lg text-xs text-af-dark-primary/60 dark:text-af-light-primary/60 hover:bg-light-200 dark:hover:bg-dark-200"
-              >
-                Clear
-              </button>
-            )}
-          </div>
+          <SearchField
+            label="Search Knowledge Base"
+            placeholder="Hybrid search across Knowledge Base (vector + lexical + rerank)..."
+            onSearch={handleSearch}
+            resultCount={searchHits !== null ? searchHits.length : undefined}
+          />
 
           {/* Search Hits */}
           {searchHits !== null && (
@@ -601,9 +612,7 @@ export default function ResearchLibraryPage() {
                 Search Results ({searchHits.length})
               </h3>
               {searchHits.length === 0 ? (
-                <div className="text-xs text-af-dark-primary/50 dark:text-af-light-primary/50 p-4 rounded-lg border border-light-200 dark:border-dark-200">
-                  No matching passages found.
-                </div>
+                <EmptyState title="No matching passages found." />
               ) : (
                 searchHits.map((hit, i) => (
                   <div
@@ -634,16 +643,17 @@ export default function ResearchLibraryPage() {
             <h3 className="text-xs font-medium text-af-dark-primary/70 dark:text-af-light-primary/70">
               Documents ({documents.length})
             </h3>
-            {loading ? (
-              <div className="flex items-center gap-2 text-xs text-af-dark-primary/50 dark:text-af-light-primary/50 py-6">
-                <Loader2 size={14} className="animate-spin" />
-                Loading Research Library...
-              </div>
+            {loading || collectionsError || documentsError ? (
+              <RequestState
+                loading={loading}
+                error={collectionsError || documentsError}
+                loadingLabel="Loading Research Library..."
+              />
             ) : documents.length === 0 ? (
-              <div className="rounded-xl border border-light-200 dark:border-dark-200 p-8 text-center text-xs text-af-dark-primary/50 dark:text-af-light-primary/50">
-                No documents yet. Crawl a URL, upload a file, write a note, or
-                click &ldquo;Save to Research KB&rdquo; on any af-rsch answer.
-              </div>
+              <EmptyState
+                title="No documents yet."
+                description="Crawl a URL, upload a file, write a note, or click “Save to Research KB” on any af-rsch answer."
+              />
             ) : (
               documents.map((doc) => (
                 <div
@@ -713,7 +723,7 @@ export default function ResearchLibraryPage() {
                     )}
                     <button
                       type="button"
-                      onClick={() => handleDeleteDoc(doc.id)}
+                      onClick={() => setPendingDeletion({ kind: 'document', item: doc })}
                       title="Delete document"
                       className="p-1.5 rounded-lg hover:bg-af-status-error/10 text-af-status-error"
                     >

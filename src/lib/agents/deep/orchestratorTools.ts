@@ -173,7 +173,6 @@ export interface OrchestratorToolContext {
     }>,
   ) => Promise<void>;
   waitForPlanApproval: () => Promise<boolean>;
-  getCleanText: () => string;
   setSynthesisOutline: (outline: string | undefined) => void;
   setFinished: (finished: boolean) => void;
 }
@@ -378,7 +377,7 @@ export function finishResearch(
 ): OrchestratorToolResult {
   const parsed = finishResearchSchema.safeParse(args || {});
   context.setSynthesisOutline(
-    parsed.success ? parsed.data.synthesisOutline : context.getCleanText(),
+    parsed.success ? parsed.data.synthesisOutline : undefined,
   );
   context.setFinished(true);
   return {

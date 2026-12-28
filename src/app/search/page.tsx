@@ -3,20 +3,19 @@
 import React, { Suspense, useCallback, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import { PageHeader } from '@agent-fabric/core/ui';
 import {
   ArrowLeft,
   ArrowRight,
   Clock,
   ExternalLink,
-  Globe,
   Loader2,
   Search as SearchIcon,
   Sparkles,
 } from 'lucide-react';
 import { Switch } from '@headlessui/react';
-import { toast } from 'sonner';
+import { EmptyState, RequestState } from '@agent-fabric/core/ui';
 import { cn } from '@/lib/utils';
-import PageHeader from '@/components/PageHeader';
 
 type WebResult = {
   rank: number;
@@ -73,6 +72,7 @@ function WebSearchInner() {
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState<WebSearchResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     try {
@@ -96,6 +96,7 @@ function WebSearchInner() {
       const trimmed = opts.q.trim();
       if (!trimmed) return;
       setLoading(true);
+      setError(null);
       setActiveQuery(trimmed);
 
       const catObj = CATEGORIES.find((c) => c.key === opts.catKey);
@@ -120,7 +121,7 @@ function WebSearchInner() {
         }
         setData(json);
       } catch (err: any) {
-        toast.error(err?.message || 'Web search failed');
+        setError(err?.message || 'Web search failed');
       } finally {
         setLoading(false);
       }
@@ -203,7 +204,6 @@ function WebSearchInner() {
   return (
     <div className="py-8 lg:py-10 pb-28 lg:pb-12 space-y-6">
       <PageHeader
-        icon={Globe}
         title="Web Search"
         description="Direct ranked search results without full AI synthesis, plus an optional brief overview of returned links."
       />
@@ -300,11 +300,8 @@ function WebSearchInner() {
         </div>
       </form>
 
-      {loading && !data && (
-        <div className="flex items-center gap-2 py-10 justify-center text-sm text-af-dark-primary/60 dark:text-af-light-primary/60">
-          <Loader2 className="w-4 h-4 animate-spin text-af-accent-500" />
-          Searching...
-        </div>
+      {(error || (loading && !data)) && (
+        <RequestState loading={loading} error={error} loadingLabel="Searching..." />
       )}
 
       {data && (
@@ -343,9 +340,7 @@ function WebSearchInner() {
           )}
 
           {data.results.length === 0 ? (
-            <div className="rounded-xl border border-light-200 dark:border-dark-200 p-8 text-center text-sm text-af-dark-primary/60 dark:text-af-light-primary/60">
-              No search results matched &ldquo;{data.query}&rdquo;.
-            </div>
+            <EmptyState title={`No search results matched “${data.query}”.`} />
           ) : (
             <div className="space-y-4">
               {data.results.map((item) => (
@@ -470,8 +465,8 @@ export default function WebSearchPage() {
   return (
     <Suspense
       fallback={
-        <div className="flex items-center justify-center min-h-screen text-sm text-af-dark-primary/50 dark:text-af-light-primary/50">
-          Loading search...
+        <div className="flex items-center justify-center min-h-screen">
+          <RequestState loading loadingLabel="Loading search..." />
         </div>
       }
     >

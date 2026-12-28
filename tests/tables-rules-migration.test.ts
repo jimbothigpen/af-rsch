@@ -311,7 +311,8 @@ for (const [backend, open, skip] of [
         const m2 = await dbRepo.findMessageById('${CHAT_UUID}', 'm-2');
         const m3 = await dbRepo.findMessageById('legacy-chat-3', 'm-3');
         const mcps = await listMcpClientServers('default');
-        const s1 = await getMcpClientServerById('legacy-mcp-1');
+        const s1 = mcps.find((s) => s.name === 'Server 1');
+        const oldId = await getMcpClientServerById('legacy-mcp-1');
         const s2 = await getMcpClientServerById('${MCP_UUID}');
 
         console.log(JSON.stringify({
@@ -322,7 +323,8 @@ for (const [backend, open, skip] of [
           m2: m2 ? { messageId: m2.messageId, chatId: m2.chatId, status: m2.status, agenticDigest: m2.agenticDigest } : null,
           m3: m3 ? { messageId: m3.messageId, chatId: m3.chatId, status: m3.status, agenticDigest: m3.agenticDigest } : null,
           mcpCount: mcps.length,
-          s1: s1 ? { id: s1.id, enabled: s1.enabled, defaultEnabled: s1.defaultEnabled, ownerUserId: s1.ownerUserId } : null,
+          oldId,
+          s1: s1 ? { uuid: /^[0-9a-f-]{36}$/.test(s1.id), enabled: s1.enabled, defaultEnabled: s1.defaultEnabled, ownerUserId: s1.ownerUserId } : null,
           s2: s2 ? { id: s2.id, enabled: s2.enabled, defaultEnabled: s2.defaultEnabled, ownerUserId: s2.ownerUserId } : null,
         }));
       `;
@@ -335,7 +337,8 @@ for (const [backend, open, skip] of [
       assert.deepEqual(first.m2, { messageId: 'm-2', chatId: CHAT_UUID, status: 'answering', agenticDigest: null });
       assert.deepEqual(first.m3, { messageId: 'm-3', chatId: 'legacy-chat-3', status: 'error', agenticDigest: null });
       assert.equal(first.mcpCount, 3);
-      assert.deepEqual(first.s1, { id: 'legacy-mcp-1', enabled: true, defaultEnabled: true, ownerUserId: U1 });
+      assert.equal(first.oldId, null);
+      assert.deepEqual(first.s1, { uuid: true, enabled: true, defaultEnabled: true, ownerUserId: U1 });
       assert.deepEqual(first.s2, { id: MCP_UUID, enabled: false, defaultEnabled: false, ownerUserId: null });
 
       if (backend === 'PostgreSQL') {
@@ -356,7 +359,7 @@ for (const [backend, open, skip] of [
         assert.equal(typeOf('messages', 'tenant_id'), 'text');
         assert.equal(typeOf('messages', 'created_at'), 'timestamptz');
         assert.equal(typeOf('mcp_client_servers', 'id'), 'uuid');
-        assert.equal(typeOf('mcp_client_servers', 'owner_user_id'), 'uuid');
+        assert.equal(typeOf('mcp_client_servers', 'owner_subject'), 'text');
         assert.equal(typeOf('mcp_client_servers', 'is_enabled'), 'bool');
         assert.equal(typeOf('mcp_client_servers', 'is_default_enabled'), 'bool');
 

@@ -17,6 +17,7 @@ import { idempotentInTransaction, PublicError } from '@agent-fabric/core/ops';
 import { validateScrapeUrl } from '../utils/urlSecurity';
 import type { ResearchCitation } from '../db/schema.sqlite';
 import { getEnvInt } from '../config/env';
+import { errorFields, logger } from '../logger';
 import {
   canonicalizeUrl,
   chunkMarkdown,
@@ -168,10 +169,7 @@ async function archiveBlobFailOpen(
     const storage = getBlobStorage();
     return await storage.putObject(key, body, contentType);
   } catch (err) {
-    console.warn(
-      `RAG blob archival fail-open for "${key}":`,
-      err instanceof Error ? err.message : err,
-    );
+    logger.warn('RAG blob archival failed (fail-open)', errorFields(err));
     return null;
   }
 }
@@ -222,10 +220,10 @@ function scheduleDeferredIndex(doc: ResearchDocumentRecord): void {
     .then(
       () => undefined,
       (err) => {
-        console.warn(
-          `Deferred RAG indexing failed for doc ${doc.id}:`,
-          err instanceof Error ? err.message : err,
-        );
+        logger.warn('deferred RAG indexing failed', {
+          documentId: doc.id,
+          ...errorFields(err),
+        });
       },
     );
 }

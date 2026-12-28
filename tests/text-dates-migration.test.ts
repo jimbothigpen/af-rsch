@@ -628,7 +628,7 @@ for (const [backend, open, skip] of [
           sub2Dates: sub2[0] ? { startedAt: sub2[0].startedAt, finishedAt: sub2[0].finishedAt } : null,
           art1CreatedAt: art1[0]?.createdAt,
           mcpCount: mcps.length,
-          mcp1CreatedAt: mcps.find((m) => m.id === 'mcp-1')?.createdAt,
+          mcp1CreatedAt: mcps.find((m) => m.name === 'M1')?.createdAt,
         }));
       `;
 

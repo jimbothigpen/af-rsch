@@ -1,7 +1,8 @@
 import crypto from 'node:crypto';
-import { desc, eq, or } from 'drizzle-orm';
+import { desc, eq } from 'drizzle-orm';
 import {
   connectDb,
+  getCoreDbClient,
   getDbBackend,
   getPgDb,
   getPgReadDb,
@@ -16,6 +17,7 @@ import {
   REDACTED_SECRET,
 } from '../config/secrets';
 import { cacheDel, cacheGet, cacheSet } from '../cache';
+import { errorFields, logger } from '../logger';
 import type { RagActor } from '../rag/types';
 import type { Chunk } from '../types';
 import type { Tool } from '../models/types';
@@ -24,7 +26,10 @@ import { jsonSchemaToZodObject } from './schemaToZod';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
 import { validateScrapeUrl } from '../utils/urlSecurity';
 import { SafeFetchError } from '@agent-fabric/core/net';
-import { createMcpClient } from '@agent-fabric/core/mcp';
+import {
+  createMcpClient,
+  createMcpServerRegistry,
+} from '@agent-fabric/core/mcp';
 import { loadMcpTools, type AgentTool } from '@agent-fabric/core/agent';
 import { getScraperJsonMaxBytes } from '../utils/httpBody';
 
@@ -148,54 +153,42 @@ const MCP_UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function mapRow(row: any): McpClientServerRecord {
-  const enc = row.authHeaderEnc || '';
+  const enc = row.encryptedAuthHeaderValue || '';
   const decrypted = enc ? decryptString(enc) : '';
   return {
-    id: row.externalId ?? row.id,
+    id: row.id,
     name: row.name,
     url: row.url,
-    enabled: Boolean(row.isEnabled ?? row.enabled),
+    enabled: Boolean(row.isEnabled),
     authHeaderName: row.authHeaderName || 'Authorization',
     authHeader: decrypted,
     allowedTools: Array.isArray(row.allowedTools) ? row.allowedTools : [],
     allowedGroups: Array.isArray(row.allowedGroups) ? row.allowedGroups : [],
     timeoutMs: Number(row.timeoutMs ?? 10000),
     scope: normalizeMcpScope(row.scope),
-    ownerUserId: row.ownerUserId ? String(row.ownerUserId) : null,
-    defaultEnabled: Boolean(row.isDefaultEnabled ?? row.defaultEnabled),
+    ownerUserId: row.ownerSubject ? String(row.ownerSubject) : null,
+    defaultEnabled: Boolean(row.isDefaultEnabled),
     tenantId: normalizeTenantId(row.tenantId),
     createdAt: toIsoString(row.createdAt),
     updatedAt: toIsoString(row.updatedAt),
   };
 }
 
-async function resolveMcpServerRow(idOrExternalId: string): Promise<any | null> {
+async function findMcpServerRow(id: string): Promise<any | null> {
   if (getDbBackend() === 'postgres') {
-    const db = getPgReadDb();
-    const cond = MCP_UUID_RE.test(idOrExternalId)
-      ? or(
-          eq(mcpClientServersPg.id, idOrExternalId),
-          eq(mcpClientServersPg.externalId, idOrExternalId),
-        )
-      : eq(mcpClientServersPg.externalId, idOrExternalId);
-    const rows = await db
+    // The column is a uuid: anything else names no server.
+    if (!MCP_UUID_RE.test(id)) return null;
+    const rows = await getPgReadDb()
       .select()
       .from(mcpClientServersPg)
-      .where(cond)
+      .where(eq(mcpClientServersPg.id, id))
       .limit(1);
     return rows[0] ?? null;
   }
-  const db = getSqliteDb();
-  const cond = MCP_UUID_RE.test(idOrExternalId)
-    ? or(
-        eq(mcpClientServers.id, idOrExternalId),
-        eq(mcpClientServers.externalId, idOrExternalId),
-      )
-    : eq(mcpClientServers.externalId, idOrExternalId);
-  const rows = await db
+  const rows = await getSqliteDb()
     .select()
     .from(mcpClientServers)
-    .where(cond)
+    .where(eq(mcpClientServers.id, id))
     .limit(1);
   return rows[0] ?? null;
 }
@@ -238,7 +231,7 @@ export async function getMcpClientServerById(
   id: string,
 ): Promise<McpClientServerRecord | null> {
   await connectDb();
-  const row = await resolveMcpServerRow(id);
+  const row = await findMcpServerRow(id);
   return row ? mapRow(row) : null;
 }
 
@@ -288,12 +281,11 @@ export async function createMcpClientServer(input: {
   const scope = normalizeMcpScope(input.scope);
   const record = {
     id: crypto.randomUUID(),
-    externalId: null as string | null,
     name,
     url,
     isEnabled: input.enabled !== false,
     authHeaderName: (input.authHeaderName || 'Authorization').trim(),
-    authHeaderEnc,
+    encryptedAuthHeaderValue: authHeaderEnc,
     allowedTools: parseList(input.allowedTools),
     allowedGroups: scope === 'user' ? [] : parseList(input.allowedGroups),
     timeoutMs: Math.max(
@@ -301,7 +293,7 @@ export async function createMcpClientServer(input: {
       Math.min(60000, Math.round(Number(input.timeoutMs) || 10000)),
     ),
     scope,
-    ownerUserId: scope === 'user' ? (input.ownerUserId ?? null) : null,
+    ownerSubject: scope === 'user' ? (input.ownerUserId ?? null) : null,
     isDefaultEnabled:
       scope === 'global_required' ? true : Boolean(input.defaultEnabled),
     tenantId: normalizeTenantId(input.tenantId),
@@ -337,7 +329,7 @@ export async function updateMcpClientServer(
   tenantId?: string,
 ): Promise<McpClientServerRecord> {
   await connectDb();
-  const existingRow = await resolveMcpServerRow(id);
+  const existingRow = await findMcpServerRow(id);
   const existing = existingRow ? mapRow(existingRow) : null;
   if (
     !existing ||
@@ -373,7 +365,7 @@ export async function updateMcpClientServer(
     isEnabled:
       patch.enabled !== undefined ? Boolean(patch.enabled) : existing.enabled,
     authHeaderName: patch.authHeaderName?.trim() || existing.authHeaderName,
-    authHeaderEnc: authHeader ? encryptString(authHeader) : null,
+    encryptedAuthHeaderValue: authHeader ? encryptString(authHeader) : null,
     allowedTools:
       patch.allowedTools !== undefined
         ? parseList(patch.allowedTools)
@@ -392,7 +384,7 @@ export async function updateMcpClientServer(
           )
         : existing.timeoutMs,
     scope: nextScope,
-    ownerUserId: nextScope === 'user' ? existing.ownerUserId : null,
+    ownerSubject: nextScope === 'user' ? existing.ownerUserId : null,
     isDefaultEnabled:
       nextScope === 'global_required'
         ? true
@@ -425,7 +417,7 @@ export async function deleteMcpClientServer(
   tenantId?: string,
 ): Promise<void> {
   await connectDb();
-  const existingRow = await resolveMcpServerRow(id);
+  const existingRow = await findMcpServerRow(id);
   if (!existingRow) {
     if (tenantId !== undefined) throw new Error('MCP server not found');
     return;
@@ -435,18 +427,41 @@ export async function deleteMcpClientServer(
       throw new Error('MCP server not found');
     }
   }
-  if (getDbBackend() === 'postgres') {
-    const db = getPgDb();
-    await db
-      .delete(mcpClientServersPg)
-      .where(eq(mcpClientServersPg.id, existingRow.id));
-  } else {
-    const db = getSqliteDb();
-    await db
-      .delete(mcpClientServers)
-      .where(eq(mcpClientServers.id, existingRow.id));
-  }
+  // Removes the choices people made for this server, too.
+  await mcpServerRegistry().remove(existingRow.tenantId, existingRow.id);
   await cacheDel(`mcp:tools:${id}`).catch(() => undefined);
+}
+
+function mcpServerRegistry() {
+  return createMcpServerRegistry(getCoreDbClient());
+}
+
+/** The person's own on/off choices, by server id. */
+export async function listMcpServerChoices(
+  tenantId: string | undefined,
+  subject: string,
+): Promise<Record<string, boolean>> {
+  await connectDb();
+  const choices = await mcpServerRegistry().choices(
+    normalizeTenantId(tenantId),
+    subject,
+  );
+  return Object.fromEntries(choices);
+}
+
+export async function setMcpServerChoice(
+  tenantId: string | undefined,
+  subject: string,
+  serverId: string,
+  enabled: boolean,
+): Promise<void> {
+  await connectDb();
+  await mcpServerRegistry().setChoice(
+    normalizeTenantId(tenantId),
+    subject,
+    serverId,
+    enabled,
+  );
 }
 
 function matchesActorGroups(
@@ -676,10 +691,10 @@ export async function buildNativeMcpTools(
         const discovered = await discoverMcpServerTools(srv, false);
         return { srv, discovered };
       } catch (err) {
-        console.warn(
-          `[mcp] Tool discovery failed for "${srv.name}" (fail-open):`,
-          err instanceof Error ? err.message : err,
-        );
+        logger.warn('MCP tool discovery failed (fail-open)', {
+          serverName: srv.name,
+          ...errorFields(err),
+        });
         return { srv, discovered: [] as McpDiscoveredTool[] };
       }
     }),

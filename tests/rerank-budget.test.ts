@@ -11,6 +11,7 @@ process.env.S3_ENABLED = 'false';
 
 import { RerankerClient } from '@agent-fabric/models';
 import configManager from '../src/lib/config';
+import { logger } from '../src/lib/logger';
 import {
   DEFAULT_RERANK_BUDGET_MS,
   DEFAULT_RERANK_TOTAL_MS,
@@ -116,9 +117,11 @@ test('failed targets open the breaker: no request and no warning on the next cal
   configure(t, { timeoutMs: 50 });
   setEnv(t, { AF_RSCH_RERANK_BUDGET_MS: '500' });
   const calls = mockSafeFetchTransport(t, hang);
-  const warn = t.mock.method(console, 'warn', () => {});
+  const consoleWarn = t.mock.method(console, 'warn', () => {});
+  const warn = t.mock.method(logger, 'warn', () => {});
 
   await rerankItems('q', DOCS, (d) => d);
+  assert.equal(consoleWarn.mock.callCount(), 0);
   assert.equal(warn.mock.callCount(), 2);
   const second = await rerankItems('q', DOCS, (d) => d);
 
