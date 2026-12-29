@@ -65,7 +65,6 @@ import {
 } from '../src/lib/config/secrets';
 import {
   createPlaywrightSsrfWebSocketHandler,
-  isPlaywrightAvailable,
   PlaywrightScraper,
 } from '../src/lib/scraper/playwrightScraper';
 import { listAuditLogs } from '../src/lib/audit/logger';
@@ -594,12 +593,7 @@ test('F22b: sync decrypt paths fail closed on bao: refs even with a resolver reg
   }
 });
 
-test('F26: live Chromium intercepts and blocks page-initiated WebSocket connections (SSRF)', { timeout: 120000 }, async ({ skip }) => {
-  if (!isPlaywrightAvailable()) {
-    skip('Chromium not available in this environment');
-    return;
-  }
-
+test('F26: live Chromium intercepts and blocks page-initiated WebSocket connections (SSRF)', { timeout: 120000 }, async () => {
   const httpModule = http;
 
   // Records every raw HTTP upgrade attempt and closes the socket.
@@ -640,9 +634,9 @@ test('F26: live Chromium intercepts and blocks page-initiated WebSocket connecti
   delete process.env.SCRAPER_ALLOW_INTERNAL_URLS;
   try {
     const scraper = new PlaywrightScraper();
-    await scraper
-      .scrape(`http://localhost:${pagePort}/`, { timeoutMs: 90000 })
-      .catch(() => undefined);
+    // A failed launch must fail the test: with no browser, nothing could reach
+    // the upgrade server and the assertion below would pass on its own.
+    await scraper.scrape(`http://localhost:${pagePort}/`, { timeoutMs: 90000 });
 
     // Allow any stray upgrade attempt to land before asserting.
     await new Promise((r) => setTimeout(r, 1500));
