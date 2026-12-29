@@ -31,12 +31,9 @@ export const POST = async (req: NextRequest) => {
     const sizeRejection = checkUploadedFilesSize([file]);
     if (sizeRejection) return sizeRejection;
 
-    // Core transcribes with `stt`, then `audioUnderstanding`.
-    const { stt, audioUnderstanding } = getModelRolesConfig();
-    const chosen = [stt, audioUnderstanding].some(
-      (slot) => slot.enabled && slot.targets.length > 0,
-    );
-    if (!chosen) {
+    // Core transcribes with the `stt` role only.
+    const { stt } = getModelRolesConfig();
+    if (!stt.enabled || stt.targets.length === 0) {
       const none = new NoModelForRoleError('stt');
       return apiError(none.status, none.code, none.message);
     }
