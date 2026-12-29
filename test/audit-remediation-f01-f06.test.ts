@@ -129,7 +129,7 @@ async function seedKey(opts: {
       name: `test-${id}`,
       keyPrefix: token.slice(0, 18),
       keyHash: hashApiKey(token),
-      scopes: opts.scopes ?? ['search', 'a2a', 'rag:read', 'rag:write'],
+      scopes: opts.scopes ?? ['rsch:research:run', 'rsch:rag:write'],
       rateLimitRpm: 600,
       expiresAt: null,
       lastUsedAt: null,
@@ -285,7 +285,7 @@ test('F02: AG-UI resume enforces job ownership and tenant isolation (403 on mism
   const crossTenantAdminKey = await seedKey({
     userId: 'f02-admin-b',
     tenantId: 'tenant-b',
-    scopes: ['search', 'admin'],
+    scopes: ['rsch:search:read', 'rsch:admin'],
   });
 
   const jobId = 'job_f02_owner_1';

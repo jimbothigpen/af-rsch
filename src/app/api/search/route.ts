@@ -43,7 +43,7 @@ export const POST = async (req: Request) => {
   const csrf = enforceCsrf(req);
   if (csrf) return csrf;
 
-  const auth = await requireApiKeyOrSession(req, ['search']);
+  const auth = await requireApiKeyOrSession(req, ['rsch:search:read']);
   if (!auth.ok) return auth.response;
 
   const parsed = await parseJsonBody<ChatRequestBody>(req);
@@ -59,12 +59,12 @@ export const POST = async (req: Request) => {
     if (
       body.saveToCollection &&
       auth.apiKey &&
-      !hasScopes(auth.apiKey.scopes, ['rag:write']).ok
+      !hasScopes(auth.apiKey.scopes, ['rsch:rag:write']).ok
     ) {
       return apiError(
         403,
         'forbidden',
-        'forbidden: requires "rag:write" scope for saveToCollection',
+        'forbidden: requires "rsch:rag:write" scope for saveToCollection',
       );
     }
 

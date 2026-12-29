@@ -238,7 +238,7 @@ name: 'rsch_research_search',
 description:
 'Answer a question from the web with citations. For our stored documents use rsch_rag_search.',
 annotations: { readOnlyHint: true },
-scopes: ['search'],
+scopes: ['rsch:search:read'],
 inputSchema: z
 .object({
 query: z.string().min(1).describe('Search query'),
@@ -271,7 +271,7 @@ collection: z
 saveToCollection: z
 .string()
 .optional()
-.describe('Collection slug/ID to save report (also requires rag:write scope)'),
+.describe('Collection slug/ID to save report (also requires rsch:rag:write scope)'),
 maxDurationSeconds: z
 .number()
 .int()
@@ -297,11 +297,11 @@ handler: async (args, context) => {
 const actor = withTenant(base, context);
 if (args.saveToCollection) {
 const callerScopes = context?.auth?.scopes ?? actor.scopes;
-if (callerScopes && !hasScopes(callerScopes, ['rag:write']).ok) {
+if (callerScopes && !hasScopes(callerScopes, ['rsch:rag:write']).ok) {
 throw new PublicError(
 403,
 'forbidden',
-'Missing required scope(s): rag:write',
+'Missing required scope(s): rsch:rag:write',
 );
 }
 }
@@ -339,7 +339,7 @@ defineTool({
 name: 'rsch_web_fetch',
 description: 'Read 1-3 web pages (URLs) as Markdown; saves no document.',
 annotations: { readOnlyHint: false },
-scopes: ['scrape'],
+scopes: ['rsch:search:read'],
 inputSchema: z
 .object({
 urls: z
@@ -421,7 +421,7 @@ defineTool({
 name: 'rsch_rag_search',
 description: 'Search our stored documents (Research KB).',
 annotations: { readOnlyHint: true },
-scopes: ['rag:read'],
+scopes: ['rsch:rag:read'],
 inputSchema: z
 .object({
 query: z.string().min(1).describe('Search query'),
@@ -456,7 +456,7 @@ defineTool({
 name: 'rsch_rag_store',
 description: 'Store Markdown text as a document in the Research KB.',
 annotations: { readOnlyHint: false },
-scopes: ['rag:write'],
+scopes: ['rsch:rag:write'],
 inputSchema: z
 .object({
 title: z.string().min(1).describe('Document title'),
@@ -527,7 +527,7 @@ defineTool({
 name: 'rsch_rag_ingest_url',
 description: 'Crawl a URL and store it as a document in the Research KB.',
 annotations: { readOnlyHint: false },
-scopes: ['rag:write', 'scrape'],
+scopes: ['rsch:rag:write', 'rsch:search:read'],
 inputSchema: z
 .object({
 url: z.string().url().describe('http(s) URL to crawl'),
@@ -593,7 +593,7 @@ defineTool({
 name: 'rsch_rag_list_collections',
 description: 'List the document collections of the Research KB.',
 annotations: { readOnlyHint: true },
-scopes: ['rag:read'],
+scopes: ['rsch:rag:read'],
 inputSchema: z.object({}).strict(),
 handler: async (_args, context) => {
 const actor = withTenant(base, context);
@@ -615,7 +615,7 @@ defineTool({
 name: 'rsch_rag_get_document',
 description: 'Read one stored document by ID.',
 annotations: { readOnlyHint: true },
-scopes: ['rag:read'],
+scopes: ['rsch:rag:read'],
 inputSchema: z
 .object({
 id: z.string().min(1).describe('Document ID'),
@@ -683,7 +683,7 @@ defineTool({
 name: 'rsch_rag_delete_document',
 description: 'Delete one stored document by ID.',
 annotations: { readOnlyHint: false, destructiveHint: true },
-scopes: ['rag:write'],
+scopes: ['rsch:rag:write'],
 inputSchema: z
 .object({
 id: z.string().min(1).describe('Document ID'),
@@ -719,7 +719,7 @@ name: 'rsch_rag_create_collection',
 description:
 'Create a document collection in the Research KB: private (default), group (allowedGroups) or shared.',
 annotations: { readOnlyHint: false },
-scopes: ['rag:write'],
+scopes: ['rsch:rag:write'],
 inputSchema: z
 .object({
 name: z.string().min(1).describe('Collection name'),
@@ -781,7 +781,7 @@ defineTool({
 name: 'rsch_research_start',
 description: 'Start a long research job; returns its jobId at once.',
 annotations: { readOnlyHint: false },
-scopes: ['search'],
+scopes: ['rsch:search:read'],
 inputSchema: z
 .object({
 query: z.string().min(1).describe('Research question or topic'),
@@ -850,7 +850,7 @@ defineTool({
 name: 'rsch_research_status',
 description: 'Show the progress of a research job (jobId).',
 annotations: { readOnlyHint: true },
-scopes: ['search'],
+scopes: ['rsch:search:read'],
 inputSchema: z
 .object({
 jobId: z
@@ -902,7 +902,7 @@ defineTool({
 name: 'rsch_research_result',
 description: 'Get the report and citations of a finished research job (jobId).',
 annotations: { readOnlyHint: true },
-scopes: ['search'],
+scopes: ['rsch:search:read'],
 inputSchema: z
 .object({
 jobId: z
@@ -1009,7 +1009,7 @@ defineTool({
 name: 'rsch_research_cancel',
 description: 'Stop a running research job (jobId).',
 annotations: { readOnlyHint: false },
-scopes: ['search'],
+scopes: ['rsch:search:read'],
 inputSchema: z
 .object({
 jobId: z.string().min(1).describe('Job ID to cancel'),
@@ -1049,7 +1049,7 @@ name: 'rsch_web_search',
 description:
 'Search the web; returns ranked links. For a written answer use rsch_research_search.',
 annotations: { readOnlyHint: true },
-scopes: ['search'],
+scopes: ['rsch:search:read'],
 inputSchema: z
 .object({
 query: z.string().min(1).describe('Search query'),

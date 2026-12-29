@@ -21,7 +21,7 @@ const postBodySchema = z.object({
 });
 
 export async function POST(req: Request) {
-  const auth = await requireApiKeyOrSession(req, ['search']);
+  const auth = await requireApiKeyOrSession(req, ['rsch:search:read']);
   if (!auth.ok) return auth.response;
 
   const parsedJson = await parseJsonBody<unknown>(req);
@@ -48,7 +48,7 @@ export async function POST(req: Request) {
 }
 
 export async function GET(req: Request) {
-  const auth = await requireApiKeyOrSession(req, ['search']);
+  const auth = await requireApiKeyOrSession(req, ['rsch:search:read']);
   if (!auth.ok) return auth.response;
 
   const url = new URL(req.url);

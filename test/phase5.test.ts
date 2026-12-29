@@ -66,13 +66,13 @@ test('Phase 5: API key creation, scopes, revocation, expiry, and rate limits', a
 
   // Non-admin cannot mint admin scope
   await assert.rejects(
-    () => createApiKey({ name: 'bad', scopes: ['admin'] }, alice),
+    () => createApiKey({ name: 'bad', scopes: ['rsch:admin'] }, alice),
     /Forbidden/,
   );
 
   // Regular user can mint personal key with standard scopes
   const { apiKey: aliceKey, token: aliceToken } = await createApiKey(
-    { name: 'alice-agent', scopes: ['rag:read', 'search'], rateLimitRpm: 2 },
+    { name: 'alice-agent', scopes: ['rsch:rag:read', 'rsch:search:read'], rateLimitRpm: 2 },
     alice,
   );
   assert.ok(aliceToken.startsWith('af_rsch_live_'));
@@ -91,18 +91,18 @@ test('Phase 5: API key creation, scopes, revocation, expiry, and rate limits', a
   const req1 = new Request('http://localhost/api/mcp', {
     headers: { Authorization: `Bearer ${aliceToken}` },
   });
-  const ok1 = await authenticateApiKey(req1, ['rag:read']);
+  const ok1 = await authenticateApiKey(req1, ['rsch:rag:read']);
   assert.equal(ok1.ok, true);
 
   // Missing scope -> 403
-  const missingScope = await authenticateApiKey(req1, ['rag:write']);
+  const missingScope = await authenticateApiKey(req1, ['rsch:rag:write']);
   assert.equal(missingScope.ok, false);
   if (!missingScope.ok) assert.equal(missingScope.status, 403);
 
   // Rate limit (rpm=2): 2nd allowed, 3rd returns 429
-  const ok2 = await authenticateApiKey(req1, ['search']);
+  const ok2 = await authenticateApiKey(req1, ['rsch:search:read']);
   assert.equal(ok2.ok, true);
-  const rl3 = await authenticateApiKey(req1, ['search']);
+  const rl3 = await authenticateApiKey(req1, ['rsch:search:read']);
   assert.equal(rl3.ok, false);
   if (!rl3.ok) {
     assert.equal(rl3.status, 429);
@@ -119,7 +119,7 @@ test('Phase 5: API key creation, scopes, revocation, expiry, and rate limits', a
   const { token: expToken } = await createApiKey(
     {
       name: 'expired',
-      scopes: ['search'],
+      scopes: ['rsch:search:read'],
       expiresAt: new Date(Date.now() - 10_000).toISOString(),
     },
     admin,
@@ -185,7 +185,7 @@ async function insertKeyRow(
       name: token,
       keyPrefix: token.slice(0, 18),
       keyHash: hashApiKey(token),
-      scopes: ['search'],
+      scopes: ['rsch:search:read'],
       rateLimitRpm: 60,
       expiresAt: row.expiresAt ? new Date(row.expiresAt) : null,
       lastUsedAt: null,
@@ -200,7 +200,7 @@ test('API keys: two calls with a central key ask af-keys once', async () => {
   const { authenticateApiKey } = await import('../src/lib/auth/apiKeys');
   await withAfKeys('remembered', activeAnswer(), async (questions) => {
     for (let call = 0; call < 2; call += 1) {
-      const res = await authenticateApiKey(keyRequest('af_live_remembered'), ['search']);
+      const res = await authenticateApiKey(keyRequest('af_live_remembered'), ['rsch:search:read']);
       assert.equal(res.ok, true);
     }
     assert.equal(questions(), 1);
@@ -345,7 +345,7 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
     const { token: fullToken } = await createApiKey(
       {
         name: 'mcp-full',
-        scopes: ['admin', 'search', 'scrape', 'rag:read', 'rag:write'],
+        scopes: ['rsch:admin', 'rsch:search:read', 'rsch:rag:write'],
         rateLimitRpm: 100,
       },
       adminActor,
@@ -353,7 +353,7 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
     const { token: readOnlyToken } = await createApiKey(
       {
         name: 'mcp-readonly',
-        scopes: ['rag:read'],
+        scopes: ['rsch:rag:read'],
         rateLimitRpm: 100,
       },
       adminActor,
