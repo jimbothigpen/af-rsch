@@ -11,7 +11,7 @@ export async function GET(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const auth = await requireApiKeyOrSession(req, ['rag:read']);
+  const auth = await requireApiKeyOrSession(req, ['rsch:rag:read']);
   if (!auth.ok) return auth.response;
 
   const { id } = await params;
@@ -29,7 +29,7 @@ export async function DELETE(
   const csrf = enforceCsrf(req);
   if (csrf) return csrf;
 
-  const auth = await requireApiKeyOrSession(req, ['rag:write']);
+  const auth = await requireApiKeyOrSession(req, ['rsch:rag:write']);
   if (!auth.ok) return auth.response;
 
   const { id } = await params;
@@ -42,7 +42,7 @@ export async function DELETE(
           ? 'oidc_session'
           : 'local',
       resource: '/api/rag/documents/[id]',
-      action: 'delete',
+      action: 'rag_document.delete',
       summary: `${outcome === 'success' ? 'Deleted' : 'Failed to delete'} document "${id}"`,
       outcome,
     });

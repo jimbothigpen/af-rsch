@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { z } from 'zod';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
+import { getEnvOrFile } from '@agent-fabric/core/config';
 import {
   compactJson,
   DEFAULT_MAX_OUTPUT_CHARS,
@@ -62,7 +63,7 @@ rawFromBase >= MIN_OUTPUT_BUDGET_CHARS
 ) {
 return rawFromBase;
 }
-const envRaw = process.env.MCP_MAX_OUTPUT_CHARS?.trim();
+const envRaw = getEnvOrFile('MCP_MAX_OUTPUT_CHARS')?.trim();
 if (envRaw) {
 const parsed = Number(envRaw);
 if (Number.isInteger(parsed) && parsed >= MIN_OUTPUT_BUDGET_CHARS) {
@@ -237,8 +238,8 @@ defineTool({
 name: 'rsch_research_search',
 description:
 'Answer a question from the web with citations. For our stored documents use rsch_rag_search.',
-annotations: { readOnlyHint: true },
-scopes: ['search'],
+annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+scopes: ['rsch:search:read'],
 inputSchema: z
 .object({
 query: z.string().min(1).describe('Search query'),
@@ -271,7 +272,7 @@ collection: z
 saveToCollection: z
 .string()
 .optional()
-.describe('Collection slug/ID to save report (also requires rag:write scope)'),
+.describe('Collection slug/ID to save report (also requires rsch:rag:write scope)'),
 maxDurationSeconds: z
 .number()
 .int()
@@ -297,11 +298,11 @@ handler: async (args, context) => {
 const actor = withTenant(base, context);
 if (args.saveToCollection) {
 const callerScopes = context?.auth?.scopes ?? actor.scopes;
-if (callerScopes && !hasScopes(callerScopes, ['rag:write']).ok) {
+if (callerScopes && !hasScopes(callerScopes, ['rsch:rag:write']).ok) {
 throw new PublicError(
 403,
 'forbidden',
-'Missing required scope(s): rag:write',
+'Missing required scope(s): rsch:rag:write',
 );
 }
 }
@@ -338,8 +339,8 @@ rsch_web_fetch: () =>
 defineTool({
 name: 'rsch_web_fetch',
 description: 'Read 1-3 web pages (URLs) as Markdown; saves no document.',
-annotations: { readOnlyHint: false },
-scopes: ['scrape'],
+annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+scopes: ['rsch:search:read'],
 inputSchema: z
 .object({
 urls: z
@@ -420,8 +421,8 @@ rsch_rag_search: (base) =>
 defineTool({
 name: 'rsch_rag_search',
 description: 'Search our stored documents (Research KB).',
-annotations: { readOnlyHint: true },
-scopes: ['rag:read'],
+annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+scopes: ['rsch:rag:read'],
 inputSchema: z
 .object({
 query: z.string().min(1).describe('Search query'),
@@ -455,8 +456,8 @@ rsch_rag_store: (base) =>
 defineTool({
 name: 'rsch_rag_store',
 description: 'Store Markdown text as a document in the Research KB.',
-annotations: { readOnlyHint: false },
-scopes: ['rag:write'],
+annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+scopes: ['rsch:rag:write'],
 inputSchema: z
 .object({
 title: z.string().min(1).describe('Document title'),
@@ -496,7 +497,7 @@ boundedIndexing: true,
 actor,
 );
 audit(
-'create',
+'rag_document.create',
 '/api/rag/documents',
 `Stored "${args.title}"`,
 'success',
@@ -512,7 +513,7 @@ updatedAt: res.document.updatedAt,
 };
 } catch (err) {
 audit(
-'create',
+'rag_document.create',
 '/api/rag/documents',
 `Failed to store "${args.title}"`,
 'failure',
@@ -526,8 +527,8 @@ rsch_rag_ingest_url: (base) =>
 defineTool({
 name: 'rsch_rag_ingest_url',
 description: 'Crawl a URL and store it as a document in the Research KB.',
-annotations: { readOnlyHint: false },
-scopes: ['rag:write', 'scrape'],
+annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+scopes: ['rsch:rag:write', 'rsch:search:read'],
 inputSchema: z
 .object({
 url: z.string().url().describe('http(s) URL to crawl'),
@@ -561,7 +562,7 @@ refreshIntervalHours: args.refreshIntervalHours ?? null,
 actor,
 );
 audit(
-'create',
+'rag_document.create',
 '/api/rag/documents',
 `Ingested "${args.url}"`,
 'success',
@@ -578,7 +579,7 @@ nextCrawlAt: res.document.nextCrawlAt,
 };
 } catch (err) {
 audit(
-'create',
+'rag_document.create',
 '/api/rag/documents',
 `Failed to ingest "${args.url}"`,
 'failure',
@@ -592,8 +593,8 @@ rsch_rag_list_collections: (base) =>
 defineTool({
 name: 'rsch_rag_list_collections',
 description: 'List the document collections of the Research KB.',
-annotations: { readOnlyHint: true },
-scopes: ['rag:read'],
+annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+scopes: ['rsch:rag:read'],
 inputSchema: z.object({}).strict(),
 handler: async (_args, context) => {
 const actor = withTenant(base, context);
@@ -614,8 +615,8 @@ rsch_rag_get_document: (base) =>
 defineTool({
 name: 'rsch_rag_get_document',
 description: 'Read one stored document by ID.',
-annotations: { readOnlyHint: true },
-scopes: ['rag:read'],
+annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+scopes: ['rsch:rag:read'],
 inputSchema: z
 .object({
 id: z.string().min(1).describe('Document ID'),
@@ -682,8 +683,8 @@ rsch_rag_delete_document: (base) =>
 defineTool({
 name: 'rsch_rag_delete_document',
 description: 'Delete one stored document by ID.',
-annotations: { readOnlyHint: false, destructiveHint: true },
-scopes: ['rag:write'],
+annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
+scopes: ['rsch:rag:write'],
 inputSchema: z
 .object({
 id: z.string().min(1).describe('Document ID'),
@@ -695,7 +696,7 @@ const audit = auditFor(base, actor);
 try {
 await deleteAccessibleDocument(args.id, actor);
 audit(
-'delete',
+'rag_document.delete',
 '/api/rag/documents/[id]',
 `Deleted "${args.id}"`,
 'success',
@@ -703,7 +704,7 @@ audit(
 return { ok: true, id: args.id };
 } catch (err) {
 audit(
-'delete',
+'rag_document.delete',
 '/api/rag/documents/[id]',
 `Failed to delete "${args.id}"`,
 'failure',
@@ -718,8 +719,8 @@ defineTool({
 name: 'rsch_rag_create_collection',
 description:
 'Create a document collection in the Research KB: private (default), group (allowedGroups) or shared.',
-annotations: { readOnlyHint: false },
-scopes: ['rag:write'],
+annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+scopes: ['rsch:rag:write'],
 inputSchema: z
 .object({
 name: z.string().min(1).describe('Collection name'),
@@ -751,7 +752,7 @@ allowedGroups: args.allowedGroups,
 actor,
 );
 audit(
-'create',
+'rag_collection.create',
 '/api/rag/collections',
 `Created collection "${collection.name}"`,
 'success',
@@ -766,7 +767,7 @@ documentCount: collection.documentCount ?? 0,
 };
 } catch (err) {
 audit(
-'create',
+'rag_collection.create',
 '/api/rag/collections',
 `Failed to create collection "${args.name}"`,
 'failure',
@@ -780,8 +781,8 @@ rsch_research_start: (base) =>
 defineTool({
 name: 'rsch_research_start',
 description: 'Start a long research job; returns its jobId at once.',
-annotations: { readOnlyHint: false },
-scopes: ['search'],
+annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+scopes: ['rsch:search:read'],
 inputSchema: z
 .object({
 query: z.string().min(1).describe('Research question or topic'),
@@ -836,7 +837,7 @@ ragActor: actor,
 userId: getActorOwnerSubject(actor),
 });
 audit(
-'create',
+'research_job.create',
 '/api/deep/research',
 `Started deep research job "${started.jobId}"`,
 'success',
@@ -849,8 +850,8 @@ rsch_research_status: (base) =>
 defineTool({
 name: 'rsch_research_status',
 description: 'Show the progress of a research job (jobId).',
-annotations: { readOnlyHint: true },
-scopes: ['search'],
+annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+scopes: ['rsch:search:read'],
 inputSchema: z
 .object({
 jobId: z
@@ -901,8 +902,8 @@ rsch_research_result: (base) =>
 defineTool({
 name: 'rsch_research_result',
 description: 'Get the report and citations of a finished research job (jobId).',
-annotations: { readOnlyHint: true },
-scopes: ['search'],
+annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+scopes: ['rsch:search:read'],
 inputSchema: z
 .object({
 jobId: z
@@ -1008,8 +1009,8 @@ rsch_research_cancel: (base) =>
 defineTool({
 name: 'rsch_research_cancel',
 description: 'Stop a running research job (jobId).',
-annotations: { readOnlyHint: false },
-scopes: ['search'],
+annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+scopes: ['rsch:search:read'],
 inputSchema: z
 .object({
 jobId: z.string().min(1).describe('Job ID to cancel'),
@@ -1034,7 +1035,7 @@ action: 'cancel',
 reason: args.reason || 'Cancelled via MCP rsch_research_cancel',
 });
 audit(
-'cancel',
+'research_job.revoke',
 '/api/deep/research',
 `Cancelled deep research job "${args.jobId}"`,
 res.ok ? 'success' : 'failure',
@@ -1048,8 +1049,8 @@ defineTool({
 name: 'rsch_web_search',
 description:
 'Search the web; returns ranked links. For a written answer use rsch_research_search.',
-annotations: { readOnlyHint: true },
-scopes: ['search'],
+annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+scopes: ['rsch:search:read'],
 inputSchema: z
 .object({
 query: z.string().min(1).describe('Search query'),

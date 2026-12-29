@@ -11,7 +11,7 @@ export async function POST(
   const csrf = enforceCsrf(req);
   if (csrf) return csrf;
 
-  const auth = await requireApiKeyOrSession(req, ['rag:write', 'scrape']);
+  const auth = await requireApiKeyOrSession(req, ['rsch:rag:write', 'rsch:search:read']);
   if (!auth.ok) return auth.response;
 
   const { id } = await params;
@@ -24,7 +24,7 @@ export async function POST(
           ? 'oidc_session'
           : 'local',
       resource: '/api/rag/documents/[id]/recrawl',
-      action: 'recrawl',
+      action: 'rag_document.run',
       summary: `${outcome === 'success' ? 'Recrawled' : 'Failed to recrawl'} document "${id}"`,
       outcome,
       tenantId: auth.actor.tenantId,

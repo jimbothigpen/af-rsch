@@ -8,6 +8,7 @@ import PiiToggle from './MessageInputActions/PiiToggle';
 import ThinkingLevel from './MessageInputActions/ThinkingLevel';
 import VoiceInput from './MessageInputActions/VoiceInput';
 import { useChat } from '@/lib/hooks/useChat';
+import { useAutoResizeTextarea } from '@/lib/hooks/useAutoResizeTextarea';
 
 const MessageInput = () => {
   const { loading, sendMessage } = useChat();
@@ -25,6 +26,8 @@ const MessageInput = () => {
   const formRef = useRef<HTMLFormElement | null>(null);
   const focusInput = () =>
     formRef.current?.querySelector<HTMLTextAreaElement>('textarea')?.focus();
+
+  useAutoResizeTextarea(formRef, message, setTextareaRows);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -80,18 +83,7 @@ const MessageInput = () => {
         aria-label="Message"
         rows={textareaRows}
         value={message}
-        onChange={(e) => {
-          setMessage(e.target.value);
-          e.target.style.height = 'auto';
-          const rowHeight =
-            parseFloat(getComputedStyle(e.target).lineHeight) || 20;
-          const rows = Math.max(
-            1,
-            Math.ceil((e.target.scrollHeight - 16) / rowHeight),
-          );
-          setTextareaRows(rows);
-          e.target.style.height = `${e.target.scrollHeight}px`;
-        }}
+        onChange={(e) => setMessage(e.target.value)}
         wrapperClassName="flex-grow flex-shrink w-full"
         className="resize-none max-h-24 lg:max-h-36 xl:max-h-48"
         placeholder="Ask a follow-up"

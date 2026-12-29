@@ -69,10 +69,9 @@ export async function POST(req: Request) {
 
   if (
     auth.apiKey &&
-    !hasScopes(auth.apiKey.scopes, ['a2a']).ok &&
-    !hasScopes(auth.apiKey.scopes, ['search']).ok
+    !hasScopes(auth.apiKey.scopes, ['rsch:research:run']).ok
   ) {
-    return apiError(403, 'forbidden', 'Requires "a2a" or "search" scope');
+    return apiError(403, 'forbidden', 'Requires "rsch:research:run" scope');
   }
 
   const parsedBody = await parseJsonBody<any>(req);
@@ -136,12 +135,12 @@ export async function POST(req: Request) {
     if (
       parsed.saveToCollection &&
       auth.apiKey &&
-      !hasScopes(auth.apiKey.scopes, ['rag:write']).ok
+      !hasScopes(auth.apiKey.scopes, ['rsch:rag:write']).ok
     ) {
       return apiError(
         403,
         'forbidden',
-        'Requires "rag:write" scope for saveToCollection',
+        'Requires "rsch:rag:write" scope for saveToCollection',
       );
     }
 
@@ -183,12 +182,12 @@ export async function POST(req: Request) {
       if (
         parsed.saveToCollection &&
         auth.apiKey &&
-        !hasScopes(auth.apiKey.scopes, ['rag:write']).ok
+        !hasScopes(auth.apiKey.scopes, ['rsch:rag:write']).ok
       ) {
         return apiError(
           403,
           'forbidden',
-          'Requires "rag:write" scope for saveToCollection',
+          'Requires "rsch:rag:write" scope for saveToCollection',
         );
       }
       const started = await startAsyncResearchJob({

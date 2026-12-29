@@ -5,7 +5,7 @@ import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
 import { errorFields, logger } from '@/lib/logger';
 
 export const GET = async (req: Request) => {
-  const auth = await requireApiKeyOrSession(req, ['search']);
+  const auth = await requireApiKeyOrSession(req, ['rsch:search:read']);
   if (!auth.ok) return auth.response;
 
   try {

@@ -3,6 +3,22 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- `d5f03e70`: Align MCP and API tests with canonical `rsch:*` scopes, structured MCP error assertions, and non-`.internal` test domains.
+- `8a51ba32`: Align auth, admin, settings, and migration tests with canonical `rsch:*` API key scopes.
+- `71dc69ab`: Pages are gated by core AuthGate (open-dev unaffected); /share redirects client-side after the gate; chart title icon changed.
+- `bac5ea4e`: Use @agent-fabric/core withTransaction for DB, migration, and RAG chunk transactions across SQLite and PostgreSQL.
+- `08dbe5de`: Align MCP tool annotations, refusal error format ({ error, message }), and service-scoped matching with core mcp-contract.
+- `81aa40f7`: All touched modules now read environment variables via @agent-fabric/core env readers (supporting *_FILE overrides) and .env.example documents LOG_LEVEL, MCP_MAX_OUTPUT_CHARS, and PGHOST.
+- `rsch-906`: Every page renders inside `PageGate` (core `AuthGate`; open-dev passes through); `/share` now redirects in the browser after the gate, not with a server redirect; the chart title icon is core's `graph` nav icon.
+- `rsch-945`: Sign-in addresses -> core's. Single sign-on `GET /api/auth/login` -> `GET /api/auth/oidc/login`; `GET /api/auth/callback` (now 404) -> `GET /api/auth/oidc/callback`; new `POST /api/auth/oidc/logout` (`/api/auth/logout` stays). Local sign-in `POST /api/auth/local` and `POST /api/auth/session` -> `POST /api/auth/login` with core's reply (`{ ok, authenticated, user, actor }` -> `{ authenticated, user: { id, label, role, authMethod, tenantId } }`); an empty username or password: `400 missing_credentials` -> `401 invalid_credentials`.
+- `8534add2`: Align setup files with the template (.mjs configs, docs/CHARTER.md, remove Prettier/.assets/.claude-plugin).
+- `rsch-942`: Align setup files with the template: rename `postcss.config.js`, `tailwind.config.ts`, `drizzle.config.ts`, and `vitest.config.ts` to `.mjs` (and update `Dockerfile*` and `test/app-shell.test.ts`); add `docs/CHARTER.md`; remove `.prettierrc.js`, `.prettierignore`, `prettier`/`format:write`, `.assets/`, `.claude-plugin/`, and the `.claude-plugin/plugin.json` test in `test/mcp-refinements.test.ts`.
+- `rsch-944`: Breaking: API key rights (`search`, `scrape`, `rag:read`, `rag:write`, `openai`, `a2a`, `agui`, `admin`) -> `rsch:search:read`, `rsch:research:run`, `rsch:rag:read`, `rsch:rag:write`, `rsch:config:write`, `rsch:admin`; stored keys migrate on startup (exact-fit or `admin` -> `rsch:admin`; active unmappable keys stop startup before writing, revoked/expired keys drop unmappable remainders).
+- `086996d5`: Chat textarea now shrinks back after sending and grows when voice dictation adds text.
+- `rsch-961`: test folder `tests/` -> `test/` (`vitest.config.ts` runs `test/**/*.test.ts`), as in all services.
+- `fa1015af` (`rsch-963`): Audit actions: bare verbs (`create`, `update`, `delete`, `revoke`, `cancel`, `crawl`, `recrawl`, `call`, `error`, `approve_plan`, `cancel_subagent`, `retry_subagent`, `steer`) -> `<thing>.<verb>` conforming to `@agent-fabric/core/contract` `auditContract`, guarded by `tests/audit-names.test.ts`.
+- Chat input: textarea stayed tall after sending and did not grow on voice dictation -> height (and follow-up input layout) now follows the message text, however it changes.
+- `rsch-943`: Redis name verification: unchecked mixed-name risk -> isolated redis-server regression coverage for `af_rsch:` keys/channels after search and research jobs, plus configured-prefix coverage; existing canonical prefix retained, no data migration.
 - `fb63a277` (`rsch-941`): Remaining tests (`phase0`–end, `answer-blocks`, `app-shell`): `node:test` -> `vitest`; `npm test`: `vitest run && tsx --test` -> `vitest run` only (no `node:test` imports remain).
 - `858d4c0b` (`rsch-905`): Vitest setup (`vitest.config.ts`) and tests `audit-*` to `openapi-routes`: `node:test` -> `vitest`; `npm test`: `tsx --test` -> `vitest run` then `tsx --test` for remaining files.
 - `91722c5b` (`rsch-940`): `tsconfig.json` `noUncheckedIndexedAccess`: off -> on; all tests pass typecheck (`205` reports -> `0`).

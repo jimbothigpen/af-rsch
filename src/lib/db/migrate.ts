@@ -11,12 +11,13 @@ import {
   normalizeColumns,
   runAdvisoryMigrations,
   toJsonText,
+  withTransaction,
   type DbClient,
   type Migration,
   type TransactionClient,
 } from '@agent-fabric/core/db';
 import { getEnvInt, getEnvOrFile } from '../config/env';
-import { connectDb, getCoreDbClient, getDbBackend, getPgPool, getSqliteInstance } from './client';
+import { connectDb, getCoreDbClient } from './client';
 import { errorFields, logger } from '../logger';
 
 export const PGVECTOR_HALFVEC_DIMS = 2560;
@@ -1151,119 +1152,101 @@ export async function migrateLegacyLocalAdminOwnership(
   const targetOwnerId = `env:${username}`;
   const legacyOidcSub = `local:${username}`;
 
-  if (getDbBackend() === 'postgres') {
-    const pool = getPgPool();
-    const client = await pool.connect();
-    try {
-      const res = await client.query<{ id: string }>(
+  await withTransaction(getCoreDbClient(), async (tx) => {
+    const fkUserTargets: ReadonlyArray<[string, string]> = [
+      ['chats', 'user_id'],
+    ];
+    const updates: ReadonlyArray<[string, string]> = [
+      ['research_collections', 'owner_user_id'],
+      ['research_documents', 'owner_user_id'],
+      ['upload_files', 'user_id'],
+      ['mcp_client_servers', 'owner_subject'],
+    ];
+
+    if (tx.backend === 'postgres') {
+      const res = await tx.client.query<{ id: string }>(
         "SELECT id FROM users WHERE issuer = 'local' AND oidc_subject = $1 LIMIT 1",
         [legacyOidcSub],
       );
       const legacyId = res.rows[0]?.id;
       if (!legacyId || legacyId === targetOwnerId) return;
 
-      await client.query('BEGIN');
-      try {
-        const fkUserTargets: ReadonlyArray<[string, string]> = [
-          ['chats', 'user_id'],
-        ];
-        const updates: ReadonlyArray<[string, string]> = [
-          ['research_collections', 'owner_user_id'],
-          ['research_documents', 'owner_user_id'],
-          ['upload_files', 'user_id'],
-          ['mcp_client_servers', 'owner_subject'],
-        ];
-        const { rows: targetUserRows } = await client.query(
-          'SELECT 1 FROM users WHERE id::text = $1 LIMIT 1',
-          [targetOwnerId],
-        );
-        const nextFkUserId = targetUserRows.length > 0 ? targetOwnerId : null;
-        for (const [table, col] of fkUserTargets) {
-          await client.query(
-            `UPDATE ${table} SET ${col} = $1 WHERE ${col}::text = $2`,
-            [nextFkUserId, legacyId],
-          );
-        }
-        for (const [table, col] of updates) {
-          await client.query(
-            `UPDATE ${table} SET ${col} = $1 WHERE ${col} = $2`,
-            [targetOwnerId, legacyId],
-          );
-        }
-        // A choice the target already made wins over the legacy one.
-        await client.query(
-          `UPDATE mcp_client_server_choices c SET subject = $1 WHERE subject = $2
-           AND NOT EXISTS (SELECT 1 FROM mcp_client_server_choices o WHERE o.subject = $1
-             AND o.tenant_id = c.tenant_id AND o.mcp_client_server_id = c.mcp_client_server_id)`,
-          [targetOwnerId, legacyId],
-        );
-        await client.query('DELETE FROM mcp_client_server_choices WHERE subject = $1', [legacyId]);
-        await client.query(
-          'UPDATE research_jobs SET user_id = NULL, created_by = $1 WHERE user_id::text = $2 OR created_by = $2',
-          [targetOwnerId, legacyId],
-        );
-        await client.query(
-          'UPDATE api_keys SET user_id = NULL, created_by = $1 WHERE user_id::text = $2',
-          [targetOwnerId, legacyId],
-        );
-        await client.query('COMMIT');
-      } catch (err) {
-        await client.query('ROLLBACK').catch(() => undefined);
-        throw err;
-      }
-    } finally {
-      client.release();
-    }
-    return;
-  }
-
-  const db = getSqliteInstance();
-  const row = db
-    .prepare(
-      "SELECT id FROM users WHERE issuer = 'local' AND oidc_subject = ? LIMIT 1",
-    )
-    .get(legacyOidcSub) as { id?: string } | undefined;
-  const legacyId = row?.id;
-  if (!legacyId || legacyId === targetOwnerId) return;
-
-  const fkUserTargets: ReadonlyArray<[string, string]> = [
-    ['chats', 'user_id'],
-  ];
-  const updates: ReadonlyArray<[string, string]> = [
-    ['research_collections', 'owner_user_id'],
-    ['research_documents', 'owner_user_id'],
-    ['upload_files', 'user_id'],
-    ['mcp_client_servers', 'owner_subject'],
-  ];
-  const targetUserExists = Boolean(
-    db.prepare('SELECT 1 FROM users WHERE id = ? LIMIT 1').get(targetOwnerId),
-  );
-  const nextFkUserId = targetUserExists ? targetOwnerId : null;
-  db.transaction(() => {
-    for (const [table, col] of fkUserTargets) {
-      db.prepare(`UPDATE ${table} SET ${col} = ? WHERE ${col} = ?`).run(
-        nextFkUserId,
-        legacyId,
+      const { rows: targetUserRows } = await tx.client.query(
+        'SELECT 1 FROM users WHERE id::text = $1 LIMIT 1',
+        [targetOwnerId],
       );
+      const nextFkUserId = targetUserRows.length > 0 ? targetOwnerId : null;
+      for (const [table, col] of fkUserTargets) {
+        await tx.client.query(
+          `UPDATE ${table} SET ${col} = $1 WHERE ${col}::text = $2`,
+          [nextFkUserId, legacyId],
+        );
+      }
+      for (const [table, col] of updates) {
+        await tx.client.query(
+          `UPDATE ${table} SET ${col} = $1 WHERE ${col} = $2`,
+          [targetOwnerId, legacyId],
+        );
+      }
+      // A choice the target already made wins over the legacy one.
+      await tx.client.query(
+        `UPDATE mcp_client_server_choices c SET subject = $1 WHERE subject = $2
+         AND NOT EXISTS (SELECT 1 FROM mcp_client_server_choices o WHERE o.subject = $1
+           AND o.tenant_id = c.tenant_id AND o.mcp_client_server_id = c.mcp_client_server_id)`,
+        [targetOwnerId, legacyId],
+      );
+      await tx.client.query('DELETE FROM mcp_client_server_choices WHERE subject = $1', [legacyId]);
+      await tx.client.query(
+        'UPDATE research_jobs SET user_id = NULL, created_by = $1 WHERE user_id::text = $2 OR created_by = $2',
+        [targetOwnerId, legacyId],
+      );
+      await tx.client.query(
+        'UPDATE api_keys SET user_id = NULL, created_by = $1 WHERE user_id::text = $2',
+        [targetOwnerId, legacyId],
+      );
+      return;
+    }
+
+    const row = tx.sqlite
+      .prepare(
+        "SELECT id FROM users WHERE issuer = 'local' AND oidc_subject = ? LIMIT 1",
+      )
+      .get(legacyOidcSub) as { id?: string } | undefined;
+    const legacyId = row?.id;
+    if (!legacyId || legacyId === targetOwnerId) return;
+
+    const targetUserExists = Boolean(
+      tx.sqlite.prepare('SELECT 1 FROM users WHERE id = ? LIMIT 1').get(targetOwnerId),
+    );
+    const nextFkUserId = targetUserExists ? targetOwnerId : null;
+    for (const [table, col] of fkUserTargets) {
+      tx.sqlite
+        .prepare(`UPDATE ${table} SET ${col} = ? WHERE ${col} = ?`)
+        .run(nextFkUserId, legacyId);
     }
     for (const [table, col] of updates) {
-      db.prepare(`UPDATE ${table} SET ${col} = ? WHERE ${col} = ?`).run(
-        targetOwnerId,
-        legacyId,
-      );
+      tx.sqlite
+        .prepare(`UPDATE ${table} SET ${col} = ? WHERE ${col} = ?`)
+        .run(targetOwnerId, legacyId);
     }
     // A choice the target already made wins over the legacy one.
-    db.prepare(
-      'UPDATE OR IGNORE mcp_client_server_choices SET subject = ? WHERE subject = ?',
-    ).run(targetOwnerId, legacyId);
-    db.prepare('DELETE FROM mcp_client_server_choices WHERE subject = ?').run(legacyId);
-    db.prepare(
-      'UPDATE research_jobs SET user_id = NULL, created_by = ? WHERE user_id = ? OR created_by = ?',
-    ).run(targetOwnerId, legacyId, legacyId);
-    db.prepare(
-      'UPDATE api_keys SET user_id = NULL, created_by = ? WHERE user_id = ?',
-    ).run(targetOwnerId, legacyId);
-  })();
+    tx.sqlite
+      .prepare(
+        'UPDATE OR IGNORE mcp_client_server_choices SET subject = ? WHERE subject = ?',
+      )
+      .run(targetOwnerId, legacyId);
+    tx.sqlite
+      .prepare('DELETE FROM mcp_client_server_choices WHERE subject = ?')
+      .run(legacyId);
+    tx.sqlite
+      .prepare(
+        'UPDATE research_jobs SET user_id = NULL, created_by = ? WHERE user_id = ? OR created_by = ?',
+      )
+      .run(targetOwnerId, legacyId, legacyId);
+    tx.sqlite
+      .prepare('UPDATE api_keys SET user_id = NULL, created_by = ? WHERE user_id = ?')
+      .run(targetOwnerId, legacyId);
+  });
 }
 
 /**
@@ -4154,6 +4137,211 @@ function dropMcpChoicePreference(tx: TransactionClient): void | Promise<void> {
   );
 }
 
+const CURRENT_API_KEY_RIGHTS = new Set<string>([
+  'rsch:search:read',
+  'rsch:research:run',
+  'rsch:rag:read',
+  'rsch:rag:write',
+  'rsch:config:write',
+  'rsch:admin',
+]);
+
+const EXACT_FIT_GROUPS: ReadonlyArray<{
+  required: readonly string[];
+  target: string;
+}> = [
+  {
+    required: ['search', 'scrape', 'openai', 'a2a', 'agui'],
+    target: 'rsch:research:run',
+  },
+  {
+    required: ['search', 'scrape'],
+    target: 'rsch:search:read',
+  },
+  {
+    required: ['rag:read', 'rag:write'],
+    target: 'rsch:rag:write',
+  },
+  {
+    required: ['rag:read'],
+    target: 'rsch:rag:read',
+  },
+];
+
+function parseApiKeyScopes(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    return raw.map((s) => String(s).trim()).filter(Boolean);
+  }
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed.map((s) => String(s).trim()).filter(Boolean);
+      }
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+function isTimestampExpired(value: unknown, nowMs: number): boolean {
+  if (value === null || value === undefined) return false;
+  if (value instanceof Date) return value.getTime() <= nowMs;
+  if (typeof value === 'number') return value <= nowMs;
+  if (typeof value === 'string') {
+    const parsed = Date.parse(value);
+    return !Number.isNaN(parsed) && parsed <= nowMs;
+  }
+  return false;
+}
+
+function decomposeApiKeyScopes(rawScopes: readonly string[]): {
+  mapped: string[];
+  remainder: string[];
+} {
+  const unique = Array.from(new Set(rawScopes));
+  if (unique.includes('admin')) {
+    return { mapped: ['rsch:admin'], remainder: [] };
+  }
+
+  const result = new Set<string>();
+  const remaining = new Set<string>();
+  for (const s of unique) {
+    if (CURRENT_API_KEY_RIGHTS.has(s)) result.add(s);
+    else remaining.add(s);
+  }
+
+  for (const group of EXACT_FIT_GROUPS) {
+    if (group.required.every((r) => remaining.has(r))) {
+      for (const r of group.required) remaining.delete(r);
+      result.add(group.target);
+    }
+  }
+
+  return { mapped: [...result], remainder: [...remaining] };
+}
+
+function planApiKeyRightsMigration(
+  rows: ReadonlyArray<{
+    id: string;
+    name: string;
+    scopes: string[];
+    isInactive: boolean;
+  }>,
+): {
+  updates: Array<{ id: string; scopes: string[] }>;
+  droppedInactive: Array<{ id: string; name: string; dropped: string[] }>;
+} {
+  const invalidActive: Array<{ id: string; name: string; scopes: string[] }> = [];
+  const updates: Array<{ id: string; scopes: string[] }> = [];
+  const droppedInactive: Array<{ id: string; name: string; dropped: string[] }> = [];
+
+  for (const row of rows) {
+    const { mapped, remainder } = decomposeApiKeyScopes(row.scopes);
+    if (remainder.length > 0) {
+      if (!row.isInactive) {
+        invalidActive.push({ id: row.id, name: row.name, scopes: row.scopes });
+        continue;
+      }
+      droppedInactive.push({ id: row.id, name: row.name, dropped: remainder });
+    }
+    if (
+      mapped.length !== row.scopes.length ||
+      mapped.some((s, idx) => s !== row.scopes[idx])
+    ) {
+      updates.push({ id: row.id, scopes: mapped });
+    }
+  }
+
+  if (invalidActive.length > 0) {
+    const details = invalidActive
+      .map(
+        (k) =>
+          `id=${k.id} name=${JSON.stringify(k.name)} rights=[${k.scopes.join(', ')}]`,
+      )
+      .join('; ');
+    throw new Error(
+      `Cannot migrate active API keys with unmappable rights (${details}). Revoke it or give it other rights, then start again.`,
+    );
+  }
+
+  return { updates, droppedInactive };
+}
+
+function logDroppedInactiveKeys(
+  droppedInactive: ReadonlyArray<{ id: string; name: string; dropped: string[] }>,
+): void {
+  for (const d of droppedInactive) {
+    logger.warn(
+      'Dropped unmappable rights from revoked or expired API key during migration',
+      { id: d.id, name: d.name, dropped: d.dropped },
+    );
+  }
+}
+
+/**
+ * Migrates stored API keys from legacy scope names to the 6 canonical `rsch:*` rights.
+ * Active keys with any unmappable remainder abort the migration before any write.
+ * Revoked or expired keys keep only exact-fit rights and log dropped remainders once.
+ * Returns void synchronously on SQLite (required by better-sqlite3 transactions).
+ */
+function migrateApiKeyRights(tx: TransactionClient): void | Promise<void> {
+  const nowMs = Date.now();
+
+  if (tx.backend === 'postgres') {
+    return tx.client
+      .query<{
+        id: string;
+        name: string;
+        scopes: unknown;
+        revoked_at: unknown;
+        expires_at: unknown;
+      }>('SELECT id::text AS id, name, scopes, revoked_at, expires_at FROM api_keys')
+      .then(async (res) => {
+        const rows = res.rows.map((r) => ({
+          id: r.id,
+          name: r.name,
+          scopes: parseApiKeyScopes(r.scopes),
+          isInactive:
+            r.revoked_at != null || isTimestampExpired(r.expires_at, nowMs),
+        }));
+        const { updates, droppedInactive } = planApiKeyRightsMigration(rows);
+        for (const u of updates) {
+          await tx.client.query(
+            'UPDATE api_keys SET scopes = $1::jsonb, updated_at = $2 WHERE id = $3::uuid',
+            [JSON.stringify(u.scopes), new Date(nowMs), u.id],
+          );
+        }
+        logDroppedInactiveKeys(droppedInactive);
+      });
+  }
+
+  const sqliteRows = tx.sqlite
+    .prepare<[], {
+      id: string;
+      name: string;
+      scopes: unknown;
+      revoked_at: unknown;
+      expires_at: unknown;
+    }>('SELECT id, name, scopes, revoked_at, expires_at FROM api_keys')
+    .all();
+  const rows = sqliteRows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    scopes: parseApiKeyScopes(r.scopes),
+    isInactive: r.revoked_at != null || isTimestampExpired(r.expires_at, nowMs),
+  }));
+  const { updates, droppedInactive } = planApiKeyRightsMigration(rows);
+  const updateStmt = tx.sqlite.prepare(
+    'UPDATE api_keys SET scopes = ?, updated_at = ? WHERE id = ?',
+  );
+  for (const u of updates) {
+    updateStmt.run(JSON.stringify(u.scopes), nowMs, u.id);
+  }
+  logDroppedInactiveKeys(droppedInactive);
+}
+
 /** Runs `steps` under one lock; an unavailable optional step is left out and stays open. */
 async function runSteps(client: DbClient, steps: Migration[]): Promise<void> {
   let migrations = steps;
@@ -4351,6 +4539,12 @@ export async function runMigrations(): Promise<void> {
           pg: [],
           sqlite: [],
           run: dropMcpChoicePreference,
+        },
+        {
+          id: 'af_rsch_0020_api_key_rights',
+          pg: [],
+          sqlite: [],
+          run: migrateApiKeyRights,
         },
         createStep(
           'users_issuer_sub_idx',

@@ -18,7 +18,7 @@ export const GET = async (
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) => {
-  const auth = await requireApiKeyOrSession(req, ['search']);
+  const auth = await requireApiKeyOrSession(req, ['rsch:search:read']);
   if (!auth.ok) return auth.response;
 
   try {
@@ -56,7 +56,7 @@ export const DELETE = async (
   const csrf = enforceCsrf(req);
   if (csrf) return csrf;
 
-  const auth = await requireApiKeyOrSession(req, ['search']);
+  const auth = await requireApiKeyOrSession(req, ['rsch:search:read']);
   if (!auth.ok) return auth.response;
 
   try {
@@ -80,7 +80,7 @@ export const DELETE = async (
           ? 'oidc_session'
           : 'local',
       resource: '/api/chats/[id]',
-      action: 'delete',
+      action: 'chat.delete',
       summary: `Deleted chat "${id}"`,
       outcome: 'success',
       tenantId: auth.actor.tenantId,

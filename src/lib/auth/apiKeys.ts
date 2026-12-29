@@ -12,6 +12,7 @@ type ApiKeyRecord as CoreApiKeyRecord,
 type LocalUserRecord,
 } from '@agent-fabric/core/auth';
 import { apiError } from '@agent-fabric/core/ops';
+import { getEnvInt } from '../config/env';
 import {
   connectDb,
   getDbBackend,
@@ -29,58 +30,44 @@ import { actorFromAuth, SYSTEM_ADMIN_ACTOR } from '../rag/service';
 import type { RagActor } from '../rag/types';
 
 export const API_KEY_SCOPES = [
-  'search',
-  'scrape',
-  'rag:read',
-  'rag:write',
-  'openai',
-  'a2a',
-  'agui',
-  'admin',
+  'rsch:search:read',
+  'rsch:research:run',
+  'rsch:rag:read',
+  'rsch:rag:write',
+  'rsch:config:write',
+  'rsch:admin',
 ] as const;
 
 export type ApiKeyScope = (typeof API_KEY_SCOPES)[number];
 
-const CANONICAL_SCOPE_EXPANSIONS: Readonly<Record<string, readonly ApiKeyScope[]>> = {
-  'rsch:search:read': ['search', 'scrape'],
-  'rsch:research:run': ['search', 'scrape', 'agui', 'a2a', 'openai'],
-  'rsch:rag:read': ['rag:read'],
-  'rsch:rag:write': ['rag:write', 'rag:read'],
-  'rsch:config:write': ['admin'],
-};
-
-/** Expands af-keys canonical grants to the legacy scopes enforced by af-rsch. */
+/** Expands wildcard and composite rights to the effective rsch rights. */
 export function expandScopes(scopes: readonly string[]): string[] {
   const expanded = new Set<string>();
   for (const scope of scopes) {
     const normalized = String(scope).trim();
     if (!normalized) continue;
-    const canonical = CANONICAL_SCOPE_EXPANSIONS[normalized];
     const isWildcard = normalized === 'rsch:*' || normalized === '*';
-    if (isWildcard || normalized === 'admin' || canonical?.includes('admin')) {
-      // `admin` and admin-granting canonical scopes (e.g. `rsch:config:write`)
-      // as well as the wildcards expand to every scope, so `hasScopes` and
-      // `createMcpHandler`'s literal `auth.scopes.includes(scope)` agree.
+    if (isWildcard || normalized === 'rsch:admin') {
       expanded.add(normalized);
-      for (const legacyScope of API_KEY_SCOPES) expanded.add(legacyScope);
+      for (const right of API_KEY_SCOPES) expanded.add(right);
+    } else if (normalized === 'rsch:research:run') {
+      expanded.add('rsch:research:run');
+      expanded.add('rsch:search:read');
+    } else if (normalized === 'rsch:rag:write') {
+      expanded.add('rsch:rag:write');
+      expanded.add('rsch:rag:read');
     } else {
       expanded.add(normalized);
-    }
-    for (const legacyScope of canonical ?? []) {
-      expanded.add(legacyScope);
     }
   }
   return [...expanded];
 }
 
 export const DEFAULT_USER_SCOPES: ApiKeyScope[] = [
-  'search',
-  'scrape',
-  'rag:read',
-  'rag:write',
-  'openai',
-  'a2a',
-  'agui',
+  'rsch:search:read',
+  'rsch:research:run',
+  'rsch:rag:read',
+  'rsch:rag:write',
 ];
 
 export type ApiKeyRecord = {
@@ -279,7 +266,10 @@ export async function createApiKey(
     throw new Error('at least one valid scope required');
   }
 
-  if (scopes.includes('admin') && actor.role !== 'admin') {
+  if (
+    (scopes.includes('rsch:admin') || scopes.includes('rsch:config:write')) &&
+    actor.role !== 'admin'
+  ) {
     throw new Error('Forbidden: admin scope requires admin role');
   }
 
@@ -451,7 +441,7 @@ export function hasScopes(
 ): { ok: true } | { ok: false; missing: ApiKeyScope } {
   if (!required || required.length === 0) return { ok: true };
   const expandedScopes = expandScopes(keyScopes);
-  if (expandedScopes.includes('admin')) return { ok: true };
+  if (expandedScopes.includes('rsch:admin')) return { ok: true };
   for (const s of required) {
     if (!expandedScopes.includes(s)) {
       return { ok: false, missing: s };
@@ -487,7 +477,7 @@ function resolveCentralKeyRateLimitRpm(local?: ApiKeyRecord | null): number {
   const raw =
     local?.rateLimitRpm && local.rateLimitRpm > 0
       ? local.rateLimitRpm
-      : Number(process.env.AF_RSCH_CENTRAL_KEY_DEFAULT_RPM || 60);
+      : getEnvInt('AF_RSCH_CENTRAL_KEY_DEFAULT_RPM', 60);
   return Math.max(1, Math.min(6000, Math.round(raw || 60)));
 }
 
@@ -552,7 +542,7 @@ function toCoreRecord({ row, owner }: StoredKey): CoreApiKeyRecord {
 const withoutAdminScopes = (scopes: readonly string[]) =>
   scopes.filter(
     (s) =>
-      s !== 'admin' &&
+      s !== 'rsch:admin' &&
       s !== 'rsch:config:write' &&
       s !== 'rsch:*' &&
       s !== '*',
@@ -686,7 +676,7 @@ export async function authenticateApiKey(
     keyId,
     scopes,
     groups,
-    role: scopes.includes('admin') ? 'admin' : 'user',
+    role: scopes.includes('rsch:admin') ? 'admin' : 'user',
     oidcEnabled: true,
     tenantId: result.tenantId,
   };

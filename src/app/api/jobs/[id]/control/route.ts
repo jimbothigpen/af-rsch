@@ -104,6 +104,14 @@ export async function POST(
     return apiError(409, 'conflict', 'Job is no longer actively running');
   }
 
+  const JOB_CONTROL_AUDIT_ACTIONS: Record<typeof body.action, string> = {
+    approve_plan: 'research_job.approve',
+    cancel: 'research_job.revoke',
+    cancel_subagent: 'research_subagent.revoke',
+    retry_subagent: 'research_subagent.run',
+    steer: 'research_job.update',
+  };
+
   const res = await dispatchJobControl(id, body);
   logAuditEvent({
     actor: auth.user?.id ?? null,
@@ -113,7 +121,7 @@ export async function POST(
         ? 'oidc_session'
         : 'local',
     resource: '/api/jobs/[id]/control',
-    action: body.action,
+    action: JOB_CONTROL_AUDIT_ACTIONS[body.action],
     summary: `Dispatched "${body.action}" on job "${id}"`,
     outcome: res.ok ? 'success' : 'failure',
     tenantId: callerTenantId,

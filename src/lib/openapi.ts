@@ -168,12 +168,6 @@ const jobControlRequestSchema = z.discriminatedUnion('action', [
   }),
 ]);
 
-const loginRequestSchema = z.object({
-  username: z.string().min(1),
-  password: z.string().min(1),
-  tenantId: z.string().optional(),
-});
-
 const createApiKeySchema = z.object({
   name: z.string().min(1),
   scopes: z.array(z.string()).optional(),
@@ -219,11 +213,6 @@ export const preferencesSchema = z.object({
 const keyOrSession = (...scopes: string[]): Security => [
   { cookieAuth: [] },
   { bearerAuth: scopes },
-];
-/** Either scope is enough. */
-const eitherScope = (a: string, b: string): Security => [
-  ...keyOrSession(a),
-  { bearerAuth: [b] },
 ];
 
 const ERROR_DESCRIPTIONS: Record<number, string> = {
@@ -288,7 +277,7 @@ function settingsOpenApiRoutes(): OpenApiRoute[] {
 function mcpServerOpenApiRoutes(): OpenApiRoute[] {
   return buildMcpServerOpenApiRoutes().map((entry) => ({
     ...entry,
-    security: keyOrSession('search'),
+    security: keyOrSession('rsch:search:read'),
     responses: Object.fromEntries(
       Object.entries(entry.responses ?? {}).map(([status, response]) => [
         status,
@@ -379,20 +368,20 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
   // Search & Chat
   route('post', '/api/search', 'search', {
     summary: 'Run AI research search',
-    security: keyOrSession('search'),
+    security: keyOrSession('rsch:search:read'),
     body: searchRequestSchema,
     returns: 'Synthesized search response or NDJSON stream.',
     errors: [400],
   }),
   route('get', '/api/web-search', 'search', {
     summary: 'Run raw web search from query parameters',
-    security: keyOrSession('search'),
+    security: keyOrSession('rsch:search:read'),
     returns: 'Search results.',
     errors: [400, 502],
   }),
   route('post', '/api/web-search', 'search', {
     summary: 'Run raw web search',
-    security: keyOrSession('search'),
+    security: keyOrSession('rsch:search:read'),
     body: webSearchRequestSchema,
     returns: 'Search results.',
     errors: [400, 502],
@@ -406,19 +395,19 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
   }),
   route('get', '/api/chats', 'search', {
     summary: 'List chats',
-    security: keyOrSession('search'),
+    security: keyOrSession('rsch:search:read'),
     returns: 'Chat list.',
     errors: [500],
   }),
   route('get', '/api/chats/{id}', 'search', {
     summary: 'Get chat by id',
-    security: keyOrSession('search'),
+    security: keyOrSession('rsch:search:read'),
     returns: 'Chat details.',
     errors: [404, 500],
   }),
   route('delete', '/api/chats/{id}', 'search', {
     summary: 'Delete chat by id',
-    security: keyOrSession('search'),
+    security: keyOrSession('rsch:search:read'),
     returns: 'Chat deleted.',
     errors: [404, 500],
   }),
@@ -454,13 +443,13 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
   }),
   route('post', '/api/stt', 'search', {
     summary: 'Transcribe audio',
-    security: keyOrSession('search'),
+    security: keyOrSession('rsch:search:read'),
     returns: 'Transcript.',
     errors: [400, 409, 500, 503],
   }),
   route('post', '/api/tts', 'search', {
     summary: 'Synthesize speech',
-    security: keyOrSession('search'),
+    security: keyOrSession('rsch:search:read'),
     returns: 'Audio.',
     errors: [400, 409, 500, 503],
   }),
@@ -475,7 +464,7 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
   }),
   route('get', '/api/jobs/{id}/stream', 'jobs', {
     summary: 'Stream deep-research job events (SSE)',
-    security: keyOrSession('search'),
+    security: keyOrSession('rsch:search:read'),
     returns: 'SSE event stream.',
     errors: [404],
   }),
@@ -490,43 +479,43 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
   // RAG
   route('post', '/api/rag/search', 'rag', {
     summary: 'Hybrid search over Research Knowledge Base',
-    security: keyOrSession('rag:read'),
+    security: keyOrSession('rsch:rag:read'),
     body: ragSearchRequestSchema,
     returns: 'Matched chunks and scores.',
     errors: [400],
   }),
   route('get', '/api/rag/collections', 'rag', {
     summary: 'List accessible RAG collections',
-    security: keyOrSession('rag:read'),
+    security: keyOrSession('rsch:rag:read'),
     returns: 'Collections list.',
   }),
   route('post', '/api/rag/collections', 'rag', {
     summary: 'Create a RAG collection',
-    security: keyOrSession('rag:write'),
+    security: keyOrSession('rsch:rag:write'),
     status: 201,
     returns: 'Collection created.',
     errors: [400],
   }),
   route('patch', '/api/rag/collections/{id}', 'rag', {
     summary: 'Update a RAG collection',
-    security: keyOrSession('rag:write'),
+    security: keyOrSession('rsch:rag:write'),
     returns: 'Collection updated.',
     errors: [400, 404],
   }),
   route('delete', '/api/rag/collections/{id}', 'rag', {
     summary: 'Delete a RAG collection',
-    security: keyOrSession('rag:write'),
+    security: keyOrSession('rsch:rag:write'),
     returns: 'Collection deleted.',
     errors: [404],
   }),
   route('get', '/api/rag/documents', 'rag', {
     summary: 'List RAG documents',
-    security: keyOrSession('rag:read'),
+    security: keyOrSession('rsch:rag:read'),
     returns: 'Documents list.',
   }),
   route('post', '/api/rag/documents', 'rag', {
     summary: 'Store a document in the Research Knowledge Base',
-    security: keyOrSession('rag:write'),
+    security: keyOrSession('rsch:rag:write'),
     body: ragStoreRequestSchema,
     status: 201,
     returns: 'Document stored.',
@@ -534,25 +523,25 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
   }),
   route('get', '/api/rag/documents/{id}', 'rag', {
     summary: 'Get RAG document by id',
-    security: keyOrSession('rag:read'),
+    security: keyOrSession('rsch:rag:read'),
     returns: 'Document content and metadata.',
     errors: [404],
   }),
   route('delete', '/api/rag/documents/{id}', 'rag', {
     summary: 'Delete RAG document by id',
-    security: keyOrSession('rag:write'),
+    security: keyOrSession('rsch:rag:write'),
     returns: 'Document deleted.',
     errors: [404],
   }),
   route('post', '/api/rag/documents/{id}/recrawl', 'rag', {
     summary: 'Crawl a stored URL document again',
-    security: keyOrSession('rag:write', 'scrape'),
+    security: keyOrSession('rsch:rag:write', 'rsch:search:read'),
     returns: 'Document refreshed.',
     errors: [404],
   }),
   route('post', '/api/rag/crawl', 'rag', {
     summary: 'Crawl and ingest URL(s) into the Research Knowledge Base',
-    security: keyOrSession('rag:write', 'scrape'),
+    security: keyOrSession('rsch:rag:write', 'rsch:search:read'),
     body: ragCrawlRequestSchema,
     status: 201,
     returns: 'URL crawled and stored.',
@@ -562,12 +551,12 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
   // OpenAI-compatible API
   route('get', '/api/v1/models', 'openai', {
     summary: 'List OpenAI-compatible models',
-    security: keyOrSession('openai'),
+    security: keyOrSession('rsch:research:run'),
     returns: 'Model list.',
   }),
   route('post', '/api/v1/chat/completions', 'openai', {
     summary: 'OpenAI-compatible chat completions',
-    security: keyOrSession('openai'),
+    security: keyOrSession('rsch:research:run'),
     body: chatCompletionsRequestSchema,
     returns: 'Completion response or SSE stream.',
     errors: [400, 500, 503],
@@ -586,7 +575,7 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
   }),
   route('post', '/api/a2a', 'a2a', {
     summary: 'A2A JSON-RPC endpoint',
-    security: eitherScope('a2a', 'search'),
+    security: keyOrSession('rsch:research:run'),
     body: jsonRpcRequestSchema,
     returns: 'A2A JSON-RPC response.',
     errors: [400],
@@ -598,7 +587,7 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
   }),
   route('post', '/api/ag-ui', 'ag-ui', {
     summary: 'AG-UI event stream endpoint',
-    security: eitherScope('agui', 'search'),
+    security: keyOrSession('rsch:research:run'),
     body: agUiRunRequestSchema,
     returns: 'AG-UI SSE event stream.',
     errors: [400],
@@ -610,7 +599,7 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
   }),
   route('post', '/api/ag-ui/{mode}', 'ag-ui', {
     summary: 'AG-UI mode-specific event stream endpoint',
-    security: eitherScope('agui', 'search'),
+    security: keyOrSession('rsch:research:run'),
     body: agUiRunRequestSchema,
     returns: 'AG-UI SSE event stream.',
     errors: [400, 404],
@@ -622,28 +611,11 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
     returns: 'Session state.',
     errors: [401],
   }),
-  route('post', '/api/auth/session', 'auth', {
-    summary: 'Authenticate with local username and password',
-    body: loginRequestSchema,
-    returns: 'Authenticated session.',
-    errors: [400, 401, 403],
-  }),
   route('delete', '/api/auth/session', 'auth', {
     summary: 'End current auth session',
     status: 204,
     returns: 'Logged out.',
     errors: [403],
-  }),
-  route('post', '/api/auth/local', 'auth', {
-    summary: 'Authenticate with local username and password',
-    body: loginRequestSchema,
-    returns: 'Authenticated session.',
-    errors: [400, 401, 403],
-  }),
-  route('get', '/api/auth/local', 'auth', {
-    summary: 'Not offered; sign in with POST',
-    status: 405,
-    returns: 'Method not allowed.',
   }),
   route('get', '/api/auth/logout', 'auth', {
     summary: 'Not offered; sign out with POST',
@@ -655,16 +627,18 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
     status: 405,
     returns: 'Method not allowed.',
   }),
-  route('get', '/api/auth/login', 'auth', {
+  route('get', '/api/auth/oidc/login', 'auth', {
     summary: 'Start OIDC sign-in',
     status: 302,
     returns: 'Redirect to the identity provider.',
     errors: [400, 500],
   }),
-  route('get', '/api/auth/callback', 'auth', {
-    summary: 'Finish OIDC sign-in',
-    status: 302,
-    returns: 'Redirect into the application.',
+  route('post', '/api/auth/oidc/logout', 'auth', {
+    summary: 'End the current session',
+    security: SESSION,
+    status: 204,
+    returns: 'Session cleared.',
+    errors: [400, 403, 503],
   }),
   route('get', '/api/auth/me', 'auth', {
     summary: 'Get current authenticated principal',
@@ -796,8 +770,8 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
 /**
  * Which of core's routes exist here. Core adds every group it has unless told
  * otherwise. Left out: `session`, `apiKeys` (this service answers with other
- * fields), `oidc` and `audit` (other addresses or replies). An entry above wins
- * over core's for the same method and path, as for the local login.
+ * fields) and `audit` (other addresses or replies). An entry above wins over
+ * core's for the same method and path, as for the OIDC sign-in.
  */
 const CORE_ROUTE_OPTIONS: NonNullable<OpenApiDocumentOptions['coreRouteOptions']> = {
   include: {
@@ -809,11 +783,10 @@ const CORE_ROUTE_OPTIONS: NonNullable<OpenApiDocumentOptions['coreRouteOptions']
     logout: true,
     localUsers: true,
     session: false,
-    oidc: false,
+    oidc: true,
     apiKeys: false,
     audit: false,
   },
-  loginPath: '/api/auth/local',
 };
 
 function getOpenApiOptions(): OpenApiDocumentOptions {

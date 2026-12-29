@@ -23,6 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import PageGate from '@/components/Auth/PageGate';
 
 type Collection = {
   id: string;
@@ -64,7 +65,7 @@ type SearchHit = {
   score: number;
 };
 
-export default function ResearchLibraryPage() {
+function ResearchLibraryContent() {
   const [collections, setCollections] = useState<Collection[]>([]);
   const [selectedCollection, setSelectedCollection] = useState<string>('');
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
@@ -820,5 +821,13 @@ export default function ResearchLibraryPage() {
         )}
       </Dialog>
     </div>
+  );
+}
+
+export default function ResearchLibraryPage() {
+  return (
+    <PageGate>
+      <ResearchLibraryContent />
+    </PageGate>
   );
 }

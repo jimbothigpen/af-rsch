@@ -28,6 +28,7 @@ export interface AuditEvent {
 actor: AuditActor;
 authMethod: string;
 resource: string;
+/** Audit action in `<thing>.<verb>` lower-case form using `auditContract.verbs`. */
 action: string;
 summary: string;
 outcome: AuditOutcome;

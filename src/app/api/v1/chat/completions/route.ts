@@ -45,7 +45,7 @@ function formatCitationsFooter(rawSources: any[]): string {
 }
 
 export async function POST(req: Request) {
-  const auth = await requireApiKeyOrSession(req, ['openai']);
+  const auth = await requireApiKeyOrSession(req, ['rsch:research:run']);
   if (!auth.ok) return auth.response;
 
   const parsed = await parseJsonBody<any>(req);

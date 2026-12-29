@@ -35,7 +35,7 @@ export async function POST(req: Request) {
       actor: auth.user,
       authMethod: auth.oidcEnabled ? 'oidc_session' : 'local',
       resource: '/api/admin/scraping',
-      action: 'update',
+      action: 'scraping_config.update',
       summary: 'Updated scraping configuration',
       outcome: 'success',
     });
@@ -48,7 +48,7 @@ export async function POST(req: Request) {
       actor: auth.user,
       authMethod: auth.oidcEnabled ? 'oidc_session' : 'local',
       resource: '/api/admin/scraping',
-      action: 'update',
+      action: 'scraping_config.update',
       summary: 'Failed to update scraping configuration',
       outcome: 'failure',
     });

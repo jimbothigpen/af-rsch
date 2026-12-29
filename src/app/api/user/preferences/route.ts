@@ -37,7 +37,7 @@ async function handle(req: Request): Promise<Response> {
         actor: entry.actor,
         authMethod: entry.authMethod ?? 'local',
         resource: '/api/user/preferences',
-        action: 'update',
+        action: 'preferences.update',
         summary: 'Updated user preferences/personalization',
         outcome: 'success',
         tenantId: entry.tenantId ?? undefined,

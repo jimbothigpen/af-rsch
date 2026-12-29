@@ -270,13 +270,10 @@ export const SignInPart = ({
 };
 
 const KEY_SCOPES = [
-  'search',
-  'scrape',
-  'rag:read',
-  'rag:write',
-  'openai',
-  'a2a',
-  'agui',
+  'rsch:search:read',
+  'rsch:research:run',
+  'rsch:rag:read',
+  'rsch:rag:write',
 ];
 
 async function keysRequest(url: string, init?: RequestInit) {
@@ -411,8 +408,9 @@ const McpClientExtras = () => {
               <code className="text-af-accent-600 dark:text-af-accent-500">
                 {origin}
               </code>{' '}
-              and a scoped API key (<code>agui</code>, <code>search</code>,{' '}
-              <code>rag:read</code>, <code>rag:write</code>) in the app&apos;s
+              and a scoped API key (<code>rsch:research:run</code>,{' '}
+              <code>rsch:search:read</code>, <code>rsch:rag:read</code>,{' '}
+              <code>rsch:rag:write</code>) in the app&apos;s
               Settings tab.
             </p>
           </div>
@@ -430,10 +428,12 @@ const McpClientExtras = () => {
 };
 
 const keyScopes = (isAdmin: boolean) =>
-  (isAdmin ? [...KEY_SCOPES, 'admin'] : KEY_SCOPES).map((id) => ({
-    id,
-    label: id,
-  }));
+  (isAdmin ? [...KEY_SCOPES, 'rsch:config:write', 'rsch:admin'] : KEY_SCOPES).map(
+    (id) => ({
+      id,
+      label: id,
+    }),
+  );
 
 /** API keys part with the MCP client setup. Also rendered by the dialog. */
 export const ApiKeysPart = ({ isAdmin }: { isAdmin: boolean }) => {

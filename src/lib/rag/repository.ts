@@ -6,6 +6,7 @@ import {
   idempotencyMigrations,
   runAdvisoryMigrations,
   searchFullText,
+  withTransaction,
   type DbClient,
   type TransactionClient,
 } from '@agent-fabric/core/db';
@@ -901,13 +902,9 @@ export const ragRepo = {
     const internalColId = await resolveCollectionInternalId(collectionId);
     const now = new Date();
 
-    if (getDbBackend() === 'postgres') {
-      // A caller's transaction brings its own connection and commits itself.
-      const own = tx?.backend === 'postgres' ? undefined : await getPgPool().connect();
-      const client = tx?.backend === 'postgres' ? tx.client : own!;
-      try {
-        if (own) await client.query('BEGIN');
-        await client.query(
+    await withTransaction(tx ?? getCoreDbClient(), async (activeTx) => {
+      if (activeTx.backend === 'postgres') {
+        await activeTx.client.query(
           'DELETE FROM research_chunks WHERE document_id = $1',
           [internalDocId],
         );
@@ -918,7 +915,7 @@ export const ragRepo = {
           const vecLiteral = canStoreHalfvec
             ? `[${c.embedding.join(',')}]`
             : null;
-          await client.query(
+          await activeTx.client.query(
             `INSERT INTO research_chunks
                (document_id, collection_id, chunk_index, heading_path, content, embedding_json, embedding, created_at)
              VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::halfvec(${PGVECTOR_HALFVEC_DIMS}), $8)`,
@@ -934,31 +931,25 @@ export const ragRepo = {
             ],
           );
         }
-        if (own) await client.query('COMMIT');
-      } catch (err) {
-        if (own) await client.query('ROLLBACK');
-        throw err;
-      } finally {
-        own?.release();
+        return;
       }
-      return;
-    }
 
-    const db = getSqliteDb();
-    await db
-      .delete(researchChunks)
-      .where(eq(researchChunks.documentId, internalDocId));
-    for (const c of chunks) {
-      await db.insert(researchChunks).values({
-        documentId: internalDocId,
-        collectionId: internalColId,
-        chunkIndex: c.chunkIndex,
-        headingPath: c.headingPath || '',
-        content: c.content,
-        embedding: c.embedding || [],
-        createdAt: now,
-      });
-    }
+      const db = getSqliteDb();
+      await db
+        .delete(researchChunks)
+        .where(eq(researchChunks.documentId, internalDocId));
+      for (const c of chunks) {
+        await db.insert(researchChunks).values({
+          documentId: internalDocId,
+          collectionId: internalColId,
+          chunkIndex: c.chunkIndex,
+          headingPath: c.headingPath || '',
+          content: c.content,
+          embedding: c.embedding || [],
+          createdAt: now,
+        });
+      }
+    });
   },
 
   async deleteDocument(id: string): Promise<void> {

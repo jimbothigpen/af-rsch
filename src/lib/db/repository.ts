@@ -1,10 +1,12 @@
 import crypto from 'node:crypto';
 import { and, asc, desc, eq, gt, inArray, or, sql } from 'drizzle-orm';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
+import { withTransaction } from '@agent-fabric/core/db';
 import type { Block } from '../types';
 import type { SearchSources } from '../agents/search/types';
 import {
   connectDb,
+  getCoreDbClient,
   getDbBackend,
   getPgDb,
   getPgPool,
@@ -618,20 +620,20 @@ export const dbRepo = {
     const resolved = await resolveChatRow(id);
     if (!resolved) return false;
 
-    if (getDbBackend() === 'postgres') {
-      const db = getPgDb();
-      await db.transaction(async (tx) => {
-        await tx
+    await withTransaction(getCoreDbClient(), async (tx) => {
+      if (tx.backend === 'postgres') {
+        const db = tx.db as unknown as ReturnType<typeof getPgDb>;
+        await db
           .delete(messagesPg)
           .where(eq(messagesPg.chatId, resolved.id));
-        await tx.delete(chatsPg).where(eq(chatsPg.id, resolved.id));
-      });
-      return true;
-    }
+        await db.delete(chatsPg).where(eq(chatsPg.id, resolved.id));
+        return;
+      }
 
-    const db = getSqliteDb();
-    await db.delete(messages).where(eq(messages.chatId, resolved.id)).execute();
-    await db.delete(chats).where(eq(chats.id, resolved.id)).execute();
+      const db = getSqliteDb();
+      await db.delete(messages).where(eq(messages.chatId, resolved.id)).execute();
+      await db.delete(chats).where(eq(chats.id, resolved.id)).execute();
+    });
     return true;
   },
 
@@ -898,8 +900,9 @@ export const dbRepo = {
           tenantId: resolved.tenantId,
         });
       } else {
-        await db.transaction(async (tx) => {
-          await tx
+        await withTransaction(getCoreDbClient(), async (tx) => {
+          const txDb = tx.db as unknown as ReturnType<typeof getPgDb>;
+          await txDb
             .delete(messagesPg)
             .where(
               and(
@@ -907,7 +910,7 @@ export const dbRepo = {
                 gt(messagesPg.createdAt, exists.createdAt),
               ),
             );
-          await tx
+          await txDb
             .update(messagesPg)
             .set({
               status: 'answering',
@@ -958,30 +961,32 @@ export const dbRepo = {
         tenantId: resolved.tenantId,
       });
     } else {
-      await db
-        .delete(messages)
-        .where(
-          and(
-            eq(messages.chatId, resolved.id),
-            gt(messages.createdAt, exists.createdAt),
-          ),
-        )
-        .execute();
-      await db
-        .update(messages)
-        .set({
-          status: 'answering',
-          backendId: input.backendId,
-          responseBlocks: [],
-          agenticDigest: null,
-        })
-        .where(
-          and(
-            eq(messages.chatId, resolved.id),
-            eq(messages.externalId, input.messageId),
-          ),
-        )
-        .execute();
+      await withTransaction(getCoreDbClient(), async () => {
+        await db
+          .delete(messages)
+          .where(
+            and(
+              eq(messages.chatId, resolved.id),
+              gt(messages.createdAt, exists.createdAt),
+            ),
+          )
+          .execute();
+        await db
+          .update(messages)
+          .set({
+            status: 'answering',
+            backendId: input.backendId,
+            responseBlocks: [],
+            agenticDigest: null,
+          })
+          .where(
+            and(
+              eq(messages.chatId, resolved.id),
+              eq(messages.externalId, input.messageId),
+            ),
+          )
+          .execute();
+      });
     }
   },
 
@@ -1164,10 +1169,8 @@ export const dbRepo = {
         fileIdMap.set(r.id, r.id);
         if (r.externalId) fileIdMap.set(r.externalId, r.id);
       }
-      const pool = getPgPool();
-      const client = await pool.connect();
-      try {
-        await client.query('BEGIN');
+      await withTransaction(getCoreDbClient(), async (tx) => {
+        if (tx.backend !== 'postgres') return;
         for (const c of chunks) {
           const canStoreHalfvec =
             Array.isArray(c.embedding) &&
@@ -1175,7 +1178,7 @@ export const dbRepo = {
           const vecLiteral = canStoreHalfvec
             ? `[${c.embedding.join(',')}]`
             : null;
-          await client.query(
+          await tx.client.query(
             `INSERT INTO upload_chunks (file_id, chunk_index, content, embedding_json, embedding, created_at)
              VALUES ($1, $2, $3, $4::jsonb, $5::halfvec(${PGVECTOR_HALFVEC_DIMS}), $6)`,
             [
@@ -1188,13 +1191,7 @@ export const dbRepo = {
             ],
           );
         }
-        await client.query('COMMIT');
-      } catch (err) {
-        await client.query('ROLLBACK');
-        throw err;
-      } finally {
-        client.release();
-      }
+      });
       return;
     }
 
@@ -1212,15 +1209,17 @@ export const dbRepo = {
       fileIdMap.set(r.id, r.id);
       if (r.externalId) fileIdMap.set(r.externalId, r.id);
     }
-    for (const c of chunks) {
-      await db.insert(uploadChunks).values({
-        fileId: fileIdMap.get(c.fileId) ?? c.fileId,
-        chunkIndex: c.chunkIndex,
-        content: c.content,
-        embedding: c.embedding,
-        createdAt: now,
-      });
-    }
+    await withTransaction(getCoreDbClient(), async () => {
+      for (const c of chunks) {
+        await db.insert(uploadChunks).values({
+          fileId: fileIdMap.get(c.fileId) ?? c.fileId,
+          chunkIndex: c.chunkIndex,
+          content: c.content,
+          embedding: c.embedding,
+          createdAt: now,
+        });
+      }
+    });
   },
 
   async getUploadChunksByFileIds(

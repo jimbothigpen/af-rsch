@@ -64,7 +64,7 @@ export async function POST(req: Request) {
           ? 'oidc_session'
           : 'local',
       resource: '/api/uploads',
-      action: 'create',
+      action: 'upload.create',
       summary: `Uploaded ${files.length} file(s)`,
       outcome: 'success',
       tenantId: auth.user?.tenantId,

@@ -6,6 +6,7 @@ import { formatTimeDifference } from '@/lib/utils';
 import { BookOpenText, ClockIcon, FileText, Globe2Icon } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import PageGate from '@/components/Auth/PageGate';
 
 export interface Chat {
   id: string;
@@ -173,4 +174,10 @@ const Page = () => {
   );
 };
 
-export default Page;
+export default function GatedPage() {
+  return (
+    <PageGate>
+      <Page />
+    </PageGate>
+  );
+}
