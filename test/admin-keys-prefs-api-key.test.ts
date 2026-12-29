@@ -25,6 +25,7 @@ import { getLocalUserStore } from '../src/lib/auth/local';
 import { getSessionManager } from '../src/lib/auth/session';
 import { getBootstrapConfig } from '../src/lib/config/bootstrap';
 import { closeDbConnections, getSqliteDb } from '../src/lib/db/client';
+import { dbRepo } from '../src/lib/db/repository';
 import { resetMigrationsState, runMigrations } from '../src/lib/db/migrate';
 import { apiKeys } from '../src/lib/db/schema.sqlite';
 
@@ -35,7 +36,6 @@ let coreAdminKeyToken = '';
 let adminSessionCookie = '';
 let regularSessionCookie = '';
 let regularUserId = '';
-let adminUserId = '';
 
 async function insertKey(
   name: string,
@@ -62,6 +62,20 @@ async function insertKey(
   return token;
 }
 
+/** A database user that a key can be bound to. */
+async function insertOwner(role: 'admin' | 'user'): Promise<string> {
+  const user = await dbRepo.upsertOidcUser({
+    oidcSub: `sub-${crypto.randomUUID()}`,
+    issuer: 'https://issuer.example',
+    username: `key-owner-${role}`,
+    email: null,
+    name: null,
+    groups: [],
+    role,
+  });
+  return user.id;
+}
+
 beforeAll(async () => {
   getBootstrapConfig(true);
   resetMigrationsState();
@@ -85,7 +99,6 @@ beforeAll(async () => {
     tenantId: 'default',
   });
   regularUserId = regularUser.id;
-  adminUserId = adminUser.id;
 
   const sessionManager = getSessionManager();
   const adminSess = await sessionManager.create({
@@ -255,8 +268,9 @@ test('rsch:admin API key creates, lists and revokes API keys', async () => {
 
 test('rsch:admin API key reads and changes preferences', async () => {
   const r = await routes();
+  const owner = await insertOwner('admin');
   const boundKey = await insertKey('bound-admin-key', ['rsch:admin'], {
-    userId: adminUserId,
+    userId: owner,
   });
   for (const [token, theme] of [
     [adminKeyToken, 'light'],
@@ -279,17 +293,14 @@ test('rsch:admin API key reads and changes preferences', async () => {
   }
 
   // A bound key acts on the preferences of its owner.
-  const own = await r.prefs.GET(
-    request('/api/user/preferences', { headers: { cookie: adminSessionCookie } }),
-  );
-  const body = (await own.json()) as { preferences: { theme?: string } };
-  assert.equal(body.preferences.theme, 'dark');
+  const stored = await dbRepo.findUserById(owner);
+  assert.equal(stored?.preferences?.theme, 'dark');
 });
 
 test('other API keys get 403, also when bound to a user who is not an admin', async () => {
   const r = await routes();
   const demotedKey = await insertKey('regular-user-admin-key', ['rsch:admin'], {
-    userId: regularUserId,
+    userId: await insertOwner('user'),
   });
   for (const [label, token] of [
     ['rsch:config:write', configWriteKeyToken],
@@ -315,7 +326,11 @@ test('an unknown API key gets 401, even beside an admin session cookie', async (
 });
 
 test('an API key sent with a session cookie is still checked for CSRF', async () => {
-  const headers = { ...bearer(adminKeyToken), cookie: adminSessionCookie };
+  const headers = {
+    ...bearer(adminKeyToken),
+    cookie: adminSessionCookie,
+    origin: 'http://evil.example',
+  };
   const r = await routes();
   const post = await r.keys.POST(
     request('/api/keys', { method: 'POST', headers, body: { name: 'cross-site' } }),
