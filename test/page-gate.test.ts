@@ -26,10 +26,12 @@ afterAll(() => fs.rmSync(dataDir, { recursive: true, force: true }));
 
 const read = (file: string) => fs.readFileSync(file, 'utf8');
 
-/** Sign-in is no page of its own: the layout shows LoginScreen in a page's place. */
+/** Every protected page renders inside PageGate; `/login` is the public sign-in route. */
+const loginPage = path.join('src/app', 'login', 'page.tsx');
 const pages = (fs.readdirSync('src/app', { recursive: true }) as string[])
   .filter((file) => path.basename(file) === 'page.tsx')
-  .map((file) => path.join('src/app', file));
+  .map((file) => path.join('src/app', file))
+  .filter((file) => file !== loginPage);
 
 /** The root JSX tag of each `return` in the default export, or why it has none. */
 function returnedRoots(file: string): string[] {

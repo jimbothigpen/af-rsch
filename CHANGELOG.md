@@ -3,6 +3,7 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- `b41e1c57`: Adds a public /login page; after sign-in users return to a same-origin return_to path.
 - `46ce20bd`: API keys with rsch:config:write or rsch:admin can now access /api/config/setup-complete, /api/admin/infra*, and /api/admin/scraping*, while browser sessions remain restricted to admin and /api/admin/auth* rejects rsch:config:write.
 - `d5f03e70`: Align MCP and API tests with canonical `rsch:*` scopes, structured MCP error assertions, and non-`.internal` test domains.
 - `8a51ba32`: Tests: align auth, admin, settings, and migration test suites with canonical rsch:* API key scopes (no runtime changes).
