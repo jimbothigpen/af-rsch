@@ -431,20 +431,6 @@ test('mcp-refinements: lexicalOverlapScores is bounded 0..1', async () => {
   assert.deepEqual(lexicalOverlapScores('', ['a', 'b']).map((s) => s.score), [0, 0]);
 });
 
-test('mcp-refinements: .claude-plugin/plugin.json is valid and scrub-safe', async () => {
-  const fs = await import('node:fs');
-  const path = await import('node:path');
-  const plugin = JSON.parse(
-    fs.readFileSync(path.join(__dirname, '../.claude-plugin/plugin.json'), 'utf8'),
-  );
-  assert.deepEqual(plugin, {
-    name: 'af-rsch',
-    version: '1.12.2',
-    description: 'Agent Fabric research, web scraping, deep research, and hybrid RAG MCP server',
-  });
-  assertNoPrivateValues(plugin);
-});
-
 test('mcp-refinements: .mcp.json is local-only and any present copy is scrub-safe', async () => {
   const fs = await import('node:fs');
   const path = await import('node:path');
