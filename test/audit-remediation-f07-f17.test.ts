@@ -86,7 +86,7 @@ test('F07: saveToCollection requires rag:write scope on A2A, AG-UI, /api/search,
     'content-type': 'application/json',
   };
 
-  // A2A message/send
+  // A2A SendMessage
   const a2aRoute = await import('../src/app/api/a2a/route');
   const a2aSendRes = await a2aRoute.POST(
     new Request('http://localhost:3000/api/a2a', {
@@ -95,9 +95,9 @@ test('F07: saveToCollection requires rag:write scope on A2A, AG-UI, /api/search,
       body: JSON.stringify({
         jsonrpc: '2.0',
         id: 1,
-        method: 'message/send',
+        method: 'SendMessage',
         params: {
-          message: { role: 'user', parts: [{ kind: 'text', text: 'hello' }] },
+          message: { messageId: 'm1', role: 'ROLE_USER', parts: [{ text: 'hello' }] },
           metadata: { saveToCollection: 'col-1' },
         },
       }),
@@ -105,7 +105,7 @@ test('F07: saveToCollection requires rag:write scope on A2A, AG-UI, /api/search,
   );
   assert.equal(a2aSendRes.status, 403);
 
-  // A2A message/stream
+  // A2A SendStreamingMessage
   const a2aStreamRes = await a2aRoute.POST(
     new Request('http://localhost:3000/api/a2a', {
       method: 'POST',
@@ -113,9 +113,9 @@ test('F07: saveToCollection requires rag:write scope on A2A, AG-UI, /api/search,
       body: JSON.stringify({
         jsonrpc: '2.0',
         id: 2,
-        method: 'message/stream',
+        method: 'SendStreamingMessage',
         params: {
-          message: { role: 'user', parts: [{ kind: 'text', text: 'hello' }] },
+          message: { messageId: 'm1', role: 'ROLE_USER', parts: [{ text: 'hello' }] },
           metadata: { saveToCollection: 'col-1' },
         },
       }),

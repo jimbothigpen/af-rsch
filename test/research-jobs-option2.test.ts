@@ -825,7 +825,7 @@ test('owner access checks use created_by across user, API key, and local admin',
         const req = new Request('http://localhost/api/a2a', {
           method: 'POST',
           headers: { 'content-type': 'application/json', ...header },
-          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tasks/get', params: { id } }),
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'GetTask', params: { id } }),
         });
         const res = await a2aPost(req);
         const json = await res.json();

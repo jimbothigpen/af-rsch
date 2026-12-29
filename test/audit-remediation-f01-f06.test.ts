@@ -396,7 +396,7 @@ test('F03: null-userId API keys do not share jobs via A2A/MCP, AG-UI rejects cro
     updatedAt: now,
   });
 
-  // 1. keyB cannot read keyA's job via A2A tasks/get
+  // 1. keyB cannot read keyA's job via A2A GetTask
   const a2aRoute = await import('../src/app/api/a2a/route');
   const a2aRes = await a2aRoute.POST(
     new Request('http://localhost:3000/api/a2a', {
@@ -408,7 +408,7 @@ test('F03: null-userId API keys do not share jobs via A2A/MCP, AG-UI rejects cro
       body: JSON.stringify({
         jsonrpc: '2.0',
         id: '1',
-        method: 'tasks/get',
+        method: 'GetTask',
         params: { id: jobId },
       }),
     }),

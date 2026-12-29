@@ -1,10 +1,26 @@
-import type { AsyncJobSnapshot } from '@/lib/agents/deep';
+import {
+  buildAgentCard as buildCoreAgentCard,
+  createAgentCardHandler,
+  A2aError,
+  A2A_JSONRPC_ERROR_CODES,
+  type A2aAgentSkill,
+  type A2aArtifact,
+  type A2aPart,
+  type A2aStreamChunk,
+  type A2aTask,
+  type A2aTaskState,
+  type AgentCardHandlerOptions,
+} from '@agent-fabric/core/a2a';
+import {
+  getResearchJobSnapshot,
+  subscribeJobEvents,
+  type AsyncJobSnapshot,
+  type JobEventEnvelope,
+} from '@/lib/agents/deep';
 import type { SearchSources } from '@/lib/agents/search/types';
 import { normalizeEffortMode, type EffortMode } from '@/lib/agents/deep/types';
 import {
-  A2UI_EXTENSION_URI,
   A2UI_MIME_TYPE,
-  A2UI_STANDARD_CATALOG_ID,
   planToA2UISurface,
   richUIBlockToA2UISurface,
   subagentBoardToA2UISurface,
@@ -13,49 +29,52 @@ import {
 import { resolvePublicBaseUrl } from '@/lib/auth/config';
 import type { RichUIBlockData } from '@/lib/types';
 
-export type A2ATaskState =
-  | 'submitted'
-  | 'working'
-  | 'input-required'
-  | 'completed'
-  | 'canceled'
-  | 'failed'
-  | 'unknown';
-
-export interface A2APart {
-  kind: 'text' | 'data';
-  text?: string;
-  data?: Record<string, unknown>;
-  mimeType?: string;
-}
-
-export interface A2AArtifact {
-  artifactId: string;
-  name: string;
-  description?: string;
-  parts: A2APart[];
-}
-
-export interface A2ATask {
-  id: string;
-  contextId: string;
-  kind: 'task';
-  status: {
-    state: A2ATaskState;
-    timestamp: string;
-    message?: {
-      kind: 'message';
-      role: 'agent';
-      parts: A2APart[];
-    };
-  };
-  artifacts?: A2AArtifact[];
-  metadata?: Record<string, unknown>;
-}
-
 export { resolvePublicBaseUrl as resolvePublicOrigin };
 
-export function buildAgentCard(origin: string) {
+export const DEFAULT_A2A_SKILL_ID = 'deep_research';
+
+export const A2A_SKILLS: readonly A2aAgentSkill[] = [
+  {
+    id: 'web_research',
+    name: 'Web & Academic Research',
+    description:
+      'Fast or balanced web, academic, and discussion lookup returning cited synthesis.',
+    tags: ['research', 'search', 'citations'],
+    examples: ['Summarize the latest Linux LTS kernel changes with citations.'],
+  },
+  {
+    id: DEFAULT_A2A_SKILL_ID,
+    name: 'Multi-Agent Deep Research',
+    description:
+      'Long-horizon parallel subagent investigation with fact verification and structured reports.',
+    tags: ['deep-research', 'subagents', 'synthesis'],
+    examples: [
+      'Compare vLLM, SGLang, and llama.cpp for serving 32B models on dual GPUs.',
+    ],
+  },
+  {
+    id: 'knowledge_synthesis',
+    name: 'Research KB Synthesis',
+    description:
+      'Hybrid vector + lexical search and synthesis over stored Research KB collections.',
+    tags: ['rag', 'knowledge-base'],
+    examples: [
+      'Synthesize key findings from my Research KB notes on distributed consensus.',
+    ],
+  },
+  {
+    id: 'url_scrape',
+    name: 'Page Extraction & Analysis',
+    description:
+      'Scrape and analyze specific URLs with Crawl4AI/Playwright/Fetch fail-open pipeline.',
+    tags: ['scrape', 'extraction'],
+    examples: [
+      'Extract benchmark tables and release highlights from https://example.com/blog.',
+    ],
+  },
+];
+
+function agentCardOptions(origin: string): AgentCardHandlerOptions {
   const base = origin.replace(/\/+$/, '');
   return {
     name: 'Agent Fabric Research (af-rsch)',
@@ -63,124 +82,89 @@ export function buildAgentCard(origin: string) {
       'Unified effort-driven AI research and synthesis agent with non-blocking async subagents, web/academic/KB search, URL scraping, and Generative UI artifacts.',
     url: `${base}/api/a2a`,
     version: '0.4.0',
-    protocolVersion: '0.3.0',
-    provider: {
-      organization: 'Agent Fabric',
-      url: base,
-    },
-    capabilities: {
-      streaming: true,
-      pushNotifications: false,
-      stateTransitionHistory: true,
-      extensions: [
-        {
-          uri: A2UI_EXTENSION_URI,
-          description:
-            'Supports A2UI v0.8 declarative UI surfaces for research plans, subagent boards, tables, charts, diagrams, and artifacts.',
-          required: false,
-          params: {
-            supportedCatalogIds: [A2UI_STANDARD_CATALOG_ID],
-            mimeType: A2UI_MIME_TYPE,
-          },
-        },
-      ],
-    },
+    provider: { organization: 'Agent Fabric', url: base },
+    capabilities: { streaming: true, pushNotifications: false },
     securitySchemes: {
       bearerAuth: {
-        type: 'http',
-        scheme: 'bearer',
-        description: 'API key with "rsch:research:run" scope.',
+        httpAuthSecurityScheme: {
+          scheme: 'Bearer',
+          description: 'API key with "rsch:research:run" scope.',
+        },
       },
     },
-    security: [{ bearerAuth: [] }],
-    defaultInputModes: ['text/plain', 'application/json', A2UI_MIME_TYPE],
+    securityRequirements: [{ bearerAuth: [] }],
+    defaultInputModes: ['text/plain', 'application/json'],
     defaultOutputModes: [
       'text/plain',
       'text/markdown',
       'application/json',
       A2UI_MIME_TYPE,
     ],
-    skills: [
-      {
-        id: 'web_research',
-        name: 'Web & Academic Research',
-        description:
-          'Fast or balanced web, academic, and discussion lookup returning cited synthesis.',
-        tags: ['research', 'search', 'citations'],
-        examples: [
-          'Summarize the latest Linux LTS kernel changes with citations.',
-        ],
-      },
-      {
-        id: 'deep_research',
-        name: 'Multi-Agent Deep Research',
-        description:
-          'Long-horizon parallel subagent investigation with fact verification and structured reports.',
-        tags: ['deep-research', 'subagents', 'synthesis'],
-        examples: [
-          'Compare vLLM, SGLang, and llama.cpp for serving 32B models on dual GPUs.',
-        ],
-      },
-      {
-        id: 'knowledge_synthesis',
-        name: 'Research KB Synthesis',
-        description:
-          'Hybrid vector + lexical search and synthesis over stored Research KB collections.',
-        tags: ['rag', 'knowledge-base'],
-        examples: [
-          'Synthesize key findings from my Research KB notes on distributed consensus.',
-        ],
-      },
-      {
-        id: 'url_scrape',
-        name: 'Page Extraction & Analysis',
-        description:
-          'Scrape and analyze specific URLs with Crawl4AI/Playwright/Fetch fail-open pipeline.',
-        tags: ['scrape', 'extraction'],
-        examples: [
-          'Extract benchmark tables and release highlights from https://example.com/blog.',
-        ],
-      },
-    ],
+    skills: A2A_SKILLS,
+    cacheControl: 'public, max-age=60',
   };
 }
 
-export function mapJobStatusToA2AState(status: string): A2ATaskState {
+export function buildAgentCard(origin: string) {
+  return buildCoreAgentCard(agentCardOptions(origin));
+}
+
+export async function serveAgentCard(req: Request): Promise<Response> {
+  const handler = createAgentCardHandler(
+    agentCardOptions(resolvePublicBaseUrl(req)),
+  );
+  const res = await handler(req);
+  res.headers.set('Access-Control-Allow-Origin', '*');
+  return res;
+}
+
+function toA2UIPart(surface: {
+  surfaceId: string;
+  messages: Parameters<typeof toA2ADataPart>[1];
+}): A2aPart {
+  const { data, mimeType, metadata } = toA2ADataPart(
+    surface.surfaceId,
+    surface.messages,
+  );
+  return { data, mediaType: mimeType, metadata };
+}
+
+export function mapJobStatusToA2AState(status: string): A2aTaskState {
   switch (status) {
     case 'queued':
-      return 'submitted';
+      return 'TASK_STATE_SUBMITTED';
     case 'planning':
     case 'running':
     case 'verifying':
     case 'synthesizing':
-      return 'working';
+      return 'TASK_STATE_WORKING';
     case 'awaiting_approval':
-      return 'input-required';
+      return 'TASK_STATE_INPUT_REQUIRED';
     case 'completed':
-      return 'completed';
+      return 'TASK_STATE_COMPLETED';
     case 'cancelled':
     case 'canceled':
-      return 'canceled';
+      return 'TASK_STATE_CANCELED';
     case 'failed':
-      return 'failed';
+      return 'TASK_STATE_FAILED';
     default:
-      return 'unknown';
+      return 'TASK_STATE_WORKING';
   }
 }
 
 export function snapshotToA2ATask(
   snapshot: AsyncJobSnapshot,
   opts?: { includeA2UI?: boolean },
-): A2ATask {
+): A2aTask {
   const state = mapJobStatusToA2AState(snapshot.status);
-  const artifacts: A2AArtifact[] = [];
+  const artifacts: A2aArtifact[] = [];
 
   if (snapshot.report) {
     artifacts.push({
       artifactId: `${snapshot.jobId}-report`,
       name: 'research_report.md',
       description: 'Final cited research report in Markdown.',
-      parts: [{ kind: 'text', text: snapshot.report, mimeType: 'text/markdown' }],
+      parts: [{ text: snapshot.report, mediaType: 'text/markdown' }],
     });
   }
 
@@ -190,11 +174,7 @@ export function snapshotToA2ATask(
       name: 'sources.json',
       description: 'Canonical numbered citation sources.',
       parts: [
-        {
-          kind: 'data',
-          data: { sources: snapshot.sources },
-          mimeType: 'application/json',
-        },
+        { data: { sources: snapshot.sources }, mediaType: 'application/json' },
       ],
     });
   }
@@ -205,17 +185,13 @@ export function snapshotToA2ATask(
       name: 'generative_ui_blocks.json',
       description: 'Validated Generative UI blocks (tables, charts, diagrams, artifacts).',
       parts: [
-        {
-          kind: 'data',
-          data: { blocks: snapshot.uiBlocks },
-          mimeType: 'application/json',
-        },
+        { data: { blocks: snapshot.uiBlocks }, mediaType: 'application/json' },
       ],
     });
   }
 
   if (opts?.includeA2UI) {
-    const a2uiParts: A2APart[] = [];
+    const a2uiParts: A2aPart[] = [];
 
     if (snapshot.plan) {
       const planSurface = planToA2UISurface({
@@ -227,12 +203,13 @@ export function snapshotToA2ATask(
             : 'Research Plan',
         effort: normalizeEffortMode(snapshot.effort),
         status: snapshot.status as Parameters<typeof planToA2UISurface>[0]['status'],
-        awaitingApproval: snapshot.status === 'awaiting_approval',
+        // Plan approval is REST job control only, so A2A surfaces carry no buttons.
+        awaitingApproval: false,
         steps: Array.isArray(snapshot.plan.steps)
           ? (snapshot.plan.steps as Parameters<typeof planToA2UISurface>[0]['steps'])
           : [],
       });
-      a2uiParts.push(toA2ADataPart(planSurface.surfaceId, planSurface.messages));
+      a2uiParts.push(toA2UIPart(planSurface));
     }
 
     if (snapshot.subagents.length > 0) {
@@ -255,9 +232,7 @@ export function snapshotToA2ATask(
           error: s.error ?? undefined,
         })),
       });
-      a2uiParts.push(
-        toA2ADataPart(boardSurface.surfaceId, boardSurface.messages),
-      );
+      a2uiParts.push(toA2UIPart(boardSurface));
     }
 
     snapshot.uiBlocks.forEach((blk, idx) => {
@@ -265,7 +240,7 @@ export function snapshotToA2ATask(
         `${snapshot.jobId}_${idx}`,
         blk as RichUIBlockData,
       );
-      a2uiParts.push(toA2ADataPart(surface.surfaceId, surface.messages));
+      a2uiParts.push(toA2UIPart(surface));
     });
 
     if (a2uiParts.length > 0) {
@@ -283,27 +258,28 @@ export function snapshotToA2ATask(
     (s) => s.status === 'completed',
   ).length;
   const statusSummary =
-    state === 'completed'
+    state === 'TASK_STATE_COMPLETED'
       ? `Completed (${snapshot.sources.length} sources)`
-      : state === 'failed'
+      : state === 'TASK_STATE_FAILED'
         ? `Failed: ${snapshot.error || 'Unknown error'}`
-        : state === 'canceled'
+        : state === 'TASK_STATE_CANCELED'
           ? 'Task cancelled'
-          : state === 'input-required'
+          : state === 'TASK_STATE_INPUT_REQUIRED'
             ? 'Plan ready and awaiting approval'
             : `${snapshot.status} (${completedSubs}/${snapshot.subagents.length} subagents completed)`;
 
   return {
     id: snapshot.jobId,
     contextId: snapshot.jobId,
-    kind: 'task',
     status: {
       state,
       timestamp: snapshot.updatedAt || new Date().toISOString(),
       message: {
-        kind: 'message',
-        role: 'agent',
-        parts: [{ kind: 'text', text: statusSummary }],
+        messageId: `${snapshot.jobId}-status`,
+        role: 'ROLE_AGENT',
+        parts: [{ text: statusSummary }],
+        taskId: snapshot.jobId,
+        contextId: snapshot.jobId,
       },
     },
     ...(artifacts.length > 0 ? { artifacts } : {}),
@@ -416,4 +392,123 @@ export function parseA2AMessageParams(params: Record<string, unknown>): {
         : undefined,
     blocking,
   };
+}
+
+const TERMINAL_JOB_STATUSES = ['completed', 'failed', 'cancelled'];
+
+/**
+ * `SendStreamingMessage` chunks for a research job: the task, then live job
+ * events until the job ends or `signal` aborts.
+ */
+export async function* streamResearchJob(
+  jobId: string,
+  signal: AbortSignal,
+  includeA2UI: boolean,
+): AsyncGenerator<A2aStreamChunk> {
+  if (signal.aborted) return;
+  const queue: JobEventEnvelope[] = [];
+  let wake: (() => void) | undefined;
+  const unsubscribe = subscribeJobEvents(jobId, (env) => {
+    queue.push(env);
+    wake?.();
+  });
+  let subscribed = true;
+  const stop = () => {
+    if (subscribed) unsubscribe();
+    subscribed = false;
+    wake?.();
+  };
+  signal.addEventListener('abort', stop, { once: true });
+
+  try {
+    const initial = await getResearchJobSnapshot(jobId);
+    if (!initial) return;
+    yield { kind: 'task', task: snapshotToA2ATask(initial, { includeA2UI }) };
+    if (TERMINAL_JOB_STATUSES.includes(initial.status)) return;
+
+    while (!signal.aborted) {
+      const env = queue.shift();
+      if (!env) {
+        await new Promise<void>((resolve) => {
+          wake = resolve;
+        });
+        continue;
+      }
+
+      if (
+        env.type === 'status' ||
+        env.type === 'plan' ||
+        env.type === 'subagent'
+      ) {
+        const rawStatus =
+          env.data?.status ||
+          (env.type === 'plan' && env.data?.awaitingApproval
+            ? 'awaiting_approval'
+            : 'running');
+        yield {
+          kind: 'status',
+          state: mapJobStatusToA2AState(rawStatus),
+          final: false,
+          message: {
+            messageId: `${jobId}-${env.seq}`,
+            role: 'ROLE_AGENT',
+            parts: [
+              {
+                data: { event: env.type, ...env.data },
+                mediaType: 'application/json',
+              },
+            ],
+            taskId: jobId,
+            contextId: jobId,
+          },
+        };
+      } else if (env.type === 'ui_block' && env.data?.block) {
+        const { block } = env.data;
+        const parts: A2aPart[] = [
+          { data: block.data, mediaType: 'application/json' },
+        ];
+        if (includeA2UI && block.data) {
+          parts.push(
+            toA2UIPart(
+              richUIBlockToA2UISurface(block.id, block.data as RichUIBlockData),
+            ),
+          );
+        }
+        yield {
+          kind: 'artifact',
+          artifactId: block.id,
+          name: `${block.data?.kind || 'ui'}.json`,
+          parts,
+        };
+      } else if (TERMINAL_JOB_STATUSES.includes(env.type)) {
+        const finalSnap = await getResearchJobSnapshot(jobId).catch(() => null);
+        if (!finalSnap) {
+          yield {
+            kind: 'status',
+            state: mapJobStatusToA2AState(env.type),
+            final: true,
+          };
+          return;
+        }
+        const task = snapshotToA2ATask(finalSnap, { includeA2UI });
+        for (const artifact of task.artifacts || []) {
+          yield { kind: 'artifact', ...artifact, lastChunk: true };
+        }
+        yield {
+          kind: 'status',
+          state: task.status.state,
+          message: task.status.message,
+          final: true,
+        };
+        return;
+      }
+    }
+  } catch (err) {
+    // Core sends a thrown message to the caller; never forward internal ones.
+    if (err instanceof A2aError) throw err;
+    throw new A2aError(A2A_JSONRPC_ERROR_CODES.INTERNAL_ERROR, 'Internal error');
+  } finally {
+    signal.removeEventListener('abort', stop);
+    stop();
+  }
 }

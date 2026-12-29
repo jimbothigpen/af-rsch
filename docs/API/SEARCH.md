@@ -20,6 +20,6 @@ Call `GET /api/openapi.json` for the API specification.
 
 Call `GET /.well-known/agent.json` for the A2A Agent Card.
 
-Call `POST /api/a2a` for A2A JSON-RPC.
+Call `POST /api/a2a` for A2A v1.0.0 JSON-RPC ([A2A](A2A.md)).
 
 Call `GET` or `POST /api/ag-ui` for AG-UI.
