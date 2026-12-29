@@ -1,4 +1,4 @@
-import { test } from 'vitest';
+import { test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import { getBootstrapConfig } from '../src/lib/config/bootstrap';
 import {
@@ -190,6 +190,48 @@ test('checkRateLimit enforces limits in memory mode and fails open on Redis erro
     assert.equal(rErr.allowed, true);
     assert.equal(rErr.degraded, true);
   } finally {
+    delete process.env.REDIS_BACKEND;
+    delete process.env.REDIS_URL;
+    delete g._afRschRedis;
+    getBootstrapConfig(true);
+  }
+});
+
+test('in-memory rate limiter and lock pass af:rsch: keyPrefix', async () => {
+  resetRedisEnv('memory');
+  const rateLimiterCalls: Array<{ keyPrefix?: string }> = [];
+  const lockCalls: Array<{ keyPrefix?: string }> = [];
+
+  vi.resetModules();
+  vi.doMock('@agent-fabric/core/cache', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('@agent-fabric/core/cache')>();
+    return {
+      ...actual,
+      createRateLimiter: (opts?: Parameters<typeof actual.createRateLimiter>[0]) => {
+        rateLimiterCalls.push({ keyPrefix: opts?.keyPrefix });
+        return actual.createRateLimiter(opts);
+      },
+      createLock: (opts?: Parameters<typeof actual.createLock>[0]) => {
+        lockCalls.push({ keyPrefix: opts?.keyPrefix });
+        return actual.createLock(opts);
+      },
+    };
+  });
+
+  try {
+    const cache = await import('../src/lib/cache');
+    await cache.checkRateLimit(`rl-prefix-${Date.now()}`, 2, 60);
+    const release = await cache.acquireDistributedLock(`lock-prefix-${Date.now()}`, 1000);
+    if (release) await release();
+
+    assert.equal(rateLimiterCalls.length, 1);
+    assert.match(rateLimiterCalls[0]?.keyPrefix ?? '', /^af:rsch:ratelimit:/);
+
+    assert.equal(lockCalls.length, 1);
+    assert.match(lockCalls[0]?.keyPrefix ?? '', /^af:rsch:lock:/);
+  } finally {
+    vi.doUnmock('@agent-fabric/core/cache');
+    vi.resetModules();
     delete process.env.REDIS_BACKEND;
     delete process.env.REDIS_URL;
     delete g._afRschRedis;

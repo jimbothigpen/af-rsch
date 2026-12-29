@@ -127,6 +127,7 @@ function getRateLimiter(client: Redis | null): AsyncRateLimiter {
   if (!client) {
     if (!memoryRateLimiter) {
       memoryRateLimiter = createRateLimiter({
+        keyPrefix: 'af:rsch:ratelimit:',
         onStoreError: 'open',
         log: (msg) => logger.warn(msg),
       });
@@ -199,6 +200,7 @@ function getLock(client: Redis | null): Lock {
   if (!client) {
     if (!memoryLock) {
       memoryLock = createLock({
+        keyPrefix: 'af:rsch:lock:',
         onStoreError: 'closed',
         log: (msg) => logger.warn(msg),
       });
