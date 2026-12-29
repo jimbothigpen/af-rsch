@@ -485,7 +485,7 @@ describe('Phase 8: SSE routes preserve frames and clean up quiet subscriptions',
       clearTimeout(timer!);
     }
   };
-  for (const route of ['a2a', 'jobs'] as const) {
+  for (const route of ['a2a', 'subscribe', 'jobs'] as const) {
     for (const scenario of ['terminal', 'heartbeat', 'abort', 'cancel', 'pre-abort'] as const) {
       test(`${route}: ${scenario}`, async () => {
         let jobId = `job_sse_${route}_${scenario}`;
@@ -506,7 +506,7 @@ describe('Phase 8: SSE routes preserve frames and clean up quiet subscriptions',
             updatedAt: now,
           });
         };
-        if (route === 'jobs') await seed(jobId);
+        if (route !== 'a2a') await seed(jobId);
         else {
           vi.mocked(startAsyncResearchJob).mockImplementationOnce(async (input) => {
             await seed(input.jobId!);
@@ -527,7 +527,14 @@ describe('Phase 8: SSE routes preserve frames and clean up quiet subscriptions',
         if (scenario === 'pre-abort') abort.abort();
         let response: Response | undefined;
         try {
-          response = route === 'a2a'
+          response = route === 'subscribe'
+            ? await POST(new Request('http://localhost:3000/api/a2a', {
+                method: 'POST',
+                signal: abort.signal,
+                headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ jsonrpc: '2.0', id: 42, method: 'SubscribeToTask', params: { id: jobId } }),
+              }))
+            : route === 'a2a'
             ? await POST(new Request('http://localhost:3000/api/a2a', {
                 method: 'POST',
                 signal: abort.signal,
@@ -544,14 +551,14 @@ describe('Phase 8: SSE routes preserve frames and clean up quiet subscriptions',
           let initial = '';
           const loadInitial = async () => {
             const snapshot = await getResearchJobSnapshot(jobId);
-            initial = route === 'a2a'
+            initial = route !== 'jobs'
               ? `data: ${JSON.stringify({ jsonrpc: '2.0', id: 42, result: { task: snapshotToA2ATask(snapshot!) } })}\n\n`
               : `event: snapshot\ndata: ${JSON.stringify(snapshot)}\n\n`;
           };
           if (route === 'jobs') await loadInitial();
           if (scenario === 'terminal') {
             const text = await bounded(response.text());
-            if (route === 'a2a') await loadInitial();
+            if (route !== 'jobs') await loadInitial();
             assert.equal(text, initial + (route === 'jobs'
               ? `event: done\ndata: ${JSON.stringify({ jobId, status: 'completed' })}\n\n`
               : ''));
@@ -565,7 +572,7 @@ describe('Phase 8: SSE routes preserve frames and clean up quiet subscriptions',
           }
           const reader = response.body!.getReader();
           const first = decoder.decode((await bounded(reader.read())).value);
-          if (route === 'a2a') await loadInitial();
+          if (route !== 'jobs') await loadInitial();
           assert.equal(first, initial);
           assert.equal(emitter.listenerCount(`job:${jobId}`), 1);
           if (scenario === 'heartbeat') {
@@ -608,6 +615,55 @@ describe('Phase 8: SSE routes preserve frames and clean up quiet subscriptions',
       });
     }
   }
+
+  test('subscribe: unknown, unauthorized and cross-tenant ids are TASK_NOT_FOUND', async () => {
+    const now = new Date().toISOString();
+    const seed = (id: string, userId: string, tenantId?: string) =>
+      dbRepo.createResearchJob({
+        id,
+        chatId: null,
+        messageId: null,
+        userId,
+        tenantId,
+        status: 'completed',
+        effort: 'deep',
+        query: 'Subscribe access test',
+        configJson: {},
+        sourceRegistryJson: [],
+        createdAt: now,
+        updatedAt: now,
+      });
+    await seed('job_sub_own', 'u_sse_member');
+    await seed('job_sub_other_owner', 'u_someone_else');
+    await seed('job_sub_other_tenant', 'u_sse_member', 'other');
+    // A non-admin caller, so that job ownership is enforced
+    const { token: memberToken } = await createApiKey(
+      { name: 'sse-member', scopes: ['rsch:research:run'] },
+      { ...SYSTEM_ADMIN_ACTOR, userId: 'u_sse_member', role: 'user' },
+    );
+    const call = (method: string, params: object) =>
+      POST(new Request('http://localhost:3000/api/a2a', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${memberToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 7, method, params }),
+      }));
+
+    const own = await call('SubscribeToTask', { id: 'job_sub_own' });
+    assert.match(own.headers.get('content-type')!, /^text\/event-stream/);
+    assert.ok((await bounded(own.text())).includes('job_sub_own'));
+
+    for (const id of ['job_sub_missing', 'job_sub_other_owner', 'job_sub_other_tenant']) {
+      const res = await call('SubscribeToTask', { id });
+      assert.match(res.headers.get('content-type')!, /^application\/json/, id);
+      const { error } = await res.json();
+      assert.equal(error?.code, -32001, id);
+      assert.equal(error?.message, 'Task not found', id);
+    }
+    const blank = await (await call('SubscribeToTask', { id: '  ' })).json();
+    assert.equal(blank.error?.code, -32602);
+    const legacy = await (await call('tasks/resubscribe', { id: 'job_sub_own' })).json();
+    assert.equal(legacy.error?.code, -32601);
+  });
 
   test('a2a: DB error in getResearchJobSnapshot on terminal event closes stream without unhandled rejection', async () => {
     let jobId = '';
