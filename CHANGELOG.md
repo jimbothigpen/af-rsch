@@ -1,11 +1,13 @@
 # Changelog
-- `88d413e8`: Local-user PATCH protects last active administrator with core refusal codes.
 
 All notable changes to `af-rsch` are documented in this file.
 
-## [0.4.13] — 2026-12-29
+## [0.4.17] — 2026-12-29
+- `88d413e8`: Local-user PATCH protects last active administrator with core refusal codes.
 - `80012112`: Security: cloud metadata and link-local destinations are refused even with `SCRAPER_ALLOW_INTERNAL_URLS` or `SCRAPER_ALLOWED_INTERNAL_HOSTS` (allowed hostnames must now resolve); API keys are listed, revoked, deleted and authenticated only within their tenant.
 - `6226c5c7`: Upgrade `@agent-fabric/core` to 0.4.17: Montserrat is served by the service, page titles read `<Page> - af-rsch`, and admins get the outbound address settings under Settings. The installed app is now named `af-rsch`.
+
+## [0.4.13] — 2026-12-29
 - `07b569be`: PostgreSQL configured with `DB_HOST`/`DB_PORT`/`DB_NAME`/`DB_USER`/`DB_PASSWORD_FILE` starts again instead of failing with "Cannot set both DATABASE_URL/databaseUrl and connection parts"; `DB_HOST` takes precedence over an address saved in `bootstrap.json`.
 - `7e7069bb`: `POST /api/a2a` supports A2A `SubscribeToTask`: callers can reattach to a research job's event stream; a completed job returns its snapshot and closes.
 - `24c591a6`: Upgrade `@agent-fabric/core`, `models` and `verify` to 0.4.13 and record the coordinator-approved `ai-client` noPlace answer in `af-verify.json`; no change for users or operators.
