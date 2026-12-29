@@ -394,14 +394,24 @@ function applySqlFile(
       }
     });
   }
+}
 
-  db.prepare('INSERT OR IGNORE INTO drizzle_migrations (name) VALUES (?)').run(
-    migrationName,
+/**
+ * Whether the `drizzle_migrations` table of an older database names this file.
+ * Core's `ran_migrations` records the files now; the old table is only read.
+ */
+function ranBeforeCoreLedger(db: BetterSqlite3.Database, migrationName: string): boolean {
+  const hasOldTable = db
+    .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'drizzle_migrations'")
+    .get();
+  return Boolean(
+    hasOldTable &&
+      db.prepare('SELECT 1 FROM drizzle_migrations WHERE name = ?').get(migrationName),
   );
 }
 
 function sqlFileSteps(): Migration[] {
-  const dataDir = process.env.DATA_DIR || process.cwd();
+  const dataDir = getEnvOrFile('DATA_DIR') || process.cwd();
   const dataDrizzle = path.join(dataDir, 'drizzle');
   const cwdDrizzle = path.join(process.cwd(), 'drizzle');
   const migrationsFolder = fs.existsSync(dataDrizzle) ? dataDrizzle : cwdDrizzle;
@@ -415,13 +425,7 @@ function sqlFileSteps(): Migration[] {
       const migrationName = file.split('_')[0] || file;
       return step(
         `drizzle_${migrationName}`,
-        (tx) =>
-          tx.backend === 'sqlite' &&
-          Boolean(
-            tx.sqlite
-              .prepare('SELECT 1 FROM drizzle_migrations WHERE name = ?')
-              .get(migrationName),
-          ),
+        (tx) => tx.backend === 'sqlite' && ranBeforeCoreLedger(tx.sqlite, migrationName),
         (tx) => {
           if (tx.backend !== 'sqlite') return;
           try {
@@ -474,13 +478,6 @@ function hasGlobalSlugAutoIndex(db: BetterSqlite3.Database): boolean {
 
 function sqliteSteps(): Migration[] {
   return [
-    createStep('drizzle_ledger', `
-    CREATE TABLE IF NOT EXISTS drizzle_migrations (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      name TEXT NOT NULL UNIQUE,
-      run_on DATETIME DEFAULT CURRENT_TIMESTAMP
-    );
-  `),
     ...sqlFileSteps(),
     createStep('tables', `
     CREATE TABLE IF NOT EXISTS chats (
