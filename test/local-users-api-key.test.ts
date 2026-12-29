@@ -124,8 +124,8 @@ test('rsch:admin API key manages local users across /api/auth/local-users* endpo
     }),
   );
   assert.equal(listRes.status, 200);
-  const listBody = (await listRes.json()) as { users: Array<{ username: string }> };
-  assert.ok(listBody.users.some((u) => u.username === 'browser-admin'));
+  const listBody = (await listRes.json()) as { items: Array<{ username: string }> };
+  assert.ok(listBody.items.some((u) => u.username === 'browser-admin'));
 
   // 2. POST /api/auth/local-users with x-api-key header
   const createRes = await listRoute.POST(
