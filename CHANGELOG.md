@@ -3,6 +3,7 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- `1ec960e1`: Remove redundant clear `LOCAL_ADMIN_PASSWORD` strength validation; boot still rejects clear passwords of any strength, including `LOCAL_ADMIN_PASSWORD_FILE`, and requires `LOCAL_ADMIN_PASSWORD_HASH` instead.
 - `cd319e9e`: Log records from the service logger now include a `version` field.
 - `2a606ba6`: Adopt @agent-fabric/core getEnvInt in capabilities.ts and roles.ts (supporting *_FILE overrides) and core assertSecrets placeholder checks in session.ts.
 - `2778a98a`: Removed unused server-action placeholder; added contract regression guard.
