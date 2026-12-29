@@ -1,3 +1,4 @@
+import { getEnvOrFile } from '@agent-fabric/core/config';
 import { buildSecurityHeaders } from '@agent-fabric/core/ops';
 import pkg from './package.json' with { type: 'json' };
 
@@ -22,7 +23,7 @@ const nextConfig = {
     ],
   },
   env: {
-    BUILD_VERSION: process.env.BUILD_VERSION || pkg.version,
+    BUILD_VERSION: getEnvOrFile('BUILD_VERSION') || pkg.version,
   },
   webpack(config, { isServer }) {
     // ChartBlock takes a nav icon from `@agent-fabric/core/icons`, whose PNG

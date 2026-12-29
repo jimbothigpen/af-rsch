@@ -1,3 +1,4 @@
+import { getEnvOrFile } from '@/lib/config/env';
 import type BaseLLM from '@/lib/models/base/llm';
 import type BaseEmbedding from '@/lib/models/base/embedding';
 import type {
@@ -66,7 +67,7 @@ export function normalizeEffortMode(
 }
 
 export function getConfiguredMaxConcurrency(): number {
-  const raw = process.env.AF_RSCH_DEEP_MAX_CONCURRENCY;
+  const raw = getEnvOrFile('AF_RSCH_DEEP_MAX_CONCURRENCY');
   if (!raw) return 4;
   const parsed = Number.parseInt(raw, 10);
   if (!Number.isFinite(parsed) || parsed < 1) return 4;
@@ -74,7 +75,7 @@ export function getConfiguredMaxConcurrency(): number {
 }
 
 export function getConfiguredSubagentTimeoutMs(fallbackMs: number): number {
-  const raw = process.env.AF_RSCH_DEEP_SUBAGENT_TIMEOUT_MS;
+  const raw = getEnvOrFile('AF_RSCH_DEEP_SUBAGENT_TIMEOUT_MS');
   if (!raw) return fallbackMs;
   const parsed = Number.parseInt(raw, 10);
   if (!Number.isFinite(parsed) || parsed < 15_000) return fallbackMs;

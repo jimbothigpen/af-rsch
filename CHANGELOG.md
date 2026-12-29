@@ -3,6 +3,7 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- `1adc143e`: Build version, deep concurrency/subagent timeout, and Chromium executable path support *_FILE overrides while retaining defaults.
 - `cd3be105`: af-verify.json: record coordinator-approved noPlace answers for in-memory-rate-limiter and reranking; no change for users or operators.
 - `af-verify.json`: record coordinator-approved `noPlace` answers for `in-memory-rate-limiter` and `reranking`; no change for users or operators.
 - `2813641c`: New SQLite databases get no drizzle_migrations table; existing ones upgrade without re-running files; DATA_DIR_FILE applies to the drizzle/ lookup.
@@ -13,6 +14,7 @@ All notable changes to `af-rsch` are documented in this file.
 - Auth logout (`PUBLIC_URL`) and Android APK download (`AF_RSCH_ANDROID_APK_PATH`) routes now use `getEnvOrFile` (supporting `*_FILE` overrides) instead of direct `process.env` reads.
 - `d6dcaefd`: `DATA_DIR_FILE` now sets where `config.json` and `bootstrap.json` are read and written, and `PUBLIC_URL_FILE` sets the MCP protected resource address (with `/api/mcp`); the `_FILE` value wins over the plain variable.
 - `1abc08b6`: `GET /api/capabilities` adds `coreCapabilities` (id, area and title of every capability in the installed `@agent-fabric/core` catalogue, used by af-rsch or not). The server logs a warning at start for an MCP tool that breaks core's tool contract.
+- Build version, deep-agent concurrency and subagent timeout, and Playwright Chromium path now use typed env helpers with `*_FILE` override support; existing defaults remain unchanged.
 - `bf1ba02f`: Adopt `@agent-fabric/core/ops` `installDrain()` in `src/instrumentation.ts` for SIGTERM HTTP keep-alive connection draining.
 - `72f4f16d`: `extractApiKeyFromRequest` now delegates `Authorization: Bearer` parsing to `@agent-fabric/core/auth` `parseBearer` (rejecting multi-token Bearer headers while accepting tab/whitespace variations).
 - `cd319e9e`: Log records from the service logger now include a `version` field.
