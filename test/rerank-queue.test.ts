@@ -145,11 +145,16 @@ test('both targets hung: each had its full limit, reason timeout, 5 s cooldown',
 });
 
 test('wait over the total: unranked, reason busy, no cooldown for anyone', async () => {
-  const cooldowns = configure({ targets: 1, budget: 5000, total: 200 });
+  // Give the queued call a shorter total than the in-flight call so it always
+  // times out waiting before the target is freed, even under heavy CPU load.
+  const cooldowns = configure({ targets: 1, budget: 5000, total: 400 });
   const calls = mockSafeFetchTransport(hang);
 
   const started = Date.now();
-  const out = await Promise.all([1, 2].map(() => rerankWithStatus('q', DOCS)));
+  const first = rerankWithStatus('q', DOCS);
+  process.env.AF_RSCH_RERANK_TOTAL_MS = '80';
+  const second = rerankWithStatus('q', DOCS);
+  const out = await Promise.all([first, second]);
 
   assert.ok(Date.now() - started < 1500);
   assert.deepEqual(out, [
