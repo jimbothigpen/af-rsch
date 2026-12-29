@@ -3,6 +3,8 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- `2a606ba6`: Adopt @agent-fabric/core getEnvInt in capabilities.ts and roles.ts (supporting *_FILE overrides) and core assertSecrets placeholder checks in session.ts.
+- Adopt `@agent-fabric/core` `getEnvInt` in `src/lib/capabilities.ts` and `src/lib/models/roles.ts` (supporting `*_FILE` overrides for `TRUST_PROXY`, `AF_RSCH_DEEP_LLM_TIMEOUT_MS`, and `AF_RSCH_WRITER_TIMEOUT_MS`) and core `assertSecrets` placeholder checks in `src/lib/auth/session.ts`.
 - `2778a98a`: Removed unused server-action placeholder; added contract regression guard.
 - `af-verify.json`: records six coordinator-approved `noPlace` answers for the alignment check (`db-text-filter`, `mcp-events-emit`, `mcp-events-subscribe`, `webhook-delivery`, `agent-run-files`, `ui-activity-list`); no change for users or operators.
 - `76e8d377`: rsch-603 README and the example settings name what exists

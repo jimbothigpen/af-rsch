@@ -5,7 +5,7 @@ import {
   type StandardModelRoleKey,
 } from '@agent-fabric/core/ai';
 import configManager from '../config';
-import { getEnvOrFile } from '../config/env';
+import { getEnvInt, getEnvOrFile } from '../config/env';
 import { getConfiguredModelProviders } from '../config/serverRegistry';
 import {
   circuitKey,
@@ -313,23 +313,13 @@ export function computeRoleCallTimeoutMs(
     return targetTimeoutMs;
   }
 
-  const parsedDeepTimeout = Number.parseInt(
-    process.env.AF_RSCH_DEEP_LLM_TIMEOUT_MS || '',
-    10,
-  );
+  const parsedDeepTimeout = getEnvInt('AF_RSCH_DEEP_LLM_TIMEOUT_MS', 90_000);
   const deepCallTimeout =
-    Number.isFinite(parsedDeepTimeout) && parsedDeepTimeout >= 15_000
-      ? parsedDeepTimeout
-      : 90_000;
+    parsedDeepTimeout >= 15_000 ? parsedDeepTimeout : 90_000;
 
-  const parsedWriterTimeout = Number.parseInt(
-    process.env.AF_RSCH_WRITER_TIMEOUT_MS || '',
-    10,
-  );
+  const parsedWriterTimeout = getEnvInt('AF_RSCH_WRITER_TIMEOUT_MS', 240_000);
   const writerQualityTimeout =
-    Number.isFinite(parsedWriterTimeout) && parsedWriterTimeout >= 30_000
-      ? parsedWriterTimeout
-      : 240_000;
+    parsedWriterTimeout >= 30_000 ? parsedWriterTimeout : 240_000;
 
   if (role === 'decision' || role === 'utility') return 25_000;
   if (role === 'extractor') return 45_000;
