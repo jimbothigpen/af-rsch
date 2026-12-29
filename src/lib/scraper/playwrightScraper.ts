@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { getEnvOrFile } from '@/lib/config/env';
 import { createRequire } from 'node:module';
 import type { Browser } from 'playwright';
 import { JSDOM } from 'jsdom';
@@ -158,7 +159,7 @@ const SYSTEM_CHROMIUM_PATH = '/usr/bin/chromium';
 let chromiumAvailable: boolean | undefined;
 
 function resolveChromiumExecutablePath(): string | undefined {
-  const configured = process.env.AF_RSCH_PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH?.trim();
+  const configured = getEnvOrFile('AF_RSCH_PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH')?.trim();
   if (configured) return configured;
   if (fs.existsSync(SYSTEM_CHROMIUM_PATH)) return SYSTEM_CHROMIUM_PATH;
   return undefined;
@@ -167,7 +168,7 @@ function resolveChromiumExecutablePath(): string | undefined {
 export function isPlaywrightAvailable(): boolean {
   if (chromiumAvailable === undefined) {
     try {
-      const configured = process.env.AF_RSCH_PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH?.trim();
+      const configured = getEnvOrFile('AF_RSCH_PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH')?.trim();
       if (configured) {
         chromiumAvailable = fs.existsSync(configured);
       } else {
