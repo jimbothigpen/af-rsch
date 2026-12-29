@@ -11,7 +11,7 @@ export async function POST(
   const csrf = enforceCsrf(req);
   if (csrf) return csrf;
 
-  const auth = await requireApiKeyOrSession(req, ['rag:write', 'scrape']);
+  const auth = await requireApiKeyOrSession(req, ['rsch:rag:write', 'rsch:search:read']);
   if (!auth.ok) return auth.response;
 
   const { id } = await params;

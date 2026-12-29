@@ -95,9 +95,9 @@ export async function startAsyncResearchJob(
   if (
     input.saveToCollection &&
     input.ragActor?.scopes &&
-    !hasScopes(input.ragActor.scopes, ['rag:write']).ok
+    !hasScopes(input.ragActor.scopes, ['rsch:rag:write']).ok
   ) {
-    throw new Error('Forbidden: requires "rag:write" scope for saveToCollection');
+    throw new Error('Forbidden: requires "rsch:rag:write" scope for saveToCollection');
   }
 
   const effort = normalizeEffortMode(input.mode || 'deep');
@@ -421,7 +421,7 @@ async function runAsyncJobInBackground(
       let savedDocumentId: string | null = null;
       const canWriteRag =
         !input.ragActor?.scopes ||
-        hasScopes(input.ragActor.scopes, ['rag:write']).ok;
+        hasScopes(input.ragActor.scopes, ['rsch:rag:write']).ok;
       if (input.saveToCollection && input.ragActor && cleanedText && canWriteRag) {
         try {
           const saved = await ingestReport(

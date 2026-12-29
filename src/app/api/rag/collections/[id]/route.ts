@@ -24,7 +24,7 @@ export async function PATCH(
   const csrf = enforceCsrf(req);
   if (csrf) return csrf;
 
-  const auth = await requireApiKeyOrSession(req, ['rag:write']);
+  const auth = await requireApiKeyOrSession(req, ['rsch:rag:write']);
   if (!auth.ok) return auth.response;
 
   const { id } = await params;
@@ -77,7 +77,7 @@ export async function DELETE(
   const csrf = enforceCsrf(req);
   if (csrf) return csrf;
 
-  const auth = await requireApiKeyOrSession(req, ['rag:write']);
+  const auth = await requireApiKeyOrSession(req, ['rsch:rag:write']);
   if (!auth.ok) return auth.response;
 
   const { id } = await params;

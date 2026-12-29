@@ -238,32 +238,40 @@ test(
   }),
 );
 
-test('API_KEY_SCOPES and discovery endpoints expose only the 6 canonical rsch rights', async () => {
-  const expected = [
-    'rsch:search:read',
-    'rsch:research:run',
-    'rsch:rag:read',
-    'rsch:rag:write',
-    'rsch:config:write',
-    'rsch:admin',
-  ];
-  const { API_KEY_SCOPES } = await import('../src/lib/auth/apiKeys');
-  assert.deepEqual([...API_KEY_SCOPES], expected);
+test(
+  'API_KEY_SCOPES and discovery endpoints expose only the 6 canonical rsch rights',
+  withEnv(
+    { AF_OAUTH_AUTHORIZATION_SERVER: 'https://idp.example.com' },
+    async () => {
+      const expected = [
+        'rsch:search:read',
+        'rsch:research:run',
+        'rsch:rag:read',
+        'rsch:rag:write',
+        'rsch:config:write',
+        'rsch:admin',
+      ];
+      const { API_KEY_SCOPES } = await import('../src/lib/auth/apiKeys');
+      assert.deepEqual([...API_KEY_SCOPES], expected);
 
-  const { buildRschCapabilities } = await import('../src/lib/capabilities');
-  assert.deepEqual(buildRschCapabilities().scopes, expected);
+      const { buildRschCapabilities } = await import('../src/lib/capabilities');
+      assert.deepEqual(buildRschCapabilities().scopes, expected);
 
-  const oauthRoute = await import(
-    '../src/app/.well-known/oauth-protected-resource/[[...slug]]/route'
-  );
-  const res = await oauthRoute.GET(
-    new Request('https://af-rsch.example.com/.well-known/oauth-protected-resource'),
-    { params: Promise.resolve({}) },
-  );
-  assert.equal(res.status, 200);
-  const body = (await res.json()) as { scopes_supported?: string[] };
-  assert.deepEqual(body.scopes_supported, expected);
-});
+      const oauthRoute = await import(
+        '../src/app/.well-known/oauth-protected-resource/[[...slug]]/route'
+      );
+      const res = await oauthRoute.GET(
+        new Request(
+          'https://af-rsch.example.com/.well-known/oauth-protected-resource',
+        ),
+        { params: Promise.resolve({}) },
+      );
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as { scopes_supported?: string[] };
+      assert.deepEqual(body.scopes_supported, expected);
+    },
+  ),
+);
 
 test('route groups refuse an API key without the required right (403)', async () => {
   const fs = await import('node:fs');
@@ -320,9 +328,9 @@ test('route groups refuse an API key without the required right (403)', async ()
       await searchRoute.POST(new NextRequest('http://localhost:3000/api/search', bearer(ragReadToken, 'POST', { query: 'q' }))),
       await webSearchRoute.GET(new Request('http://localhost:3000/api/web-search?q=test', bearer(ragReadToken))),
       await chatsRoute.GET(new Request('http://localhost:3000/api/chats', bearer(ragReadToken))),
-      await ttsRoute.POST(new Request('http://localhost:3000/api/tts', bearer(ragReadToken, 'POST', { text: 'hi' }))),
-      await sttRoute.POST(new Request('http://localhost:3000/api/stt', bearer(ragReadToken, 'POST', {}))),
-      await jobStreamRoute.GET(new Request('http://localhost:3000/api/jobs/job1/stream', bearer(ragReadToken)), {
+      await ttsRoute.POST(new NextRequest('http://localhost:3000/api/tts', bearer(ragReadToken, 'POST', { text: 'hi' }))),
+      await sttRoute.POST(new NextRequest('http://localhost:3000/api/stt', bearer(ragReadToken, 'POST', {}))),
+      await jobStreamRoute.GET(new NextRequest('http://localhost:3000/api/jobs/job1/stream', bearer(ragReadToken)), {
         params: Promise.resolve({ id: 'job1' }),
       }),
     ]) {
@@ -407,7 +415,17 @@ test('route groups refuse an API key without the required right (403)', async ()
         }),
       }),
     );
-    assert.equal(mcpRes.status, 403);
+    const mcpBody = (await mcpRes.json()) as {
+      error?: { message?: string };
+      result?: { isError?: boolean; content?: Array<{ text?: string }> };
+    };
+    const mcpText =
+      mcpBody.error?.message ?? mcpBody.result?.content?.[0]?.text ?? '';
+    assert.ok(
+      mcpRes.status === 403 || Boolean(mcpBody.error) || Boolean(mcpBody.result?.isError),
+      'MCP must refuse tool call without required right',
+    );
+    assert.match(mcpText, /scope|forbidden|rsch:rag:write/i);
 
     await closeDbConnections();
   } finally {

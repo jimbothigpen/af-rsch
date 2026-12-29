@@ -85,7 +85,7 @@ test('27237486: af_live_* keys propagate groups so group-visibility RAG collecti
     name: 'bundle1-central',
     keyPrefix: token.slice(0, 18),
     keyHash: hashApiKey(token),
-    scopes: ['rag:read', 'rag:write'],
+    scopes: ['rsch:rag:write'],
     rateLimitRpm: 600,
     expiresAt: null,
     lastUsedAt: null,
@@ -121,7 +121,7 @@ test('27237486: af_live_* keys propagate groups so group-visibility RAG collecti
       new Request('http://localhost:3000/api/mcp', {
         headers: { authorization: `Bearer ${token}` },
       }),
-      ['rag:write'],
+      ['rsch:rag:write'],
     );
     assert.ok(res.ok, 'central key should authenticate');
     if (res.ok) {
@@ -187,7 +187,7 @@ test('27237486: af_live_* auth is fail-closed when no groups are present', async
     name: 'bundle1-nogroups',
     keyPrefix: token.slice(0, 18),
     keyHash: hashApiKey(token),
-    scopes: ['rag:read'],
+    scopes: ['rsch:rag:read'],
     rateLimitRpm: 600,
     expiresAt: null,
     lastUsedAt: null,
@@ -221,7 +221,7 @@ test('27237486: af_live_* auth is fail-closed when no groups are present', async
       new Request('http://localhost:3000/api/mcp', {
         headers: { authorization: `Bearer ${token}` },
       }),
-      ['rag:read'],
+      ['rsch:rag:read'],
     );
     assert.ok(res.ok);
     if (res.ok) {
@@ -260,8 +260,8 @@ test('1377761a: rsch_rag_create_collection MCP tool enforces rag:write and per-c
   const writerToken = `af_rsch_live_${crypto.randomBytes(8).toString('hex')}`;
   const readerToken = `af_rsch_live_${crypto.randomBytes(8).toString('hex')}`;
   for (const [id, token, scopes] of [
-    ['bundle1-mcp-writer', writerToken, ['rag:write']],
-    ['bundle1-mcp-reader', readerToken, ['rag:read']],
+    ['bundle1-mcp-writer', writerToken, ['rsch:rag:write']],
+    ['bundle1-mcp-reader', readerToken, ['rsch:rag:read']],
   ] as const) {
     await getSqliteDb().insert(apiKeys).values({
       id,
@@ -340,8 +340,8 @@ test('f52cff7b: RAG crawl routes require the scrape scope for API key callers', 
   const ragWriteOnly = `af_rsch_live_${crypto.randomBytes(8).toString('hex')}`;
   const withScrape = `af_rsch_live_${crypto.randomBytes(8).toString('hex')}`;
   for (const [id, token, scopes] of [
-    ['bundle1-crawl-noscrape', ragWriteOnly, ['rag:write']],
-    ['bundle1-crawl-scrape', withScrape, ['rag:write', 'scrape']],
+    ['bundle1-crawl-noscrape', ragWriteOnly, ['rsch:rag:write']],
+    ['bundle1-crawl-scrape', withScrape, ['rsch:rag:write', 'rsch:search:read']],
   ] as const) {
     await getSqliteDb().insert(apiKeys).values({
       id,
@@ -379,7 +379,7 @@ test('f52cff7b: RAG crawl routes require the scrape scope for API key callers', 
   assert.equal(denied.status, 403);
   const deniedJson: any = await denied.json();
   assert.equal(deniedJson.error, 'forbidden');
-  assert.match(deniedJson.message, /missing scope: scrape/);
+  assert.match(deniedJson.message, /missing scope: rsch:search:read/);
 
   // A key with scrape is not rejected at the scope gate (may fail later on
   // network/scraper, but must not fail on the scrape scope check).
@@ -413,7 +413,7 @@ test('f52cff7b: RAG crawl routes require the scrape scope for API key callers', 
   assert.equal(deniedRecrawl.status, 403);
   const deniedRecrawlJson: any = await deniedRecrawl.json();
   assert.equal(deniedRecrawlJson.error, 'forbidden');
-  assert.match(deniedRecrawlJson.message, /missing scope: scrape/);
+  assert.match(deniedRecrawlJson.message, /missing scope: rsch:search:read/);
 });
 
 test('cef63798: MCP audit rows record the real auth method', async () => {
@@ -429,7 +429,7 @@ test('cef63798: MCP audit rows record the real auth method', async () => {
     name: 'bundle1-audit-local',
     keyPrefix: localToken.slice(0, 18),
     keyHash: hashApiKey(localToken),
-    scopes: ['rag:read'],
+    scopes: ['rsch:rag:read'],
     rateLimitRpm: 600,
     expiresAt: null,
     lastUsedAt: null,

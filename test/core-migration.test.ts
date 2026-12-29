@@ -63,7 +63,7 @@ test('af_live_* keys introspect centrally, merge additive local grants, and inhe
       name: 'local-grants',
       keyPrefix: token.slice(0, 18),
       keyHash: hashApiKey(token),
-      scopes: ['rag:read'],
+      scopes: ['rsch:rag:read'],
       rateLimitRpm: 60,
       expiresAt: null,
       lastUsedAt: null,
@@ -88,7 +88,7 @@ test('af_live_* keys introspect centrally, merge additive local grants, and inhe
     return new Response(
       JSON.stringify({
         active: true,
-        grants: ['search'],
+        grants: ['rsch:search:read'],
         subject: 'central-subject',
         tenant_id: 'acme',
       }),
@@ -100,12 +100,12 @@ test('af_live_* keys introspect centrally, merge additive local grants, and inhe
     const req = new Request('http://localhost:3000/api/mcp', {
       headers: { authorization: `Bearer ${token}` },
     });
-    const res = await authenticateApiKey(req, ['search', 'rag:read']);
+    const res = await authenticateApiKey(req, ['rsch:search:read', 'rsch:rag:read']);
     assert.ok(res.ok, 'central key should authenticate');
     if (res.ok) {
       assert.equal(res.actor.tenantId, 'acme');
-      assert.ok(res.apiKey.scopes.includes('search'), 'central grant preserved');
-      assert.ok(res.apiKey.scopes.includes('rag:read'), 'local grant added');
+      assert.ok(res.apiKey.scopes.includes('rsch:search:read'), 'central grant preserved');
+      assert.ok(res.apiKey.scopes.includes('rsch:rag:read'), 'local grant added');
     }
 
     assert.equal(calls.length, 1);
@@ -128,13 +128,12 @@ test('canonical af-keys scopes expand for local, central, MCP, AG-UI, and A2A au
 
   assert.deepEqual(expandScopes(['rsch:rag:write', 'custom:scope']), [
     'rsch:rag:write',
-    'rag:write',
-    'rag:read',
+    'rsch:rag:read',
     'custom:scope',
   ]);
-  assert.ok(hasScopes(['rsch:search:read'], ['search', 'scrape']).ok);
-  assert.ok(hasScopes(['rsch:research:run'], ['agui', 'a2a', 'openai']).ok);
-  assert.ok(hasScopes(['rsch:*'], ['admin', 'rag:write']).ok);
+  assert.ok(hasScopes(['rsch:search:read'], ['rsch:search:read']).ok);
+  assert.ok(hasScopes(['rsch:research:run'], ['rsch:research:run', 'rsch:search:read']).ok);
+  assert.ok(hasScopes(['rsch:*'], ['rsch:admin', 'rsch:rag:write']).ok);
 
   const localToken = 'af_rsch_live_canonical_local';
   await getSqliteDb().insert(apiKeys).values({
@@ -155,10 +154,10 @@ test('canonical af-keys scopes expand for local, central, MCP, AG-UI, and A2A au
 
   const localAuth = await authenticateApiKey(
     new Request('http://localhost/api/mcp', { headers: { authorization: `Bearer ${localToken}` } }),
-    ['search', 'agui', 'a2a'],
+    ['rsch:search:read', 'rsch:research:run'],
   );
   assert.ok(localAuth.ok);
-  if (localAuth.ok) assert.ok(localAuth.apiKey.scopes.includes('openai'));
+  if (localAuth.ok) assert.ok(localAuth.apiKey.scopes.includes('rsch:research:run'));
 
   const { POST: mcpPost } = await import('../src/app/api/mcp/route');
   const mcpResponse = await mcpPost(mcpRpc(localToken, 'tools/list', {}));
@@ -184,11 +183,11 @@ test('canonical af-keys scopes expand for local, central, MCP, AG-UI, and A2A au
   process.env.AF_KEYS_INTROSPECT_TOKEN = 'introspect-secret-scopes';
   const originalFetch = globalThis.fetch;
   const canonicalScopes = [
-    ['rsch:search:read', ['search', 'scrape']],
-    ['rsch:rag:read', ['rag:read']],
-    ['rsch:rag:write', ['rag:write', 'rag:read']],
-    ['rsch:research:run', ['search', 'agui', 'a2a', 'openai']],
-    ['rsch:config:write', ['admin']],
+    ['rsch:search:read', ['rsch:search:read']],
+    ['rsch:rag:read', ['rsch:rag:read']],
+    ['rsch:rag:write', ['rsch:rag:write', 'rsch:rag:read']],
+    ['rsch:research:run', ['rsch:research:run', 'rsch:search:read']],
+    ['rsch:admin', ['rsch:admin']],
   ] as const;
   globalThis.fetch = (async (input: any, init?: any) => {
     if (String(input) !== 'https://af-keys.example/api/keys/introspect') {
@@ -220,25 +219,23 @@ test('canonical af-keys scopes expand for local, central, MCP, AG-UI, and A2A au
   }
 });
 
-test('expandScopes: admin and rsch:config:write grant every scope, preserving the original grant', async () => {
+test('expandScopes: rsch:admin and wildcards grant every scope, preserving the original grant', async () => {
   const { expandScopes, API_KEY_SCOPES, hasScopes } = await import(
     '../src/lib/auth/apiKeys'
   );
-  for (const grant of ['admin', 'rsch:config:write', 'rsch:*', '*']) {
+  for (const grant of ['rsch:admin', 'rsch:*', '*']) {
     const expanded = expandScopes([grant]);
     assert.ok(expanded.includes(grant), `${grant} must preserve the original grant`);
     for (const scope of API_KEY_SCOPES) {
       assert.ok(expanded.includes(scope), `${grant} must grant ${scope}`);
     }
   }
-  assert.ok(hasScopes(['admin'], ['search', 'scrape', 'rag:write']).ok);
-  assert.ok(hasScopes(['rsch:config:write'], ['search', 'rag:write']).ok);
-  // Non-wildcard canonical grants are unchanged.
-  assert.deepEqual(expandScopes(['rsch:rag:read']), ['rsch:rag:read', 'rag:read']);
-  assert.ok(!expandScopes(['search']).includes('admin'));
+  assert.ok(hasScopes(['rsch:admin'], ['rsch:search:read', 'rsch:rag:write']).ok);
+  assert.deepEqual(expandScopes(['rsch:rag:read']), ['rsch:rag:read']);
+  assert.ok(!expandScopes(['rsch:search:read']).includes('rsch:admin'));
 });
 
-test('POST /api/mcp accepts an admin and rsch:config:write key on rsch_research_search (createMcpHandler parity)', async () => {
+test('POST /api/mcp accepts an rsch:admin key on rsch_research_search (createMcpHandler parity)', async () => {
   await ensureDb();
   const { hashApiKey } = await import('../src/lib/auth/apiKeys');
   const { POST } = await import('../src/app/api/mcp/route');
@@ -293,7 +290,7 @@ test('POST /api/mcp accepts an admin and rsch:config:write key on rsch_research_
     session.emit('end', {});
   });
 
-  for (const grant of ['admin', 'rsch:config:write']) {
+  for (const grant of ['rsch:admin']) {
     const token = `af_rsch_live_${grant}`;
     await getSqliteDb()
       .insert(apiKeys)
@@ -340,7 +337,7 @@ test('central killSwitch=true wins over additive local grants', async () => {
       name: 'local-grants-still-active',
       keyPrefix: token.slice(0, 18),
       keyHash: hashApiKey(token),
-      scopes: ['search', 'rag:write'],
+      scopes: ['rsch:search:read', 'rsch:rag:write'],
       rateLimitRpm: 60,
       expiresAt: null,
       lastUsedAt: null,
@@ -364,7 +361,7 @@ test('central killSwitch=true wins over additive local grants', async () => {
     const req = new Request('http://localhost:3000/api/mcp', {
       headers: { authorization: `Bearer ${token}` },
     });
-    const res = await authenticateApiKey(req, ['search']);
+    const res = await authenticateApiKey(req, ['rsch:search:read']);
     assert.equal(res.ok, false);
     if (!res.ok) {
       assert.equal(res.status, 403);
@@ -409,7 +406,7 @@ test('Actor tenantId defaults to "default" and propagates through createActor/no
   assert.equal(acmeTenant.tenantId, 'acme');
 
   const { apiKey } = await createApiKey(
-    { name: 'tenant-key', scopes: ['search'] },
+    { name: 'tenant-key', scopes: ['rsch:search:read'] },
     { ...SYSTEM_ADMIN_ACTOR, tenantId: 'acme' },
   );
   assert.equal(apiKey.tenantId, 'acme');
@@ -554,7 +551,7 @@ test('POST /api/mcp: GET/DELETE return 405 with Allow: POST; resources expose SE
   const { POST, GET, DELETE } = await import('../src/app/api/mcp/route');
 
   const { token } = await createApiKey(
-    { name: 'mcp-skills', scopes: ['search'], rateLimitRpm: 1000 },
+    { name: 'mcp-skills', scopes: ['rsch:search:read'], rateLimitRpm: 1000 },
     SYSTEM_ADMIN_ACTOR,
   );
 
@@ -607,7 +604,7 @@ test('POST /api/mcp: embedded af-rsch skills carry valid SEP-2640 YAML frontmatt
   const { token } = await createApiKey(
     {
       name: 'mcp-skills-frontmatter',
-      scopes: ['search', 'rag:read', 'rag:write'],
+      scopes: ['rsch:search:read', 'rsch:rag:read', 'rsch:rag:write'],
       rateLimitRpm: 1000,
     },
     SYSTEM_ADMIN_ACTOR,
@@ -673,7 +670,7 @@ const { SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
 const { POST } = await import('../src/app/api/mcp/route');
 
 const { token } = await createApiKey(
-{ name: 'mcp-skills-rag', scopes: ['rag:read'], rateLimitRpm: 1000 },
+{ name: 'mcp-skills-rag', scopes: ['rsch:rag:read'], rateLimitRpm: 1000 },
 SYSTEM_ADMIN_ACTOR,
 );
 
@@ -705,7 +702,7 @@ const { SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
 const { POST } = await import('../src/app/api/mcp/route');
 
 const { token } = await createApiKey(
-{ name: 'mcp-skills-ingest', scopes: ['rag:write'], rateLimitRpm: 1000 },
+{ name: 'mcp-skills-ingest', scopes: ['rsch:rag:write'], rateLimitRpm: 1000 },
 SYSTEM_ADMIN_ACTOR,
 );
 
@@ -748,7 +745,7 @@ assert.match(body, /rsch_rag_get_document/);
 assert.match(body, /offsetChars.*maxChars/);
 
 const { token: readToken } = await createApiKey(
-{ name: 'mcp-skills-ingest-read', scopes: ['rag:read'], rateLimitRpm: 1000 },
+{ name: 'mcp-skills-ingest-read', scopes: ['rsch:rag:read'], rateLimitRpm: 1000 },
 SYSTEM_ADMIN_ACTOR,
 );
 const hiddenList = await POST(mcpRpc(readToken, 'skills/list', {}));
@@ -771,7 +768,7 @@ const { SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
 const { POST } = await import('../src/app/api/mcp/route');
 
 const { token } = await createApiKey(
-{ name: 'mcp-skills-all', scopes: ['search', 'rag:read', 'rag:write'], rateLimitRpm: 1000 },
+{ name: 'mcp-skills-all', scopes: ['rsch:search:read', 'rsch:rag:read', 'rsch:rag:write'], rateLimitRpm: 1000 },
 SYSTEM_ADMIN_ACTOR,
 );
 
@@ -958,7 +955,7 @@ test('local per-key rate limit at MCP is unchanged: 401, no Retry-After, not for
       name: 'rate-limit-unchanged',
       keyPrefix: token.slice(0, 18),
       keyHash: hashApiKey(token),
-      scopes: ['search'],
+      scopes: ['rsch:search:read'],
       rateLimitRpm: 1,
       expiresAt: null,
       lastUsedAt: null,
@@ -1011,7 +1008,7 @@ test('valid central key still authenticates at MCP and AG-UI', async () => {
 
   await withIntrospectUpstream(
     () =>
-      new Response(JSON.stringify({ active: true, scopes: ['search'], subject: 'central-valid' }), {
+      new Response(JSON.stringify({ active: true, scopes: ['rsch:search:read'], subject: 'central-valid' }), {
         headers: { 'content-type': 'application/json' },
       }),
     async () => {
@@ -1073,7 +1070,7 @@ test('disabled central identity (bound local user inactive) gives 403 at MCP and
       name: 'disabled-identity',
       keyPrefix: token.slice(0, 18),
       keyHash: hashApiKey(token),
-      scopes: ['search'],
+      scopes: ['rsch:search:read'],
       rateLimitRpm: 60,
       expiresAt: null,
       lastUsedAt: null,
@@ -1085,7 +1082,7 @@ test('disabled central identity (bound local user inactive) gives 403 at MCP and
 
   await withIntrospectUpstream(
     () =>
-      new Response(JSON.stringify({ active: true, scopes: ['search'], subject: 'central-disabled' }), {
+      new Response(JSON.stringify({ active: true, scopes: ['rsch:search:read'], subject: 'central-disabled' }), {
         headers: { 'content-type': 'application/json' },
       }),
     async () => {
@@ -1291,6 +1288,7 @@ test(
   { skip: !process.env.TEST_POSTGRES_URL },
   async () => {
     const pgUrl = process.env.TEST_POSTGRES_URL!;
+    const { getBootstrapConfig } = await import('../src/lib/config/bootstrap');
     const { closeDbConnections, getPgPool } = await import('../src/lib/db/client');
     const { resetMigrationsState, runMigrations } = await import('../src/lib/db/migrate');
     const { logger } = await import('../src/lib/logger');
@@ -1306,6 +1304,7 @@ test(
     process.env.DB_BACKEND = 'postgres';
     process.env.DATABASE_URL = pgUrl;
     process.env.DB_SSL = 'disable';
+    getBootstrapConfig(true);
 
     try {
       resetMigrationsState();
@@ -1373,6 +1372,7 @@ test(
         if (v === undefined) delete process.env[k];
         else process.env[k] = v;
       }
+      getBootstrapConfig(true);
       resetMigrationsState();
       fs.rmSync(dir, { recursive: true, force: true });
     }

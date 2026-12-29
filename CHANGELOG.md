@@ -3,6 +3,7 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- `rsch-944`: Breaking: API key rights (`search`, `scrape`, `rag:read`, `rag:write`, `openai`, `a2a`, `agui`, `admin`) -> `rsch:search:read`, `rsch:research:run`, `rsch:rag:read`, `rsch:rag:write`, `rsch:config:write`, `rsch:admin`; stored keys migrate on startup (exact-fit or `admin` -> `rsch:admin`; active unmappable keys stop startup before writing, revoked/expired keys drop unmappable remainders).
 - `086996d5`: Chat textarea now shrinks back after sending and grows when voice dictation adds text.
 - `rsch-961`: test folder `tests/` -> `test/` (`vitest.config.ts` runs `test/**/*.test.ts`), as in all services.
 - `fa1015af` (`rsch-963`): Audit actions: bare verbs (`create`, `update`, `delete`, `revoke`, `cancel`, `crawl`, `recrawl`, `call`, `error`, `approve_plan`, `cancel_subagent`, `retry_subagent`, `steer`) -> `<thing>.<verb>` conforming to `@agent-fabric/core/contract` `auditContract`, guarded by `tests/audit-names.test.ts`.

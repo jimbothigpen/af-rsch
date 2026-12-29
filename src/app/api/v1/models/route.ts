@@ -13,7 +13,7 @@ const BASE_MODELS = [
 ];
 
 export async function GET(req: Request) {
-  const auth = await requireApiKeyOrSession(req, ['openai']);
+  const auth = await requireApiKeyOrSession(req, ['rsch:research:run']);
   if (!auth.ok) return auth.response;
 
   const created = Math.floor(Date.now() / 1000);
