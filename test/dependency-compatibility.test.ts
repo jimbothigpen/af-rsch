@@ -64,14 +64,14 @@ test('transformers 4 feature extraction invocation remains compatible offline', 
   });
 });
 
-test('af-core and models are pinned to 0.4.10, verify to 0.4.6, and the release is 0.4.0', () => {
+test('af-core, models and verify are pinned to 0.4.11, and the release is 0.4.0', () => {
   const pkg = JSON.parse(
     fs.readFileSync(path.join(process.cwd(), 'package.json'), 'utf8'),
   );
   assert.equal(pkg.version, '0.4.0');
-  assert.equal(pkg.dependencies['@agent-fabric/core'], '0.4.10');
-  assert.equal(pkg.dependencies['@agent-fabric/models'], '0.4.10');
-  assert.equal(pkg.devDependencies['@agent-fabric/verify'], '0.4.6');
+  assert.equal(pkg.dependencies['@agent-fabric/core'], '0.4.11');
+  assert.equal(pkg.dependencies['@agent-fabric/models'], '0.4.11');
+  assert.equal(pkg.devDependencies['@agent-fabric/verify'], '0.4.11');
   assert.equal(pkg.dependencies['@modelcontextprotocol/sdk'], undefined);
   assert.doesNotMatch(pkg.scripts.test, /core-esm/);
 });
