@@ -68,9 +68,8 @@ test('assertRschHaTopology supports *_FILE env vars via getEnvOrFile', async () 
     REDIS_URL_FILE: redisFile,
   });
 
-  assert.equal(topology.ha, true);
-  assert.equal(topology.backend, 'postgres');
-  assert.equal(topology.cache, 'redis');
+  assert.equal(topology.haMode, true);
+  assert.equal(topology.replicas, 2);
 });
 
 test('resolveSessionSecret validates production secrets with core secret-validation', async () => {

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { z } from 'zod';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
+import { getEnvOrFile } from '@agent-fabric/core/config';
 import {
   compactJson,
   DEFAULT_MAX_OUTPUT_CHARS,
@@ -62,7 +63,7 @@ rawFromBase >= MIN_OUTPUT_BUDGET_CHARS
 ) {
 return rawFromBase;
 }
-const envRaw = process.env.MCP_MAX_OUTPUT_CHARS?.trim();
+const envRaw = getEnvOrFile('MCP_MAX_OUTPUT_CHARS')?.trim();
 if (envRaw) {
 const parsed = Number(envRaw);
 if (Number.isInteger(parsed) && parsed >= MIN_OUTPUT_BUDGET_CHARS) {
