@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
     if (typeof input.name !== 'string') throw new TypeError('name.trim is not a function');
     return { apiKey: { id: 'new' }, token: 'secret' };
   }),
-  audit: vi.fn(async () => Response.json({ items: [], nextCursor: null })),
+  audit: vi.fn(async (_req: Request) => Response.json({ items: [], nextCursor: null })),
 }));
 vi.mock('@/lib/auth/session', () => ({
   requireAuth: async () => mocks.auth,
@@ -19,16 +19,16 @@ vi.mock('@/lib/auth/session', () => ({
 vi.mock('@/lib/auth/apiKeys', () => ({
   API_KEY_SCOPES: ['rsch:search:read'], listApiKeys: mocks.list, createApiKey: mocks.create,
 }));
-vi.mock('@/lib/rag/service', () => ({ actorFromAuth: (auth) => auth.user }));
+vi.mock('@/lib/rag/service', () => ({ actorFromAuth: (auth: typeof mocks.auth) => auth.user }));
 vi.mock('@/lib/audit/logger', () => ({ logAuditEvent: vi.fn() }));
 vi.mock('@/lib/db/client', () => ({
   connectDb: vi.fn(), getCoreDbClient: () => ({}), getDbBackend: () => 'sqlite', getPgReadDb: () => ({}),
 }));
 vi.mock('@agent-fabric/core/auth', async (original) => ({
   ...await original<typeof import('@agent-fabric/core/auth')>(),
-  createAuditRoutes: (options) => async (req) => {
+  createAuditRoutes: (options: Parameters<typeof import('@agent-fabric/core/auth').createAuditRoutes>[0]) => async (req: Request) => {
     const actor = await options.authenticate(req);
-    assert.equal(actor.tenantId, 'tenant-a');
+    assert.equal(actor?.tenantId, 'tenant-a');
     return mocks.audit(req);
   },
 }));

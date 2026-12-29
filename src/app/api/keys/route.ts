@@ -1,10 +1,20 @@
 import { NextResponse } from 'next/server';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
-import { apiError } from '@agent-fabric/core/ops';
+import { apiError, publicError } from '@agent-fabric/core/ops';
+import { paginateList } from '@agent-fabric/core/contract';
+import { z } from 'zod';
+
+const createKeyBody = z.object({
+  name: z.string(),
+  scopes: z.array(z.string()).optional(),
+  rateLimitRpm: z.number().finite().optional(),
+  expiresInDays: z.number().finite().nullable().optional(),
+  expiresAt: z.string().nullable().optional(),
+});
 import { requireAuth, enforceCsrf } from '@/lib/auth/session';
 import { logAuditEvent } from '@/lib/audit/logger';
 import { actorFromAuth } from '@/lib/rag/service';
-import { API_KEY_SCOPES, createApiKey, listApiKeys } from '@/lib/auth/apiKeys';
+import { createApiKey, listApiKeys } from '@/lib/auth/apiKeys';
 import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 
 export async function GET(req: Request) {
@@ -14,13 +24,12 @@ export async function GET(req: Request) {
   const actor = actorFromAuth(auth);
   const url = new URL(req.url);
   const includeAll = url.searchParams.get('all') === 'true';
-  const keys = await listApiKeys(actor, includeAll);
-
-  return NextResponse.json({
-    keys,
-    availableScopes: API_KEY_SCOPES,
-    isAdmin: auth.openDev || actor.role === 'admin',
-  });
+  try {
+    const keys = await listApiKeys(actor, includeAll);
+    return NextResponse.json(paginateList(keys, url.searchParams));
+  } catch (err) {
+    return publicError(err);
+  }
 }
 
 export async function POST(req: Request) {
@@ -30,11 +39,13 @@ export async function POST(req: Request) {
   const auth = await requireAuth(req);
   if (!auth.ok) return auth.response;
 
-  const parsed = await parseJsonBody<any>(req);
+  const parsed = await parseJsonBody<unknown>(req);
   if (!parsed.ok) return parsed.response;
+  const validated = createKeyBody.safeParse(parsed.data);
+  if (!validated.success) return apiError(400, 'invalid_request', 'Invalid API key fields');
 
   try {
-    const body = parsed.data;
+    const body = validated.data;
     const result = await createApiKey(
       {
         name: body?.name,

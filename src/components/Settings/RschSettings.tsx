@@ -298,7 +298,7 @@ function rschKeysApi(all: boolean): ApiKeysApi {
   return {
     async list() {
       const data = await keysRequest(`/api/keys${all ? '?all=true' : ''}`);
-      return data.keys.map(toKeyItem);
+      return data.items.map(toKeyItem);
     },
     async create(input) {
       const data = await keysRequest('/api/keys', {
@@ -417,6 +417,7 @@ const McpClientExtras = () => {
         </div>
         <a
           href="/api/downloads/android"
+          download
           className="shrink-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium bg-af-accent-500 text-af-light-primary hover:opacity-90 transition"
         >
           <Download size={14} />

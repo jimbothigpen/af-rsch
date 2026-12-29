@@ -296,7 +296,9 @@ function route(
   const { summary, description, security, body, returns } = entry;
   const status = entry.status ?? 200;
   const errors = [...(security ? [401, 403] : []), ...(entry.errors ?? [])];
-  const params = path.includes('{id}')
+  const params = path.includes('{...notFound}')
+    ? z.object({ '...notFound': z.string() })
+    : path.includes('{id}')
     ? idParamSchema
     : path.includes('{mode}')
       ? modeParamSchema
@@ -647,7 +649,8 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
   route('get', '/api/keys', 'auth', {
     summary: 'List local API keys',
     security: SESSION,
-    returns: 'API keys list.',
+    returns: 'API keys as { items, nextCursor }; accepts limit and cursor.',
+    errors: [400],
   }),
   route('post', '/api/keys', 'auth', {
     summary: 'Create local API key',
@@ -709,6 +712,22 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
     errors: [400, 500],
   }),
   ...mcpServerOpenApiRoutes(),
+  route('get', '/api/audit', 'admin', {
+    summary: 'Query tenant-scoped audit logs with cursor pagination',
+    security: SESSION,
+    returns: 'Audit entries as { items, nextCursor }; accepts limit, cursor, actor, action, from, to.',
+    errors: [400, 500],
+  }),
+  route('get', '/api/{...notFound}', 'system', {
+    summary: 'Unknown API address',
+    status: 404,
+    returns: 'Not found.',
+  }),
+  route('post', '/api/{...notFound}', 'system', {
+    summary: 'Unknown API address',
+    status: 404,
+    returns: 'Not found.',
+  }),
   route('get', '/api/admin/audit-logs', 'admin', {
     summary: 'Query tenant-scoped audit logs',
     security: SESSION,
