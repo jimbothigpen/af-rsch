@@ -1201,6 +1201,7 @@ test('SQLite: runSteps unwraps StepUnavailable from MigrationError.cause and lea
     },
   ];
   try {
+    if (client.backend !== 'sqlite') throw new Error('expected sqlite client');
     await runSteps(client, steps);
     assert.equal(ranOptional, false);
     assert.equal(ranFollowUp, true);
