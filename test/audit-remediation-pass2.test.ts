@@ -173,7 +173,7 @@ test('F31: migrateLegacyLocalAdminOwnership migrates legacy 04782d2 local-admin 
     name: 'legacy-key',
     keyPrefix: rawToken.slice(0, 18),
     keyHash: hashApiKey(rawToken),
-    scopes: ['search'],
+    scopes: ['rsch:search:read'],
     rateLimitRpm: 60,
     createdAt: nowDate,
     updatedAt: nowDate,
@@ -334,7 +334,7 @@ test('F09: authenticateApiKey caps OIDC user role when demoted in users table', 
     name: 'oidc-demoted-key',
     keyPrefix: token.slice(0, 18),
     keyHash: hashApiKey(token),
-    scopes: ['search', 'admin'],
+    scopes: ['rsch:search:read', 'rsch:admin'],
     rateLimitRpm: 600,
     createdAt: nowDate,
     updatedAt: nowDate,
@@ -353,8 +353,8 @@ test('F09: authenticateApiKey caps OIDC user role when demoted in users table', 
   assert.equal(auth.ok, true);
   if (auth.ok) {
     assert.equal(auth.actor.role, 'user');
-    assert.equal(auth.actor.scopes?.includes('admin'), false);
-    assert.equal(auth.actor.scopes?.includes('search'), true);
+    assert.equal(auth.actor.scopes?.includes('rsch:admin'), false);
+    assert.equal(auth.actor.scopes?.includes('rsch:search:read'), true);
   }
 });
 

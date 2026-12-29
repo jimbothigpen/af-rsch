@@ -105,11 +105,11 @@ test('api/settings: API key with UI_ENABLED=false reads all, changes one, refuse
     await configManager.updateConfig('scraping.crawl4aiApiToken', 'super-secret-crawl-token');
 
     const { token: adminToken } = await createApiKey(
-      { name: 'settings-admin', scopes: ['admin'] },
+      { name: 'settings-admin', scopes: ['rsch:admin'] },
       SYSTEM_ADMIN_ACTOR,
     );
     const { token: readerToken } = await createApiKey(
-      { name: 'settings-reader', scopes: ['search'] },
+      { name: 'settings-reader', scopes: ['rsch:search:read'] },
       SYSTEM_ADMIN_ACTOR,
     );
     const adminHeaders = { authorization: `Bearer ${adminToken}` };
@@ -244,13 +244,13 @@ test('api/providers: API key manages providers and models with UI disabled', asy
   try {
     await configManager.hydrateFromDatabase();
     const { token } = await createApiKey(
-      { name: 'provider-admin', scopes: ['admin'] },
+      { name: 'provider-admin', scopes: ['rsch:admin'] },
       SYSTEM_ADMIN_ACTOR,
     );
     const headers = { authorization: `Bearer ${token}` };
     const collection = await import('../src/app/api/providers/route');
     await assertApiError(await collection.GET(new NextRequest('http://localhost:3000/api/providers')), 401, 'unauthorized');
-    const reader = await createApiKey({ name: 'provider-reader', scopes: ['search'] }, SYSTEM_ADMIN_ACTOR);
+    const reader = await createApiKey({ name: 'provider-reader', scopes: ['rsch:search:read'] }, SYSTEM_ADMIN_ACTOR);
     await assertApiError(await collection.GET(new NextRequest('http://localhost:3000/api/providers', { headers: { authorization: `Bearer ${reader.token}` } })), 403, 'forbidden');
     const item = await import('../src/app/api/providers/[id]/route');
     const models = await import('../src/app/api/providers/[id]/models/route');
@@ -562,7 +562,7 @@ test('api/a2a: POST invalid JSON-RPC and missing scope return apiError', async (
   await assertApiError(badRpc, 400, 'invalid_request');
 
   const { token } = await createApiKey(
-    { name: 'scrape-only-311', scopes: ['scrape'] },
+    { name: 'scrape-only-311', scopes: ['rsch:search:read'] },
     SYSTEM_ADMIN_ACTOR,
   );
   const forbidden = await POST(

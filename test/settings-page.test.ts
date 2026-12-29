@@ -71,9 +71,9 @@ beforeAll(async () => {
         { ...SYSTEM_ADMIN_ACTOR, userId, role },
       )
     ).token;
-  mcpTokens.admin = await key('u1', 'admin', ['admin', 'search']);
-  mcpTokens.user = await key('u2', 'user', ['search']);
-  const other = await key('u3', 'user', ['search']);
+  mcpTokens.admin = await key('u1', 'admin', ['rsch:admin', 'rsch:search:read']);
+  mcpTokens.user = await key('u2', 'user', ['rsch:search:read']);
+  const other = await key('u3', 'user', ['rsch:search:read']);
   const servers: [token: string, name: string, scope: string][] = [
     [mcpTokens.admin, 'Shared docs', 'global_optional'],
     [mcpTokens.admin, 'Admin notes', 'user'],
@@ -100,7 +100,7 @@ const KEY = {
   userId: 'u1',
   name: 'coding-agent',
   keyPrefix: 'af_rsch_live_abc',
-  scopes: ['search'],
+  scopes: ['rsch:search:read'],
   rateLimitRpm: 60,
   expiresAt: null,
   lastUsedAt: null,

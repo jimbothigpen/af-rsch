@@ -276,8 +276,8 @@ test('model-roles API with API key and UI_ENABLED=false: read, change, test, and
 
       const { createApiKey } = await import(${JSON.stringify(path.join(process.cwd(), 'src/lib/auth/apiKeys.ts'))});
       const adminActor = { userId: null, subject: 'admin', keyId: null, scopes: ['*'], groups: [], role: 'admin', oidcEnabled: false, tenantId: 'default' };
-      const adminKey = await createApiKey({ name: 'admin-test', scopes: ['admin'] }, adminActor);
-      const searchKey = await createApiKey({ name: 'search-test', scopes: ['search'] }, adminActor);
+      const adminKey = await createApiKey({ name: 'admin-test', scopes: ['rsch:admin'] }, adminActor);
+      const searchKey = await createApiKey({ name: 'search-test', scopes: ['rsch:search:read'] }, adminActor);
 
       const { GET, PUT } = await import(${JSON.stringify(path.join(process.cwd(), 'src/app/api/model-roles/route.ts'))});
       const { POST: TEST_POST } = await import(${JSON.stringify(path.join(process.cwd(), 'src/app/api/model-roles/test/route.ts'))});

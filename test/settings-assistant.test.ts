@@ -138,10 +138,10 @@ beforeAll(async () => {
   const { createApiKey } = await import('../src/lib/auth/apiKeys');
   const { SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
   adminKey = (
-    await createApiKey({ name: 'admin', scopes: ['admin'] }, SYSTEM_ADMIN_ACTOR)
+    await createApiKey({ name: 'admin', scopes: ['rsch:admin'] }, SYSTEM_ADMIN_ACTOR)
   ).token;
   viewerKey = (
-    await createApiKey({ name: 'viewer', scopes: ['search'] }, SYSTEM_ADMIN_ACTOR)
+    await createApiKey({ name: 'viewer', scopes: ['rsch:search:read'] }, SYSTEM_ADMIN_ACTOR)
   ).token;
 
   const { default: configManager } = await import('../src/lib/config');
@@ -328,8 +328,12 @@ test('the menu has the assistant and /assistant is core\'s page', async () => {
   const { renderToStaticMarkup } = await import('react-dom/server');
   const { default: Page } = await import('../src/app/assistant/page');
   const { default: RschShell } = await import('../src/components/RschShell');
-  const element = Page() as unknown as { type: { name: string } };
-  assert.equal(element.type.name, 'AssistantPage');
+  const element = Page() as unknown as {
+    type: { name: string };
+    props: { children: { type: { name: string } } };
+  };
+  assert.equal(element.type.name, 'PageGate');
+  assert.equal(element.props.children.type.name, 'AssistantPage');
   const html = renderToStaticMarkup(
     React.createElement(
       ThemeProvider,
