@@ -1,5 +1,6 @@
-import { test } from 'vitest';
+import { test, vi } from 'vitest';
 import assert from 'node:assert/strict';
+import dns from 'node:dns/promises';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -226,6 +227,10 @@ test('SSRF validator blocks private IPs, localhost, metadata, and non-http proto
 
   // Explicit allowlist permits internal host when configured
   process.env.SCRAPER_ALLOWED_INTERNAL_HOSTS = 'internal.example';
+  // An allowed name must still resolve, so that its addresses can be checked.
+  const lookup = vi
+    .spyOn(dns, 'lookup')
+    .mockResolvedValue([{ address: '10.0.0.5', family: 4 }] as never); // af-verify-scrub-ignore: synthetic internal SSRF fixture
   try {
     assert.equal(
       (await validateScrapeUrl('https://internal.example/page')).allowed,
@@ -233,6 +238,7 @@ test('SSRF validator blocks private IPs, localhost, metadata, and non-http proto
     );
   } finally {
     delete process.env.SCRAPER_ALLOWED_INTERNAL_HOSTS;
+    lookup.mockRestore();
   }
 });
 

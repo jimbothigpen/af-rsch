@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { desc, eq, or } from 'drizzle-orm';
+import { and, desc, eq, or } from 'drizzle-orm';
 import {
 authenticateApiKey as coreAuthenticateApiKey,
 createActor,
@@ -213,7 +213,11 @@ async function findByHash(keyHash: string): Promise<ApiKeyRecord | null> {
   return rows[0] ? mapKeyRow(rows[0]) : null;
 }
 
-async function findById(id: string): Promise<ApiKeyRecord | null> {
+/** The key with this id, only if it belongs to the tenant. */
+async function findById(
+  id: string,
+  tenantId: string,
+): Promise<ApiKeyRecord | null> {
   await connectDb();
   if (getDbBackend() === 'postgres') {
     if (!UUID_RE.test(id)) return null;
@@ -221,7 +225,7 @@ async function findById(id: string): Promise<ApiKeyRecord | null> {
     const rows = await db
       .select()
       .from(apiKeysPg)
-      .where(eq(apiKeysPg.id, id))
+      .where(and(eq(apiKeysPg.id, id), eq(apiKeysPg.tenantId, tenantId)))
       .limit(1);
     return rows[0] ? mapKeyRow(rows[0]) : null;
   }
@@ -229,7 +233,7 @@ async function findById(id: string): Promise<ApiKeyRecord | null> {
   const rows = await db
     .select()
     .from(apiKeys)
-    .where(eq(apiKeys.id, id))
+    .where(and(eq(apiKeys.id, id), eq(apiKeys.tenantId, tenantId)))
     .limit(1);
   return rows[0] ? mapKeyRow(rows[0]) : null;
 }
@@ -375,43 +379,41 @@ export async function listApiKeys(
   includeAllForAdmin = false,
 ): Promise<PublicApiKey[]> {
   await connectDb();
+  const tenantId = normalizeTenantId(actor.tenantId);
+  const all = actor.role === 'admin' && includeAllForAdmin;
+  if (!all && !actor.userId) return [];
+
   let rows: ApiKeyRow[];
   if (getDbBackend() === 'postgres') {
     const db = getPgReadDb();
-    rows =
-      actor.role === 'admin' && includeAllForAdmin
-        ? await db.select().from(apiKeysPg).orderBy(desc(apiKeysPg.createdAt))
-        : actor.userId
-          ? await db
-              .select()
-              .from(apiKeysPg)
-              .where(
-                UUID_RE.test(actor.userId)
-                  ? or(
-                      eq(apiKeysPg.userId, actor.userId),
-                      eq(apiKeysPg.createdBy, actor.userId),
-                    )
-                  : eq(apiKeysPg.createdBy, actor.userId),
-              )
-              .orderBy(desc(apiKeysPg.createdAt))
-          : [];
+    const owned =
+      all || !actor.userId
+        ? undefined
+        : UUID_RE.test(actor.userId)
+          ? or(
+              eq(apiKeysPg.userId, actor.userId),
+              eq(apiKeysPg.createdBy, actor.userId),
+            )
+          : eq(apiKeysPg.createdBy, actor.userId);
+    rows = await db
+      .select()
+      .from(apiKeysPg)
+      .where(and(eq(apiKeysPg.tenantId, tenantId), owned))
+      .orderBy(desc(apiKeysPg.createdAt));
   } else {
     const db = getSqliteDb();
-    rows =
-      actor.role === 'admin' && includeAllForAdmin
-        ? await db.select().from(apiKeys).orderBy(desc(apiKeys.createdAt))
-        : actor.userId
-          ? await db
-              .select()
-              .from(apiKeys)
-              .where(
-                or(
-                  eq(apiKeys.userId, actor.userId),
-                  eq(apiKeys.createdBy, actor.userId),
-                ),
-              )
-              .orderBy(desc(apiKeys.createdAt))
-          : [];
+    const owned =
+      all || !actor.userId
+        ? undefined
+        : or(
+            eq(apiKeys.userId, actor.userId),
+            eq(apiKeys.createdBy, actor.userId),
+          );
+    rows = await db
+      .select()
+      .from(apiKeys)
+      .where(and(eq(apiKeys.tenantId, tenantId), owned))
+      .orderBy(desc(apiKeys.createdAt));
   }
 
   return rows.map((r) => toPublicKey(mapKeyRow(r)));
@@ -423,7 +425,8 @@ export async function revokeOrDeleteApiKey(
   hardDelete = false,
 ): Promise<void> {
   await connectDb();
-  const existing = await findById(id);
+  const tenantId = normalizeTenantId(actor.tenantId);
+  const existing = await findById(id, tenantId);
   if (!existing) throw new Error('API key not found');
 
   const isOwner = Boolean(
@@ -437,22 +440,22 @@ export async function revokeOrDeleteApiKey(
   if (getDbBackend() === 'postgres') {
     const db = getPgDb();
     if (hardDelete) {
-      await db.delete(apiKeysPg).where(eq(apiKeysPg.id, id));
+      await db.delete(apiKeysPg).where(and(eq(apiKeysPg.id, id), eq(apiKeysPg.tenantId, tenantId)));
     } else {
       await db
         .update(apiKeysPg)
         .set({ revokedAt: nowDate, updatedAt: nowDate })
-        .where(eq(apiKeysPg.id, id));
+        .where(and(eq(apiKeysPg.id, id), eq(apiKeysPg.tenantId, tenantId)));
     }
   } else {
     const db = getSqliteDb();
     if (hardDelete) {
-      await db.delete(apiKeys).where(eq(apiKeys.id, id));
+      await db.delete(apiKeys).where(and(eq(apiKeys.id, id), eq(apiKeys.tenantId, tenantId)));
     } else {
       await db
         .update(apiKeys)
         .set({ revokedAt: nowDate, updatedAt: nowDate })
-        .where(eq(apiKeys.id, id));
+        .where(and(eq(apiKeys.id, id), eq(apiKeys.tenantId, tenantId)));
     }
   }
 }
@@ -599,8 +602,18 @@ export async function authenticateApiKey(
     },
     store: {
       findByHash: async (keyHash) => {
-        stored = await findStoredKey(keyHash);
-        return stored && toCoreRecord(stored);
+        const found = await findStoredKey(keyHash);
+        if (!found) return null;
+        // af-keys may place the key in another tenant than the stored row.
+        // Only the row's refusals (revoked, expired, owner) then count.
+        if (
+          central?.tenantId !== undefined &&
+          normalizeTenantId(central.tenantId) !== found.row.tenantId
+        ) {
+          return { ...toCoreRecord(found), grants: [] };
+        }
+        stored = found;
+        return toCoreRecord(found);
       },
     },
   });
@@ -654,8 +667,13 @@ export async function authenticateApiKey(
     if (isCentral || !owner) {
       dbOwner = await dbRepo.findUserById(row.userId);
     }
+    // A user of another tenant lends the key neither groups nor admin rights.
+    const foreignOwner =
+      dbOwner !== null &&
+      normalizeTenantId(dbOwner.tenantId) !== result.tenantId;
+    if (foreignOwner) dbOwner = null;
     const ownerRole = owner?.role ?? (isCentral ? undefined : dbOwner?.role);
-    if (ownerRole && ownerRole !== 'admin') {
+    if (foreignOwner || (ownerRole && ownerRole !== 'admin')) {
       rawScopes = withoutAdminScopes(rawScopes);
     }
   }

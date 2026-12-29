@@ -10,6 +10,10 @@ import { mockSafeFetchTransport } from './mockSafeFetch';
 import 'tsx/cjs';
 import { createRequire } from 'node:module';
 
+// These tests drive the registry lookup, which an operator's browser path overrides.
+delete process.env.AF_RSCH_PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
+delete process.env.AF_RSCH_PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH_FILE;
+
 afterEach(() => {
   vi.restoreAllMocks();
 });
