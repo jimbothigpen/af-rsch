@@ -105,7 +105,7 @@ test('security names only what the route accepts', () => {
   ]);
   assert.deepEqual(byKey.get('POST /api/rag/crawl')?.security, [
     { cookieAuth: [] },
-    { bearerAuth: ['rag:write', 'scrape'] },
+    { bearerAuth: ['rsch:rag:write', 'rsch:search:read'] },
   ]);
 });
 

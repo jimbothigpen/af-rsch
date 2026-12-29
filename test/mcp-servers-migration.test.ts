@@ -25,7 +25,12 @@ const MS = Date.parse(T);
 
 const repoImport = (rel: string) => JSON.stringify(path.join(process.cwd(), rel));
 
-async function runInChild(env: Record<string, string>, body: string): Promise<any> {
+type ChildResult = { servers: Array<{ id: string; scope: string; allowedTools: string[]; allowedGroups: string[];
+  timeoutMs: number; ownerUserId: string | null; defaultEnabled: boolean; enabled: boolean; authHeader: string | null }>;
+  alice: { visible: string[]; tools: string[]; failed: string[] };
+  bob: { visible: string[]; tools: string[]; failed: string[] } };
+
+async function runInChild<T = ChildResult>(env: Record<string, string>, body: string): Promise<T> {
   const { stdout } = await execFileAsync(
     process.execPath,
     ['--import', 'tsx', '--input-type=module', '-e', body],
@@ -84,7 +89,7 @@ async function startMcpServer() {
 interface TestDb {
   env: Record<string, string>;
   exec: (sql: string) => Promise<unknown>;
-  query: (sql: string) => Promise<Record<string, any>[]>;
+  query: (sql: string) => Promise<Record<string, unknown>[]>;
   columns: (table: string) => Promise<string[]>;
   close: () => Promise<unknown>;
 }
@@ -101,7 +106,7 @@ async function openSqlite(): Promise<TestDb> {
     }
   };
   const query = async (sql: string) =>
-    withDb((db) => db.prepare(sql).all() as Record<string, any>[]);
+    withDb((db) => db.prepare(sql).all() as Record<string, unknown>[]);
   return {
     env: { DATA_DIR: dir, DB_BACKEND: 'sqlite' },
     exec: async (sql) => withDb((db) => db.exec(sql)),
@@ -285,7 +290,7 @@ for (const [backend, open, skip] of [
       const first = await runInChild(db.env, inspect);
 
       assert.deepEqual((await db.columns('mcp_client_servers')).sort(), CORE_COLUMNS);
-      const [all, personal, secured] = first.servers;
+      const [all, personal, secured] = first.servers as [ChildResult['servers'][number], ChildResult['servers'][number], ChildResult['servers'][number]];
       assert.match(all.id, /^[0-9a-f]{8}-[0-9a-f]{4}-/);
       assert.deepEqual(
         [all.scope, all.allowedTools, all.allowedGroups, all.timeoutMs, all.ownerUserId, all.defaultEnabled, all.enabled],
@@ -314,8 +319,8 @@ for (const [backend, open, skip] of [
       assert.ok(user);
       const prefs = user.preferences;
       const parsed = typeof prefs === 'string' ? JSON.parse(prefs) : prefs;
-      assert.equal(parsed.theme, 'dark');
-      assert.equal('mcpDefaultServerIds' in parsed, false);
+      assert.equal((parsed as { theme: string }).theme, 'dark');
+      assert.equal('mcpDefaultServerIds' in (parsed as object), false);
       const kept = await db.query('SELECT id, external_id FROM mcp_client_servers_before_core');
       assert.equal(kept.length, 3);
       assert.equal(kept.find((r) => r.external_id === 'legacy-all')?.id, all.id);
@@ -333,7 +338,7 @@ for (const [backend, open, skip] of [
       assert.deepEqual(await runInChild(db.env, inspect), first);
       assert.equal(await snapshot(), before);
 
-      const route = await runInChild(db.env, routes(all.id));
+      const route = await runInChild<{ before: [string, boolean][]; changed: number; oldId: number; after: [string, boolean][] }>(db.env, routes(all.id));
       assert.deepEqual(route.before, [['All', false], ['Personal', false], ['Secured', true]]);
       assert.deepEqual([route.changed, route.oldId], [200, 404]);
       assert.deepEqual(route.after, [['All', true], ['Personal', false], ['Secured', true]]);

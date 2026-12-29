@@ -122,7 +122,7 @@ test('MCP refusals keep their text as PublicError; login without a trusted IP is
       'rsch_research_start',
       { query: 'q', saveToCollection: 'general' },
       403,
-      'Forbidden: requires "rag:write" scope for saveToCollection',
+      'Forbidden: requires "rsch:rag:write" scope for saveToCollection',
     ],
   ];
   for (const [name, args, status, message] of refusals) {
@@ -147,7 +147,7 @@ test('MCP refusals keep their text as PublicError; login without a trusted IP is
     name: 'compat',
     keyPrefix: token.slice(0, 18),
     keyHash: hashApiKey(token),
-    scopes: ['rag:write'],
+    scopes: ['rsch:rag:write'],
     rateLimitRpm: 60,
     expiresAt: null,
     lastUsedAt: null,
@@ -173,7 +173,11 @@ test('MCP refusals keep their text as PublicError; login without a trusted IP is
       }),
     }),
   );
-  assert.match(await reply.text(), /"text":"Document not found"/);
+  const refusal = await reply.json() as { result: { content: { text: string }[] } };
+  assert.deepEqual(JSON.parse(refusal.result.content[0]!.text), {
+    error: 'not_found',
+    message: 'Document not found',
+  });
 
   const { POST: login } = await import('../src/app/api/auth/login/route');
   for (let attempt = 0; attempt < 25; attempt++) {

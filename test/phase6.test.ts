@@ -45,9 +45,9 @@ test('Phase 6: OpenAI /api/v1/models and resolveVirtualModel enforce scopes and 
   const unauth = await GET(new Request('http://localhost:3000/api/v1/models'));
   assert.equal(unauth.status, 401);
 
-  // Key without openai scope -> 403
+  // Key without research:run scope -> 403
   const { token: noOpenAi } = await createApiKey(
-    { name: 'no-openai', scopes: ['search'] },
+    { name: 'no-openai', scopes: ['rsch:search:read'] },
     SYSTEM_ADMIN_ACTOR,
   );
   const forbidden = await GET(
@@ -57,9 +57,9 @@ test('Phase 6: OpenAI /api/v1/models and resolveVirtualModel enforce scopes and 
   );
   assert.equal(forbidden.status, 403);
 
-  // Key with openai scope -> 200 with virtual + collection models
+  // Key with research:run scope -> 200 with virtual + collection models
   const { token: openAiToken } = await createApiKey(
-    { name: 'openai-ok', scopes: ['openai'] },
+    { name: 'openai-ok', scopes: ['rsch:research:run'] },
     SYSTEM_ADMIN_ACTOR,
   );
   const okRes = await GET(

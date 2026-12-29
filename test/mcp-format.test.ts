@@ -1,3 +1,4 @@
+import type { StreamTextOutput } from '../src/lib/models/types';
 import { afterEach, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -23,14 +24,14 @@ afterEach(() => {
 
 const ANSWER = 'Full human answer [1]';
 
-class FormatMockLLM extends BaseLLM<any> {
+class FormatMockLLM extends BaseLLM<Record<string, unknown>> {
   digestCalls = 0;
   failDigest = false;
   digestDelayMs = 0;
   constructor() {
     super({});
   }
-  async generateObject(): Promise<any> {
+  async generateObject<T>(): Promise<T> {
     return {
       classification: {
         skipSearch: true,
@@ -40,15 +41,15 @@ class FormatMockLLM extends BaseLLM<any> {
         showCalculationWidget: false,
       },
       standaloneFollowUp: 'q',
-    };
+    } as T;
   }
-  async *streamText(): AsyncGenerator<any> {
+  async *streamText(): AsyncGenerator<StreamTextOutput> {
     for (const chunk of ANSWER.split(' ')) {
       yield { contentChunk: `${chunk} `, toolCallChunk: [], done: false };
     }
     yield { contentChunk: '', toolCallChunk: [], done: true };
   }
-  async generateText(): Promise<any> {
+  async generateText() {
     this.digestCalls += 1;
     if (this.digestDelayMs) {
       await new Promise((resolve) => setTimeout(resolve, this.digestDelayMs));
@@ -56,12 +57,12 @@ class FormatMockLLM extends BaseLLM<any> {
     if (this.failDigest) throw new Error('digest llm down');
     return { content: 'Terse digest [1]', toolCalls: [], additionalInfo: {} };
   }
-  async *streamObject(): AsyncGenerator<any> {
+  async *streamObject<T>(): AsyncGenerator<Partial<T>> {
     throw new Error('not used');
   }
 }
 
-class MockEmbedding extends BaseEmbedding<any> {
+class MockEmbedding extends BaseEmbedding<Record<string, unknown>> {
   async embedText(): Promise<number[][]> {
     return [[0.1]];
   }
@@ -161,7 +162,7 @@ test('MCP format: precedence, backcompat, digest fallback, and deep digest cachi
     const { SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
     const { POST } = await import('../src/app/api/mcp/route');
     const { token, apiKey: fmtKey } = await createApiKey(
-      { name: 'fmt', scopes: ['search'], rateLimitRpm: 1000 },
+      { name: 'fmt', scopes: ['rsch:research:run'], rateLimitRpm: 1000 },
       SYSTEM_ADMIN_ACTOR,
     );
     const search = (args: Record<string, unknown>) =>

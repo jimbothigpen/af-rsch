@@ -15,7 +15,14 @@ function repoImport(relPath: string): string {
   return JSON.stringify(path.join(process.cwd(), relPath));
 }
 
-async function runInChild(env: Record<string, string>, body: string): Promise<any> {
+type JobRow = { id: string; userId: string | null; createdBy: string; configJson: unknown; planJson: unknown; sourceRegistryJson: unknown; agenticDigest: string | null; error: string | null; completedAt: string | null };
+type SubagentRow = { id: string; jobId: string; summary: string | null; startedAt: string | null; finishedAt: string | null; error: string | null };
+type ArtifactRow = { id: string; jobId: string; contentText: string | null; s3Key: string | null };
+type ChildResult = { j1: JobRow | null; j2: JobRow | null; j3: JobRow | null;
+  s1: SubagentRow[]; s2: SubagentRow[]; s3: SubagentRow[];
+  a1: ArtifactRow[]; a2: ArtifactRow[]; a3: ArtifactRow[] };
+
+async function runInChild<T = ChildResult>(env: Record<string, string>, body: string): Promise<T> {
   const { stdout } = await execFileAsync(
     process.execPath,
     ['--import', 'tsx', '--input-type=module', '-e', body],
@@ -41,7 +48,7 @@ interface TestDb {
   dbFile?: string;
   dbUrlFile?: string;
   exec: (sql: string) => Promise<unknown>;
-  query: (sql: string) => Promise<Record<string, any>[]>;
+  query: (sql: string) => Promise<Record<string, unknown>[]>;
   close: () => Promise<unknown>;
 }
 
@@ -62,7 +69,7 @@ async function openSqlite(): Promise<TestDb> {
     env: { DATA_DIR: dir, DB_BACKEND: 'sqlite' },
     dbFile: dbPath,
     exec: async (sql) => withDb((db) => db.exec(sql)),
-    query: async (sql) => withDb((db) => db.prepare(sql).all() as Record<string, any>[]),
+    query: async (sql) => withDb((db) => db.prepare(sql).all() as Record<string, unknown>[]),
     close: async () => fs.rmSync(dir, { recursive: true, force: true }),
   };
 }
@@ -300,28 +307,28 @@ for (const [backend, open, skip] of [
       assert.equal(first.j3?.error, 'boom');
 
       assert.equal(first.s1.length, 1);
-      assert.equal(first.s1[0].id, 'sub_1');
-      assert.equal(first.s1[0].jobId, 'job_legacy_1');
-      assert.equal(first.s1[0].summary, 'sum 1');
+      assert.equal(first.s1[0]!.id, 'sub_1');
+      assert.equal(first.s1[0]!.jobId, 'job_legacy_1');
+      assert.equal(first.s1[0]!.summary, 'sum 1');
       assert.equal(first.s2.length, 1);
-      assert.equal(first.s2[0].id, SUB_UUID);
-      assert.equal(first.s2[0].finishedAt, null);
+      assert.equal(first.s2[0]!.id, SUB_UUID);
+      assert.equal(first.s2[0]!.finishedAt, null);
       assert.equal(first.s3.length, 1);
-      assert.equal(first.s3[0].id, 'sub_3');
-      assert.equal(first.s3[0].startedAt, null);
-      assert.equal(first.s3[0].error, 'sub err');
+      assert.equal(first.s3[0]!.id, 'sub_3');
+      assert.equal(first.s3[0]!.startedAt, null);
+      assert.equal(first.s3[0]!.error, 'sub err');
 
       assert.equal(first.a1.length, 1);
-      assert.equal(first.a1[0].id, 'art_1');
-      assert.equal(first.a1[0].jobId, 'job_legacy_1');
-      assert.equal(first.a1[0].contentText, 'Report text');
-      assert.equal(first.a1[0].s3Key, null);
+      assert.equal(first.a1[0]!.id, 'art_1');
+      assert.equal(first.a1[0]!.jobId, 'job_legacy_1');
+      assert.equal(first.a1[0]!.contentText, 'Report text');
+      assert.equal(first.a1[0]!.s3Key, null);
       assert.equal(first.a2.length, 1);
-      assert.equal(first.a2[0].id, ART_UUID);
-      assert.equal(first.a2[0].contentText, null);
-      assert.equal(first.a2[0].s3Key, 's3://bucket/notes');
+      assert.equal(first.a2[0]!.id, ART_UUID);
+      assert.equal(first.a2[0]!.contentText, null);
+      assert.equal(first.a2[0]!.s3Key, 's3://bucket/notes');
       assert.equal(first.a3.length, 1);
-      assert.equal(first.a3[0].id, 'art_3');
+      assert.equal(first.a3[0]!.id, 'art_3');
 
       if (backend === 'PostgreSQL') {
         const rows = await db.query(`
@@ -374,8 +381,9 @@ for (const [backend, open, skip] of [
       try {
         const res = await execFileAsync(process.execPath, verifyArgs, { cwd: process.cwd() });
         verifyOutput = res.stdout + res.stderr;
-      } catch (err: any) {
-        verifyOutput = (err.stdout || '') + (err.stderr || '');
+      } catch (err: unknown) {
+        const output = err as { stdout?: string; stderr?: string };
+        verifyOutput = (output.stdout || '') + (output.stderr || '');
       }
       const targetFindings = verifyOutput
         .split(/\r?\n/)

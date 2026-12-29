@@ -94,11 +94,11 @@ for (const backend of ['sqlite', 'postgres'] as const) {
       PATH: process.env.PATH!,
       NODE_ENV: 'test',
     };
-    const query = async (sql: string, values: any[] = []): Promise<any[]> =>
+    const query = async (sql: string, values: unknown[] = []): Promise<{ key: string; value: string; tenant_id: string }[]> =>
       pg
         ? (await pg.query(sql, values)).rows
-        : sqlite!.prepare(sql).all(...values);
-    const write = async (sql: string, values: any[] = []) =>
+        : sqlite!.prepare<unknown[], { key: string; value: string; tenant_id: string }>(sql).all(...values);
+    const write = async (sql: string, values: unknown[] = []) =>
       pg ? pg.query(sql, values) : sqlite!.prepare(sql).run(...values);
     try {
       if (backend === 'postgres') {
@@ -172,7 +172,7 @@ for (const backend of ['sqlite', 'postgres'] as const) {
         'SELECT * FROM app_config ORDER BY tenant_id, key',
       );
       for (let i = 0; i < before.length; i++) {
-        const old = before[i];
+        const old = before[i]!;
         const expected = JSON.parse(old.value);
         if (old.key !== 'unrelated') {
           const slots =
@@ -182,7 +182,7 @@ for (const backend of ['sqlite', 'postgres'] as const) {
             delete slots[role];
           }
         }
-        assert.deepEqual(JSON.parse(after[i].value), expected);
+        assert.deepEqual(JSON.parse(after[i]!.value), expected);
         assert.deepEqual({ ...after[i], value: old.value }, old);
         if (old.key !== 'unrelated') {
           const slots =
@@ -203,7 +203,10 @@ for (const backend of ['sqlite', 'postgres'] as const) {
         assert.ok(saved);
         assert.deepEqual(
           resolved[renamed(role)].targets,
-          saved.targets.map(({ extra, ...target }) => target),
+          saved.targets.map(({ extra, ...target }) => {
+            void extra;
+            return target;
+          }),
         );
       }
       await write(

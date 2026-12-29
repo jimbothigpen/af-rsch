@@ -16,8 +16,8 @@ afterEach(() => {
 function budgets() {
   const seen: number[] = [];
   const original = RerankerClient.prototype.rerank;
-  vi.spyOn(RerankerClient.prototype, 'rerank').mockImplementation(function (this: any, ...args: any[]) {
-    seen.push(this.targets[0].budgetMs);
+  vi.spyOn(RerankerClient.prototype, 'rerank').mockImplementation(function (this: RerankerClient, ...args: Parameters<typeof original>) {
+    seen.push((this as unknown as { targets: { budgetMs: number; maxConcurrent: number }[] }).targets[0]!.budgetMs);
     return original.apply(this, args as Parameters<typeof original>);
   });
   return seen;

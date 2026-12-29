@@ -1,3 +1,4 @@
+import type { GenerateTextOutput, StreamTextOutput } from '@agent-fabric/models';
 import { afterAll, afterEach, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -78,12 +79,12 @@ test('af_live_* keys introspect centrally, merge additive local grants, and inhe
 
   const calls: { url: string; authorization?: string; body?: unknown }[] = [];
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = (async (input: any, init?: any) => {
+  globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
     const headers = (init?.headers ?? {}) as Record<string, string>;
     calls.push({
       url: String(input),
       authorization: headers.authorization,
-      body: init?.body ? JSON.parse(init.body) : undefined,
+      body: init?.body ? JSON.parse(init?.body as string) : undefined,
     });
     return new Response(
       JSON.stringify({
@@ -189,11 +190,11 @@ test('canonical af-keys scopes expand for local, central, MCP, AG-UI, and A2A au
     ['rsch:research:run', ['rsch:research:run', 'rsch:search:read']],
     ['rsch:admin', ['rsch:admin']],
   ] as const;
-  globalThis.fetch = (async (input: any, init?: any) => {
+  globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
     if (String(input) !== 'https://af-keys.example/api/keys/introspect') {
       return originalFetch(input, init);
     }
-    const { token } = JSON.parse(init.body);
+    const { token } = JSON.parse(init?.body as string);
     const scope = token.slice('af_live_canonical_'.length).replaceAll('_', ':');
     return new Response(JSON.stringify({ active: true, scopes: [scope] }), {
       headers: { 'content-type': 'application/json' },
@@ -244,25 +245,25 @@ test('POST /api/mcp accepts an rsch:admin key on rsch_research_search (createMcp
   const ModelRegistry = (await import('../src/lib/models/registry')).default;
   const APISearchAgent = (await import('../src/lib/agents/search/api')).default;
 
-  class MockLLM extends BaseLLM<any> {
+  class MockLLM extends BaseLLM<Record<string, unknown>> {
     constructor() {
       super({});
     }
-    async generateText(): Promise<any> {
+    async generateText(): Promise<GenerateTextOutput> {
       return { content: '', toolCalls: [], additionalInfo: {} };
     }
-    async *streamText(): AsyncGenerator<any> {
+    async *streamText(): AsyncGenerator<StreamTextOutput> {
       yield { contentChunk: 'answer', toolCallChunk: [], done: false };
       yield { contentChunk: '', toolCallChunk: [], done: true };
     }
-    async generateObject(): Promise<any> {
-      return {};
+    async generateObject<T>(): Promise<T> {
+      return {} as T;
     }
-    async *streamObject(): AsyncGenerator<any> {
-      yield {};
+    async *streamObject<T>(): AsyncGenerator<Partial<T>> {
+      yield {} as Partial<T>;
     }
   }
-  class MockEmbedding extends BaseEmbedding<any> {
+  class MockEmbedding extends BaseEmbedding<Record<string, unknown>> {
     constructor() {
       super({});
     }
@@ -284,7 +285,7 @@ test('POST /api/mcp accepts an rsch:admin key on rsch_research_search (createMcp
   ] as never);
   vi.spyOn(ModelRegistry.prototype, 'loadChatModel').mockImplementation(async () => new MockLLM());
   vi.spyOn(ModelRegistry.prototype, 'loadEmbeddingModel').mockImplementation(async () => new MockEmbedding());
-  vi.spyOn(APISearchAgent.prototype, 'searchAsync').mockImplementation(async (session: any) => {
+  vi.spyOn(APISearchAgent.prototype, 'searchAsync').mockImplementation(async (session) => {
     session.emit('data', { type: 'response', data: 'answer' });
     session.emit('data', { type: 'searchResults', data: [] });
     session.emit('end', {});
@@ -317,9 +318,9 @@ test('POST /api/mcp accepts an rsch:admin key on rsch_research_search (createMcp
       }),
     );
     assert.equal(res.status, 200, `${grant} key must pass the rsch_research_search scope gate`);
-    const body: any = await res.json();
+    const body: { result: { content: { text: string }[] } } = await res.json();
     assert.ok(body.result.content, `${grant} key should return tool result content`);
-    const text = body.result.content[0].text;
+    const text = body.result.content[0]!.text;
     assert.ok(!/Missing required scope/i.test(text), `${grant} key must not hit createMcpHandler scope rejection`);
   }
 });
@@ -565,15 +566,15 @@ test('POST /api/mcp: GET/DELETE return 405 with Allow: POST; resources expose SE
 
   const listRes = await POST(mcpRpc(token, 'resources/list', {}));
   assert.equal(listRes.status, 200);
-  const listBody: any = await listRes.json();
+  const listBody: { result: { resources: { uri: string }[] } } = await listRes.json();
   const uris = (listBody.result.resources as Array<{ uri: string }>).map((r) => r.uri);
   assert.ok(uris.includes('skill://index.json'), 'index exposed in resources/list');
   assert.ok(uris.includes('skill://af-rsch-search/SKILL.md'), 'skill body exposed in resources/list');
 
   const indexRes = await POST(mcpRpc(token, 'resources/read', { uri: 'skill://index.json' }));
   assert.equal(indexRes.status, 200);
-  const indexBody: any = await indexRes.json();
-  const indexEntry = indexBody.result.contents[0];
+  const indexBody: { result: { contents: { uri: string; mimeType: string; text: string }[] } } = await indexRes.json();
+  const indexEntry = indexBody.result.contents[0]!;
   assert.equal(indexEntry.uri, 'skill://index.json');
   assert.equal(indexEntry.mimeType, 'application/json');
   const index = JSON.parse(indexEntry.text) as Array<{ name: string; description: string; uri: string }>;
@@ -583,8 +584,8 @@ test('POST /api/mcp: GET/DELETE return 405 with Allow: POST; resources expose SE
     mcpRpc(token, 'resources/read', { uri: 'skill://af-rsch-search/SKILL.md' }),
   );
   assert.equal(skillRes.status, 200);
-  const skillBody: any = await skillRes.json();
-  const skillEntry = skillBody.result.contents[0];
+  const skillBody: { result: { contents: { uri: string; mimeType: string; text: string }[] } } = await skillRes.json();
+  const skillEntry = skillBody.result.contents[0]!;
   assert.equal(skillEntry.uri, 'skill://af-rsch-search/SKILL.md');
   assert.equal(skillEntry.mimeType, 'text/markdown');
   assert.match(skillEntry.text, /# af-rsch-search/);
@@ -612,8 +613,8 @@ test('POST /api/mcp: embedded af-rsch skills carry valid SEP-2640 YAML frontmatt
 
   const indexRes = await POST(mcpRpc(token, 'resources/read', { uri: 'skill://index.json' }));
   assert.equal(indexRes.status, 200);
-  const indexBody: any = await indexRes.json();
-  const index = JSON.parse(indexBody.result.contents[0].text) as Array<{
+  const indexBody: { result: { contents: { uri: string; mimeType: string; text: string }[] } } = await indexRes.json();
+  const index = JSON.parse(indexBody.result.contents[0]!.text) as Array<{
     name: string;
     description: string;
   }>;
@@ -628,8 +629,8 @@ test('POST /api/mcp: embedded af-rsch skills carry valid SEP-2640 YAML frontmatt
       mcpRpc(token, 'resources/read', { uri: `skill://${entry.name}/SKILL.md` }),
     );
     assert.equal(skillRes.status, 200);
-    const skillBody: any = await skillRes.json();
-    const text: string = skillBody.result.contents[0].text;
+    const skillBody: { result: { contents: { uri: string; mimeType: string; text: string }[] } } = await skillRes.json();
+    const text: string = skillBody.result.contents[0]!.text;
 
     const match = /^---\r?\n([\s\S]*?)\r?\n---(?=\r?\n|$)/.exec(text);
     assert.ok(match, `${entry.name}: body must start with a leading --- frontmatter block`);
@@ -676,7 +677,7 @@ SYSTEM_ADMIN_ACTOR,
 
 const listRes = await POST(mcpRpc(token, 'skills/list', {}));
 assert.equal(listRes.status, 200);
-const listBody: any = await listRes.json();
+const listBody: { result: { skills: { uri: string; frontmatter: { name: string; description: string } }[] } } = await listRes.json();
 const names = (listBody.result.skills as Array<{ frontmatter: { name: string } }>).map(
 (s) => s.frontmatter.name,
 );
@@ -684,13 +685,13 @@ assert.deepEqual(names, ['af-rsch-rag'], 'only skills covered by the key scopes 
 
 const allowed = await POST(mcpRpc(token, 'skills/get', { name: 'af-rsch-rag' }));
 assert.equal(allowed.status, 200);
-const allowedBody: any = await allowed.json();
+const allowedBody: { result: { skill: { frontmatter: { name: string } } } } = await allowed.json();
 assert.equal(allowedBody.result.skill.frontmatter.name, 'af-rsch-rag');
 
 const denied = await POST(
 mcpRpc(token, 'skills/get', { uri: 'skill://af-rsch-search/SKILL.md' }),
 );
-const deniedBody: any = await denied.json();
+const deniedBody: { result?: unknown; error?: unknown } = await denied.json();
 assert.equal(deniedBody.result, undefined, 'unscoped skill is not readable');
 assert.ok(deniedBody.error, 'unscoped skills/get returns a JSON-RPC error');
 });
@@ -708,7 +709,7 @@ SYSTEM_ADMIN_ACTOR,
 
 const listRes = await POST(mcpRpc(token, 'skills/list', {}));
 assert.equal(listRes.status, 200);
-const listBody: any = await listRes.json();
+const listBody: { result: { skills: { uri: string; frontmatter: { name: string; description: string } }[] } } = await listRes.json();
 const ingest = (listBody.result.skills as Array<{
 frontmatter: { name: string; description: string };
 }>).find((s) => s.frontmatter.name === 'rag-corpus-ingest');
@@ -717,7 +718,7 @@ assert.match(ingest.frontmatter.description, /bulk/i);
 
 const getRes = await POST(mcpRpc(token, 'skills/get', { name: 'rag-corpus-ingest' }));
 assert.equal(getRes.status, 200);
-const getBody: any = await getRes.json();
+const getBody: { result: { skill: { uri: string; frontmatter: { name: string }; resources: { uri: string }[] } } } = await getRes.json();
 const skillEntry = getBody.result.skill;
 assert.equal(skillEntry.frontmatter.name, 'rag-corpus-ingest');
 assert.ok(
@@ -731,9 +732,9 @@ const bodyRes = await POST(
 mcpRpc(token, 'resources/read', { uri: 'skill://rag-corpus-ingest/SKILL.md' }),
 );
 assert.equal(bodyRes.status, 200);
-const bodyBody: any = await bodyRes.json();
-const body: string = bodyBody.result.contents[0].text;
-assert.equal(bodyBody.result.contents[0].mimeType, 'text/markdown');
+const bodyBody: { result: { contents: { text: string; mimeType: string }[] } } = await bodyRes.json();
+const body: string = bodyBody.result.contents[0]!.text;
+assert.equal(bodyBody.result.contents[0]!.mimeType, 'text/markdown');
 assert.match(body, /# rag-corpus-ingest/);
 assert.match(body, /rsch_rag_list_collections/);
 assert.match(body, /rsch_rag_create_collection/);
@@ -756,7 +757,7 @@ assert.ok(!hiddenNames.includes('rag-corpus-ingest'), 'hidden without rag:write'
 const denied = await POST(
 mcpRpc(readToken, 'skills/get', { name: 'rag-corpus-ingest' }),
 );
-const deniedBody: any = await denied.json();
+const deniedBody: { result?: unknown; error?: unknown } = await denied.json();
 assert.equal(deniedBody.result, undefined, 'unreadable without rag:write');
 assert.ok(deniedBody.error, 'unscoped skills/get returns a JSON-RPC error');
 });
@@ -774,7 +775,7 @@ SYSTEM_ADMIN_ACTOR,
 
 const listRes = await POST(mcpRpc(token, 'skills/list', {}));
 assert.equal(listRes.status, 200);
-const listBody: any = await listRes.json();
+const listBody: { result: { skills: { uri: string; frontmatter: { name: string; description: string } }[] } } = await listRes.json();
 const entries = listBody.result.skills as Array<{
 uri: string;
 frontmatter: { name: string; description: string };
@@ -789,7 +790,7 @@ for (const entry of entries) {
 const name = entry.frontmatter.name;
 const getRes = await POST(mcpRpc(token, 'skills/get', { name }));
 assert.equal(getRes.status, 200, `${name}: skills/get returns 200`);
-const getBody: any = await getRes.json();
+const getBody: { result: { skill: { uri: string; frontmatter: { name: string }; resources: { uri: string }[] } } } = await getRes.json();
 assert.equal(getBody.result.skill.uri, entry.uri, `${name}: skills/get uri matches list`);
 assert.equal(getBody.result.skill.frontmatter.name, name);
 assert.ok(
@@ -808,12 +809,12 @@ test('GET /api/health and GET /api/ready return service: af-rsch', async () => {
 
   const health = await healthGet();
   assert.equal(health.status, 200);
-  const healthBody: any = await health.json();
+  const healthBody: { service: string; status: string } = await health.json();
   assert.equal(healthBody.service, 'af-rsch');
   assert.equal(healthBody.status, 'ok');
 
   const ready = await readyGet();
-  const readyBody: any = await ready.json();
+  const readyBody: { service: string; status: string; checks: Record<string, { status: string; durationMs: number }> } = await ready.json();
   assert.equal(readyBody.service, 'af-rsch');
   assert.ok(['ready', 'degraded', 'not_ready'].includes(readyBody.status));
   for (const name of ['database', 'migrations', 'redis', 'storage', 'searxng']) {
@@ -823,7 +824,7 @@ test('GET /api/health and GET /api/ready return service: af-rsch', async () => {
       `bad status for ${name}`,
     );
   }
-  assert.equal(typeof readyBody.checks.database.durationMs, 'number');
+  assert.equal(typeof readyBody.checks.database!.durationMs, 'number');
 });
 
 test('suite icons exist', () => {
@@ -840,7 +841,7 @@ test('suite icons exist', () => {
 // af-core keeps one af-keys client (with its cache) per configuration.
 let mockClients = 0;
 
-type IntrospectUpstream = (input: string, init?: any) => Response | Promise<Response>;
+type IntrospectUpstream = (input: string, init?: RequestInit) => Response | Promise<Response>;
 
 async function withIntrospectUpstream<T>(
   upstream: IntrospectUpstream,
@@ -849,7 +850,7 @@ async function withIntrospectUpstream<T>(
   process.env.AF_KEYS_URL = 'https://af-keys.example';
   process.env.AF_KEYS_INTROSPECT_TOKEN = `introspect-secret-${++mockClients}`;
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = (async (input: any, init?: any) => {
+  globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
     if (String(input) !== 'https://af-keys.example/api/keys/introspect') {
       return originalFetch(input, init);
     }
@@ -1117,7 +1118,7 @@ test('AG-UI 503 is cache-control no-store with machine-readable error auth_unava
 });
 
 test('stored API key rights migration (SQLite): exact-fit, admin, already-new, active abort without writes, revoked/expired drop+log', async () => {
-  const { closeDbConnections, getSqliteDb, getSqliteInstance } = await import('../src/lib/db/client');
+  const { closeDbConnections, getSqliteInstance } = await import('../src/lib/db/client');
   const { resetMigrationsState, runMigrations } = await import('../src/lib/db/migrate');
   const { logger } = await import('../src/lib/logger');
 

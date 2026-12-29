@@ -3,6 +3,7 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- `19530c20`: Adopt af-core v0.4.9 ESLint template; type test fixtures and align remaining test scope/refusal expectations with current contracts, without changing runtime source.
 - `8a51ba32`: Tests: align auth, admin, settings, and migration test suites with canonical rsch:* API key scopes (no runtime changes).
 - `40290b77`: `src/app` and `src/components`: `90` `no-explicit-any` errors under the af-core v0.4.9 template ESLint config -> `0`; types only, no change for users or operators.
 - `71dc69ab`: Pages are gated by core AuthGate (open-dev unaffected); /share redirects client-side after the gate; chart title icon changed.

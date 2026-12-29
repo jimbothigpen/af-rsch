@@ -1,3 +1,4 @@
+import type { RagActor } from '../src/lib/rag/types';
 import { afterAll, test } from 'vitest';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -56,7 +57,7 @@ test('27237486: af_live_* keys propagate groups so group-visibility RAG collecti
 
   const token = `af_live_groups_${crypto.randomBytes(8).toString('hex')}`;
   const userRows = await getSqliteDb().select().from(users);
-  const boundUser = userRows.find((u: any) => u.id === 'bundle1-user');
+  const boundUser = userRows.find((u) => u.id === 'bundle1-user');
   if (!boundUser) {
     const now = new Date();
     await getSqliteDb().insert(users).values({
@@ -97,7 +98,7 @@ test('27237486: af_live_* keys propagate groups so group-visibility RAG collecti
 
   const originalFetch = globalThis.fetch;
   const centralGroups = ['central-team'];
-  globalThis.fetch = (async (input: any, init?: any) => {
+  globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
     if (String(input) === 'https://af-keys.example/api/keys/introspect') {
       return new Response(
         JSON.stringify({
@@ -198,7 +199,7 @@ test('27237486: af_live_* auth is fail-closed when no groups are present', async
   });
 
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = (async (input: any, init?: any) => {
+  globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
     if (String(input) === 'https://af-keys.example/api/keys/introspect') {
       return new Response(
         JSON.stringify({
@@ -290,7 +291,7 @@ test('1377761a: rsch_rag_create_collection MCP tool enforces rag:write and per-c
     allowedGroups: ['research'],
   });
   assert.equal(okRes.status, 200);
-  const okBody: any = await okRes.json();
+  const okBody: { result?: { content?: { text: string }[] } } = await okRes.json();
   const toolText = okBody.result?.content?.[0]?.text ?? '';
   const created = JSON.parse(toolText);
   assert.equal(created.name, 'bundle1-mcp-collection');
@@ -300,7 +301,7 @@ test('1377761a: rsch_rag_create_collection MCP tool enforces rag:write and per-c
   // Reader (no rag:write) is rejected at the scope gate with a tool error.
   const deniedRes = await createCall(readerToken, { name: 'bundle1-denied' });
   assert.equal(deniedRes.status, 200);
-  const deniedBody: any = await deniedRes.json();
+  const deniedBody: { result?: { isError?: boolean; content?: { text: string }[] } } = await deniedRes.json();
   assert.equal(deniedBody.result?.isError, true);
   assert.match(
     String(deniedBody.result?.content?.[0]?.text ?? ''),
@@ -309,7 +310,7 @@ test('1377761a: rsch_rag_create_collection MCP tool enforces rag:write and per-c
 
   // REST parity: the same per-collection ACL logic gates reads/writes.
   const { listAccessibleCollections } = await import('../src/lib/rag/service');
-  const readerActor: any = {
+  const readerActor: RagActor = {
     userId: null,
     subject: 'bundle1-mcp-reader',
     groups: [],
@@ -322,7 +323,7 @@ test('1377761a: rsch_rag_create_collection MCP tool enforces rag:write and per-c
     !listed.some((c) => c.slug === 'bundle1-mcp-collection'),
     'reader without matching group cannot see the group collection',
   );
-  const groupActor: any = {
+  const groupActor: RagActor = {
     ...readerActor,
     groups: ['research'],
   };
@@ -377,7 +378,7 @@ test('f52cff7b: RAG crawl routes require the scrape scope for API key callers', 
     }),
   );
   assert.equal(denied.status, 403);
-  const deniedJson: any = await denied.json();
+  const deniedJson: { error: string; message: string } = await denied.json();
   assert.equal(deniedJson.error, 'forbidden');
   assert.match(deniedJson.message, /missing scope: rsch:search:read/);
 
@@ -411,7 +412,7 @@ test('f52cff7b: RAG crawl routes require the scrape scope for API key callers', 
     { params: Promise.resolve({ id: 'nope' }) },
   );
   assert.equal(deniedRecrawl.status, 403);
-  const deniedRecrawlJson: any = await deniedRecrawl.json();
+  const deniedRecrawlJson: { error: string; message: string } = await deniedRecrawl.json();
   assert.equal(deniedRecrawlJson.error, 'forbidden');
   assert.match(deniedRecrawlJson.message, /missing scope: rsch:search:read/);
 });
@@ -449,14 +450,14 @@ test('cef63798: MCP audit rows record the real auth method', async () => {
 
   const localAudit = await listAuditLogs(50);
   const localRow = localAudit.find(
-    (r: any) => r.resourceType === 'mcp:rsch_rag_list_collections',
+    (r) => r.resourceType === 'mcp:rsch_rag_list_collections',
   );
   assert.ok(localRow, 'MCP audit row is recorded for the local key');
   assert.equal(localRow.authMethod, 'api_key');
 
   const centralToken = `af_live_audit_${crypto.randomBytes(8).toString('hex')}`;
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = (async (input: any, init?: any) => {
+  globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
     if (String(input) === 'https://af-keys.example/api/keys/introspect') {
       return new Response(
         JSON.stringify({
@@ -488,7 +489,7 @@ test('cef63798: MCP audit rows record the real auth method', async () => {
     await new Promise((r) => setTimeout(r, 250));
     const centralAudit = await listAuditLogs(50);
     const centralRows = centralAudit.filter(
-      (r: any) =>
+      (r) =>
         r.resourceType === 'mcp:rsch_rag_list_collections' &&
         String(r.actor ?? '').endsWith('bundle1-audit-subject'),
     );
@@ -558,8 +559,16 @@ test('rsch-108: a failed audit insert inside a transaction fails the change', as
   }
 });
 
+type ConvertedResult = {
+  listed: (typeof OLD_ROW)[];
+  other: unknown[];
+  failed: string;
+  changes: { id: string }[];
+  kept: { id: string; created_at: string }[];
+};
+
 /** Runs `body` in its own process, for a database this process is not bound to. */
-async function inProcess(env: Record<string, string> & { DATA_DIR: string }, body: string): Promise<any> {
+async function inProcess(env: Record<string, string> & { DATA_DIR: string }, body: string): Promise<ConvertedResult> {
   const script = path.join(env.DATA_DIR, 'run.cts');
   const src = (p: string) => JSON.stringify(path.join(process.cwd(), 'src', p));
   fs.writeFileSync(
@@ -639,7 +648,7 @@ const convertedBody = (refuse: string) => `
   };
 `;
 
-function assertConverted(out: any): void {
+function assertConverted(out: ConvertedResult): void {
   assert.deepEqual(out.listed, [OLD_ROW]);
   assert.deepEqual(out.other, []);
   assert.deepEqual(out.kept, [{ id: OLD_ROW.id, created_at: OLD_ROW.createdAt }]);
