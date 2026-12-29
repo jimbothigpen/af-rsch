@@ -13,12 +13,13 @@ import {
   BootstrapS3Config,
   getBootstrapConfig,
 } from '../config/bootstrap';
+import { getEnvOrFile } from '@/lib/config/env';
 
 export { LocalStorageProvider, S3StorageProvider, resolveS3StorageConfig };
 export type { BlobStorageHealth, BlobStorageProvider, S3StorageConfig };
 
 function getLocalBlobDir(): string {
-  return path.join(process.env.DATA_DIR || process.cwd(), 'data', 'blobs');
+  return path.join(getEnvOrFile('DATA_DIR') || process.cwd(), 'data', 'blobs');
 }
 
 export function getBlobStorage(): BlobStorageProvider {
