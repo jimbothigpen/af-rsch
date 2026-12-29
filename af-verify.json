@@ -1,1 +1,13 @@
-{}
+{
+  "alignment": {
+    "noPlace": {
+      "db-text-filter": "af-rsch does not filter SQL rows by user-typed search strings across text columns.",
+      "mcp-events-emit": "af-rsch does not emit SEP-3415 MCP events or deliver event webhooks.",
+      "mcp-events-subscribe": "af-rsch does not subscribe to MCP events from another service.",
+      "webhook-delivery": "af-rsch does not deliver outbound signed webhook POST requests.",
+      "agent-run-files": "af-rsch does not read or write agent run-folder brief, proxy, or token files.",
+      "ui-activity-list": "af-rsch UI does not display a chronological feed of recent events or activity.",
+      "capability-catalogue": "af-rsch keeps capability-catalogue distinct from /api/capabilities (uses buildCapabilitiesPayload)."
+    }
+  }
+}

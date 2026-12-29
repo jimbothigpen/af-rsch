@@ -3,6 +3,7 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- `d438c1ad`: Record coordinator-approved `alignment.noPlace` entries in `af-verify.json` (`db-text-filter`, `mcp-events-emit`, `mcp-events-subscribe`, `webhook-delivery`, `agent-run-files`, `ui-activity-list`, `capability-catalogue`).
 - `d33cc027`: Breaking: `/api/a2a` is A2A v1.0.0, with no v0.3.0 aliases. `message/send` -> `SendMessage` (result `{ task }`), `message/stream` -> `SendStreamingMessage`, `tasks/get` -> `GetTask`, `tasks/cancel` -> none (`CancelTask` is refused), `tasks/resubscribe` -> none (use `GET /api/jobs/{id}/stream`). Messages need `messageId` and `role: "ROLE_USER"`; states are `TASK_STATE_*`; parts have no `kind`. Plan approval and cancel, including the A2UI `userAction` buttons, are REST job control only (`POST /api/jobs/{id}/control`). The Agent Card is the v1.0 shape and no longer advertises the A2UI `capabilities.extensions`.
 - `6e2c5531`: Upgrade `@agent-fabric/core` and `@agent-fabric/models` to `0.4.10`, pass `service: 'rsch'` to core routes (providers, model roles, MCP servers, local users, audit, settings agent/assistant; settings routes left unchanged for `core-1010`), and accept `rsch:admin` API keys on `/api/audit`.
 - `19530c20`: `npm run lint` now applies the af-core v0.4.9 template ESLint rules (including the TypeScript preset) with 0 errors and 0 warnings; no change for users or operators.
