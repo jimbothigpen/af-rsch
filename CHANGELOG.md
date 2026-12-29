@@ -3,6 +3,7 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- `d33cc027`: Breaking: `/api/a2a` is A2A v1.0.0, with no v0.3.0 aliases. `message/send` -> `SendMessage` (result `{ task }`), `message/stream` -> `SendStreamingMessage`, `tasks/get` -> `GetTask`, `tasks/cancel` -> none (`CancelTask` is refused), `tasks/resubscribe` -> none (use `GET /api/jobs/{id}/stream`). Messages need `messageId` and `role: "ROLE_USER"`; states are `TASK_STATE_*`; parts have no `kind`. Plan approval and cancel, including the A2UI `userAction` buttons, are REST job control only (`POST /api/jobs/{id}/control`). The Agent Card is the v1.0 shape and no longer advertises the A2UI `capabilities.extensions`.
 - `19530c20`: `npm run lint` now applies the af-core v0.4.9 template ESLint rules (including the TypeScript preset) with 0 errors and 0 warnings; no change for users or operators.
 - `18887044`: API keys with rsch:admin can now manage sign-in settings, audit logs, API keys and user preferences; other keys are rejected with 403.
 - `88fd89a5`: GET /api/keys returns {items,nextCursor}; POST answers 400 to wrong types; new /api/audit; unknown /api/* answers JSON 404.

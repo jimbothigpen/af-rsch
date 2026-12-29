@@ -1,51 +1,36 @@
-import { NextResponse } from 'next/server';
+import { randomBytes } from 'node:crypto';
+import {
+  A2aError,
+  A2A_JSONRPC_ERROR_CODES,
+  createA2aHandler,
+  type A2aSkillInput,
+} from '@agent-fabric/core/a2a';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
-import { createSseStreamResponse } from '@/lib/utils/stream';
 import { apiError } from '@agent-fabric/core/ops';
 import {
   hasScopes,
   requireApiKeyOrSession,
 } from '@/lib/auth/apiKeys';
 import { enforceCsrf } from '@/lib/auth/session';
+import { createSseStreamResponse } from '@/lib/utils/stream';
 import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 import { getActorOwnerSubject } from '@/lib/rag/service';
 import type { RagActor } from '@/lib/rag/types';
 import {
-  dispatchJobControl,
   getResearchJobSnapshot,
   startAsyncResearchJob,
-  subscribeJobEvents,
   waitForResearchJobTerminal,
 } from '@/lib/agents/deep';
 import {
-  mapJobStatusToA2AState,
+  A2A_SKILLS,
+  DEFAULT_A2A_SKILL_ID,
   parseA2AMessageParams,
   snapshotToA2ATask,
+  streamResearchJob,
 } from '@/lib/a2a';
-import {
-  isA2UIRequested,
-  parseA2UIUserAction,
-  richUIBlockToA2UISurface,
-  toA2ADataPart,
-} from '@/lib/a2ui';
-import type { RichUIBlockData } from '@/lib/types';
+import { isA2UIRequested } from '@/lib/a2ui';
 
 export const dynamic = 'force-dynamic';
-
-function rpcResult(id: string | number | null, result: unknown) {
-  return NextResponse.json({ jsonrpc: '2.0', id, result });
-}
-
-function rpcError(
-  id: string | number | null,
-  code: number,
-  message: string,
-) {
-  return NextResponse.json(
-    { jsonrpc: '2.0', id, error: { code, message } },
-    { status: 200 },
-  );
-}
 
 function canAccessResearchJob(
   snap: { userId?: string | null; createdBy?: string | null; tenantId: string },
@@ -58,6 +43,151 @@ function canAccessResearchJob(
   const callerSubject = getActorOwnerSubject(actor);
   const ownerSubject = snap.createdBy ?? snap.userId ?? null;
   return Boolean(callerSubject && ownerSubject === callerSubject);
+}
+
+type RpcBody = {
+  method?: unknown;
+  params?: {
+    message?: { taskId?: unknown };
+    metadata?: { a2ui?: unknown };
+  };
+} | null;
+
+/**
+ * A2A v1.0.0 handler for one authenticated request. `assignedJobId` is the id
+ * the route put on a streaming message so core's events carry the job id.
+ */
+function createResearchA2aHandler(
+  actor: RagActor,
+  includeA2UI: boolean,
+  assignedJobId: string | undefined,
+) {
+  const start = async (input: A2aSkillInput) => {
+    if (input.message.taskId !== assignedJobId) {
+      throw new A2aError(
+        A2A_JSONRPC_ERROR_CODES.UNSUPPORTED_OPERATION,
+        'Continuing a task is not supported; use the REST job control',
+      );
+    }
+    const parsed = parseA2AMessageParams({ ...input });
+    if (!parsed.query) {
+      throw new A2aError(
+        A2A_JSONRPC_ERROR_CODES.INVALID_PARAMS,
+        'Invalid params: message text is required',
+      );
+    }
+    const started = await startAsyncResearchJob({
+      jobId: assignedJobId,
+      query: parsed.query,
+      mode: parsed.effort,
+      sources: parsed.sources,
+      reviewPlanFirst: parsed.reviewPlanFirst,
+      disableTimeouts: parsed.disableTimeouts,
+      maxDurationSeconds: parsed.maxDurationSeconds,
+      saveToCollection: parsed.saveToCollection,
+      ragActor: actor,
+      userId: getActorOwnerSubject(actor),
+    });
+    return { jobId: started.jobId, parsed };
+  };
+
+  return createA2aHandler({
+    authorize: () => ({
+      subject: getActorOwnerSubject(actor) ?? undefined,
+      tenantId: actor.tenantId,
+    }),
+    defaultSkillId: DEFAULT_A2A_SKILL_ID,
+    skills: A2A_SKILLS.map((skill) => ({
+      ...skill,
+      handler: async (input) => {
+        const { jobId, parsed } = await start(input);
+        const snapshot = parsed.blocking
+          ? await waitForResearchJobTerminal(
+              jobId,
+              parsed.disableTimeouts
+                ? 0
+                : (parsed.maxDurationSeconds ?? 300) * 1000,
+            )
+          : await getResearchJobSnapshot(jobId);
+        if (!snapshot) {
+          throw new A2aError(
+            A2A_JSONRPC_ERROR_CODES.INTERNAL_ERROR,
+            'Failed to load created task',
+          );
+        }
+        return { task: snapshotToA2ATask(snapshot, { includeA2UI }) };
+      },
+      stream: async function* (input, context) {
+        let jobId: string;
+        try {
+          ({ jobId } = await start(input));
+        } catch (err) {
+          if (err instanceof A2aError) throw err;
+          throw new A2aError(
+            A2A_JSONRPC_ERROR_CODES.INTERNAL_ERROR,
+            'Internal error',
+          );
+        }
+        yield* streamResearchJob(jobId, context.signal, includeA2UI);
+      },
+    })),
+    // Plan approval and cancel are REST job control, so no `cancelTask`.
+    tasks: {
+      getTask: async (params) => {
+        const taskId = String(params?.id || '').trim();
+        if (!taskId) {
+          throw new A2aError(
+            A2A_JSONRPC_ERROR_CODES.INVALID_PARAMS,
+            'Invalid params: task id required',
+          );
+        }
+        const snap = await getResearchJobSnapshot(taskId);
+        if (!snap || !canAccessResearchJob(snap, actor)) {
+          throw new A2aError(
+            A2A_JSONRPC_ERROR_CODES.TASK_NOT_FOUND,
+            'Task not found',
+          );
+        }
+        return snapshotToA2ATask(snap, { includeA2UI });
+      },
+    },
+  });
+}
+
+/**
+ * Re-frames core's event stream through the shared SSE helper, which adds
+ * heartbeats and tells the job stream when the caller cancels or disconnects.
+ */
+function withSseLifecycle(
+  events: ReadableStream<Uint8Array>,
+  signal: AbortSignal,
+  abort: () => void,
+): Response {
+  return createSseStreamResponse(
+    (stream) => {
+      const reader = events
+        .pipeThrough(new TextDecoderStream() as ReadableWritablePair<string, Uint8Array>)
+        .getReader();
+      void (async () => {
+        let buffer = '';
+        try {
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            const frames = (buffer + value).split('\n\n');
+            buffer = frames.pop() ?? '';
+            for (const frame of frames) {
+              stream.send({ data: frame.replace(/^data: /, '') });
+            }
+          }
+        } finally {
+          stream.close();
+        }
+      })();
+      return abort;
+    },
+    { signal },
+  );
 }
 
 export async function POST(req: Request) {
@@ -74,77 +204,16 @@ export async function POST(req: Request) {
     return apiError(403, 'forbidden', 'Requires "rsch:research:run" scope');
   }
 
-  const parsedBody = await parseJsonBody<{
-    jsonrpc?: unknown;
-    id?: string | number | null;
-    method?: unknown;
-    params?: unknown;
-  }>(req);
+  const parsedBody = await parseJsonBody<RpcBody>(req);
   if (!parsedBody.ok) return parsedBody.response;
   const body = parsedBody.data;
+  const method = body?.method;
+  const params = body?.params;
 
-  const id: string | number | null = body?.id ?? null;
-  const method: string = typeof body?.method === 'string' ? body.method : '';
-  const params: {
-    id?: unknown;
-    taskId?: unknown;
-    contextId?: unknown;
-    metadata?: { a2ui?: unknown };
-    message?: { parts?: unknown };
-  } =
-    body?.params && typeof body.params === 'object' ? body.params : {};
-
-  if (body?.jsonrpc !== '2.0' || !method) {
-    return apiError(400, 'invalid_request', 'Invalid JSON-RPC 2.0 request');
-  }
-
-  const includeA2UI = isA2UIRequested(req, params?.metadata?.a2ui);
-
-  if (method === 'message/send') {
-    // Handle incoming A2UI userAction parts (e.g., Approve / Cancel Plan buttons)
-    const msgParts: { kind?: unknown; data?: unknown }[] = Array.isArray(params?.message?.parts)
-      ? params.message.parts
-      : [];
-    for (const part of msgParts) {
-      if (part?.kind === 'data' && part.data) {
-        const ua = parseA2UIUserAction(part.data);
-        if (ua && (ua.name === 'approve_plan' || ua.name === 'cancel_plan')) {
-          const targetJobId = String(
-            ua.context?.jobId || params?.taskId || params?.contextId || '',
-          ).trim();
-          if (!targetJobId) {
-            return rpcError(id, -32602, 'Invalid A2UI userAction: jobId is required');
-          }
-          const existingSnap = await getResearchJobSnapshot(targetJobId);
-          if (!existingSnap || !canAccessResearchJob(existingSnap, auth.actor)) {
-            return rpcError(id, -32001, 'Task not found');
-          }
-          if (ua.name === 'approve_plan' && ua.context?.approved !== false) {
-            await dispatchJobControl(targetJobId, {
-              action: 'approve_plan',
-              editedPlan: ua.context?.editedPlan,
-            });
-          } else {
-            await dispatchJobControl(targetJobId, {
-              action: 'cancel',
-              reason: 'Cancelled via A2UI userAction',
-            });
-          }
-          const updatedSnap = await getResearchJobSnapshot(targetJobId);
-          if (!updatedSnap) {
-            return rpcError(id, -32001, 'Task not found');
-          }
-          return rpcResult(id, snapshotToA2ATask(updatedSnap, { includeA2UI }));
-        }
-      }
-    }
-
-    const parsed = parseA2AMessageParams(params);
-    if (!parsed.query) {
-      return rpcError(id, -32602, 'Invalid params: message text is required');
-    }
+  let assignedJobId: string | undefined;
+  if (method === 'SendMessage' || method === 'SendStreamingMessage') {
     if (
-      parsed.saveToCollection &&
+      parseA2AMessageParams({ ...params }).saveToCollection &&
       auth.apiKey &&
       !hasScopes(auth.apiKey.scopes, ['rsch:rag:write']).ok
     ) {
@@ -154,252 +223,39 @@ export async function POST(req: Request) {
         'Requires "rsch:rag:write" scope for saveToCollection',
       );
     }
-
-    const started = await startAsyncResearchJob({
-      query: parsed.query,
-      mode: parsed.effort,
-      sources: parsed.sources,
-      reviewPlanFirst: parsed.reviewPlanFirst,
-      disableTimeouts: parsed.disableTimeouts,
-      maxDurationSeconds: parsed.maxDurationSeconds,
-      saveToCollection: parsed.saveToCollection,
-      ragActor: auth.actor,
-      userId: getActorOwnerSubject(auth.actor),
-    });
-
-    const snapshot = parsed.blocking
-      ? await waitForResearchJobTerminal(
-          started.jobId,
-          parsed.disableTimeouts
-            ? 0
-            : (parsed.maxDurationSeconds ?? 300) * 1000,
-        )
-      : await getResearchJobSnapshot(started.jobId);
-
-    if (!snapshot) {
-      return rpcError(id, -32603, 'Failed to load created task');
+    const message = params?.message;
+    if (
+      method === 'SendStreamingMessage' &&
+      message &&
+      message.taskId === undefined
+    ) {
+      assignedJobId = `job_${randomBytes(6).toString('hex')}`;
+      message.taskId = assignedJobId;
     }
-
-    return rpcResult(id, snapshotToA2ATask(snapshot, { includeA2UI }));
   }
 
-  if (method === 'message/stream' || method === 'tasks/resubscribe') {
-    let taskId = '';
-    if (method === 'message/stream') {
-      const parsed = parseA2AMessageParams(params);
-      if (!parsed.query) {
-        return rpcError(id, -32602, 'Invalid params: message text is required');
-      }
-      if (
-        parsed.saveToCollection &&
-        auth.apiKey &&
-        !hasScopes(auth.apiKey.scopes, ['rsch:rag:write']).ok
-      ) {
-        return apiError(
-          403,
-          'forbidden',
-          'Requires "rsch:rag:write" scope for saveToCollection',
-        );
-      }
-      const started = await startAsyncResearchJob({
-        query: parsed.query,
-        mode: parsed.effort,
-        sources: parsed.sources,
-        reviewPlanFirst: parsed.reviewPlanFirst,
-        disableTimeouts: parsed.disableTimeouts,
-        maxDurationSeconds: parsed.maxDurationSeconds,
-        saveToCollection: parsed.saveToCollection,
-        ragActor: auth.actor,
-        userId: auth.actor.userId ?? null,
-      });
-      taskId = started.jobId;
-    } else {
-      taskId = String(params.id || params.taskId || '').trim();
-      if (!taskId) {
-        return rpcError(id, -32602, 'Invalid params: task id required');
-      }
-      const existing = await getResearchJobSnapshot(taskId);
-      if (!existing || !canAccessResearchJob(existing, auth.actor)) {
-        return rpcError(id, -32001, 'Task not found');
-      }
-    }
+  const abort = new AbortController();
+  if (req.signal.aborted) abort.abort();
+  req.signal.addEventListener('abort', () => abort.abort(), { once: true });
 
-    const initialSnap = await getResearchJobSnapshot(taskId);
-    return createSseStreamResponse(
-      (stream) => {
-        const writeEvent = (resultPayload: object) => {
-          stream.send({
-            data: JSON.stringify({
-              jsonrpc: '2.0',
-              id,
-              result: resultPayload,
-            }),
-          });
-        };
+  const headers = new Headers(req.headers);
+  headers.delete('content-length');
+  const handler = createResearchA2aHandler(
+    auth.actor,
+    isA2UIRequested(req, params?.metadata?.a2ui),
+    assignedJobId,
+  );
+  const res = await handler(
+    new Request(req.url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      signal: abort.signal,
+    }),
+  );
 
-        if (initialSnap) {
-          writeEvent(snapshotToA2ATask(initialSnap, { includeA2UI }));
-        }
-
-        if (
-          !initialSnap ||
-          ['completed', 'failed', 'cancelled'].includes(initialSnap.status)
-        ) {
-          stream.close();
-          return;
-        }
-
-        return subscribeJobEvents(taskId, async (env) => {
-          if (stream.closed) return;
-          const ts = env.timestamp || new Date().toISOString();
-
-          if (
-            env.type === 'status' ||
-            env.type === 'plan' ||
-            env.type === 'subagent'
-          ) {
-            const rawStatus =
-              env.data?.status ||
-              (env.type === 'plan' && env.data?.awaitingApproval
-                ? 'awaiting_approval'
-                : 'running');
-            writeEvent({
-              kind: 'status-update',
-              taskId,
-              contextId: taskId,
-              final: false,
-              status: {
-                state: mapJobStatusToA2AState(rawStatus),
-                timestamp: ts,
-                message: {
-                  kind: 'message',
-                  role: 'agent',
-                  parts: [
-                    {
-                      kind: 'data',
-                      data: { event: env.type, ...env.data },
-                      mimeType: 'application/json',
-                    },
-                  ],
-                },
-              },
-            });
-            return;
-          }
-
-          if (env.type === 'ui_block' && env.data?.block) {
-            const uiParts: object[] = [
-              {
-                kind: 'data',
-                data: env.data.block.data,
-                mimeType: 'application/json',
-              },
-            ];
-            if (includeA2UI && env.data.block.data) {
-              const surface = richUIBlockToA2UISurface(
-                env.data.block.id,
-                env.data.block.data as RichUIBlockData,
-              );
-              uiParts.push(toA2ADataPart(surface.surfaceId, surface.messages));
-            }
-            writeEvent({
-              kind: 'artifact-update',
-              taskId,
-              contextId: taskId,
-              artifact: {
-                artifactId: env.data.block.id,
-                name: `${env.data.block.data?.kind || 'ui'}.json`,
-                parts: uiParts,
-              },
-            });
-            return;
-          }
-
-          if (
-            env.type === 'completed' ||
-            env.type === 'failed' ||
-            env.type === 'cancelled'
-          ) {
-            let finalSnap: Awaited<
-              ReturnType<typeof getResearchJobSnapshot>
-            > | null = null;
-            try {
-              finalSnap = await getResearchJobSnapshot(taskId);
-            } catch {
-              finalSnap = null;
-            }
-            if (finalSnap) {
-              const task = snapshotToA2ATask(finalSnap, { includeA2UI });
-              for (const artifact of task.artifacts || []) {
-                writeEvent({
-                  kind: 'artifact-update',
-                  taskId,
-                  contextId: taskId,
-                  lastChunk: true,
-                  artifact,
-                });
-              }
-              writeEvent({
-                kind: 'status-update',
-                taskId,
-                contextId: taskId,
-                final: true,
-                status: task.status,
-              });
-            } else {
-              writeEvent({
-                kind: 'status-update',
-                taskId,
-                contextId: taskId,
-                final: true,
-                status: {
-                  state: mapJobStatusToA2AState(env.type),
-                  timestamp: ts,
-                },
-              });
-            }
-            stream.close();
-          }
-        });
-      },
-      {
-        signal: req.signal,
-        headers: { 'Content-Type': 'text/event-stream' },
-      },
-    );
+  if (res.body && res.headers.get('content-type')?.startsWith('text/event-stream')) {
+    return withSseLifecycle(res.body, req.signal, () => abort.abort());
   }
-
-  if (method === 'tasks/get') {
-    const taskId = String(params.id || params.taskId || '').trim();
-    if (!taskId) {
-      return rpcError(id, -32602, 'Invalid params: task id required');
-    }
-    const snap = await getResearchJobSnapshot(taskId);
-    if (!snap || !canAccessResearchJob(snap, auth.actor)) {
-      return rpcError(id, -32001, 'Task not found');
-    }
-    return rpcResult(id, snapshotToA2ATask(snap, { includeA2UI }));
-  }
-
-  if (method === 'tasks/cancel') {
-    const taskId = String(params.id || params.taskId || '').trim();
-    if (!taskId) {
-      return rpcError(id, -32602, 'Invalid params: task id required');
-    }
-    const snap = await getResearchJobSnapshot(taskId);
-    if (!snap || !canAccessResearchJob(snap, auth.actor)) {
-      return rpcError(id, -32001, 'Task not found');
-    }
-    await dispatchJobControl(taskId, {
-      action: 'cancel',
-      reason: 'Cancelled via A2A tasks/cancel',
-    });
-    const updated = (await getResearchJobSnapshot(taskId)) || {
-      ...snap,
-      status: 'cancelled',
-    };
-    return rpcResult(id, snapshotToA2ATask({ ...updated, status: 'cancelled' }));
-  }
-
-  return rpcError(id, -32601, `Method not found: ${method}`);
+  return res;
 }
