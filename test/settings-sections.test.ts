@@ -215,10 +215,11 @@ test('Preferences: fields are labelled and keep their names', async () => {
       await type(control('Theme'), 'light');
       await click(control('Auto media search'));
       await click(control('Compact'));
-      assert.equal(localStorage.getItem('theme'), 'light');
+      // The theme is stored by core ui-theme, with no second copy of ours.
+      assert.equal(localStorage.getItem('theme'), null);
       assert.equal(localStorage.getItem('af-theme'), 'light');
       assert.equal(localStorage.getItem('autoMediaSearch'), 'false');
-      assert.equal(changes, 2);
+      assert.equal(changes, 1);
       assert.deepEqual(patched(calls), [
         ['/api/settings', { preferences: { compact: true } }],
       ]);

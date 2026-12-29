@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { getNavIconBody } from '@agent-fabric/core/icons';
+import { createNavIconSvg } from '@agent-fabric/core/icons';
 import type { ChartBlockData } from '@/lib/types';
 
 const PALETTE = [
@@ -64,16 +64,10 @@ export default function ChartBlock({ data }: { data: ChartBlockData }) {
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-light-200 dark:border-dark-200">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <svg
+            <span
               aria-hidden="true"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={2}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="w-4 h-4 text-af-accent-500 shrink-0"
-              dangerouslySetInnerHTML={{ __html: getNavIconBody('graph') }}
+              className="flex shrink-0 text-af-accent-500 [&>svg]:w-4 [&>svg]:h-4"
+              dangerouslySetInnerHTML={{ __html: createNavIconSvg('graph') }}
             />
             <h4 className="text-sm font-semibold text-af-dark-primary dark:text-af-light-primary truncate">
               {data.title}
