@@ -64,3 +64,34 @@ test('each sign-in address answers one method set', async () => {
   assert.ok('POST' in login && !('GET' in login));
   assert.ok(!('POST' in session));
 });
+
+test('a failing sign-out answers 500 without the internal error text', async () => {
+  vi.resetModules();
+  vi.doMock('@/lib/auth/config', () => ({
+    getOidcConfig: () => ({ enabled: true, issuer: 'https://idp.example', clientId: 'id' }),
+  }));
+  vi.doMock('@/lib/auth/session', () => ({
+    enforceCsrf: () => null,
+    getOidcHandlers: () => ({
+      logout: async () => {
+        throw new Error('internal-logout-detail');
+      },
+    }),
+  }));
+  try {
+    const { POST } = await import('../src/app/api/auth/oidc/logout/route');
+    const { NextRequest } = await import('next/server');
+    const res = await POST(
+      new NextRequest('http://localhost/api/auth/oidc/logout', { method: 'POST' }),
+    );
+    assert.equal(res.status, 500);
+    assert.match(res.headers.get('content-type') ?? '', /json/);
+    const body = await res.text();
+    assert.match(body, /oidc_logout_failed/);
+    assert.doesNotMatch(body, /internal-logout-detail/);
+  } finally {
+    vi.doUnmock('@/lib/auth/config');
+    vi.doUnmock('@/lib/auth/session');
+    vi.resetModules();
+  }
+});

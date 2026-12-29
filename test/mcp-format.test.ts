@@ -161,7 +161,7 @@ test('MCP format: precedence, backcompat, digest fallback, and deep digest cachi
     const { SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
     const { POST } = await import('../src/app/api/mcp/route');
     const { token, apiKey: fmtKey } = await createApiKey(
-      { name: 'fmt', scopes: ['search'], rateLimitRpm: 1000 },
+      { name: 'fmt', scopes: ['rsch:search:read'], rateLimitRpm: 1000 },
       SYSTEM_ADMIN_ACTOR,
     );
     const search = (args: Record<string, unknown>) =>

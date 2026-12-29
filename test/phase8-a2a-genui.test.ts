@@ -237,11 +237,11 @@ test('Phase 8: A2A Agent Card, state mapping, message parsing, and /api/a2a + /a
 
     // 4. Test POST /api/a2a scope check + tasks/get
     const { token: scrapeOnly } = await createApiKey(
-      { name: 'scrape-only', scopes: ['scrape'] },
+      { name: 'scrape-only', scopes: ['rsch:search:read'] },
       SYSTEM_ADMIN_ACTOR,
     );
     const { token: a2aToken } = await createApiKey(
-      { name: 'a2a-ok', scopes: ['a2a'] },
+      { name: 'a2a-ok', scopes: ['rsch:research:run'] },
       { ...SYSTEM_ADMIN_ACTOR, userId: 'u_a2a_owner' },
     );
     const { POST: a2aPost } = await import('../src/app/api/a2a/route');
@@ -286,7 +286,7 @@ test('Phase 8: A2A Agent Card, state mapping, message parsing, and /api/a2a + /a
 
     // 5. Verify GET /api/jobs/[id]/stream replays snapshot + done for completed job
     const { token: searchToken } = await createApiKey(
-      { name: 'search-ok', scopes: ['search'] },
+      { name: 'search-ok', scopes: ['rsch:search:read'] },
       { ...SYSTEM_ADMIN_ACTOR, userId: 'u_a2a_owner' },
     );
     const { GET: jobStreamGet } = await import(
@@ -424,7 +424,7 @@ describe('Phase 8: SSE routes preserve frames and clean up quiet subscriptions',
     ({ POST } = await import('../src/app/api/a2a/route'));
     ({ GET } = await import('../src/app/api/jobs/[id]/stream/route'));
     ({ token } = await createApiKey(
-      { name: 'sse-routes', scopes: ['a2a', 'search'] },
+      { name: 'sse-routes', scopes: ['rsch:research:run', 'rsch:search:read'] },
       { ...SYSTEM_ADMIN_ACTOR, userId: 'u_sse_owner' },
     ));
   });

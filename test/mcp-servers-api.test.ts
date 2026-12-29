@@ -66,8 +66,8 @@ test('add, change, test and remove by API key with UI_ENABLED=false', async () =
 
   const key = async (name: string, scopes: string[]) =>
     (await createApiKey({ name, scopes, rateLimitRpm: 1000 }, SYSTEM_ADMIN_ACTOR)).token;
-  const admin = await key('admin', ['admin', 'search']);
-  const viewer = await key('viewer', ['search']);
+  const admin = await key('admin', ['rsch:admin', 'rsch:search:read']);
+  const viewer = await key('viewer', ['rsch:search:read']);
 
   const request = (token: string, method: string, at: string, body?: unknown) =>
     new NextRequest(ORIGIN + at, {

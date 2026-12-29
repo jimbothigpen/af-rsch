@@ -112,29 +112,28 @@ describe('MCP rename: rsch_ names are listed and work', () => {
         userId ? { ...SYSTEM_ADMIN_ACTOR, userId } : SYSTEM_ADMIN_ACTOR,
       );
     full = await mint('rename-full', [
-      'admin',
-      'search',
-      'scrape',
-      'rag:read',
-      'rag:write',
+      'rsch:admin',
+      'rsch:search:read',
+      'rsch:rag:read',
+      'rsch:rag:write',
     ]);
-    none = await mint('rename-none', ['agui']);
-    searchOnly = await mint('rename-search', ['search']);
+    none = await mint('rename-none', ['rsch:config:write']);
+    searchOnly = await mint('rename-search', ['rsch:search:read']);
 
-    scrapeOnly = await mint('rename-scrape', ['scrape']);
-    ragReadOnly = await mint('rename-rag-read', ['rag:read']);
+    scrapeOnly = await mint('rename-scrape', ['rsch:search:read']);
+    ragReadOnly = await mint('rename-rag-read', ['rsch:rag:read']);
     ragWriteOnly = await mint(
       'rename-rag-write',
-      ['rag:write'],
+      ['rsch:rag:write'],
       'user-rag-write',
     );
     ragWriteAndScrape = await mint('rename-rag-write-scrape', [
-      'rag:write',
-      'scrape',
+      'rsch:rag:write',
+      'rsch:search:read',
     ]);
     searchAndRagWrite = await mint('rename-search-rag-write', [
-      'search',
-      'rag:write',
+      'rsch:search:read',
+      'rsch:rag:write',
     ]);
 
     call = async (
@@ -204,23 +203,23 @@ describe('MCP rename: rsch_ names are listed and work', () => {
 
     it('scope gates apply to every tool', async () => {
       const minimalDeniedCases: Array<[string, Record<string, unknown>, string]> = [
-        ['rsch_research_search', { query: 'q' }, 'search'],
-        ['rsch_web_search', { query: 'q' }, 'search'],
-        ['rsch_research_start', { query: 'q' }, 'search'],
-        ['rsch_research_status', { jobId: 'job_x' }, 'search'],
-        ['rsch_research_result', { jobId: 'job_x' }, 'search'],
-        ['rsch_research_cancel', { jobId: 'job_x' }, 'search'],
-        ['rsch_web_fetch', { urls: ['https://example.com'] }, 'scrape'],
-        ['rsch_rag_search', { query: 'q' }, 'rag:read'],
-        ['rsch_rag_store', { title: 'T', markdown: 'M' }, 'rag:write'],
-        ['rsch_rag_ingest_url', { url: 'https://example.com' }, 'rag:write'],
-        ['rsch_rag_list_collections', {}, 'rag:read'],
-        ['rsch_rag_get_document', { id: 'doc_x' }, 'rag:read'],
-        ['rsch_rag_delete_document', { id: 'doc_x' }, 'rag:write'],
+        ['rsch_research_search', { query: 'q' }, 'rsch:search:read'],
+        ['rsch_web_search', { query: 'q' }, 'rsch:search:read'],
+        ['rsch_research_start', { query: 'q' }, 'rsch:search:read'],
+        ['rsch_research_status', { jobId: 'job_x' }, 'rsch:search:read'],
+        ['rsch_research_result', { jobId: 'job_x' }, 'rsch:search:read'],
+        ['rsch_research_cancel', { jobId: 'job_x' }, 'rsch:search:read'],
+        ['rsch_web_fetch', { urls: ['https://example.com'] }, 'rsch:search:read'],
+        ['rsch_rag_search', { query: 'q' }, 'rsch:rag:read'],
+        ['rsch_rag_store', { title: 'T', markdown: 'M' }, 'rsch:rag:write'],
+        ['rsch_rag_ingest_url', { url: 'https://example.com' }, 'rsch:rag:write'],
+        ['rsch_rag_list_collections', {}, 'rsch:rag:read'],
+        ['rsch_rag_get_document', { id: 'doc_x' }, 'rsch:rag:read'],
+        ['rsch_rag_delete_document', { id: 'doc_x' }, 'rsch:rag:write'],
         [
           'rsch_rag_create_collection',
           { name: 'C', slug: 'c', visibility: 'shared' },
-          'rag:write',
+          'rsch:rag:write',
         ],
       ];
       assert.deepEqual(
@@ -234,19 +233,19 @@ describe('MCP rename: rsch_ names are listed and work', () => {
         'rsch_rag_ingest_url',
         { url: 'https://example.com' },
         ragWriteOnly.token,
-        'scrape',
+        'rsch:search:read',
       );
       await callDenied(
         'rsch_rag_ingest_url',
         { url: 'https://example.com' },
         scrapeOnly.token,
-        'rag:write',
+        'rsch:rag:write',
       );
       await callDenied(
         'rsch_research_search',
         { query: 'q', saveToCollection: 'general' },
         searchOnly.token,
-        'rag:write',
+        'rsch:rag:write',
       );
     });
 

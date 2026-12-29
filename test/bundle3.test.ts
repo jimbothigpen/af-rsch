@@ -207,7 +207,7 @@ test('b7758352: rsch_web_fetch refuses private addresses and requires scrape sco
   }
   assert.deepEqual(
     Array.from((fetchTool as unknown as { scopes: readonly string[] }).scopes),
-    ['scrape'],
+    ['rsch:search:read'],
   );
 });
 

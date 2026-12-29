@@ -58,8 +58,8 @@ test('assertRschHaTopology supports *_FILE env vars via getEnvOrFile', async () 
   const { assertRschHaTopology } = await import('../src/lib/db/client');
   const pghostFile = path.join(tmpDir, 'pghost');
   const redisFile = path.join(tmpDir, 'redis_url');
-  fs.writeFileSync(pghostFile, 'pg.internal\n', 'utf8');
-  fs.writeFileSync(redisFile, 'redis://redis.internal:6379\n', 'utf8');
+  fs.writeFileSync(pghostFile, 'pg.example.com\n', 'utf8');
+  fs.writeFileSync(redisFile, 'redis://redis.example.com:6379\n', 'utf8');
 
   const topology = assertRschHaTopology({
     HA_MODE: 'true',
