@@ -182,3 +182,33 @@ test('repo setup files match the template layout', () => {
     assert.match(text, /postcss\.config\.mjs\s+drizzle\.config\.mjs\s+tailwind\.config\.mjs/);
   }
 });
+
+test('shared package versions match core template', () => {
+  const pkg = JSON.parse(read('package.json')) as {
+    dependencies?: Record<string, string>;
+    devDependencies?: Record<string, string>;
+  };
+  const deps = { ...pkg.dependencies, ...pkg.devDependencies };
+  const expected: Record<string, string> = {
+    'drizzle-orm': '^0.45.0',
+    next: '^16.5.0',
+    pg: '^8.16.3',
+    react: '^19.3.1',
+    'react-dom': '^19.3.1',
+    zod: '^4.6.7',
+    '@types/node': '^22.20.7',
+    '@types/react': '^19.3.3',
+    '@types/react-dom': '^19.3.0',
+    autoprefixer: '^10.7.1',
+    eslint: '^9.39.5',
+    'eslint-config-next': '^16.5.0',
+    jsdom: '^31.0.1',
+    postcss: '^8.5.34',
+    tailwindcss: '^3.4.19',
+    typescript: '^5.9.3',
+    vitest: '^5.1.2',
+  };
+  for (const [name, version] of Object.entries(expected)) {
+    assert.equal(deps[name], version, `${name} version`);
+  }
+});
