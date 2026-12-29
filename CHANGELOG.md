@@ -2,9 +2,8 @@
 
 All notable changes to `af-rsch` are documented in this file.
 
-## Unreleased
-
 ## [0.4.13] — 2026-12-29
+- `07b569be`: PostgreSQL configured with `DB_HOST`/`DB_PORT`/`DB_NAME`/`DB_USER`/`DB_PASSWORD_FILE` starts again instead of failing with "Cannot set both DATABASE_URL/databaseUrl and connection parts"; `DB_HOST` takes precedence over an address saved in `bootstrap.json`.
 - `7e7069bb`: `POST /api/a2a` supports A2A `SubscribeToTask`: callers can reattach to a research job's event stream; a completed job returns its snapshot and closes.
 - `24c591a6`: Upgrade `@agent-fabric/core`, `models` and `verify` to 0.4.13 and record the coordinator-approved `ai-client` noPlace answer in `af-verify.json`; no change for users or operators.
 - `d2871f2c`: The database client takes its Drizzle instances from `@agent-fabric/core` `createDbClient`, clearing the `db-client` alignment error; no change for users or operators.
