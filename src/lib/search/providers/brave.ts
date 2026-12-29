@@ -128,7 +128,7 @@ export function createBraveProvider(): SearchProvider {
           },
           timeoutMs: SEARCH_TIMEOUT_MS,
           maxBytes: getJsonMaxBytes(),
-          allowPrivate: false,
+          egress: 'public',
           // Never follow a redirect: the subscription token must not travel to
           // a location chosen by a compromised endpoint or gateway.
           maxRedirects: 0,

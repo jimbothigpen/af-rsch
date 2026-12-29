@@ -1,4 +1,5 @@
 # Changelog
+- `33fc7a68`: Explicitly enforce egress: 'public' on Brave search and OIDC auth test safeFetch calls regardless of outbound.allowPrivate settings.
 - `88d413e8`: Local-user PATCH protects last active administrator with core refusal codes.
 
 All notable changes to `af-rsch` are documented in this file.
