@@ -4,6 +4,7 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## [0.4.13] — 2026-12-29
+- `fcf51d0f`: Upgrade Playwright to 1.66.1, whose browser install completes under Node 26; `npm test` installs headless Chromium when none is present and the live WebSocket SSRF test no longer skips.
 - `80012112`: Security: cloud metadata and link-local destinations are refused even with `SCRAPER_ALLOW_INTERNAL_URLS` or `SCRAPER_ALLOWED_INTERNAL_HOSTS` (allowed hostnames must now resolve); API keys are listed, revoked, deleted and authenticated only within their tenant.
 - `6226c5c7`: Upgrade `@agent-fabric/core` to 0.4.17: Montserrat is served by the service, page titles read `<Page> - af-rsch`, and admins get the outbound address settings under Settings. The installed app is now named `af-rsch`.
 - `07b569be`: PostgreSQL configured with `DB_HOST`/`DB_PORT`/`DB_NAME`/`DB_USER`/`DB_PASSWORD_FILE` starts again instead of failing with "Cannot set both DATABASE_URL/databaseUrl and connection parts"; `DB_HOST` takes precedence over an address saved in `bootstrap.json`.
