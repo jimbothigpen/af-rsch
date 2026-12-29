@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import http from 'node:http';
+import 'node:http';
 import { mockSafeFetchTransport } from './mockSafeFetch';
 
 afterEach(() => {
@@ -303,7 +303,7 @@ test('Phase 5: formatSearchSources supports full, metadata-only, and summary-onl
   assert.equal(full[0].content?.length, 400);
 });
 
-test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope gates & round-trip', async (t) => {
+test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope gates & round-trip', async () => {
   mockSafeFetchTransport(() => {
     return new Response(
       '<html><head><title>MCP Ingest Page</title></head><body><article><h1>MCP Ingest Page</h1><p>PostgreSQL halfvec supports 2560 dimensions cleanly.</p></article></body></html>',
@@ -388,7 +388,7 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
     );
     assert.equal(listRes.status, 200);
     const listJson = await listRes.json();
-    const tools: any[] = listJson.result.tools;
+    const tools: { name: string; description?: string; annotations: { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean } }[] = listJson.result.tools;
     assert.equal(tools.length, 14);
     for (const t of tools) {
       // Coupled-parameter guardrails (format/responseFormat/maxDurationSeconds/saveToCollection)
@@ -562,7 +562,7 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
 
     // af_rsch_list_models is REST-only now; it must not appear in MCP tools/list.
     assert.ok(
-      !tools.some((t: any) => t.name === 'af_rsch_list_models'),
+      !tools.some((t: { name: string }) => t.name === 'af_rsch_list_models'),
       'af_rsch_list_models must not be exposed over MCP',
     );
 

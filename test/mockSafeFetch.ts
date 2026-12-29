@@ -40,14 +40,31 @@ export function mockSafeFetchTransport(
   // - `request(options, callback?)` (our safeFetch path)
   // - `request(url, options, callback?)` (playwright-core's APIRequestContext)
   // Normalize both into a merged options object before mocking the transport.
+  type TransportOptions = Omit<http.RequestOptions, 'headers'> & {
+    headers?: Record<string, string>;
+  };
+  type MockResponse = EventEmitter & {
+    statusCode: number;
+    rawHeaders: string[];
+    headers: Record<string, string>;
+    resume: () => MockResponse;
+    destroy: (err?: Error) => MockResponse;
+  };
+  type MockRequest = EventEmitter & {
+    write: (chunk: unknown) => boolean;
+    setTimeout: () => MockRequest;
+    destroy: (err?: Error) => MockRequest;
+    end: () => MockRequest;
+  };
+  type ResponseCallback = (res: MockResponse) => void;
   const impl = (
-    first: any,
-    second?: any,
-    third?: any,
-  ): any => {
+    first: string | URL | TransportOptions,
+    second?: TransportOptions | ResponseCallback,
+    third?: ResponseCallback,
+  ): MockRequest => {
     const firstIsUrl = typeof first === 'string' || first instanceof URL;
     const target = firstIsUrl ? new URL(String(first)) : undefined;
-    const options: any = firstIsUrl
+    const options: TransportOptions = firstIsUrl
       ? {
           protocol: target?.protocol ?? 'http:',
           hostname: target?.hostname ?? '',
@@ -56,14 +73,14 @@ export function mockSafeFetchTransport(
           ...(typeof second === 'object' && second !== null ? second : {}),
         }
       : (first ?? {});
-    const callback: ((res: any) => void) | undefined =
+    const callback: ((res: MockResponse) => void) | undefined =
       [second, third].find((arg) => typeof arg === 'function') as
-        | ((res: any) => void)
+        | ((res: MockResponse) => void)
         | undefined;
 
-    const req = new EventEmitter() as any;
+    const req = new EventEmitter() as MockRequest;
     const chunks: Buffer[] = [];
-    req.write = (chunk: any) => {
+    req.write = (chunk: unknown) => {
       chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
       return true;
     };
@@ -90,7 +107,7 @@ export function mockSafeFetchTransport(
 
       Promise.resolve(handler(record, callIndex)).then(
         async (webRes) => {
-          const res = new EventEmitter() as any;
+          const res = new EventEmitter() as MockResponse;
           res.statusCode = webRes.status;
           const rawHeaders: string[] = [];
           const headersObj: Record<string, string> = {};
@@ -124,7 +141,7 @@ export function mockSafeFetchTransport(
     return req;
   };
 
-  vi.spyOn(http, 'request').mockImplementation(impl);
-  vi.spyOn(https, 'request').mockImplementation(impl);
+  vi.spyOn(http, 'request').mockImplementation(impl as unknown as typeof http.request);
+  vi.spyOn(https, 'request').mockImplementation(impl as unknown as typeof http.request);
   return calls;
 }

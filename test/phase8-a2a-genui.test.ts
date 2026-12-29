@@ -13,7 +13,6 @@ import {
 } from '../src/lib/agents/deep';
 import { runWebLookup } from '../src/lib/search/webLookup';
 import {
-  buildAgentCard,
   mapJobStatusToA2AState,
   parseA2AMessageParams,
   snapshotToA2ATask,
@@ -112,7 +111,7 @@ test('Phase 8: Rich Generative UI schema validation and markdown af-ui extractio
 });
 
 test('Phase 8: Job event bus delivers monotonic deduplicated events', () => {
-  const received: any[] = [];
+  const received: Parameters<Parameters<typeof subscribeJobEvents>[1]>[0][] = [];
   const unsub = subscribeJobEvents('job_evt_1', (e) => received.push(e));
   publishJobEvent('job_evt_1', 'status', { status: 'planning' });
   publishJobEvent('job_evt_1', 'subagent', { count: 2 });
@@ -121,10 +120,10 @@ test('Phase 8: Job event bus delivers monotonic deduplicated events', () => {
   publishJobEvent('job_evt_1', 'status', { status: 'ignored' });
 
   assert.equal(received.length, 3);
-  assert.equal(received[0].type, 'status');
-  assert.equal(received[1].type, 'subagent');
-  assert.equal(received[2].type, 'completed');
-  assert.ok(received[0].seq < received[1].seq && received[1].seq < received[2].seq);
+  assert.equal(received[0]!.type, 'status');
+  assert.equal(received[1]!.type, 'subagent');
+  assert.equal(received[2]!.type, 'completed');
+  assert.ok(received[0]!.seq < received[1]!.seq && received[1]!.seq < received[2]!.seq);
 });
 
 test('Phase 8: A2A Agent Card, state mapping, message parsing, and /api/a2a + /api/jobs/[id]/stream', async () => {
@@ -149,7 +148,7 @@ test('Phase 8: A2A Agent Card, state mapping, message parsing, and /api/a2a + /a
     const card = await cardRes.json();
     assert.equal(card.url, 'https://research.example.test/api/a2a');
     assert.equal(card.capabilities.streaming, true);
-    assert.ok(card.skills.some((s: any) => s.id === 'deep_research'));
+    assert.ok(card.skills.some((s: { id: string }) => s.id === 'deep_research'));
 
     const aliasRes = await getAgentCardAlias(
       new Request('https://research.example.test/.well-known/agent-card.json'),
@@ -295,7 +294,7 @@ test('Phase 8: A2A Agent Card, state mapping, message parsing, and /api/a2a + /a
     const streamRes = await jobStreamGet(
       new Request(`http://localhost:3000/api/jobs/${jobId}/stream`, {
         headers: { Authorization: `Bearer ${searchToken}` },
-      }) as any,
+      }) as import('next/server').NextRequest,
       { params: Promise.resolve({ id: jobId }) },
     );
     assert.equal(streamRes.status, 200);
@@ -491,7 +490,7 @@ describe('Phase 8: SSE routes preserve frames and clean up quiet subscriptions',
             : await GET(new Request(`http://localhost:3000/api/jobs/${jobId}/stream`, {
                 signal: abort.signal,
                 headers: { Authorization: `Bearer ${token}` },
-              }) as any, { params: Promise.resolve({ id: jobId }) });
+              }) as import('next/server').NextRequest, { params: Promise.resolve({ id: jobId }) });
           assert.equal(response.status, 200);
           assert.match(response.headers.get('content-type')!, /^text\/event-stream/);
           assert.equal(response.headers.get('cache-control'), 'no-cache, no-transform');
@@ -504,7 +503,7 @@ describe('Phase 8: SSE routes preserve frames and clean up quiet subscriptions',
               : ''));
             return;
           }
-          const emitter = (globalThis as any).__afRschJobEmitter;
+          const emitter = (globalThis as typeof globalThis & { __afRschJobEmitter: import('node:events').EventEmitter }).__afRschJobEmitter;
           if (scenario === 'pre-abort') {
             assert.equal(await bounded(response.text()), '');
             assert.equal(emitter.listenerCount(`job:${jobId}`), 0);
@@ -544,7 +543,7 @@ describe('Phase 8: SSE routes preserve frames and clean up quiet subscriptions',
         } finally {
           abort.abort();
           for (const timer of intervals) clearInterval(timer);
-          (globalThis as any).__afRschJobEmitter?.removeAllListeners(`job:${jobId}`);
+          (globalThis as typeof globalThis & { __afRschJobEmitter: import('node:events').EventEmitter }).__afRschJobEmitter?.removeAllListeners(`job:${jobId}`);
           vi.restoreAllMocks();
         }
       });
@@ -592,7 +591,7 @@ describe('Phase 8: SSE routes preserve frames and clean up quiet subscriptions',
         }),
       );
       assert.equal(response.status, 200);
-      const emitter = (globalThis as any).__afRschJobEmitter;
+      const emitter = (globalThis as typeof globalThis & { __afRschJobEmitter: import('node:events').EventEmitter }).__afRschJobEmitter;
       assert.equal(emitter.listenerCount(`job:${jobId}`), 1);
       const reader = response.body!.getReader();
       const initial = `data: ${JSON.stringify({ jsonrpc: '2.0', id: 99, result: snapshotToA2ATask(snapshot!) })}\n\n`;
@@ -625,7 +624,7 @@ describe('Phase 8: SSE routes preserve frames and clean up quiet subscriptions',
     } finally {
       process.off('unhandledRejection', onRejection);
       abort.abort();
-      (globalThis as any).__afRschJobEmitter?.removeAllListeners(`job:${jobId}`);
+      (globalThis as typeof globalThis & { __afRschJobEmitter: import('node:events').EventEmitter }).__afRschJobEmitter?.removeAllListeners(`job:${jobId}`);
       vi.restoreAllMocks();
     }
   });

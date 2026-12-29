@@ -176,10 +176,10 @@ test('getEnvBool and getEnvInt parse values cleanly', () => {
 });
 
 test('redactConfigObject masks password/secret fields and mergeRedactedConfig preserves untouched secrets', () => {
-  const fields: any[] = [
+  const fields = [
     { key: 'apiKey', type: 'password' },
     { key: 'baseURL', type: 'string' },
-  ];
+  ] as Parameters<typeof redactConfigObject>[1];
   const raw = { apiKey: 'sk-real-key-123', baseURL: 'https://example.com/v1' };
   const redacted = redactConfigObject(raw, fields);
 
