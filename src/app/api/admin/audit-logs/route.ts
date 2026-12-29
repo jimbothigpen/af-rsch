@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { paginateList } from '@agent-fabric/core/contract';
 import { resolveTenantId } from '@agent-fabric/core/db';
 import { apiError, isPublicError, publicError } from '@agent-fabric/core/ops';
 import { requireAdmin } from '@/lib/auth/session';
-import { listAuditLogs } from '@/lib/audit/logger';
+import { listAuditLogPage } from '@/lib/audit/logger';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,8 +15,8 @@ const limit = Number.isFinite(limitRaw) ? limitRaw : 100;
 
 try {
 const tenantFilter = resolveTenantId(auth.user);
-const logs = await listAuditLogs(limit, tenantFilter);
-const { items, nextCursor } = paginateList(logs, req.nextUrl.searchParams);
+const cursor = req.nextUrl.searchParams.get('cursor')?.trim() || undefined;
+const { items, nextCursor } = await listAuditLogPage(limit, tenantFilter, cursor);
 return NextResponse.json({ logs: items, items, nextCursor }, { status: 200 });
 } catch (err) {
 if (isPublicError(err)) return publicError(err);

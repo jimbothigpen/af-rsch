@@ -153,18 +153,28 @@ export async function listAuditLogs(
   limit = 100,
   tenantId?: string,
 ): Promise<AuditLogRecord[]> {
+  return (await listAuditLogPage(limit, tenantId)).items;
+}
+
+/** One keyset page of the tenant's audit log, newest first. */
+export async function listAuditLogPage(
+  limit = 100,
+  tenantId?: string,
+  cursor?: string,
+): Promise<{ items: AuditLogRecord[]; nextCursor: string | null }> {
   await connectDb();
   const backend = getDbBackend();
-  const { items } = await listAudit(
+  const { items, nextCursor } = await listAudit(
     // PostgreSQL reads go to the replica when a read URL is set.
     backend === 'postgres' ? getPgReadDb() : getCoreDbClient(),
     {
       tenantId: resolveTenantId(tenantId),
       limit: Math.max(1, Math.round(limit)),
+      cursor,
     },
     { backend, maxLimit: 500 },
   );
-  return items.map((r) => ({
+  const records = items.map((r) => ({
     id: r.id,
     actor: r.actor,
     authMethod: r.authMethod,
@@ -176,4 +186,5 @@ export async function listAuditLogs(
     tenantId: r.tenantId,
     createdAt: r.createdAt.toISOString(),
   }));
+  return { items: records, nextCursor };
 }
