@@ -11,6 +11,7 @@ const EmptyChat = () => {
       <div className="absolute right-4 top-4 z-10 flex flex-row items-center gap-2">
         <a
           href="/api/downloads/android"
+          download
           title="Download Android App (APK)"
           aria-label="Download Android App (APK)"
           className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-af-dark-primary/70 dark:text-af-light-primary/70 hover:text-af-accent-600 dark:hover:text-af-accent-500 hover:bg-light-secondary dark:hover:bg-dark-secondary border border-light-200 dark:border-dark-200 transition"

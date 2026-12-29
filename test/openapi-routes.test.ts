@@ -36,6 +36,8 @@ function exportedMethods(file: string): string[] {
 function fileOperations(): string[] {
   return readdirSync(APP_DIR, { recursive: true, encoding: 'utf8' })
     .filter((file) => path.basename(file) === 'route.ts')
+    // The catch-all for unknown addresses is not an operation.
+    .filter((file) => !file.includes('[...notFound]'))
     .flatMap((file) => {
       const url = `/${path.dirname(file).split(path.sep).join('/')}`
         .replace(/\/\[\[\.\.\.[^\]]+\]\]/g, '')
