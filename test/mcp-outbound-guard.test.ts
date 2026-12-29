@@ -73,7 +73,7 @@ test('mcp-servers/test route: returns 400 for a private URL', async () => {
   const { POST } = await import('../src/app/api/mcp-servers/test/route');
 
   const { token } = await createApiKey(
-    { name: 'mcp-guard', scopes: ['search'], rateLimitRpm: 1000 },
+    { name: 'mcp-guard', scopes: ['rsch:search:read'], rateLimitRpm: 1000 },
     SYSTEM_ADMIN_ACTOR,
   );
 
