@@ -166,8 +166,8 @@ export interface OrchestratorToolContext {
   persistJob: (
     patch?: Partial<{
       status: ResearchJobStatus;
-      planJson: Record<string, any> | null;
-      sourceRegistryJson: Record<string, any>[];
+      planJson: ResearchPlan | Record<string, unknown> | null;
+      sourceRegistryJson: Record<string, unknown>[];
       error: string | null;
       completedAt: string | null;
     }>,

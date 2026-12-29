@@ -194,7 +194,7 @@ export class Crawl4AIScraper implements ScraperProvider {
     links?: string[];
     statusCode?: number;
   }> {
-    const crawlerParams: Record<string, any> = {
+    const crawlerParams: Record<string, unknown> = {
       cache_mode: opts?.bypassCache ? 'bypass' : 'enabled',
     };
     if (opts?.waitForSelector) {
@@ -223,13 +223,33 @@ export class Crawl4AIScraper implements ScraperProvider {
       throw new Error(`Crawl4AI /crawl HTTP ${res.status}: ${errText.slice(0, 200)}`);
     }
 
+    interface Crawl4AIItem {
+      success?: boolean;
+      error_message?: string;
+      markdown?: string | { fit_markdown?: string; raw_markdown?: string };
+      fit_markdown?: string;
+      raw_markdown?: string;
+      links?: {
+        internal?: Array<string | { href?: string }>;
+        external?: Array<string | { href?: string }>;
+      };
+      metadata?: { title?: string };
+      title?: string;
+      cleaned_html?: string;
+      html?: string;
+      status_code?: number;
+      [key: string]: unknown;
+    }
+
     const data = (await readJsonCapped(res, getScraperJsonMaxBytes(), 'Crawl4AI /crawl')) as {
-      results?: any[];
-      result?: any;
+      results?: Crawl4AIItem[];
+      result?: Crawl4AIItem;
       detail?: string;
-      [key: string]: any;
+      [key: string]: unknown;
     };
-    const item = Array.isArray(data?.results) ? data.results[0] : data?.result || data;
+    const item = (
+      Array.isArray(data?.results) ? data.results[0] : data?.result || data
+    ) as Crawl4AIItem | undefined;
     if (!item || item.success === false) {
       throw new Error(item?.error_message || data?.detail || 'Crawl4AI crawl failed');
     }
@@ -392,11 +412,11 @@ export async function testCrawl4AIHealth(
       latencyMs: Date.now() - started,
       status: res.status,
     };
-  } catch (err: any) {
+  } catch (err: unknown) {
     return {
       ok: false,
       latencyMs: Date.now() - started,
-      error: err?.message || 'Connection failed',
+      error: err instanceof Error ? err.message : 'Connection failed',
     };
   } finally {
     clearTimeout(timer);

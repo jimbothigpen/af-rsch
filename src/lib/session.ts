@@ -1,6 +1,6 @@
 import { EventEmitter } from 'stream';
-import { applyPatch } from 'rfc6902';
-import { Block } from './types';
+import { applyPatch, type Operation } from 'rfc6902';
+import { Block, Chunk } from './types';
 import {
   getRedisClient,
   getRedisKeyPrefix,
@@ -10,18 +10,29 @@ import {
 } from './cache';
 import { errorFields, logger } from './logger';
 
+const globalForSessions = globalThis as unknown as {
+  _sessionManagerSessions?: Map<string, SessionManager>;
+};
 const sessions =
-  (global as any)._sessionManagerSessions || new Map<string, SessionManager>();
-(global as any)._sessionManagerSessions = sessions;
+  globalForSessions._sessionManagerSessions || new Map<string, SessionManager>();
+globalForSessions._sessionManagerSessions = sessions;
 
 const SESSION_TTL_SECONDS = 30 * 60;
 const SESSION_TTL_MS = SESSION_TTL_SECONDS * 1000;
 const MAX_REPLAY_EVENTS = 2000;
 
+export type SessionEventData =
+  | { type: 'response'; data: string }
+  | { type: 'searchResults'; data: Chunk[] }
+  | { type: 'block'; block: Block | { id: string; type: string; data: unknown } }
+  | { type: 'updateBlock'; blockId: string; patch: Operation[] }
+  | { type: 'researchComplete' }
+  | { type?: undefined; [key: string]: unknown };
+
 interface SessionEventEnvelope {
   seq: number;
   event: string;
-  data: any;
+  data: SessionEventData;
 }
 
 class SessionManager {
@@ -30,7 +41,7 @@ class SessionManager {
   readonly ownerUserId: string | null;
   readonly ownerTenantId: string;
   private blocks = new Map<string, Block>();
-  private events: { event: string; data: any }[] = [];
+  private events: { event: string; data: SessionEventData }[] = [];
   private seq = 0;
   private emitter = new EventEmitter();
   private readonly remoteOnly: boolean;
@@ -134,7 +145,7 @@ class SessionManager {
     this.emitter.removeAllListeners();
   }
 
-  emit(event: string, data: any) {
+  emit(event: string, data: SessionEventData) {
     this.emitter.emit(event, data);
     this.events.push({ event, data });
     if (this.events.length > MAX_REPLAY_EVENTS) {
@@ -184,7 +195,7 @@ class SessionManager {
     return this.blocks.get(blockId);
   }
 
-  updateBlock(blockId: string, patch: any[]) {
+  updateBlock(blockId: string, patch: Operation[]) {
     const block = this.blocks.get(blockId);
 
     if (block) {
@@ -202,14 +213,15 @@ class SessionManager {
     return Array.from(this.blocks.values());
   }
 
-  subscribe(listener: (event: string, data: any) => void): () => void {
+  subscribe(listener: (event: string, data: SessionEventData) => void): () => void {
     if (this.remoteOnly) {
       return this.subscribeRemote(listener);
     }
 
     const currentEventsLength = this.events.length;
 
-    const handler = (event: string) => (data: any) => listener(event, data);
+    const handler = (event: string) => (data: SessionEventData) =>
+      listener(event, data);
     const dataHandler = handler('data');
     const endHandler = handler('end');
     const errorHandler = handler('error');
@@ -230,7 +242,7 @@ class SessionManager {
   }
 
   private subscribeRemote(
-    listener: (event: string, data: any) => void,
+    listener: (event: string, data: SessionEventData) => void,
   ): () => void {
     let closed = false;
     let lastDeliveredSeq = 0;

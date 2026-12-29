@@ -17,8 +17,8 @@ export type SearchAgentConfig = {
   sources: SearchSources[];
   mcpServerIds?: string[];
   fileIds: string[];
-  llm: BaseLLM<any>;
-  embedding: BaseEmbedding<any>;
+  llm: BaseLLM<Record<string, unknown>>;
+  embedding: BaseEmbedding<Record<string, unknown>>;
   mode: 'auto' | 'fast' | 'speed' | 'balanced' | 'quality' | 'deep';
   systemInstructions: string;
   ragActor?: RagActor;
@@ -52,7 +52,7 @@ export type WidgetInput = {
   chatHistory: ChatTurnMessage[];
   followUp: string;
   classification: ClassifierOutput;
-  llm: BaseLLM<any>;
+  llm: BaseLLM<Record<string, unknown>>;
 };
 
 export type Widget = {
@@ -64,12 +64,12 @@ export type Widget = {
 export type WidgetOutput = {
   type: string;
   llmContext: string;
-  data: any;
+  data: Record<string, unknown>;
 };
 
 export type ClassifierInput = {
-  llm: BaseLLM<any>;
-  rewriteLlm?: BaseLLM<any>;
+  llm: BaseLLM<Record<string, unknown>>;
+  rewriteLlm?: BaseLLM<Record<string, unknown>>;
   enabledSources: SearchSources[];
   query: string;
   chatHistory: ChatTurnMessage[];
@@ -89,8 +89,8 @@ export type ClassifierOutput = {
 };
 
 export type AdditionalConfig = {
-  llm: BaseLLM<any>;
-  embedding: BaseEmbedding<any>;
+  llm: BaseLLM<Record<string, unknown>>;
+  embedding: BaseEmbedding<Record<string, unknown>>;
   session: SessionManager;
   ragActor?: RagActor;
   ragCollection?: string;
@@ -129,10 +129,12 @@ export type ActionOutput =
   | ReasoningResearchAction;
 
 export interface ResearchAction<
-  TSchema extends z.ZodObject<any> = z.ZodObject<any>,
+  TSchema extends z.ZodObject<Record<string, z.ZodTypeAny>> = z.ZodObject<
+    Record<string, z.ZodTypeAny>
+  >,
 > {
   name: string;
-  schema: z.ZodObject<any>;
+  schema: z.ZodObject<Record<string, z.ZodTypeAny>>;
   getToolDescription: (config: { mode: SearchAgentConfig['mode'] }) => string;
   getDescription: (config: { mode: SearchAgentConfig['mode'] }) => string;
   enabled: (config: {

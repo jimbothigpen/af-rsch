@@ -119,7 +119,7 @@ export class SourceRegistry {
     }));
   }
 
-  toJSON(): Record<string, any>[] {
+  toJSON(): Record<string, unknown>[] {
     return this.ordered.map((e) => ({
       citationId: e.citationId,
       title: e.title,

@@ -257,7 +257,17 @@ export function subscribeSessionNdjson(
   session: SessionManager,
   stream: NdjsonStreamWriter,
 ): () => void {
-  const unsubscribe = session.subscribe((event: string, data: any) => {
+  const unsubscribe = session.subscribe(
+    (
+      event: string,
+      data: {
+        type?: string;
+        block?: unknown;
+        blockId?: unknown;
+        patch?: unknown;
+        data?: unknown;
+      },
+    ) => {
     if (stream.closed) return;
     if (event === 'data') {
       if (data.type === 'block') {

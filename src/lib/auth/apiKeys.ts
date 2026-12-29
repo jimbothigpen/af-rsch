@@ -114,7 +114,23 @@ function toNullableIso(value: Date | string | null | undefined): string | null {
   return String(value);
 }
 
-function mapKeyRow(row: any): ApiKeyRecord {
+type ApiKeyRow = {
+  id: string;
+  userId: string | null;
+  createdBy?: string | null;
+  name: string;
+  keyPrefix: string;
+  keyHash: string;
+  scopes: unknown;
+  rateLimitRpm: number | null;
+  expiresAt: Date | string | null;
+  lastUsedAt: Date | string | null;
+  revokedAt: Date | string | null;
+  createdAt: Date | string | null;
+  tenantId?: string | null;
+};
+
+function mapKeyRow(row: ApiKeyRow): ApiKeyRecord {
   return {
     id: row.id,
     userId: row.userId ?? row.createdBy ?? null,
@@ -353,7 +369,7 @@ export async function listApiKeys(
   includeAllForAdmin = false,
 ): Promise<PublicApiKey[]> {
   await connectDb();
-  let rows: any[];
+  let rows: ApiKeyRow[];
   if (getDbBackend() === 'postgres') {
     const db = getPgReadDb();
     rows =

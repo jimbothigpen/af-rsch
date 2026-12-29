@@ -89,15 +89,19 @@ export async function publishChannel(
   return corePublishChannel(getRedisClient(), prefixed(channel), payload);
 }
 
-export function subscribeChannel(
+export function subscribeChannel<T = unknown>(
   channel: string,
-  onMessage: (payload: any) => void,
+  onMessage: (payload: T) => void,
 ): () => void {
   const sub = createRedisSubscriber();
   if (!sub) return () => undefined;
 
   const fullChannel = prefixed(channel);
-  const unsubscribe = coreSubscribeChannel(sub, fullChannel, onMessage);
+  const unsubscribe = coreSubscribeChannel(
+    sub,
+    fullChannel,
+    onMessage as (payload: unknown) => void,
+  );
 
   return () => {
     unsubscribe();

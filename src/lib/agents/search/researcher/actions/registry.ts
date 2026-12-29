@@ -11,7 +11,7 @@ import {
 class ActionRegistry {
   private static actions: Map<string, ResearchAction> = new Map();
 
-  static register(action: ResearchAction<any>) {
+  static register(action: ResearchAction) {
     this.actions.set(action.name, action);
   }
 
@@ -63,7 +63,7 @@ class ActionRegistry {
 
   static async execute(
     name: string,
-    params: any,
+    params: Record<string, unknown>,
     additionalConfig: AdditionalConfig & {
       researchBlockId: string;
       fileIds: string[];

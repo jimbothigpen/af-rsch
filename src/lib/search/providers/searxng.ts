@@ -56,9 +56,9 @@ export function createSearxngProvider(): SearchProvider {
           results: Array.isArray(data?.results) ? data.results : [],
           suggestions: Array.isArray(data?.suggestions) ? data.suggestions : [],
         } satisfies ProviderSearchResponse;
-      } catch (err: any) {
+      } catch (err: unknown) {
         if (
-          err?.name === 'AbortError' ||
+          (err instanceof Error && err.name === 'AbortError') ||
           (err instanceof SafeFetchError && err.code === 'timeout')
         ) {
           throw new Error(

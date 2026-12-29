@@ -2,7 +2,7 @@
 
 import { normalizeMeasurementUnits } from './measurementUnits';
 
-const getClientConfig = (key: string, defaultVal?: any) => {
+const getClientConfig = (key: string, defaultVal?: string) => {
   return localStorage.getItem(key) ?? defaultVal ?? undefined;
 };
 

@@ -19,7 +19,7 @@ export const A2UI_STANDARD_CATALOG_ID =
 export interface A2UIComponentNode {
   id: string;
   weight?: number;
-  component: Record<string, any>;
+  component: Record<string, unknown>;
 }
 
 export interface A2UIDataEntry {
@@ -69,7 +69,7 @@ export interface A2UIUserAction {
   name: string;
   surfaceId: string;
   sourceComponentId?: string;
-  context: Record<string, any>;
+  context: Record<string, unknown>;
 }
 
 /**
@@ -98,10 +98,10 @@ export function isA2UIRequested(
  */
 export function parseA2UIUserAction(raw: unknown): A2UIUserAction | null {
   if (!raw || typeof raw !== 'object') return null;
-  const obj = raw as Record<string, any>;
+  const obj = raw as Record<string, unknown>;
   const ua =
     obj.userAction && typeof obj.userAction === 'object'
-      ? (obj.userAction as Record<string, any>)
+      ? (obj.userAction as Record<string, unknown>)
       : typeof obj.name === 'string' && typeof obj.surfaceId === 'string'
         ? obj
         : null;
@@ -115,7 +115,9 @@ export function parseA2UIUserAction(raw: unknown): A2UIUserAction | null {
         ? ua.sourceComponentId
         : undefined,
     context:
-      ua.context && typeof ua.context === 'object' ? ua.context : {},
+      ua.context && typeof ua.context === 'object'
+        ? (ua.context as Record<string, unknown>)
+        : {},
   };
 }
 

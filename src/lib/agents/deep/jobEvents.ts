@@ -17,16 +17,25 @@ export type JobEventType =
   | 'failed'
   | 'cancelled';
 
+export interface JobEventData {
+  status?: string;
+  block?: {
+    id: string;
+    data?: Record<string, unknown> & { kind?: string };
+  };
+  [key: string]: unknown;
+}
+
 export interface JobEventEnvelope {
   jobId: string;
   seq: number;
   type: JobEventType;
   timestamp: string;
-  data: Record<string, any>;
+  data: JobEventData;
 }
 
 export type JobControlCommand =
-  | { action: 'approve_plan'; editedPlan?: any }
+  | { action: 'approve_plan'; editedPlan?: unknown }
   | { action: 'cancel'; reason?: string }
   | { action: 'cancel_subagent'; subagentId: string; reason?: string }
   | { action: 'retry_subagent'; subagentId: string }
@@ -62,7 +71,7 @@ function nextSeq(jobId: string): number {
 export function publishJobEvent(
   jobId: string,
   type: JobEventType,
-  data: Record<string, any>,
+  data: Record<string, unknown>,
 ): JobEventEnvelope {
   const envelope: JobEventEnvelope = {
     jobId,
@@ -133,7 +142,11 @@ export function subscribeJobControl(
 ): () => void {
   if (!isRedisEnabled()) return () => undefined;
   return subscribeChannel(`job:${jobId}:control`, (payload) => {
-    if (payload && typeof payload === 'object' && typeof payload.action === 'string') {
+    if (
+      payload &&
+      typeof payload === 'object' &&
+      typeof (payload as { action?: unknown }).action === 'string'
+    ) {
       onCommand(payload as JobControlCommand);
     }
   });

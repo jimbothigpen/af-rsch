@@ -25,7 +25,7 @@ export type A2ATaskState =
 export interface A2APart {
   kind: 'text' | 'data';
   text?: string;
-  data?: Record<string, any>;
+  data?: Record<string, unknown>;
   mimeType?: string;
 }
 
@@ -50,7 +50,7 @@ export interface A2ATask {
     };
   };
   artifacts?: A2AArtifact[];
-  metadata?: Record<string, any>;
+  metadata?: Record<string, unknown>;
 }
 
 export { resolvePublicBaseUrl as resolvePublicOrigin };
@@ -221,11 +221,16 @@ export function snapshotToA2ATask(
       const planSurface = planToA2UISurface({
         kind: 'plan',
         jobId: snapshot.jobId,
-        title: snapshot.plan.title || 'Research Plan',
+        title:
+          typeof snapshot.plan.title === 'string'
+            ? snapshot.plan.title
+            : 'Research Plan',
         effort: normalizeEffortMode(snapshot.effort),
-        status: snapshot.status as any,
+        status: snapshot.status as Parameters<typeof planToA2UISurface>[0]['status'],
         awaitingApproval: snapshot.status === 'awaiting_approval',
-        steps: snapshot.plan.steps || [],
+        steps: Array.isArray(snapshot.plan.steps)
+          ? (snapshot.plan.steps as Parameters<typeof planToA2UISurface>[0]['steps'])
+          : [],
       });
       a2uiParts.push(toA2ADataPart(planSurface.surfaceId, planSurface.messages));
     }
@@ -237,10 +242,10 @@ export function snapshotToA2ATask(
         maxConcurrency: 4,
         subagents: snapshot.subagents.map((s) => ({
           id: s.id,
-          specialist: s.specialist as any,
+          specialist: s.specialist as Parameters<typeof subagentBoardToA2UISurface>[0]['subagents'][number]['specialist'],
           goal: s.goal,
           modelRole: 'deepSubagent',
-          status: s.status as any,
+          status: s.status as Parameters<typeof subagentBoardToA2UISurface>[0]['subagents'][number]['status'],
           stepsUsed: s.stepsUsed,
           maxSteps: s.maxSteps,
           pagesRead: 0,
@@ -318,7 +323,7 @@ export function snapshotToA2ATask(
   };
 }
 
-export function parseA2AMessageParams(params: Record<string, any>): {
+export function parseA2AMessageParams(params: Record<string, unknown>): {
   query: string;
   effort: EffortMode;
   sources?: SearchSources[];
@@ -328,24 +333,37 @@ export function parseA2AMessageParams(params: Record<string, any>): {
   saveToCollection?: string;
   blocking: boolean;
 } {
-  const msg = params?.message || {};
-  const parts: any[] = Array.isArray(msg.parts) ? msg.parts : [];
+  const rawMsg = params?.message;
+  const msg =
+    rawMsg && typeof rawMsg === 'object'
+      ? (rawMsg as Record<string, unknown>)
+      : {};
+  const parts: unknown[] = Array.isArray(msg.parts) ? msg.parts : [];
   const textParts: string[] = [];
-  let dataMeta: Record<string, any> = {};
+  let dataMeta: Record<string, unknown> = {};
 
   for (const part of parts) {
     if (!part || typeof part !== 'object') continue;
-    if (typeof part.text === 'string' && part.text.trim()) {
-      textParts.push(part.text.trim());
+    const p = part as Record<string, unknown>;
+    if (typeof p.text === 'string' && p.text.trim()) {
+      textParts.push(p.text.trim());
     }
-    if (part.data && typeof part.data === 'object') {
-      dataMeta = { ...dataMeta, ...part.data };
+    if (p.data && typeof p.data === 'object') {
+      dataMeta = { ...dataMeta, ...(p.data as Record<string, unknown>) };
     }
   }
 
-  const meta = {
-    ...(params?.metadata || {}),
-    ...(msg?.metadata || {}),
+  const paramsMeta =
+    params?.metadata && typeof params.metadata === 'object'
+      ? (params.metadata as Record<string, unknown>)
+      : {};
+  const msgMeta =
+    msg?.metadata && typeof msg.metadata === 'object'
+      ? (msg.metadata as Record<string, unknown>)
+      : {};
+  const meta: Record<string, unknown> = {
+    ...paramsMeta,
+    ...msgMeta,
     ...dataMeta,
   };
 
@@ -353,7 +371,11 @@ export function parseA2AMessageParams(params: Record<string, any>): {
     textParts.join('\n').trim() ||
     (typeof meta.query === 'string' ? meta.query.trim() : '');
 
-  const effort = normalizeEffortMode(meta.effort || meta.mode || 'deep');
+  const effort = normalizeEffortMode(
+    (typeof meta.effort === 'string' ? meta.effort : undefined) ||
+      (typeof meta.mode === 'string' ? meta.mode : undefined) ||
+      'deep',
+  );
   const validSources = new Set<SearchSources>([
     'web',
     'academic',
@@ -362,7 +384,10 @@ export function parseA2AMessageParams(params: Record<string, any>): {
     'mcp',
   ]);
   const sources = Array.isArray(meta.sources)
-    ? (meta.sources.filter((s: any) => validSources.has(s)) as SearchSources[])
+    ? (meta.sources.filter(
+        (s): s is SearchSources =>
+          typeof s === 'string' && validSources.has(s as SearchSources),
+      ) as SearchSources[])
     : undefined;
 
   const maxDurationSeconds =
@@ -372,9 +397,11 @@ export function parseA2AMessageParams(params: Record<string, any>): {
       ? Math.floor(meta.maxDurationSeconds)
       : undefined;
 
-  const blocking = Boolean(
-    params?.configuration?.blocking ?? meta.blocking ?? false,
-  );
+  const config =
+    params?.configuration && typeof params.configuration === 'object'
+      ? (params.configuration as Record<string, unknown>)
+      : {};
+  const blocking = Boolean(config.blocking ?? meta.blocking ?? false);
 
   return {
     query,

@@ -9,7 +9,7 @@ export type AgenticDigestInput = {
   query: string;
   humanAnswer: string;
   sources: Chunk[];
-  llm: BaseLLM<any>;
+  llm: BaseLLM<Record<string, unknown>>;
 };
 
 export type AgenticDigestAsyncParams = AgenticDigestInput & {

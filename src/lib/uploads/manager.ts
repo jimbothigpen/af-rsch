@@ -32,7 +32,7 @@ const supportedMimeTypes = [
 type SupportedMimeType = (typeof supportedMimeTypes)[number];
 
 type UploadManagerParams = {
-  embeddingModel: BaseEmbedding<any>;
+  embeddingModel: BaseEmbedding<Record<string, unknown>>;
   embeddingModelKey?: string;
   userId?: string | null;
   tenantId?: string | null;
@@ -56,7 +56,7 @@ type FileRes = {
 };
 
 class UploadManager {
-  private embeddingModel: BaseEmbedding<any>;
+  private embeddingModel: BaseEmbedding<Record<string, unknown>>;
   private embeddingModelKey?: string;
   private userId?: string | null;
   private tenantId?: string | null;

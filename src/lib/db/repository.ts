@@ -89,8 +89,8 @@ export interface UserRecord {
   name?: string | null;
   groups: string[];
   role: 'admin' | 'user';
-  preferences: Record<string, any>;
-  personalization: Record<string, any>;
+  preferences: Record<string, unknown>;
+  personalization: Record<string, unknown>;
   createdAt: string;
   lastLoginAt: string;
   tenantId?: string;
@@ -106,9 +106,9 @@ export interface ResearchJobRecord {
   status: string;
   effort: string;
   query: string;
-  configJson: Record<string, any>;
-  planJson?: Record<string, any> | null;
-  sourceRegistryJson: Record<string, any>[];
+  configJson: Record<string, unknown>;
+  planJson?: Record<string, unknown> | null;
+  sourceRegistryJson: Record<string, unknown>[];
   agenticDigest?: string | null;
   error?: string | null;
   createdAt: string;
@@ -174,26 +174,26 @@ export type ChatUserScope =
   | typeof LEGACY_UNSCOPED;
 
 function splitUserPreferences(raw: unknown): {
-  preferences: Record<string, any>;
-  personalization: Record<string, any>;
+  preferences: Record<string, unknown>;
+  personalization: Record<string, unknown>;
 } {
   const obj =
     raw && typeof raw === 'object' && !Array.isArray(raw)
-      ? { ...(raw as Record<string, any>) }
+      ? { ...(raw as Record<string, unknown>) }
       : {};
   const rawPers = obj.personalization;
   const personalization =
     rawPers && typeof rawPers === 'object' && !Array.isArray(rawPers)
-      ? { ...(rawPers as Record<string, any>) }
+      ? { ...(rawPers as Record<string, unknown>) }
       : {};
   delete obj.personalization;
   return { preferences: obj, personalization };
 }
 
 function mergeUserPreferences(
-  preferences: Record<string, any>,
-  personalization: Record<string, any>,
-): Record<string, any> {
+  preferences: Record<string, unknown>,
+  personalization: Record<string, unknown>,
+): Record<string, unknown> {
   if (Object.keys(personalization).length > 0) {
     return { ...preferences, personalization };
   }
@@ -224,7 +224,22 @@ function toNullableDbDate(
   return toDbDate(value);
 }
 
-function mapUserRow(r: any): UserRecord {
+type RawUserRow = {
+  id: string;
+  oidcSubject?: string | null;
+  issuer?: string | null;
+  username?: string | null;
+  email?: string | null;
+  displayName?: string | null;
+  groups?: unknown;
+  role?: string | null;
+  preferences?: unknown;
+  createdAt?: Date | string | null;
+  lastLoginAt?: Date | string | null;
+  tenantId?: string | null;
+};
+
+function mapUserRow(r: RawUserRow): UserRecord {
   const { preferences, personalization } = splitUserPreferences(r.preferences);
   return {
     id: r.id,
@@ -589,7 +604,16 @@ export const dbRepo = {
     if (!resolved) return;
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
-      const setObj: Record<string, any> = { sources };
+      const setObj: {
+        sources: Array<
+          'web' | 'discussions' | 'academic' | 'research_kb' | 'mcp'
+        >;
+        mcpServerIds?: string[];
+      } = {
+        sources: sources as Array<
+          'web' | 'discussions' | 'academic' | 'research_kb' | 'mcp'
+        >,
+      };
       if (mcpServerIds !== undefined) {
         setObj.mcpServerIds = mcpServerIds;
       }
@@ -598,7 +622,16 @@ export const dbRepo = {
     }
 
     const db = getSqliteDb();
-    const setObj: Record<string, any> = { sources };
+    const setObj: {
+      sources: Array<
+        'web' | 'discussions' | 'academic' | 'research_kb' | 'mcp'
+      >;
+      mcpServerIds?: string[];
+    } = {
+      sources: sources as Array<
+        'web' | 'discussions' | 'academic' | 'research_kb' | 'mcp'
+      >,
+    };
     if (mcpServerIds !== undefined) {
       setObj.mcpServerIds = mcpServerIds;
     }
@@ -1385,7 +1418,7 @@ export const dbRepo = {
           })
           .where(eq(usersPg.id, existing[0].id))
           .returning();
-        return mapUserRow(updated[0]);
+        return mapUserRow(updated[0]!);
       }
 
       const id = crypto.randomUUID();
@@ -1406,7 +1439,7 @@ export const dbRepo = {
           lastLoginAt: now,
         })
         .returning();
-      return mapUserRow(inserted[0]);
+      return mapUserRow(inserted[0]!);
     }
 
     const db = getSqliteDb();
@@ -1484,8 +1517,8 @@ export const dbRepo = {
   async updateUserSettings(
     userId: string,
     patch: {
-      preferences?: Record<string, any>;
-      personalization?: Record<string, any>;
+      preferences?: Record<string, unknown>;
+      personalization?: Record<string, unknown>;
     },
   ): Promise<UserRecord | null> {
     await connectDb();
@@ -1660,7 +1693,14 @@ export const dbRepo = {
   ): Promise<void> {
     await connectDb();
     const updatedAt = new Date();
-    const values: Record<string, any> = { updatedAt };
+    const values: {
+      updatedAt: Date;
+      status?: string;
+      planJson?: Record<string, unknown> | null;
+      sourceRegistryJson?: Record<string, unknown>[];
+      error?: string | null;
+      completedAt?: Date | null;
+    } = { updatedAt };
     if (patch.status !== undefined) values.status = patch.status;
     if (patch.planJson !== undefined) values.planJson = patch.planJson;
     if (patch.sourceRegistryJson !== undefined) {

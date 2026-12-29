@@ -15,7 +15,7 @@ export const agentModelRoles: AssistantRoutesOptions['modelRoles'] = {
     const slot = getModelRolesConfig()[role];
     if (!slot?.enabled || slot.targets.length === 0) return undefined;
     // The default model is only used without targets, which is ruled out above.
-    const noDefault = undefined as unknown as BaseLLM<any>;
+    const noDefault = undefined as unknown as BaseLLM<Record<string, unknown>>;
     return toCoreChatModel(resolveRoleLLM(role, noDefault, new ModelRegistry()));
   },
 };

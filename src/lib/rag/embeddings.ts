@@ -88,7 +88,7 @@ async function embedViaRoleGateway(
 
 export async function embedTextsForRag(
   texts: string[],
-  overrideEmbedding?: BaseEmbedding<any>,
+  overrideEmbedding?: BaseEmbedding<Record<string, unknown>>,
 ): Promise<{ vectors: number[][]; modelName: string | null }> {
   if (!texts.length) return { vectors: [], modelName: null };
   if (overrideEmbedding) {

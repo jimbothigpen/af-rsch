@@ -31,9 +31,17 @@ export type Message =
   | SystemMessage
   | ToolMessage;
 
+export type ChunkMetadata = {
+  title?: string;
+  url: string;
+  fileName?: string;
+  mcpServer?: string;
+  [key: string]: unknown;
+};
+
 export type Chunk = {
   content: string;
-  metadata: Record<string, any>;
+  metadata: ChunkMetadata;
 };
 
 export type TextBlock = {
@@ -59,7 +67,7 @@ export type WidgetBlock = {
   type: 'widget';
   data: {
     widgetType: string;
-    params: Record<string, any>;
+    params: Record<string, unknown>;
   };
 };
 

@@ -4,6 +4,7 @@ All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
 - `71dc69ab`: Pages are gated by core AuthGate (open-dev unaffected); /share redirects client-side after the gate; chart title icon changed.
+- `4bb2365e`: Fix all 248 ESLint errors (`@typescript-eslint/no-explicit-any` and `@typescript-eslint/no-require-imports`) in `src/lib/` under the af-core v0.4.9 template `eslint.config.mjs` rules without modifying `eslint.config.mjs`.
 - `bac5ea4e`: Use @agent-fabric/core withTransaction for DB, migration, and RAG chunk transactions across SQLite and PostgreSQL.
 - `08dbe5de`: Align MCP tool annotations, refusal error format ({ error, message }), and service-scoped matching with core mcp-contract.
 - `81aa40f7`: All touched modules now read environment variables via @agent-fabric/core env readers (supporting *_FILE overrides) and .env.example documents LOG_LEVEL, MCP_MAX_OUTPUT_CHARS, and PGHOST.

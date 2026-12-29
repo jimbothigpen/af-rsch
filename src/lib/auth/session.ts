@@ -175,8 +175,8 @@ export type AuthUser = {
   name: string | null;
   groups: string[];
   role: 'admin' | 'user';
-  preferences: Record<string, any>;
-  personalization: Record<string, any>;
+  preferences: Record<string, unknown>;
+  personalization: Record<string, unknown>;
   /** Tenant scope; defaults to `'default'`. */
   tenantId: string;
 };

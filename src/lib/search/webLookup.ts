@@ -99,7 +99,7 @@ export interface WebLookupInput {
   /** Optional dependency injection for unit tests */
   searchFn?: (
     query: string,
-    opts?: any,
+    opts?: Record<string, unknown>,
   ) => Promise<{
     results: SearxngSearchResult[];
     suggestions?: string[];
@@ -240,13 +240,15 @@ async function defaultSummarizeResults(
 
     const jsonMatch = raw.match(/\{[\s\S]*\}/);
     const candidate = jsonMatch ? jsonMatch[0] : raw;
-    let parsed: any;
+    let parsed: { overview?: unknown; summaries?: unknown } | null;
     try {
-      parsed = JSON.parse(candidate);
+      parsed = JSON.parse(candidate) as { overview?: unknown; summaries?: unknown } | null;
     } catch {
       try {
         const repaired = repairJson(candidate);
-        parsed = typeof repaired === 'string' ? JSON.parse(repaired) : repaired;
+        parsed = (
+          typeof repaired === 'string' ? JSON.parse(repaired) : repaired
+        ) as { overview?: unknown; summaries?: unknown } | null;
       } catch (err) {
         parsed = salvageSummaries(raw);
         if (!parsed) throw err;
@@ -258,7 +260,9 @@ async function defaultSummarizeResults(
     if (!overview) return null;
 
     const summaries = Array.isArray(parsed.summaries)
-      ? parsed.summaries.map((s: any) => (typeof s === 'string' ? s.trim() : ''))
+      ? parsed.summaries.map((s: unknown) =>
+          typeof s === 'string' ? s.trim() : '',
+        )
       : undefined;
 
     return { overview, summaries };
