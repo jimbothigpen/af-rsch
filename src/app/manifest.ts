@@ -3,8 +3,6 @@ import { createManifest } from '@agent-fabric/core/icons';
 
 export default function manifest(): MetadataRoute.Manifest {
   const base = createManifest('af-rsch', {
-    name: 'af-rsch - Agent Fabric Research',
-    shortName: 'af-rsch',
     startUrl: '/',
   }) as MetadataRoute.Manifest;
 

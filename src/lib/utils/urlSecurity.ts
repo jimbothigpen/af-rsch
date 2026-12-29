@@ -2,6 +2,9 @@ import dns from 'node:dns/promises';
 import net from 'node:net';
 import {
   isBlockedAddress,
+  metadataHosts,
+  resolveTarget,
+  SafeFetchError,
   safeFetch,
   type SafeFetchOptions,
 } from '@agent-fabric/core/net';
@@ -16,6 +19,8 @@ import { getPdfMaxBytes } from './httpBody';
  *   all private, loopback, link-local, metadata, and reserved IP ranges
  *   (unless explicitly allowlisted via `SCRAPER_ALLOW_INTERNAL_URLS` or
  *   `SCRAPER_ALLOWED_INTERNAL_HOSTS`).
+ * - Cloud metadata and link-local destinations are refused on every path; no
+ *   flag or allowlist admits them.
  * - Operator-configured backend services (`safeFetchService`) use core's
  *   `egress: 'private'` mode to allow loopback (`127.0.0.0/8`, `::1`,
  *   `localhost`) and RFC 1918 / ULA internal networks while still strictly
@@ -116,6 +121,28 @@ function getAllowedInternalHosts(): Set<string> {
   );
 }
 
+type Address = { address: string; family: number };
+
+/**
+ * Whether core refuses the destination even for a trusted host: metadata names
+ * and addresses and link-local, in any of their IPv6 forms.
+ */
+async function isNeverAllowed(url: URL, records: Address[]): Promise<boolean> {
+  try {
+    await resolveTarget(url, {
+      egress: 'any',
+      allowedHosts: [],
+      resolve: async () => records,
+    });
+  } catch (err) {
+    if (err instanceof SafeFetchError && err.code === 'blocked_address') {
+      return true;
+    }
+    throw err;
+  }
+  return records.some((r) => hasUncoveredNat64Prefix(r.address));
+}
+
 export async function validateScrapeUrl(rawUrl: string): Promise<{
   allowed: boolean;
   reason?: string;
@@ -140,56 +167,59 @@ export async function validateScrapeUrl(rawUrl: string): Promise<{
     return { allowed: false, reason: 'Missing URL hostname.' };
   }
 
-  const allowAllInternal = getEnvBool('SCRAPER_ALLOW_INTERNAL_URLS', false);
-  const allowedHosts = getAllowedInternalHosts();
-  if (allowAllInternal || allowedHosts.has(hostname)) {
-    return { allowed: true, normalizedUrl: parsed.toString() };
-  }
+  const trusted =
+    getEnvBool('SCRAPER_ALLOW_INTERNAL_URLS', false) ||
+    getAllowedInternalHosts().has(hostname);
+  const bareHost = stripBrackets(hostname).replace(/\.$/, '');
+  const neverAllowed = {
+    allowed: false,
+    reason: `Cloud metadata or link-local destination "${bareHost}" is not allowed.`,
+  };
+  if (metadataHosts.includes(bareHost)) return neverAllowed;
 
   if (
-    hostname === 'localhost' ||
-    hostname.endsWith('.localhost') ||
-    hostname.endsWith('.internal')
+    !trusted &&
+    (bareHost === 'localhost' ||
+      bareHost.endsWith('.localhost') ||
+      bareHost.endsWith('.internal'))
   ) {
     return {
       allowed: false,
-      reason: `Private or internal destination "${hostname}" is not allowed.`,
+      reason: `Private or internal destination "${bareHost}" is not allowed.`,
     };
   }
 
-  const bareHost = stripBrackets(hostname);
-
-  if (net.isIP(bareHost)) {
-    if (isPrivateOrReservedIp(bareHost)) {
-      return {
-        allowed: false,
-        reason: `Private or reserved IP "${bareHost}" is not allowed.`,
-      };
+  const family = net.isIP(bareHost);
+  let records: Address[];
+  if (family) {
+    records = [{ address: bareHost, family }];
+  } else {
+    try {
+      records = await dns.lookup(bareHost, { all: true });
+    } catch {
+      return { allowed: false, reason: `DNS lookup failed for "${bareHost}".` };
     }
-    return { allowed: true, normalizedUrl: parsed.toString() };
-  }
-
-  try {
-    const records = await dns.lookup(bareHost, { all: true });
     if (!records || records.length === 0) {
       return {
         allowed: false,
         reason: `Could not resolve hostname "${bareHost}".`,
       };
     }
-    for (const record of records) {
-      if (isPrivateOrReservedIp(record.address)) {
-        return {
-          allowed: false,
-          reason: `Hostname "${bareHost}" resolves to private/reserved IP "${record.address}".`,
-        };
-      }
+  }
+
+  // The public rules below cover everything `isNeverAllowed` does.
+  if (trusted) {
+    if (await isNeverAllowed(parsed, records)) return neverAllowed;
+  } else {
+    const blocked = records.find((r) => isPrivateOrReservedIp(r.address));
+    if (blocked) {
+      return {
+        allowed: false,
+        reason: family
+          ? `Private or reserved IP "${bareHost}" is not allowed.`
+          : `Hostname "${bareHost}" resolves to private/reserved IP "${blocked.address}".`,
+      };
     }
-  } catch {
-    return {
-      allowed: false,
-      reason: `DNS lookup failed for "${bareHost}".`,
-    };
   }
 
   return { allowed: true, normalizedUrl: parsed.toString() };

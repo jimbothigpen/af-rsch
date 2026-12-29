@@ -3,10 +3,13 @@ import path from 'node:path';
 import fs from 'fs';
 import {
   ConfigManager as CoreConfigManager,
+  configManagerOutboundSettings,
   createDbConfigStore,
   createSettingsRoutes,
   decryptSecretsInObject,
   defineSettings,
+  outboundSettingsDefinition,
+  setOutboundSettingsProvider,
 } from '@agent-fabric/core/config';
 import {
   createAgentDefinitionRoutes,
@@ -57,11 +60,14 @@ const SETTINGS_SCHEMA = defineSettings({
   /** State of core's settings assistant, read and written by core only. */
   'agent.builtin.settings': { type: 'string' },
   'agent.decisions.retentionDays': { type: 'int' },
+  /** Outgoing-call address settings, read by core's `safeFetch`. */
+  ...outboundSettingsDefinition,
 });
 /** Core's keys: not part of the app's config. */
-const AGENT_KEYS = new Set([
+const CORE_KEYS = new Set([
   'agent.builtin.settings',
   'agent.decisions.retentionDays',
+  ...Object.keys(outboundSettingsDefinition),
 ]);
 /** Keys whose value is not an object, stored as `{ value }`. */
 const WRAPPED_KEYS = new Set(['version', 'setupComplete', 'modelProviders']);
@@ -230,6 +236,8 @@ class ConfigManager {
   };
 
   public providerSettings?: CoreConfigManager;
+  /** The last `hydrateFromDatabase` could not read the settings. */
+  public loadFailed = false;
 
   public getProviderStore() {
     if (!this.providerSettings) throw new Error('Provider settings not loaded');
@@ -290,7 +298,7 @@ class ConfigManager {
     const values: Record<string, unknown> = {};
     this.stored.clear();
     for (const key of SETTINGS_SCHEMA.keys) {
-      if (key === 'modelProviders' || AGENT_KEYS.has(key)) continue;
+      if (key === 'modelProviders' || CORE_KEYS.has(key)) continue;
       const doc = settings.getDocument(key);
       if (!doc) continue;
       assertNoBaoRefs(doc);
@@ -336,7 +344,7 @@ class ConfigManager {
     this.providerSettings = settings;
     settings.onChange(() => {
       for (const key of SETTINGS_SCHEMA.keys) {
-        if (key === 'modelProviders' || AGENT_KEYS.has(key)) continue;
+        if (key === 'modelProviders' || CORE_KEYS.has(key)) continue;
         const doc = settings.getDocument(key);
         if (!doc) {
           this.stored.delete(key);
@@ -413,6 +421,7 @@ class ConfigManager {
       await this.enqueue(async () => {
         if (!this.loaded || forceReload) await this.load();
       });
+      this.loadFailed = false;
 
       if (this.isPostgresConfigBacked() && !this.unsubscribeInvalidation) {
         this.unsubscribeInvalidation = subscribeChannel<{ origin?: string }>(
@@ -424,6 +433,7 @@ class ConfigManager {
         );
       }
     } catch (err) {
+      this.loadFailed = true;
       logger.warn(
         'ConfigManager.hydrateFromDatabase fail-open (using local/env config)',
         errorFields(err),
@@ -600,6 +610,16 @@ const globalForConfig = globalThis as unknown as {
 const configManager =
   globalForConfig.__afRschConfigManager ??
   (globalForConfig.__afRschConfigManager = new ConfigManager());
+
+// Reads what is already loaded and never loads here: a load replaces the config
+// in memory. After a failed load core refuses the call instead of guessing;
+// before the first load it goes by the env vars.
+setOutboundSettingsProvider(() => {
+  const manager = configManager.providerSettings;
+  if (manager) return configManagerOutboundSettings(manager);
+  if (configManager.loadFailed) throw new Error('Settings could not be read');
+  return {};
+});
 
 /**
  * What core's settings, agent and assistant routes share: the store, admin
