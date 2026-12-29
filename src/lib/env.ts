@@ -173,12 +173,6 @@ export const serviceEnv = defineServiceEnv('af-rsch', {
     secret: false,
     description: 'Maximum multipart upload size in bytes',
   },
-  AF_RSCH_LOCAL_LOGIN_UNKNOWN_IP_RPM: {
-    type: 'int',
-    default: 20,
-    secret: false,
-    description: 'Local login rate limit per minute when client IP is unknown',
-  },
   AF_RSCH_CENTRAL_KEY_DEFAULT_RPM: {
     type: 'int',
     default: 60,

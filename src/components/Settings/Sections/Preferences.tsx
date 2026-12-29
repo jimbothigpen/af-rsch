@@ -24,7 +24,6 @@ const SectionField = ({
   const [value, setValue] = useState(initialValue);
   const [saving, setSaving] = useState(false);
   const [show, setShow] = useState(false);
-  const { setMode: setTheme } = useTheme();
 
   const save = async (newValue: unknown) => {
     // The server's mask stands for the stored secret, which must stay.
@@ -34,7 +33,6 @@ const SectionField = ({
     try {
       if (field.scope === 'client') {
         localStorage.setItem(field.key, String(newValue));
-        if (field.key === 'theme') setTheme(newValue as Parameters<typeof setTheme>[0]);
         window.dispatchEvent(new Event('client-config-changed'));
       } else {
         await onSaveServer(field.key, newValue);
@@ -118,6 +116,30 @@ const SectionField = ({
   }
 };
 
+/** The theme is held and stored by core's ThemeProvider, not by this page. */
+const ThemeField = ({
+  field,
+}: {
+  field: Extract<UIConfigField, { type: 'select' }>;
+}) => {
+  const { mode, resolved, setMode } = useTheme();
+
+  return (
+    <Select
+      label={field.name}
+      hint={field.description}
+      value={mode === 'system' ? resolved : mode}
+      onChange={(event) =>
+        setMode(event.target.value as Parameters<typeof setMode>[0])
+      }
+      options={field.options.map((option) => ({
+        value: option.value,
+        label: option.name,
+      }))}
+    />
+  );
+};
+
 /** The configured fields of one section, saved as a document under `<dataAdd>`. */
 export const SectionFields = ({
   fields,
@@ -151,15 +173,19 @@ export const SectionFields = ({
           key={field.key}
           className="rounded-xl border border-light-200 bg-light-primary/80 p-4 lg:p-6 dark:border-dark-200 dark:bg-dark-primary/80"
         >
-          <SectionField
-            field={field}
-            initialValue={
-              (field.scope === 'client'
-                ? localStorage.getItem(field.key)
-                : values[field.key]) ?? field.default
-            }
-            onSaveServer={saveServerField}
-          />
+          {field.key === 'theme' && field.type === 'select' ? (
+            <ThemeField field={field} />
+          ) : (
+            <SectionField
+              field={field}
+              initialValue={
+                (field.scope === 'client'
+                  ? localStorage.getItem(field.key)
+                  : values[field.key]) ?? field.default
+              }
+              onSaveServer={saveServerField}
+            />
+          )}
         </section>
       ))}
     </div>

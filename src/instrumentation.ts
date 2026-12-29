@@ -2,6 +2,9 @@ import { errorFields, logger } from './lib/logger';
 
 export const register = async () => {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
+    const { installDrain } = await import('@agent-fabric/core/ops');
+    installDrain();
+
     try {
       const { assertRschHaTopology } = await import('./lib/db/client');
       assertRschHaTopology();
@@ -43,6 +46,13 @@ export const register = async () => {
     } catch (error) {
       logger.error('Secret configuration is invalid', errorFields(error));
       throw error;
+    }
+
+    try {
+      const { checkMcpToolContract } = await import('./lib/mcp/contract');
+      checkMcpToolContract();
+    } catch (error) {
+      logger.error('Failed to check the MCP tool contract', errorFields(error));
     }
 
     try {
