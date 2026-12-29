@@ -647,7 +647,8 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
   route('get', '/api/keys', 'auth', {
     summary: 'List local API keys',
     security: SESSION,
-    returns: 'API keys list.',
+    returns: 'API keys page: items and nextCursor.',
+    errors: [400],
   }),
   route('post', '/api/keys', 'auth', {
     summary: 'Create local API key',
@@ -709,6 +710,18 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
     errors: [400, 500],
   }),
   ...mcpServerOpenApiRoutes(),
+  route('get', '/api/audit', 'admin', {
+    summary: 'List the audit log by keyset page',
+    security: SESSION,
+    returns: 'Audit log page: items and nextCursor.',
+    errors: [400, 503],
+  }),
+  route('put', '/api/audit', 'admin', {
+    summary: 'Refused: the audit log is read-only',
+    security: SESSION,
+    status: 405,
+    returns: 'Method not allowed.',
+  }),
   route('get', '/api/admin/audit-logs', 'admin', {
     summary: 'Query tenant-scoped audit logs',
     security: SESSION,

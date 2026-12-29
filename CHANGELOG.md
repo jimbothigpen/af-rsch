@@ -3,6 +3,7 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- `rsch-906b`: GET /api/keys returns { items, nextCursor } with optional limit and cursor (was { keys, availableScopes, isAdmin }); POST /api/keys answers 400 to wrongly typed fields; new /api/audit (PUT answers 405); unknown /api/* addresses answer a JSON 404.
 - `60cae23b`: MCP tool rsch_rag_store now advertises idempotentHint: false.
 - `b41e1c57`: Adds a public /login page; after sign-in users return to a same-origin return_to path.
 - `46ce20bd`: API keys with rsch:config:write or rsch:admin can now access /api/config/setup-complete, /api/admin/infra*, and /api/admin/scraping*, while browser sessions remain restricted to admin and /api/admin/auth* rejects rsch:config:write.
