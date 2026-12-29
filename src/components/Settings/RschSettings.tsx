@@ -417,6 +417,7 @@ const McpClientExtras = () => {
             </p>
           </div>
         </div>
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- binary APK download endpoint */}
         <a
           href="/api/downloads/android"
           className="shrink-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium bg-af-accent-500 text-af-light-primary hover:opacity-90 transition"

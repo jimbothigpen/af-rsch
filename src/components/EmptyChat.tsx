@@ -9,6 +9,7 @@ const EmptyChat = () => {
   return (
     <div className="relative">
       <div className="absolute right-4 top-4 z-10 flex flex-row items-center gap-2">
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- binary APK download endpoint */}
         <a
           href="/api/downloads/android"
           title="Download Android App (APK)"

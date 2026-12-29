@@ -35,7 +35,11 @@ function exportedMethods(file: string): string[] {
 /** `METHOD /path` for every route file; an optional catch-all is listed at its base. */
 function fileOperations(): string[] {
   return readdirSync(APP_DIR, { recursive: true, encoding: 'utf8' })
-    .filter((file) => path.basename(file) === 'route.ts')
+    .filter(
+      (file) =>
+        path.basename(file) === 'route.ts' &&
+        !file.includes('[...notFound]'),
+    )
     .flatMap((file) => {
       const url = `/${path.dirname(file).split(path.sep).join('/')}`
         .replace(/\/\[\[\.\.\.[^\]]+\]\]/g, '')

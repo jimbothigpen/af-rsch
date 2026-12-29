@@ -709,6 +709,19 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
     errors: [400, 500],
   }),
   ...mcpServerOpenApiRoutes(),
+  route('get', '/api/audit', 'admin', {
+    summary: 'Query tenant-scoped audit logs',
+    security: SESSION,
+    returns: 'Paginated audit log entries.',
+    errors: [400, 503],
+  }),
+  route('put', '/api/audit', 'admin', {
+    summary: 'Audit endpoint only supports GET',
+    security: SESSION,
+    status: 405,
+    returns: 'Method not allowed.',
+    errors: [405],
+  }),
   route('get', '/api/admin/audit-logs', 'admin', {
     summary: 'Query tenant-scoped audit logs',
     security: SESSION,

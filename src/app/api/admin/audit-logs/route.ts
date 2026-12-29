@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { paginateList } from '@agent-fabric/core/contract';
 import { resolveTenantId } from '@agent-fabric/core/db';
-import { apiError } from '@agent-fabric/core/ops';
+import { apiError, isPublicError, publicError } from '@agent-fabric/core/ops';
 import { requireAdmin } from '@/lib/auth/session';
 import { listAuditLogs } from '@/lib/audit/logger';
 
@@ -16,8 +17,10 @@ const limit = Number.isFinite(limitRaw) ? limitRaw : 100;
 try {
 const tenantFilter = resolveTenantId(auth.user);
 const logs = await listAuditLogs(limit, tenantFilter);
-return NextResponse.json({ logs }, { status: 200 });
-} catch {
+const { items, nextCursor } = paginateList(logs, req.nextUrl.searchParams);
+return NextResponse.json({ logs: items, items, nextCursor }, { status: 200 });
+} catch (err) {
+if (isPublicError(err)) return publicError(err);
 return apiError(500, 'audit_logs_unavailable', 'Failed to read audit logs');
 }
 };
