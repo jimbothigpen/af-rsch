@@ -221,6 +221,21 @@ test('F08: scrape-only API key is rejected (403) on chats*, mcp-servers*, tts, a
     403,
   );
   assert.equal(
+    (await mcpRoute.GET(new Request('http://localhost:3000/api/mcp-servers', { headers: authSearch }))).status,
+    200,
+  );
+  const configKey = await seedApiKey(['rsch:config:write'], 'f08-user');
+  assert.equal(
+    (
+      await mcpRoute.GET(
+        new Request('http://localhost:3000/api/mcp-servers', {
+          headers: { authorization: `Bearer ${configKey}` },
+        }),
+      )
+    ).status,
+    200,
+  );
+  assert.equal(
     (
       await mcpRoute.POST(
         new Request('http://localhost:3000/api/mcp-servers', {
