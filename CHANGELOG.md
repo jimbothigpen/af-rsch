@@ -3,6 +3,7 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- `5df4610f`: Storage, upload manager, and file utility helpers now use `getEnvOrFile('DATA_DIR')` (supporting `DATA_DIR_FILE` overrides) instead of direct `process.env.DATA_DIR` reads.
 - `292cbd71`: Auth logout (PUBLIC_URL) and Android APK download (AF_RSCH_ANDROID_APK_PATH) routes now use getEnvOrFile (supporting *_FILE overrides) instead of direct process.env reads.
 - `1ec960e1`: Remove redundant clear `LOCAL_ADMIN_PASSWORD` strength validation; boot still rejects clear passwords of any strength, including `LOCAL_ADMIN_PASSWORD_FILE`, and requires `LOCAL_ADMIN_PASSWORD_HASH` instead.
 - Auth logout (`PUBLIC_URL`) and Android APK download (`AF_RSCH_ANDROID_APK_PATH`) routes now use `getEnvOrFile` (supporting `*_FILE` overrides) instead of direct `process.env` reads.

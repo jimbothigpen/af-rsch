@@ -12,6 +12,7 @@ import { dbRepo } from '../db/repository';
 import { getBlobStorage } from '../storage';
 import { extractTextWithOcr, transcribeAudio } from '../models/specialists';
 import { errorFields, logger } from '../logger';
+import { getEnvOrFile } from '@/lib/config/env';
 
 const supportedMimeTypes = [
   'application/pdf',
@@ -62,7 +63,7 @@ class UploadManager {
   private tenantId?: string | null;
   private static recordMutex = new Mutex();
   static uploadsDir = path.join(
-    process.env.DATA_DIR || process.cwd(),
+    getEnvOrFile('DATA_DIR') || process.cwd(),
     'data',
     'uploads',
   );
