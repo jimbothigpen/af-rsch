@@ -86,7 +86,7 @@ test('layout.tsx and RschShell.tsx use ServiceDocument, serviceMetadata, service
   assert.doesNotMatch(shell, /<SuiteShell\b/);
 });
 
-test('globals.css and tailwind.config.ts use core styles and serviceTailwindConfig', () => {
+test('globals.css and tailwind.config.mjs use core styles and serviceTailwindConfig', () => {
   const cssLines = read('src/app/globals.css')
     .split('\n')
     .map((l) => l.trim())
@@ -98,7 +98,7 @@ test('globals.css and tailwind.config.ts use core styles and serviceTailwindConf
     );
   }
 
-  const tw = read('tailwind.config.ts');
+  const tw = read('tailwind.config.mjs');
   assert.match(tw, /serviceTailwindConfig/);
   assert.match(tw, /from '@agent-fabric\/core\/tailwind'/);
 });
@@ -143,5 +143,42 @@ test('page metadata links its icon and npm run icons generates icon assets', () 
     const full = path.join(REPO_ROOT, rel);
     assert.ok(fs.existsSync(full), `missing generated icon: ${rel}`);
     assert.ok(fs.statSync(full).size > 0, `empty generated icon: ${rel}`);
+  }
+});
+
+test('repo setup files match the template layout', () => {
+  for (const rel of [
+    'docs/CHARTER.md',
+    'postcss.config.mjs',
+    'tailwind.config.mjs',
+    'drizzle.config.mjs',
+    'vitest.config.mjs',
+  ]) {
+    assert.ok(fs.existsSync(path.join(REPO_ROOT, rel)), `missing ${rel}`);
+  }
+
+  for (const rel of [
+    '.prettierrc.js',
+    '.prettierignore',
+    'postcss.config.js',
+    'tailwind.config.ts',
+    'drizzle.config.ts',
+    'vitest.config.ts',
+    '.assets',
+    '.claude-plugin',
+  ]) {
+    assert.ok(!fs.existsSync(path.join(REPO_ROOT, rel)), `unexpected ${rel}`);
+  }
+
+  const pkg = JSON.parse(read('package.json')) as {
+    scripts?: Record<string, string>;
+    devDependencies?: Record<string, string>;
+  };
+  assert.equal(pkg.scripts?.['format:write'], undefined);
+  assert.equal(pkg.devDependencies?.prettier, undefined);
+
+  for (const df of ['Dockerfile', 'Dockerfile.full', 'Dockerfile.slim']) {
+    const text = read(df);
+    assert.match(text, /postcss\.config\.mjs\s+drizzle\.config\.mjs\s+tailwind\.config\.mjs/);
   }
 });
