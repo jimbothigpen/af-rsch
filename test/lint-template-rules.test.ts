@@ -1,31 +1,18 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { ESLint } from 'eslint';
-import typescript from 'eslint-config-next/typescript';
 
-// The repo config plus the preset core's template adds.
-// eslint.config.mjs takes the preset itself once the whole tree passes.
-const report = new ESLint({ overrideConfig: typescript }).lintFiles(['src/']);
+// The repo's own eslint.config.mjs, with no override: what `npm run lint` applies.
+const eslint = new ESLint();
 
-async function reportsOf(rule: string): Promise<string[]> {
-  return (await report).flatMap((file) =>
-    file.messages
-      .filter((message) => message.ruleId === rule)
-      .map((message) => `${file.filePath}:${message.line}`),
+test('eslint.config.mjs applies the template TypeScript rules', async () => {
+  const config = await eslint.calculateConfigForFile('test/lint-template-rules.test.ts');
+  assert.equal(config.rules?.['@typescript-eslint/no-explicit-any']?.[0], 2);
+});
+
+test('src/ and test/ lint with no errors and no warnings', { timeout: 120_000 }, async () => {
+  const reports = (await eslint.lintFiles(['src/', 'test/'])).flatMap((file) =>
+    file.messages.map((message) => `${file.filePath}:${message.line} ${message.ruleId}`),
   );
-}
-
-for (const rule of [
-  'prefer-const',
-  '@typescript-eslint/no-unused-vars',
-  '@typescript-eslint/no-unused-expressions',
-]) {
-  test(`src/ passes ${rule}`, async () => {
-    assert.deepEqual(await reportsOf(rule), []);
-  });
-}
-
-test('src/ gains no explicit any', async () => {
-  const found = await reportsOf('@typescript-eslint/no-explicit-any');
-  assert.ok(found.length <= 338, `${found.length} reports, at most 338 allowed`);
+  assert.deepEqual(reports, []);
 });
