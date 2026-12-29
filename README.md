@@ -22,7 +22,9 @@ Copy `.env.example` to `.env`.
 
 Set production secrets through environment variables or `*_FILE` variables. An unreadable `*_FILE` stops the start.
 
-Settings, audit rows and passwords in `data/bootstrap.json` are encrypted with `APP_ENCRYPTION_KEY`. Database TLS uses `DB_SSL` and `DB_SSL_CA_FILE`; `DATABASE_READ_URL` adds a read replica. Local admin needs `LOCAL_ADMIN_PASSWORD_HASH`; sessions last `AUTH_SESSION_MAX_AGE_SECONDS`; `AF_KEYS_URL` and `AF_KEYS_INTROSPECT_TOKEN` check central API keys; `MCP_ENABLED=false` turns MCP off. Database and Redis use core names (`DB_*`, `REDIS_*`, `S3_*`). The image uses `/app` and `/data` (`DATA_DIR`). See [deployment](docs/DEPLOYMENT.md).
+Settings, audit rows and passwords in `data/bootstrap.json` are encrypted with `APP_ENCRYPTION_KEY`. Database TLS uses `DB_SSL` and `DB_SSL_CA_FILE`; `DATABASE_READ_URL` adds a read replica. Local admin requires `LOCAL_ADMIN_PASSWORD_HASH` only (`LOCAL_ADMIN_PASSWORD` is rejected); sessions last `AUTH_SESSION_MAX_AGE_SECONDS`; `AF_KEYS_URL` and `AF_KEYS_INTROSPECT_TOKEN` check central API keys; `MCP_ENABLED=false` turns MCP off. Database and Redis use core names (`DB_*`, `REDIS_*`, `S3_*`). The image uses `/app` and `/data` (`DATA_DIR`). See [deployment](docs/DEPLOYMENT.md).
+
+New since the last release: everyone signs in once more; `LOCAL_ADMIN_PASSWORD_HASH` only; OIDC group names match exact case; renamed settings (`old -> new`) are in [CHANGELOG.md](CHANGELOG.md).
 
 Run `npm run dev`.
 
@@ -71,7 +73,6 @@ Service-specific settings are declared in [src/lib/env.ts](src/lib/env.ts) with 
 | `AF_RSCH_RERANK_MAX_DOCS` | int | `16` | no | Maximum number of documents sent per rerank request |
 | `AF_RSCH_RERANK_MAX_DOC_CHARS` | int | `450` | no | Maximum characters per document sent to the reranker |
 | `AF_RSCH_MAX_UPLOAD_BYTES` | int | `26214400` | no | Maximum multipart upload size in bytes |
-| `AF_RSCH_LOCAL_LOGIN_UNKNOWN_IP_RPM` | int | `20` | no | Local login rate limit per minute when client IP is unknown |
 | `AF_RSCH_CENTRAL_KEY_DEFAULT_RPM` | int | `60` | no | Default requests per minute limit for central API keys (1..6000) |
 | `AF_RSCH_DEEP_MAX_CONCURRENCY` | int | `4` | no | Maximum concurrent subagents for deep research (1..16) |
 | `AF_RSCH_DEEP_SUBAGENT_TIMEOUT_MS` | int | | no | Timeout in milliseconds for a deep research subagent (15000..3600000) |
@@ -112,7 +113,6 @@ Service-specific settings are declared in [src/lib/env.ts](src/lib/env.ts) with 
 | `RERANK_MAX_DOCS` | `AF_RSCH_RERANK_MAX_DOCS` |
 | `RERANK_MAX_DOC_CHARS` | `AF_RSCH_RERANK_MAX_DOC_CHARS` |
 | `MAX_UPLOAD_BYTES` | `AF_RSCH_MAX_UPLOAD_BYTES` |
-| `LOCAL_LOGIN_UNKNOWN_IP_RPM` | `AF_RSCH_LOCAL_LOGIN_UNKNOWN_IP_RPM` |
 | `AF_CENTRAL_KEY_DEFAULT_RPM` | `AF_RSCH_CENTRAL_KEY_DEFAULT_RPM` |
 | `AF_RSCH_PUBLIC_URL` | `PUBLIC_URL` |
 

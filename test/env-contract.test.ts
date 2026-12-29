@@ -48,7 +48,6 @@ test('src/lib/env.ts declares every af-rsch setting with AF_RSCH_ prefix and sec
     'AF_RSCH_RERANK_MAX_DOC_CHARS',
     'AF_RSCH_MAX_UPLOAD_BYTES',
     'AF_RSCH_PII_GUARD_DEFAULT_ON',
-    'AF_RSCH_LOCAL_LOGIN_UNKNOWN_IP_RPM',
     'AF_RSCH_CENTRAL_KEY_DEFAULT_RPM',
     'AF_RSCH_PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH',
     'AF_RSCH_DEEP_MAX_CONCURRENCY',
@@ -75,6 +74,7 @@ test('src/lib/env.ts declares every af-rsch setting with AF_RSCH_ prefix and sec
   assert.equal(envMod.serviceEnv.table.AF_RSCH_CRAWL4AI_API_TOKEN.secret, true);
   assert.equal(envMod.serviceEnv.table.AF_RSCH_SEARXNG_API_URL.secret, false);
   assert.equal('AF_RSCH_PUBLIC_URL' in envMod.serviceEnv.table, false);
+  assert.equal('AF_RSCH_LOCAL_LOGIN_UNKNOWN_IP_RPM' in envMod.serviceEnv.table, false);
 });
 
 test('runtime readers use AF_RSCH_* names and ignore old unprefixed names', async () => {

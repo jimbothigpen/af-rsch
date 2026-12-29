@@ -17,11 +17,11 @@ afterAll(() => {
 
 const REPO_ROOT = path.resolve(__dirname, '..');
 
-test('.env.example documents OIDC_SESSION_TTL_SECONDS, OLLAMA_API_URL, LOG_LEVEL, MCP_MAX_OUTPUT_CHARS, and PGHOST', () => {
+test('.env.example documents AUTH_SESSION_MAX_AGE_SECONDS, OLLAMA_BASE_URL, LOG_LEVEL, MCP_MAX_OUTPUT_CHARS, and PGHOST, and omits removed names', () => {
   const envExample = fs.readFileSync(path.join(REPO_ROOT, '.env.example'), 'utf8');
   for (const name of [
-    'OIDC_SESSION_TTL_SECONDS',
-    'OLLAMA_API_URL',
+    'AUTH_SESSION_MAX_AGE_SECONDS',
+    'OLLAMA_BASE_URL',
     'LOG_LEVEL',
     'MCP_MAX_OUTPUT_CHARS',
     'PGHOST',
@@ -31,6 +31,35 @@ test('.env.example documents OIDC_SESSION_TTL_SECONDS, OLLAMA_API_URL, LOG_LEVEL
       new RegExp(`^#?\\s*${name}=`, 'm'),
       `.env.example must document ${name}`,
     );
+  }
+  for (const removed of [
+    'OLLAMA_API_URL',
+    'OIDC_SESSION_TTL_SECONDS',
+    'AF_RSCH_LOCAL_LOGIN_UNKNOWN_IP_RPM',
+    'LOCAL_ADMIN_PASSWORD',
+  ]) {
+    assert.doesNotMatch(
+      envExample,
+      new RegExp(`^#?\\s*${removed}=`, 'm'),
+      `.env.example must not document removed/unused ${removed}`,
+    );
+  }
+});
+
+test('.env.example includes every serviceEnv key once with no duplicates', async () => {
+  const { serviceEnv } = await import('../src/lib/env');
+  const envExample = fs.readFileSync(path.join(REPO_ROOT, '.env.example'), 'utf8');
+  const counts = new Map<string, number>();
+  for (const line of envExample.split(/\r?\n/)) {
+    const match = line.match(/^#?\s*([A-Z][A-Z0-9_]+)=/);
+    if (!match?.[1]) continue;
+    counts.set(match[1], (counts.get(match[1]) ?? 0) + 1);
+  }
+  for (const [name, count] of counts) {
+    assert.equal(count, 1, `.env.example must list ${name} once (found ${count})`);
+  }
+  for (const key of Object.keys(serviceEnv.table)) {
+    assert.ok(counts.has(key), `.env.example must document serviceEnv key ${key}`);
   }
 });
 

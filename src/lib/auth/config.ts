@@ -83,10 +83,7 @@ export function getOidcConfig(): OidcRuntimeConfig {
     publicUrl: getPublicUrl(),
     sessionTtlSeconds:
       saved.sessionTtlSeconds ||
-      getEnvInt(
-        'OIDC_SESSION_TTL_SECONDS',
-        getEnvInt('AUTH_SESSION_MAX_AGE_SECONDS', 3600),
-      ) ||
+      getEnvInt('AUTH_SESSION_MAX_AGE_SECONDS', 3600) ||
       3600,
   };
 }
