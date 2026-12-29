@@ -11,6 +11,7 @@ import {
   type DbClient,
   type HaTopology,
 } from '@agent-fabric/core/db';
+import { getEnvOrFile as coreGetEnvOrFile } from '@agent-fabric/core/config';
 import * as sqliteSchema from './schema.sqlite';
 import * as pgSchema from './schema.pg';
 import {
@@ -89,7 +90,7 @@ async function openDbClient(): Promise<DbClient> {
     // Core turns foreign keys on and sets a 5 s busy timeout.
     return createDbClient({
       backend: 'sqlite',
-      dataDir: process.env.DATA_DIR || process.cwd(),
+      dataDir: getEnvOrFile('DATA_DIR') || process.cwd(),
     });
   }
 
@@ -220,24 +221,29 @@ export function assertRschHaTopology(
       env: env as NodeJS.ProcessEnv,
     });
   }
-  const dbBackendRaw = (env.DB_BACKEND || '').toLowerCase();
+  const nodeEnv = env as NodeJS.ProcessEnv;
+  const dbBackendRaw = (coreGetEnvOrFile('DB_BACKEND', nodeEnv) || '').toLowerCase();
+  const databaseUrl = coreGetEnvOrFile('DATABASE_URL', nodeEnv);
+  const pghost = coreGetEnvOrFile('PGHOST', nodeEnv);
   const backend: 'postgres' | 'sqlite' =
     dbBackendRaw === 'postgres' ||
     dbBackendRaw === 'postgresql' ||
-    (!dbBackendRaw && Boolean(env.DATABASE_URL || env.PGHOST))
+    (!dbBackendRaw && Boolean(databaseUrl || pghost))
       ? 'postgres'
       : 'sqlite';
-  const cache = env.REDIS_SENTINELS
+  const redisSentinels = coreGetEnvOrFile('REDIS_SENTINELS', nodeEnv);
+  const redisUrl = coreGetEnvOrFile('REDIS_URL', nodeEnv);
+  const cache = redisSentinels
     ? 'sentinel'
-    : env.REDIS_URL
+    : redisUrl
       ? 'redis'
       : 'memory';
   // Mirrors the bootstrap resolver: an explicit REDIS_BACKEND (even whitespace)
   // wins; blank host values are unset.
-  const rawBackend = env.REDIS_BACKEND ?? '';
+  const rawBackend = coreGetEnvOrFile('REDIS_BACKEND', nodeEnv) ?? '';
   const sentinelHosts =
-    env.REDIS_SENTINELS !== undefined && env.REDIS_SENTINELS.trim() !== ''
-      ? env.REDIS_SENTINELS
+    redisSentinels !== undefined && redisSentinels.trim() !== ''
+      ? redisSentinels
       : '';
   assertSentinelHostsPresent(
     rawBackend !== '' ? rawBackend.trim().toLowerCase() === 'sentinel' : Boolean(sentinelHosts.trim()),

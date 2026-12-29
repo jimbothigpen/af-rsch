@@ -21,7 +21,7 @@ import {
   type SessionData,
   type SessionStore,
 } from '@agent-fabric/core/auth';
-import { assertSecrets } from '@agent-fabric/core/config';
+import { assertSecrets, getEnvOrFile } from '@agent-fabric/core/config';
 import { apiError } from '@agent-fabric/core/ops';
 import { logAuditEvent, type AuditOutcome } from '../audit/logger';
 import { getEnvBool } from '../config/env';
@@ -101,7 +101,7 @@ export function getSessionManager(
   env: NodeJS.ProcessEnv = process.env,
   maxAgeSeconds?: number,
 ): AsyncSessionManager {
-  const publicUrl = getOidcConfig().publicUrl || env.PUBLIC_URL || undefined;
+  const publicUrl = getOidcConfig().publicUrl || getEnvOrFile('PUBLIC_URL', env) || undefined;
   return createSessionManager({
     service: 'af-rsch',
     secret: resolveSessionSecret(env),
@@ -119,7 +119,7 @@ export async function getLocalUsersHandlers(
   const store = await getLocalUserStore(env);
   if (!store) return null;
   const sessionManager = getSessionManager(env);
-  const publicUrl = getOidcConfig().publicUrl || env.PUBLIC_URL || undefined;
+  const publicUrl = getOidcConfig().publicUrl || getEnvOrFile('PUBLIC_URL', env) || undefined;
   return createLocalUsersHandlers({
     store,
     sessionManager,
@@ -313,7 +313,7 @@ async function resolveCookieRequest(req?: Request): Promise<Request | null> {
 
 export async function getAuthContext(req?: Request): Promise<AuthContext> {
   const cfg = getOidcConfig();
-  const authMode = await getAuthMode(process.env.HOSTNAME);
+  const authMode = await getAuthMode(getEnvOrFile('HOSTNAME'));
   const openDev = authMode.mode === 'open-dev';
   if (openDev) {
     return { oidcEnabled: cfg.enabled, authenticated: false, user: null, openDev: true };

@@ -12,6 +12,7 @@ type ApiKeyRecord as CoreApiKeyRecord,
 type LocalUserRecord,
 } from '@agent-fabric/core/auth';
 import { apiError } from '@agent-fabric/core/ops';
+import { getEnvInt } from '../config/env';
 import {
   connectDb,
   getDbBackend,
@@ -476,7 +477,7 @@ function resolveCentralKeyRateLimitRpm(local?: ApiKeyRecord | null): number {
   const raw =
     local?.rateLimitRpm && local.rateLimitRpm > 0
       ? local.rateLimitRpm
-      : Number(process.env.AF_RSCH_CENTRAL_KEY_DEFAULT_RPM || 60);
+      : getEnvInt('AF_RSCH_CENTRAL_KEY_DEFAULT_RPM', 60);
   return Math.max(1, Math.min(6000, Math.round(raw || 60)));
 }
 

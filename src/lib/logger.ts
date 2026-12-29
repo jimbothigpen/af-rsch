@@ -1,7 +1,8 @@
+import { getEnvOrFile } from '@agent-fabric/core/config';
 import { createLogger, type Logger } from '@agent-fabric/core/ops';
 
 export const logger: Logger = createLogger('af-rsch', {
-  level: process.env.LOG_LEVEL || 'info',
+  level: getEnvOrFile('LOG_LEVEL') || 'info',
 });
 
 /**
