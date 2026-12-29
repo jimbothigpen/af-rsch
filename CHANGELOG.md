@@ -3,6 +3,7 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- `08dbe5de`: Align MCP tool annotations, refusal error format ({ error, message }), and service-scoped matching with core mcp-contract.
 - `81aa40f7`: All touched modules now read environment variables via @agent-fabric/core env readers (supporting *_FILE overrides) and .env.example documents LOG_LEVEL, MCP_MAX_OUTPUT_CHARS, and PGHOST.
 - `rsch-945`: Sign-in addresses -> core's. Single sign-on `GET /api/auth/login` -> `GET /api/auth/oidc/login`; `GET /api/auth/callback` (now 404) -> `GET /api/auth/oidc/callback`; new `POST /api/auth/oidc/logout` (`/api/auth/logout` stays). Local sign-in `POST /api/auth/local` and `POST /api/auth/session` -> `POST /api/auth/login` with core's reply (`{ ok, authenticated, user, actor }` -> `{ authenticated, user: { id, label, role, authMethod, tenantId } }`); an empty username or password: `400 missing_credentials` -> `401 invalid_credentials`.
 - `8534add2`: Align setup files with the template (.mjs configs, docs/CHARTER.md, remove Prettier/.assets/.claude-plugin).

@@ -1,5 +1,6 @@
 import {
 createMcpHandler,
+createScopeMatcher,
 createSkillProvider,
 DEFAULT_MAX_OUTPUT_CHARS,
 resolveOAuthAuthorizationServer,
@@ -216,6 +217,8 @@ authMethod: () => authState?.authMethod,
 toolPrefix: MCP_TOOL_PREFIX,
 skills,
 maxOutputChars,
+errorForm: 'contract',
+scopeMatcher: createScopeMatcher({ service: 'rsch' }),
 protectedResourceMetadata,
 onAudit: (event) => {
 void writeAuditLog({

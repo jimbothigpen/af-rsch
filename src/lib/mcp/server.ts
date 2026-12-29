@@ -238,7 +238,7 @@ defineTool({
 name: 'rsch_research_search',
 description:
 'Answer a question from the web with citations. For our stored documents use rsch_rag_search.',
-annotations: { readOnlyHint: true },
+annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
 scopes: ['rsch:search:read'],
 inputSchema: z
 .object({
@@ -339,7 +339,7 @@ rsch_web_fetch: () =>
 defineTool({
 name: 'rsch_web_fetch',
 description: 'Read 1-3 web pages (URLs) as Markdown; saves no document.',
-annotations: { readOnlyHint: false },
+annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
 scopes: ['rsch:search:read'],
 inputSchema: z
 .object({
@@ -421,7 +421,7 @@ rsch_rag_search: (base) =>
 defineTool({
 name: 'rsch_rag_search',
 description: 'Search our stored documents (Research KB).',
-annotations: { readOnlyHint: true },
+annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
 scopes: ['rsch:rag:read'],
 inputSchema: z
 .object({
@@ -456,7 +456,7 @@ rsch_rag_store: (base) =>
 defineTool({
 name: 'rsch_rag_store',
 description: 'Store Markdown text as a document in the Research KB.',
-annotations: { readOnlyHint: false },
+annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
 scopes: ['rsch:rag:write'],
 inputSchema: z
 .object({
@@ -527,7 +527,7 @@ rsch_rag_ingest_url: (base) =>
 defineTool({
 name: 'rsch_rag_ingest_url',
 description: 'Crawl a URL and store it as a document in the Research KB.',
-annotations: { readOnlyHint: false },
+annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
 scopes: ['rsch:rag:write', 'rsch:search:read'],
 inputSchema: z
 .object({
@@ -593,7 +593,7 @@ rsch_rag_list_collections: (base) =>
 defineTool({
 name: 'rsch_rag_list_collections',
 description: 'List the document collections of the Research KB.',
-annotations: { readOnlyHint: true },
+annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
 scopes: ['rsch:rag:read'],
 inputSchema: z.object({}).strict(),
 handler: async (_args, context) => {
@@ -615,7 +615,7 @@ rsch_rag_get_document: (base) =>
 defineTool({
 name: 'rsch_rag_get_document',
 description: 'Read one stored document by ID.',
-annotations: { readOnlyHint: true },
+annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
 scopes: ['rsch:rag:read'],
 inputSchema: z
 .object({
@@ -683,7 +683,7 @@ rsch_rag_delete_document: (base) =>
 defineTool({
 name: 'rsch_rag_delete_document',
 description: 'Delete one stored document by ID.',
-annotations: { readOnlyHint: false, destructiveHint: true },
+annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
 scopes: ['rsch:rag:write'],
 inputSchema: z
 .object({
@@ -719,7 +719,7 @@ defineTool({
 name: 'rsch_rag_create_collection',
 description:
 'Create a document collection in the Research KB: private (default), group (allowedGroups) or shared.',
-annotations: { readOnlyHint: false },
+annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
 scopes: ['rsch:rag:write'],
 inputSchema: z
 .object({
@@ -781,7 +781,7 @@ rsch_research_start: (base) =>
 defineTool({
 name: 'rsch_research_start',
 description: 'Start a long research job; returns its jobId at once.',
-annotations: { readOnlyHint: false },
+annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
 scopes: ['rsch:search:read'],
 inputSchema: z
 .object({
@@ -850,7 +850,7 @@ rsch_research_status: (base) =>
 defineTool({
 name: 'rsch_research_status',
 description: 'Show the progress of a research job (jobId).',
-annotations: { readOnlyHint: true },
+annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
 scopes: ['rsch:search:read'],
 inputSchema: z
 .object({
@@ -902,7 +902,7 @@ rsch_research_result: (base) =>
 defineTool({
 name: 'rsch_research_result',
 description: 'Get the report and citations of a finished research job (jobId).',
-annotations: { readOnlyHint: true },
+annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
 scopes: ['rsch:search:read'],
 inputSchema: z
 .object({
@@ -1009,7 +1009,7 @@ rsch_research_cancel: (base) =>
 defineTool({
 name: 'rsch_research_cancel',
 description: 'Stop a running research job (jobId).',
-annotations: { readOnlyHint: false },
+annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
 scopes: ['rsch:search:read'],
 inputSchema: z
 .object({
@@ -1049,7 +1049,7 @@ defineTool({
 name: 'rsch_web_search',
 description:
 'Search the web; returns ranked links. For a written answer use rsch_research_search.',
-annotations: { readOnlyHint: true },
+annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
 scopes: ['rsch:search:read'],
 inputSchema: z
 .object({
