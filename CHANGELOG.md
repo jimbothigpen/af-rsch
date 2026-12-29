@@ -3,6 +3,8 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- `cd3be105`: af-verify.json: record coordinator-approved noPlace answers for in-memory-rate-limiter and reranking; no change for users or operators.
+- `af-verify.json`: record coordinator-approved `noPlace` answers for `in-memory-rate-limiter` and `reranking`; no change for users or operators.
 - `2813641c`: New SQLite databases get no drizzle_migrations table; existing ones upgrade without re-running files; DATA_DIR_FILE applies to the drizzle/ lookup.
 - `5df4610f`: Storage, upload manager, and file utility helpers now use `getEnvOrFile('DATA_DIR')` (supporting `DATA_DIR_FILE` overrides) instead of direct `process.env.DATA_DIR` reads.
 - SQLite: a new database no longer gets a `drizzle_migrations` table; `ran_migrations` alone records which `drizzle/*.sql` files ran. Existing databases keep the old table, which is only read, and upgrade without running a file again. `DATA_DIR_FILE` now also sets where `drizzle/` is looked up.
