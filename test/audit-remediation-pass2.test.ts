@@ -616,8 +616,7 @@ test('F26: live Chromium intercepts and blocks page-initiated WebSocket connecti
       `<!doctype html><html><body><h1>ws-ssrf</h1><script>
         const ws = new WebSocket('ws://127.0.0.1:${wsPort}/probe');
         ws.onopen = () => { document.title = 'ws-open'; };
-        ws.onerror = () => { document.title = 'ws-error'; };
-        ws.onclose = () => { document.title = 'ws-closed'; };
+        ws.onclose = (e) => { document.title = 'ws-closed ' + e.code + ' ' + e.reason; };
       </script></body></html>`,
     );
   });
@@ -636,11 +635,14 @@ test('F26: live Chromium intercepts and blocks page-initiated WebSocket connecti
     const scraper = new PlaywrightScraper();
     // A failed launch must fail the test: with no browser, nothing could reach
     // the upgrade server and the assertion below would pass on its own.
-    await scraper.scrape(`http://localhost:${pagePort}/`, { timeoutMs: 90000 });
+    const page = await scraper.scrape(`http://localhost:${pagePort}/`, { timeoutMs: 90000 });
 
     // Allow any stray upgrade attempt to land before asserting.
     await new Promise((r) => setTimeout(r, 1500));
 
+    // Chromium's Local Network Access check also refuses this socket, so only
+    // the handler's close code and reason show that the SSRF guard acted.
+    assert.match(page.rawHtml ?? '', /<title>ws-closed 1008 Blocked by SSRF policy<\/title>/);
     assert.equal(
       wsConnections.length,
       0,
