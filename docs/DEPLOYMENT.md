@@ -12,13 +12,13 @@ The image keeps the program in `/app` and data in `/data` (`DATA_DIR=/data`, so 
 
 Set `APP_ENCRYPTION_KEY` or `APP_ENCRYPTION_KEY_FILE`.
 
-Configure OIDC, local administration, or loopback-only open development authentication.
+Configure OIDC, local administration, or loopback-only open development authentication. The public `/login` page honors a same-origin `return_to` redirect after sign-in.
 
 OIDC sign-in and token checks run through core. Group names match exactly; a user without a mapped group gets no role unless `OIDC_DEFAULT_ROLE` is set; `offline_access` is not requested; the public address comes from `PUBLIC_URL` only.
 
-Local administration needs `LOCAL_ADMIN_USERNAME` and `LOCAL_ADMIN_PASSWORD_HASH` (or `_FILE`). **Breaking:** a set `LOCAL_ADMIN_PASSWORD` stops the start; replace it with the hash. Users in the database also count as a local user source.
+Local administration needs `LOCAL_ADMIN_USERNAME` and `LOCAL_ADMIN_PASSWORD_HASH` (or `_FILE`). **Breaking:** a set `LOCAL_ADMIN_PASSWORD` stops the start; replace it with the hash. Users in the database also count as a local user source, and API keys with `rsch:admin` can manage them via `/api/auth/local-users*`.
 
-API keys (local and `af_live_*`) are checked by core's `authenticateApiKey`. Set `AF_KEYS_URL` and `AF_KEYS_INTROSPECT_TOKEN` to check central keys at an af-keys service. Set `MCP_ENABLED=false` to refuse all `POST /api/mcp` calls.
+API keys (local and `af_live_*`) are checked by core's `authenticateApiKey`. `GET /api/keys` returns `{ items, nextCursor }` with optional `limit` and `cursor` query parameters; `POST /api/keys` returns `400` on wrongly typed fields. Set `AF_KEYS_URL` and `AF_KEYS_INTROSPECT_TOKEN` to check central keys at an af-keys service. Set `MCP_ENABLED=false` to refuse all `POST /api/mcp` calls.
 
 Set `DB_BACKEND=postgres` for PostgreSQL.
 
@@ -32,7 +32,7 @@ The database client, migrations (core's `runAdvisoryMigrations`, safe with paral
 
 Runtime settings live in the `app_config` table as encrypted documents, one per top-level key, and are encrypted with `APP_ENCRYPTION_KEY`. A save is awaited; a failed write returns an error and leaves the running settings unchanged. On the first start of this version the old table is kept as `app_config_before_core` and the SQLite `data/config.json` as `data/config.json.before-core`.
 
-Audit rows live in core's `audit_logs` table; `users`, `api_keys` and `user_sessions` are converted to core's form too. Old tables are kept as `audit_logs_before_core`, `users_before_core`, `api_keys_before_core` and `user_sessions_before_core`. The expired `rag_idempotency_keys` table is dropped; RAG note writes use core's SQL idempotency store. **Breaking:** rollback to an earlier version needs the `*_before_core` tables restored.
+Audit rows live in core's `audit_logs` table; `GET /api/audit` is admin-only and read-only (`PUT /api/audit` returns `405` `method_not_allowed`). `users`, `api_keys` and `user_sessions` are converted to core's form too. Old tables are kept as `audit_logs_before_core`, `users_before_core`, `api_keys_before_core` and `user_sessions_before_core`. The expired `rag_idempotency_keys` table is dropped; RAG note writes use core's SQL idempotency store. **Breaking:** rollback to an earlier version needs the `*_before_core` tables restored.
 
 The infrastructure file `data/bootstrap.json` stores passwords encrypted with `APP_ENCRYPTION_KEY`; an old clear-text file is rewritten when read. Redis settings are resolved by core's `resolveRedisConfig` from `REDIS_URL`, `REDIS_SENTINELS`, `REDIS_MASTER_NAME`, `REDIS_USERNAME`, `REDIS_PASSWORD`, `REDIS_SENTINEL_USERNAME`, `REDIS_SENTINEL_PASSWORD`, `REDIS_DB`, `REDIS_TLS` and `REDIS_KEY_PREFIX` (default `af_rsch:`); older Redis variable names are no longer read.
 
@@ -52,7 +52,7 @@ Set `AF_RSCH_ROLE_RERANKER` to the reranker model targets to enable reranking, u
 
 Model roles are the nine standard core roles (`agent`, `utility`, `embedding`, `reranker`, `decision`, `stt`, `tts`, `ocr`, `pii_guard`) plus this app's own roles (writers, `researcher`, `extractor`, deep planner/subagent/verifier, `audioUnderstanding`). Each takes targets from `AF_RSCH_ROLE_<NAME>` or the admin settings. The old `classifier` role is now `decision`, and `/api/admin/config-assistant` is removed.
 
-Runtime settings are read and updated via `GET`/`PATCH /api/settings` (`/api/config` is removed; `POST /api/config/setup-complete` stays). The `/settings` UI uses core panels for `Providers` (`?section=providers`), `Models` (`?section=models`), and `MCP servers` (`?section=mcp-servers`, backed by `/api/mcp-servers*`; `/api/admin/mcp-servers*` and `?section=external-mcp` are removed).
+Runtime settings are read and updated via `GET`/`PATCH /api/settings` (`/api/config` is removed; `POST /api/config/setup-complete` stays). API keys with `rsch:config:write` or `rsch:admin` can access `/api/config/setup-complete`, `/api/admin/infra*`, and `/api/admin/scraping*`, while `/api/admin/auth*` remains `rsch:admin`-only. The `/settings` UI uses core panels for `Providers` (`?section=providers`), `Models` (`?section=models`), and `MCP servers` (`?section=mcp-servers`, backed by `/api/mcp-servers*`; `/api/admin/mcp-servers*` and `?section=external-mcp` are removed).
 
 The admin-only settings assistant is served at `/assistant` via `/api/assistant/*` (`chat`, `proposals/[id]/apply`, `proposals/[id]/reject`) and `/api/agents`, using the `agent` model role and `/api/settings` keys `agent.builtin.settings` and `agent.decisions.retentionDays`.
 
@@ -80,4 +80,4 @@ Probe `GET /api/ready` for readiness. It answers core's ready shape. Critical ch
 
 MCP tools are listed and called by their `rsch_` names only.
 
-API errors answer `{ error, message }` with `Cache-Control: no-store`. This covers chat, search, voice, jobs, chats, uploads, documents and downloads; a refused job control action returns only that error, not `ok`/`delivery` fields. Streams use core's SSE framing and keepalive. `/api/openapi.json` lists every route once.
+API errors answer `{ error, message }` with `Cache-Control: no-store`, and unknown `/api/*` routes return JSON `404` `{ error }`. This covers chat, search, voice, jobs, chats, uploads, documents and downloads; a refused job control action returns only that error, not `ok`/`delivery` fields. Streams use core's SSE framing and keepalive. `/api/openapi.json` lists every route once.

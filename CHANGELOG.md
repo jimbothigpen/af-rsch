@@ -3,9 +3,8 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
-- `292cbd71`: Auth logout (PUBLIC_URL) and Android APK download (AF_RSCH_ANDROID_APK_PATH) routes now use getEnvOrFile (supporting *_FILE overrides) instead of direct process.env reads.
+- `292cbd71`: Auth logout (`PUBLIC_URL`) and Android APK download (`AF_RSCH_ANDROID_APK_PATH`) routes now use `getEnvOrFile` (supporting `*_FILE` overrides) instead of direct `process.env` reads.
 - `1ec960e1`: Remove redundant clear `LOCAL_ADMIN_PASSWORD` strength validation; boot still rejects clear passwords of any strength, including `LOCAL_ADMIN_PASSWORD_FILE`, and requires `LOCAL_ADMIN_PASSWORD_HASH` instead.
-- Auth logout (`PUBLIC_URL`) and Android APK download (`AF_RSCH_ANDROID_APK_PATH`) routes now use `getEnvOrFile` (supporting `*_FILE` overrides) instead of direct `process.env` reads.
 - `d6dcaefd`: `DATA_DIR_FILE` now sets where `config.json` and `bootstrap.json` are read and written, and `PUBLIC_URL_FILE` sets the MCP protected resource address (with `/api/mcp`); the `_FILE` value wins over the plain variable.
 - `1abc08b6`: `GET /api/capabilities` adds `coreCapabilities` (id, area and title of every capability in the installed `@agent-fabric/core` catalogue, used by af-rsch or not). The server logs a warning at start for an MCP tool that breaks core's tool contract.
 - `bf1ba02f`: Adopt `@agent-fabric/core/ops` `installDrain()` in `src/instrumentation.ts` for SIGTERM HTTP keep-alive connection draining.
@@ -18,12 +17,12 @@ All notable changes to `af-rsch` are documented in this file.
 - `rsch-603`: `.env.example` and `README.md` list every setting the code reads and drop unused/legacy names (`OIDC_SESSION_TTL_SECONDS` -> `AUTH_SESSION_MAX_AGE_SECONDS`, `OLLAMA_API_URL` -> `OLLAMA_BASE_URL`, `AF_RSCH_LOCAL_LOGIN_UNKNOWN_IP_RPM` removed).
 - `dc198dc3`: Pass af:rsch: keyPrefix to in-memory rate limiter and lock stores in src/lib/cache/index.ts to satisfy redis-names contract.
 - `3454f1de`: Adopt core `ui-theme` (single theme storage without legacy copy) in `Preferences.tsx` and core `createNavIconSvg` for the chart title icon in `ChartBlock.tsx`.
+- `7a51a4b7`: Fix `runSteps` in `src/lib/db/migrate.ts` to unwrap `StepUnavailable` from `MigrationError.cause` so startup no longer fails on databases whose role cannot create optional extensions (such as `vector`).
 - `694d4eef`: package.json next ^16.5.1 -> ^16.5.0, eslint ^9 -> ^9.39.5, zod ^4.1.12 -> ^4.6.7 as in the core template; no change for users or operators.
 - `39acd38c`: Tests: use `process.env.TMPDIR || os.tmpdir()` instead of hardcoded `/var/tmp/` in `chats-h4*`, `mcp-outbound-guard`, and `route-refusals` test suites (no runtime changes).
 - `58071650`: Upgrade `@agent-fabric/core`, `models` and `verify` to `0.4.11`. Sign-in settings need the admin right; `rsch:config:write` keys can change other settings. `/api/mcp-servers*` answers 403 to API keys without `rsch:search:read`, `rsch:config:write` or `rsch:admin`. `/api/stt` answers 409 `no_model_for_role` unless the `stt` role has a model (`audioUnderstanding` alone is not used).
 - `d33cc027`: Breaking: `/api/a2a` is A2A v1.0.0, with no v0.3.0 aliases. `message/send` -> `SendMessage` (result `{ task }`), `message/stream` -> `SendStreamingMessage`, `tasks/get` -> `GetTask`, `tasks/cancel` -> none (`CancelTask` is refused), `tasks/resubscribe` -> none (use `GET /api/jobs/{id}/stream`). Messages need `messageId` and `role: "ROLE_USER"`; states are `TASK_STATE_*`; parts have no `kind`. Plan approval and cancel, including the A2UI `userAction` buttons, are REST job control only (`POST /api/jobs/{id}/control`). The Agent Card is the v1.0 shape and no longer advertises the A2UI `capabilities.extensions`.
 - `6e2c5531`: Upgrade `@agent-fabric/core` and `@agent-fabric/models` to `0.4.10`, pass `service: 'rsch'` to core routes (providers, model roles, MCP servers, local users, audit, settings agent/assistant; settings routes left unchanged for `core-1010`), and accept `rsch:admin` API keys on `/api/audit`.
-- `rsch-946`: `package.json` versions `next` `^16.5.1` -> `^16.5.0`, `eslint` `^9` -> `^9.39.5`, and `zod` `^4.1.12` -> `^4.6.7`, as in the core template; no change for users or operators.
 - `19530c20`: `npm run lint` now applies the af-core v0.4.9 template ESLint rules (including the TypeScript preset) with 0 errors and 0 warnings; no change for users or operators.
 - `18887044`: API keys with rsch:admin can now manage sign-in settings, audit logs, API keys and user preferences; other keys are rejected with 403.
 - `88fd89a5`: GET /api/keys returns {items,nextCursor}; POST answers 400 to wrong types; new /api/audit; unknown /api/* answers JSON 404.
