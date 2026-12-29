@@ -87,6 +87,21 @@ test('saved outbound address settings govern calls that name no egress mode', as
   }
 });
 
+test('after a failed first settings load an outgoing call is refused', async () => {
+  // No settings were ever read, and reading them failed.
+  const loaded = configManager.providerSettings;
+  configManager.providerSettings = undefined;
+  configManager.loadFailed = true;
+  try {
+    await assert.rejects(safeFetch('http://127.0.0.1:9/', { allowedPorts: [9] }), {
+      code: 'settings_unavailable',
+    });
+  } finally {
+    configManager.loadFailed = false;
+    configManager.providerSettings = loaded;
+  }
+});
+
 test('the settings page offers the address settings from core', () => {
   const source = read('src/components/Settings/RschSettings.tsx');
   assert.match(source, /outboundSettingsDefinition/);

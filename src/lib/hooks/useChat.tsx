@@ -1,5 +1,6 @@
 'use client';
 
+import { formatPageTitle } from '@agent-fabric/core/icons';
 import { Message } from '@/components/ChatWindow';
 import { Block } from '@/lib/types';
 import {
@@ -282,7 +283,10 @@ const loadMessages = async (
 
   const [firstMessage] = messages;
   if (firstMessage) {
-    document.title = firstMessage.query;
+    document.title = formatPageTitle(
+      'af-rsch',
+      firstMessage.query.substring(0, 30),
+    );
   }
 
   const files = data.chat.files.map((file: { name: string; fileId: string }) => {

@@ -1,3 +1,4 @@
+import { resolveVersion } from '@agent-fabric/core/ops';
 import {
   buildAgentCard as buildCoreAgentCard,
   createAgentCardHandler,
@@ -81,7 +82,7 @@ function agentCardOptions(origin: string): AgentCardHandlerOptions {
     description:
       'Unified effort-driven AI research and synthesis agent with non-blocking async subagents, web/academic/KB search, URL scraping, and Generative UI artifacts.',
     url: `${base}/api/a2a`,
-    version: '0.4.0',
+    version: resolveVersion().version,
     provider: { organization: 'Agent Fabric', url: base },
     capabilities: { streaming: true, pushNotifications: false },
     securitySchemes: {
