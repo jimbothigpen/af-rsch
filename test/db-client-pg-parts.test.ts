@@ -26,7 +26,7 @@ let started = false;
 
 function run(command: string, args: string[]): void {
   execFileSync(command, args, {
-    env: { HOME: process.env.HOME, PATH: process.env.PATH } as NodeJS.ProcessEnv,
+    env: { HOME: process.env.HOME, PATH: process.env.PATH, NODE_ENV: 'test' },
     stdio: 'ignore',
   });
 }
@@ -115,7 +115,9 @@ test('PostgreSQL: DATABASE_READ_URL works beside DB_* parts', async () => {
 });
 
 test('PostgreSQL: unset DB_NAME and DB_USER keep the af_rsch defaults', async () => {
-  const { DB_NAME: _name, DB_USER: _user, ...vars } = parts();
+  const vars = parts();
+  delete vars.DB_NAME;
+  delete vars.DB_USER;
   const { primary } = await connectWith(vars);
   assert.deepEqual(primary, { db: 'af_rsch', user: 'af_rsch', ssl: true });
 });
