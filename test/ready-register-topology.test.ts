@@ -186,7 +186,7 @@ test('resolveVersion() drives the same version across health, capabilities, open
         const { token } = await createApiKey(
           {
             name: 'version-check',
-            scopes: ['rag:read'],
+            scopes: ['rsch:rag:read'],
           },
           {
             userId: 'version-check-user',

@@ -22,7 +22,7 @@ const { POST: presetPost } = await import('../src/app/api/ag-ui/[mode]/route');
 setupTempEnv();
 const { runMigrations } = await import('../src/lib/db/migrate');
 await runMigrations();
-const { token, apiKey } = await createApiKey({ name: 'sse-agui', scopes: ['agui'] }, SYSTEM_ADMIN_ACTOR);
+const { token, apiKey } = await createApiKey({ name: 'sse-agui', scopes: ['rsch:research:run'] }, SYSTEM_ADMIN_ACTOR);
 for (const preset of [false, true]) {
 const session = SessionManager.createSession();
 const jobId = `sse-quiet-${preset}`;
@@ -430,11 +430,11 @@ test('Phase 9: Tier 2 frontend tools handoff and HITL Plan Approval interrupt + 
   assert.ok(Array.isArray(capJson.multiAgent?.subagents));
 
   const { token: scrapeOnly } = await createApiKey(
-    { name: 'agui-scrape-only', scopes: ['scrape'] },
+    { name: 'agui-scrape-only', scopes: ['rsch:search:read'] },
     SYSTEM_ADMIN_ACTOR,
   );
   const { token: aguiToken, apiKey: aguiKey } = await createApiKey(
-    { name: 'agui-allowed', scopes: ['agui'] },
+    { name: 'agui-allowed', scopes: ['rsch:research:run'] },
     SYSTEM_ADMIN_ACTOR,
   );
 
@@ -736,7 +736,7 @@ test('SSE adoption: OpenAI preserves bytes and DONE, heartbeats while quiet, and
   const { default: ModelRegistry } = await import('../src/lib/models/registry');
   const { default: APISearchAgent } = await import('../src/lib/agents/search/api');
   const { POST } = await import('../src/app/api/v1/chat/completions/route');
-  const { token } = await createApiKey({ name: 'sse-openai', scopes: ['openai'] }, SYSTEM_ADMIN_ACTOR);
+  const { token } = await createApiKey({ name: 'sse-openai', scopes: ['rsch:research:run'] }, SYSTEM_ADMIN_ACTOR);
   vi.spyOn(ModelRegistry.prototype, 'getActiveProviders').mockImplementation((async () => [{ id: 'mock', chatModels: [{ key: 'm' }], embeddingModels: [{ key: 'e' }] }]) as never);
   vi.spyOn(ModelRegistry.prototype, 'loadChatModel').mockImplementation((async () => ({})) as never);
   vi.spyOn(ModelRegistry.prototype, 'loadEmbeddingModel').mockImplementation((async () => ({})) as never);
