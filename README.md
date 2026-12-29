@@ -26,6 +26,18 @@ Settings, audit rows and passwords in `data/bootstrap.json` are encrypted with `
 
 Run `npm run dev`.
 
+## API Key Rights
+
+API keys use the canonical `rsch:*` rights (`rsch:search:read`, `rsch:research:run`, `rsch:rag:read`, `rsch:rag:write`, `rsch:config:write`, `rsch:admin`). Stored legacy keys are migrated on startup:
+
+| Legacy rights | New right |
+| --- | --- |
+| `search`, `scrape` | `rsch:search:read` |
+| `search`, `scrape`, `openai`, `a2a`, `agui` | `rsch:research:run` |
+| `rag:read` | `rsch:rag:read` |
+| `rag:read`, `rag:write` | `rsch:rag:write` |
+| `admin` (with any other rights) | `rsch:admin` |
+
 ## Settings
 
 Service-specific settings are declared in [src/lib/env.ts](src/lib/env.ts) with the `AF_RSCH_` prefix.

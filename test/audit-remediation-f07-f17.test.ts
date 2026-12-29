@@ -81,7 +81,7 @@ test('F07: saveToCollection requires rag:write scope on A2A, AG-UI, /api/search,
   await closeDbConnections();
   await ensureDb();
 
-  const searchOnlyKey = await seedApiKey(['search', 'a2a', 'agui'], 'f07-user');
+  const searchOnlyKey = await seedApiKey(['rsch:research:run'], 'f07-user');
   const headers = {
     authorization: `Bearer ${searchOnlyKey}`,
     'content-type': 'application/json',
@@ -175,8 +175,8 @@ test('F07: saveToCollection requires rag:write scope on A2A, AG-UI, /api/search,
 
 test('F08: scrape-only API key is rejected (403) on chats*, mcp-servers*, tts, and stt', async () => {
   await ensureDb();
-  const scrapeOnlyKey = await seedApiKey(['scrape'], 'f08-user');
-  const searchKey = await seedApiKey(['search'], 'f08-user');
+  const scrapeOnlyKey = await seedApiKey(['rsch:rag:read'], 'f08-user');
+  const searchKey = await seedApiKey(['rsch:search:read'], 'f08-user');
 
   const authScrape = { authorization: `Bearer ${scrapeOnlyKey}` };
   const authSearch = { authorization: `Bearer ${searchKey}` };
@@ -302,14 +302,14 @@ test('F09: authenticateApiKey rejects disabled local users and strips admin scop
     passwordHash: 'unused-hash',
     role: 'admin',
   });
-  const token = await seedApiKey(['admin', 'search'], created.id, 'default');
+  const token = await seedApiKey(['rsch:admin', 'rsch:search:read'], created.id, 'default');
 
   // Active admin succeeds with admin scope
   const activeRes = await authenticateApiKey(
     new Request('http://localhost:3000/api/config', {
       headers: { authorization: `Bearer ${token}` },
     }),
-    ['admin'],
+    ['rsch:admin'],
   );
   assert.equal(activeRes.ok, true);
   if (activeRes.ok) {
@@ -326,7 +326,7 @@ test('F09: authenticateApiKey rejects disabled local users and strips admin scop
     new Request('http://localhost:3000/api/config', {
       headers: { authorization: `Bearer ${token}` },
     }),
-    ['admin'],
+    ['rsch:admin'],
   );
   assert.equal(demotedAdminRes.ok, false);
   if (!demotedAdminRes.ok) {
@@ -337,15 +337,14 @@ test('F09: authenticateApiKey rejects disabled local users and strips admin scop
     new Request('http://localhost:3000/api/chats', {
       headers: { authorization: `Bearer ${token}` },
     }),
-    ['search'],
+    ['rsch:search:read'],
   );
   assert.equal(demotedSearchRes.ok, true);
   if (demotedSearchRes.ok) {
     assert.equal(demotedSearchRes.actor.role, 'user');
-    assert.ok(!demotedSearchRes.apiKey.scopes.includes('admin'));
-    assert.ok(!demotedSearchRes.apiKey.scopes.includes('rag:write'));
-    assert.ok(!demotedSearchRes.apiKey.scopes.includes('a2a'));
-    assert.ok(!demotedSearchRes.apiKey.scopes.includes('agui'));
+    assert.ok(!demotedSearchRes.apiKey.scopes.includes('rsch:admin'));
+    assert.ok(!demotedSearchRes.apiKey.scopes.includes('rsch:rag:write'));
+    assert.ok(!demotedSearchRes.apiKey.scopes.includes('rsch:research:run'));
   }
 
   // Disable local user -> rejected completely
@@ -355,7 +354,7 @@ test('F09: authenticateApiKey rejects disabled local users and strips admin scop
     new Request('http://localhost:3000/api/chats', {
       headers: { authorization: `Bearer ${token}` },
     }),
-    ['search'],
+    ['rsch:search:read'],
   );
   assert.equal(disabledRes.ok, false);
   if (!disabledRes.ok) {
@@ -542,7 +541,7 @@ test('F16: multipart upload routes return 413 payload_too_large when exceeding M
   process.env.AUTH_MODE = 'open-dev';
   process.env.HOSTNAME = '127.0.0.1';
   try {
-    const ragWriteKey = await seedApiKey(['search', 'rag:write'], 'f16-user');
+    const ragWriteKey = await seedApiKey(['rsch:search:read', 'rsch:rag:write'], 'f16-user');
     const authHeader = { authorization: `Bearer ${ragWriteKey}` };
 
     const uploadsRoute = await import('../src/app/api/uploads/route');

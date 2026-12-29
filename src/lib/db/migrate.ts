@@ -4154,6 +4154,211 @@ function dropMcpChoicePreference(tx: TransactionClient): void | Promise<void> {
   );
 }
 
+const CURRENT_API_KEY_RIGHTS = new Set<string>([
+  'rsch:search:read',
+  'rsch:research:run',
+  'rsch:rag:read',
+  'rsch:rag:write',
+  'rsch:config:write',
+  'rsch:admin',
+]);
+
+const EXACT_FIT_GROUPS: ReadonlyArray<{
+  required: readonly string[];
+  target: string;
+}> = [
+  {
+    required: ['search', 'scrape', 'openai', 'a2a', 'agui'],
+    target: 'rsch:research:run',
+  },
+  {
+    required: ['search', 'scrape'],
+    target: 'rsch:search:read',
+  },
+  {
+    required: ['rag:read', 'rag:write'],
+    target: 'rsch:rag:write',
+  },
+  {
+    required: ['rag:read'],
+    target: 'rsch:rag:read',
+  },
+];
+
+function parseApiKeyScopes(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    return raw.map((s) => String(s).trim()).filter(Boolean);
+  }
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed.map((s) => String(s).trim()).filter(Boolean);
+      }
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+function isTimestampExpired(value: unknown, nowMs: number): boolean {
+  if (value === null || value === undefined) return false;
+  if (value instanceof Date) return value.getTime() <= nowMs;
+  if (typeof value === 'number') return value <= nowMs;
+  if (typeof value === 'string') {
+    const parsed = Date.parse(value);
+    return !Number.isNaN(parsed) && parsed <= nowMs;
+  }
+  return false;
+}
+
+function decomposeApiKeyScopes(rawScopes: readonly string[]): {
+  mapped: string[];
+  remainder: string[];
+} {
+  const unique = Array.from(new Set(rawScopes));
+  if (unique.includes('admin')) {
+    return { mapped: ['rsch:admin'], remainder: [] };
+  }
+
+  const result = new Set<string>();
+  const remaining = new Set<string>();
+  for (const s of unique) {
+    if (CURRENT_API_KEY_RIGHTS.has(s)) result.add(s);
+    else remaining.add(s);
+  }
+
+  for (const group of EXACT_FIT_GROUPS) {
+    if (group.required.every((r) => remaining.has(r))) {
+      for (const r of group.required) remaining.delete(r);
+      result.add(group.target);
+    }
+  }
+
+  return { mapped: [...result], remainder: [...remaining] };
+}
+
+function planApiKeyRightsMigration(
+  rows: ReadonlyArray<{
+    id: string;
+    name: string;
+    scopes: string[];
+    isInactive: boolean;
+  }>,
+): {
+  updates: Array<{ id: string; scopes: string[] }>;
+  droppedInactive: Array<{ id: string; name: string; dropped: string[] }>;
+} {
+  const invalidActive: Array<{ id: string; name: string; scopes: string[] }> = [];
+  const updates: Array<{ id: string; scopes: string[] }> = [];
+  const droppedInactive: Array<{ id: string; name: string; dropped: string[] }> = [];
+
+  for (const row of rows) {
+    const { mapped, remainder } = decomposeApiKeyScopes(row.scopes);
+    if (remainder.length > 0) {
+      if (!row.isInactive) {
+        invalidActive.push({ id: row.id, name: row.name, scopes: row.scopes });
+        continue;
+      }
+      droppedInactive.push({ id: row.id, name: row.name, dropped: remainder });
+    }
+    if (
+      mapped.length !== row.scopes.length ||
+      mapped.some((s, idx) => s !== row.scopes[idx])
+    ) {
+      updates.push({ id: row.id, scopes: mapped });
+    }
+  }
+
+  if (invalidActive.length > 0) {
+    const details = invalidActive
+      .map(
+        (k) =>
+          `id=${k.id} name=${JSON.stringify(k.name)} rights=[${k.scopes.join(', ')}]`,
+      )
+      .join('; ');
+    throw new Error(
+      `Cannot migrate active API keys with unmappable rights (${details}). Revoke it or give it other rights, then start again.`,
+    );
+  }
+
+  return { updates, droppedInactive };
+}
+
+function logDroppedInactiveKeys(
+  droppedInactive: ReadonlyArray<{ id: string; name: string; dropped: string[] }>,
+): void {
+  for (const d of droppedInactive) {
+    logger.warn(
+      'Dropped unmappable rights from revoked or expired API key during migration',
+      { id: d.id, name: d.name, dropped: d.dropped },
+    );
+  }
+}
+
+/**
+ * Migrates stored API keys from legacy scope names to the 6 canonical `rsch:*` rights.
+ * Active keys with any unmappable remainder abort the migration before any write.
+ * Revoked or expired keys keep only exact-fit rights and log dropped remainders once.
+ * Returns void synchronously on SQLite (required by better-sqlite3 transactions).
+ */
+function migrateApiKeyRights(tx: TransactionClient): void | Promise<void> {
+  const nowMs = Date.now();
+
+  if (tx.backend === 'postgres') {
+    return tx.client
+      .query<{
+        id: string;
+        name: string;
+        scopes: unknown;
+        revoked_at: unknown;
+        expires_at: unknown;
+      }>('SELECT id::text AS id, name, scopes, revoked_at, expires_at FROM api_keys')
+      .then(async (res) => {
+        const rows = res.rows.map((r) => ({
+          id: r.id,
+          name: r.name,
+          scopes: parseApiKeyScopes(r.scopes),
+          isInactive:
+            r.revoked_at != null || isTimestampExpired(r.expires_at, nowMs),
+        }));
+        const { updates, droppedInactive } = planApiKeyRightsMigration(rows);
+        for (const u of updates) {
+          await tx.client.query(
+            'UPDATE api_keys SET scopes = $1::jsonb, updated_at = $2 WHERE id = $3::uuid',
+            [JSON.stringify(u.scopes), new Date(nowMs), u.id],
+          );
+        }
+        logDroppedInactiveKeys(droppedInactive);
+      });
+  }
+
+  const sqliteRows = tx.sqlite
+    .prepare<[], {
+      id: string;
+      name: string;
+      scopes: unknown;
+      revoked_at: unknown;
+      expires_at: unknown;
+    }>('SELECT id, name, scopes, revoked_at, expires_at FROM api_keys')
+    .all();
+  const rows = sqliteRows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    scopes: parseApiKeyScopes(r.scopes),
+    isInactive: r.revoked_at != null || isTimestampExpired(r.expires_at, nowMs),
+  }));
+  const { updates, droppedInactive } = planApiKeyRightsMigration(rows);
+  const updateStmt = tx.sqlite.prepare(
+    'UPDATE api_keys SET scopes = ?, updated_at = ? WHERE id = ?',
+  );
+  for (const u of updates) {
+    updateStmt.run(JSON.stringify(u.scopes), nowMs, u.id);
+  }
+  logDroppedInactiveKeys(droppedInactive);
+}
+
 /** Runs `steps` under one lock; an unavailable optional step is left out and stays open. */
 async function runSteps(client: DbClient, steps: Migration[]): Promise<void> {
   let migrations = steps;
@@ -4351,6 +4556,12 @@ export async function runMigrations(): Promise<void> {
           pg: [],
           sqlite: [],
           run: dropMcpChoicePreference,
+        },
+        {
+          id: 'af_rsch_0020_api_key_rights',
+          pg: [],
+          sqlite: [],
+          run: migrateApiKeyRights,
         },
         createStep(
           'users_issuer_sub_idx',

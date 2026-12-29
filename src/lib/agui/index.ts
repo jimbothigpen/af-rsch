@@ -1274,7 +1274,7 @@ export class AgUiSessionBridge {
 
 /**
  * Authenticates an AG-UI request using the same convention as `/api/a2a`:
- * API keys require `"agui"` or `"search"` scope; browser sessions pass via OIDC cookie.
+ * API keys require `"rsch:research:run"` scope; browser sessions pass via OIDC cookie.
  */
 export async function authorizeAgUiRequest(req: Request) {
   const auth = await requireApiKeyOrSession(req);
@@ -1301,15 +1301,14 @@ export async function authorizeAgUiRequest(req: Request) {
   }
 
   if (auth.apiKey) {
-    const hasAgUi = hasScopes(auth.apiKey.scopes, ['agui']).ok;
-    const hasSearch = hasScopes(auth.apiKey.scopes, ['search']).ok;
-    if (!hasAgUi && !hasSearch) {
+    const hasResearchRun = hasScopes(auth.apiKey.scopes, ['rsch:research:run']).ok;
+    if (!hasResearchRun) {
       return {
         ok: false as const,
         response: apiError(
           403,
           'forbidden',
-          'Requires "agui" or "search" scope',
+          'Requires "rsch:research:run" scope',
         ),
       };
     }
@@ -1415,12 +1414,12 @@ export async function handleAgUiRunPost(
   if (
     input.saveToCollection &&
     auth.apiKey &&
-    !hasScopes(auth.apiKey.scopes, ['rag:write']).ok
+    !hasScopes(auth.apiKey.scopes, ['rsch:rag:write']).ok
   ) {
     return apiError(
       403,
       'forbidden',
-      'Requires "rag:write" scope for saveToCollection',
+      'Requires "rsch:rag:write" scope for saveToCollection',
     );
   }
   const callerSubject = getActorOwnerSubject(auth.actor);

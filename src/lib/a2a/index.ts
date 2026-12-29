@@ -89,7 +89,7 @@ export function buildAgentCard(origin: string) {
       bearerAuth: {
         type: 'http',
         scheme: 'bearer',
-        description: 'API key with "a2a" or "search" scope.',
+        description: 'API key with "rsch:research:run" scope.',
       },
     },
     security: [{ bearerAuth: [] }],

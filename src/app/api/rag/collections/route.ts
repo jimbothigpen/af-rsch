@@ -10,7 +10,7 @@ import {
 import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 
 export async function GET(req: Request) {
-  const auth = await requireApiKeyOrSession(req, ['rag:read']);
+  const auth = await requireApiKeyOrSession(req, ['rsch:rag:read']);
   if (!auth.ok) return auth.response;
 
   const actor = auth.actor;
@@ -26,7 +26,7 @@ export async function POST(req: Request) {
   const csrf = enforceCsrf(req);
   if (csrf) return csrf;
 
-  const auth = await requireApiKeyOrSession(req, ['rag:write']);
+  const auth = await requireApiKeyOrSession(req, ['rsch:rag:write']);
   if (!auth.ok) return auth.response;
 
   const parsed = await parseJsonBody<any>(req);

@@ -191,14 +191,14 @@ test('F19: central af_live_* API keys are rate-limited per key', async () => {
         headers: { authorization: `Bearer ${token}` },
       });
 
-    const r1 = await authenticateApiKey(makeReq(), ['search']);
+    const r1 = await authenticateApiKey(makeReq(), ['rsch:search:read']);
     assert.equal(r1.ok, true);
     if (r1.ok) assert.equal(r1.apiKey.rateLimitRpm, 2);
 
-    const r2 = await authenticateApiKey(makeReq(), ['search']);
+    const r2 = await authenticateApiKey(makeReq(), ['rsch:search:read']);
     assert.equal(r2.ok, true);
 
-    const r3 = await authenticateApiKey(makeReq(), ['search']);
+    const r3 = await authenticateApiKey(makeReq(), ['rsch:search:read']);
     assert.equal(r3.ok, false);
     if (!r3.ok) {
       assert.equal(r3.status, 429);

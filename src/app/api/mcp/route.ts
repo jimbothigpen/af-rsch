@@ -29,7 +29,7 @@ const SKILLS: SkillDefinition[] = [
 name: 'af-rsch-search',
 description:
 'Run AI web, academic, discussions, and research-KB searches returning a synthesized answer with citations.',
-scopes: ['search'],
+scopes: ['rsch:search:read'],
 body: [
 '---',
 'name: af-rsch-search',
@@ -42,7 +42,7 @@ body: [
 '`rsch_web_search` for a raw Google-style result list.',
 '',
 '- `rsch_research_search`: pass `query`; optionally `sources`, `mode`, and',
-'  `saveToCollection` (requires the `rag:write` scope).',
+'  `saveToCollection` (requires the `rsch:rag:write` scope).',
 '- `rsch_web_search`: pass `query`; tune `limit`, `categories`, `timeRange`.',
 '- `rsch_web_fetch`: extract clean Markdown/PDF text from up to 3 URLs.',
 ].join('\n'),
@@ -51,7 +51,7 @@ body: [
 name: 'af-rsch-rag',
 description:
 'Search, store, ingest, list, fetch, and delete documents in the af-rsch Research Knowledge Base.',
-scopes: ['rag:read'],
+scopes: ['rsch:rag:read'],
 body: [
 '---',
 'name: af-rsch-rag',
@@ -68,14 +68,14 @@ body: [
 '- `rsch_rag_list_collections`: list accessible collections.',
 '- `rsch_rag_get_document`: fetch a full document by id.',
 '- `rsch_rag_delete_document`: delete a document by id.',
-'- `rsch_rag_create_collection`: create a collection; pass `name`, `slug`, and `visibility` (requires `rag:write`).',
+'- `rsch_rag_create_collection`: create a collection; pass `name`, `slug`, and `visibility` (requires `rsch:rag:write`).',
 ].join('\n'),
 },
 {
 name: 'rag-corpus-ingest',
 description:
 'Ingest a bulk corpus of URLs or Markdown documents into a RAG collection and verify indexing.',
-scopes: ['rag:write'],
+scopes: ['rsch:rag:write'],
 body: [
 '---',
 'name: rag-corpus-ingest',
@@ -86,8 +86,8 @@ body: [
 '',
 'Bulk-ingest a corpus into one RAG collection, then verify indexing.',
 '',
-'1) Ensure the target collection exists: `rsch_rag_list_collections` (requires `rag:read`), then `rsch_rag_create_collection` with `name`, `slug`, and `visibility` if missing (requires `rag:write`).',
-'2) Ingest with `rsch_rag_ingest_url` (requires `scrape` and `rag:write`) for pages, or `rsch_rag_store` for Markdown documents; pass an `idempotencyKey` on `rsch_rag_store` so retries are safe.',
+'1) Ensure the target collection exists: `rsch_rag_list_collections` (requires `rsch:rag:read`), then `rsch_rag_create_collection` with `name`, `slug`, and `visibility` if missing (requires `rsch:rag:write`).',
+'2) Ingest with `rsch_rag_ingest_url` (requires `rsch:search:read` and `rsch:rag:write`) for pages, or `rsch_rag_store` for Markdown documents; pass an `idempotencyKey` on `rsch_rag_store` so retries are safe.',
 '3) Verify with `rsch_rag_search` (`query`, optional `collection`, `tags`, `topK`) and `rsch_rag_get_document` (`id`, paged `offsetChars`/`maxChars`) that documents are indexed.',
 ].join('\n'),
 },
@@ -95,7 +95,7 @@ body: [
 name: 'af-rsch-deep-research',
 description:
 'Start, poll, fetch, and cancel durable async deep-research jobs with subagent traces.',
-scopes: ['search'],
+scopes: ['rsch:search:read'],
 body: [
 '---',
 'name: af-rsch-deep-research',

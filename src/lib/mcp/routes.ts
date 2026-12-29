@@ -27,7 +27,7 @@ export async function mcpServerHandlers() {
   return createMcpServerHandlers({
     store: createMcpServerRegistry(getCoreDbClient()),
     authorize: async (req) => {
-      const auth = await requireApiKeyOrSession(req, ['search']);
+      const auth = await requireApiKeyOrSession(req, ['rsch:search:read']);
       if (!auth.ok) return auth.response;
       const { userId, tenantId, role, groups } = auth.actor;
       return {

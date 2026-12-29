@@ -18,7 +18,7 @@ export async function GET(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
-  const auth = await requireApiKeyOrSession(req, ['search']);
+  const auth = await requireApiKeyOrSession(req, ['rsch:search:read']);
   if (!auth.ok) return auth.response;
 
   const { id } = await context.params;
