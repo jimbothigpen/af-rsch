@@ -401,27 +401,30 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
 
     const expectedAnnotations: Record<
       string,
-      { readOnlyHint: boolean; destructiveHint?: boolean }
+      { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean }
     > = {
-      rsch_research_search: { readOnlyHint: true },
-      rsch_web_search: { readOnlyHint: true },
-      rsch_research_status: { readOnlyHint: true },
-      rsch_research_result: { readOnlyHint: true },
-      rsch_rag_search: { readOnlyHint: true },
-      rsch_rag_list_collections: { readOnlyHint: true },
-      rsch_rag_get_document: { readOnlyHint: true },
-          rsch_rag_delete_document: {
+      rsch_research_search: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+      rsch_web_search: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+      rsch_research_status: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+      rsch_research_result: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+      rsch_rag_search: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+      rsch_rag_list_collections: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+      rsch_rag_get_document: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+      rsch_rag_delete_document: {
         readOnlyHint: false,
         destructiveHint: true,
+        idempotentHint: true,
       },
       rsch_rag_create_collection: {
         readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
       },
-      rsch_rag_store: { readOnlyHint: false },
-      rsch_rag_ingest_url: { readOnlyHint: false },
-      rsch_research_start: { readOnlyHint: false },
-      rsch_research_cancel: { readOnlyHint: false },
-      rsch_web_fetch: { readOnlyHint: false },
+      rsch_rag_store: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+      rsch_rag_ingest_url: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+      rsch_research_start: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+      rsch_research_cancel: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+      rsch_web_fetch: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     };
     assert.equal(Object.keys(expectedAnnotations).length, 14);
     for (const t of tools) {

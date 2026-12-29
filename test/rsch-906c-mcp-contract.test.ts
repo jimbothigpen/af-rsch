@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { lintTools } from '@agent-fabric/core/mcp';
+import { lintTools } from '@agent-fabric/core/contract';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -139,9 +139,10 @@ test('rsch-906c: POST /api/mcp uses createScopeMatcher({ service: "rsch" }) so p
 
   const { connectDb, getSqliteDb } = await import('../src/lib/db/client');
   const { apiKeys } = await import('../src/lib/db/schema.sqlite');
-  const { generateApiKeyToken, hashApiKey } = await import(
+  const { createApiKey, generateApiKeyToken, hashApiKey } = await import(
     '../src/lib/auth/apiKeys'
   );
+  const { SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
   const { POST } = await import('../src/app/api/mcp/route');
 
   await connectDb();
@@ -156,7 +157,7 @@ test('rsch-906c: POST /api/mcp uses createScopeMatcher({ service: "rsch" }) so p
       name,
       keyPrefix: token.slice(0, 12),
       keyHash: hashApiKey(token),
-      scopesJson: JSON.stringify(scopes),
+      scopes,
       rateLimitRpm: 1000,
       expiresAt: null,
       lastUsedAt: null,
@@ -168,7 +169,10 @@ test('rsch-906c: POST /api/mcp uses createScopeMatcher({ service: "rsch" }) so p
   };
 
   const plainAdminToken = await insertRawKey('plain-admin', ['admin']);
-  const rschAdminToken = await insertRawKey('rsch-admin', ['rsch:admin']);
+  const { token: rschAdminToken } = await createApiKey(
+    { name: 'rsch-admin', scopes: ['rsch:admin'], rateLimitRpm: 1000 },
+    SYSTEM_ADMIN_ACTOR,
+  );
 
   // Plain 'admin' must NOT satisfy 'rsch:rag:read' under service: 'rsch'
   const deniedRes = await POST(
