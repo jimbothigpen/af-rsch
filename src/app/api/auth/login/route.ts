@@ -3,6 +3,7 @@ import {
   createLocalLoginHandler,
   createLocalLoginThrottler,
 } from '@agent-fabric/core/auth';
+import { getEnvOrFile } from '@agent-fabric/core/config';
 import { getOidcConfig } from '@/lib/auth/config';
 import { dummyVerifyParams, getLocalUserStore } from '@/lib/auth/local';
 import { getSessionManager } from '@/lib/auth/session';
@@ -20,7 +21,7 @@ export async function POST(req: Request): Promise<Response> {
   return createLocalLoginHandler({
     sessions: getSessionManager(),
     throttle: localLoginThrottler,
-    publicUrl: getOidcConfig().publicUrl || process.env.PUBLIC_URL || null,
+    publicUrl: getOidcConfig().publicUrl || getEnvOrFile('PUBLIC_URL') || null,
     verify: async ({ username, password, tenantId }) => {
       const store = await getLocalUserStore();
       if (!store) return null;
