@@ -32,25 +32,25 @@ const RAW_SOURCES = [
   },
 ];
 
-class RestMockLLM extends BaseLLM<any> {
+class RestMockLLM extends BaseLLM<Record<string, unknown>> {
   constructor() {
     super({});
   }
-  async generateObject(): Promise<any> {
+  async generateObject(): Promise<never> {
     throw new Error('not used');
   }
-  async *streamText(): AsyncGenerator<any> {
+  async *streamText(): AsyncGenerator<never> {
     throw new Error('not used');
   }
-  async generateText(): Promise<any> {
+  async generateText(): Promise<never> {
     throw new Error('not used');
   }
-  async *streamObject(): AsyncGenerator<any> {
+  async *streamObject(): AsyncGenerator<never> {
     throw new Error('not used');
   }
 }
 
-class MockEmbedding extends BaseEmbedding<any> {
+class MockEmbedding extends BaseEmbedding<Record<string, unknown>> {
   async embedText(): Promise<number[][]> {
     return [[0.1]];
   }
@@ -102,7 +102,7 @@ test('POST /api/search preserves default full, honors brief success/failure, and
   await runMigrations();
 
   let nextDigest: string | null = 'Terse digest [1]';
-  let lastConfig: any = null;
+  let lastConfig = null as import('../src/lib/agents/search/types').SearchAgentInput['config'] | null;
   const searchSpy = vi.spyOn(APISearchAgent.prototype, 'searchAsync').mockImplementation(async (
       session: import('../src/lib/session').default,
       input: import('../src/lib/agents/search/types').SearchAgentInput,
@@ -323,12 +323,12 @@ test('GET /api/chats/[id] exposes nullable agenticDigest on messages', async () 
   assert.equal(res.status, 200);
   const body = await res.json();
   assert.equal(body.chat.id, 'chat-rest');
-  const byId = new Map(body.messages.map((m: any) => [m.messageId, m]));
+  const byId = new Map(body.messages.map((m: { messageId: string }) => [m.messageId, m]));
   assert.equal(
-    (byId.get('msg-with') as any).agenticDigest,
+    (byId.get('msg-with') as { agenticDigest?: string | null }).agenticDigest,
     'Stored digest [1]',
   );
-  assert.equal((byId.get('msg-without') as any).agenticDigest, null);
+  assert.equal((byId.get('msg-without') as { agenticDigest?: string | null }).agenticDigest, null);
 
   await closeDbConnections();
   fs.rmSync(tmpDir, { recursive: true, force: true });

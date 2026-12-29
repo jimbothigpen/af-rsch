@@ -14,6 +14,24 @@ export type MockHttpRequest = {
   onAbort?: () => void;
 };
 
+export type FakeRequest = EventEmitter & {
+  write: (chunk: Buffer | string) => boolean;
+  setTimeout: (ms: number) => FakeRequest;
+  destroy: (err?: Error) => FakeRequest;
+  end: () => FakeRequest;
+};
+
+export type FakeResponse = EventEmitter & {
+  statusCode: number;
+  rawHeaders: string[];
+  headers: Record<string, string>;
+  resume: () => FakeResponse;
+  destroy: (err?: Error) => FakeResponse;
+};
+
+type ResponseCallback = (res: FakeResponse) => void;
+type SecondArg = http.RequestOptions | ResponseCallback;
+
 export function mockSafeFetchTransport(
   handler: (req: MockHttpRequest, callIndex: number) => Response | Promise<Response>,
   opts?: { dnsAddress?: string; dnsFamily?: number },
@@ -41,13 +59,13 @@ export function mockSafeFetchTransport(
   // - `request(url, options, callback?)` (playwright-core's APIRequestContext)
   // Normalize both into a merged options object before mocking the transport.
   const impl = (
-    first: any,
-    second?: any,
-    third?: any,
-  ): any => {
+    first: string | URL | http.RequestOptions,
+    second?: SecondArg,
+    third?: ResponseCallback,
+  ): FakeRequest => {
     const firstIsUrl = typeof first === 'string' || first instanceof URL;
     const target = firstIsUrl ? new URL(String(first)) : undefined;
-    const options: any = firstIsUrl
+    const options: http.RequestOptions = firstIsUrl
       ? {
           protocol: target?.protocol ?? 'http:',
           hostname: target?.hostname ?? '',
@@ -55,15 +73,14 @@ export function mockSafeFetchTransport(
           path: `${target?.pathname ?? '/'}${target?.search ?? ''}`,
           ...(typeof second === 'object' && second !== null ? second : {}),
         }
-      : (first ?? {});
-    const callback: ((res: any) => void) | undefined =
-      [second, third].find((arg) => typeof arg === 'function') as
-        | ((res: any) => void)
-        | undefined;
+      : ((first as http.RequestOptions | undefined) ?? {});
+    const callback = [second, third].find((arg) => typeof arg === 'function') as
+      | ResponseCallback
+      | undefined;
 
-    const req = new EventEmitter() as any;
+    const req = new EventEmitter() as FakeRequest;
     const chunks: Buffer[] = [];
-    req.write = (chunk: any) => {
+    req.write = (chunk) => {
       chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
       return true;
     };
@@ -81,7 +98,7 @@ export function mockSafeFetchTransport(
       const record: MockHttpRequest = {
         url,
         method: options.method || 'GET',
-        headers: { ...(options.headers || {}) },
+        headers: { ...(options.headers || {}) } as Record<string, string>,
         body: Buffer.concat(chunks).toString('utf8'),
       };
       const callIndex = calls.length;
@@ -90,7 +107,7 @@ export function mockSafeFetchTransport(
 
       Promise.resolve(handler(record, callIndex)).then(
         async (webRes) => {
-          const res = new EventEmitter() as any;
+          const res = new EventEmitter() as FakeResponse;
           res.statusCode = webRes.status;
           const rawHeaders: string[] = [];
           const headersObj: Record<string, string> = {};
@@ -124,7 +141,7 @@ export function mockSafeFetchTransport(
     return req;
   };
 
-  vi.spyOn(http, 'request').mockImplementation(impl);
-  vi.spyOn(https, 'request').mockImplementation(impl);
+  vi.spyOn(http, 'request').mockImplementation(impl as unknown as typeof http.request);
+  vi.spyOn(https, 'request').mockImplementation(impl as unknown as typeof http.request);
   return calls;
 }

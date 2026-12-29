@@ -355,7 +355,7 @@ test('routes: refusals across search, admin/infra, uploads, and rag use { error,
           origin: 'http://localhost:3000',
         },
         body: JSON.stringify({}),
-      }) as any,
+      }) as never,
     );
     await assertErrorReply(infra403, 403);
   } finally {
@@ -372,7 +372,7 @@ test('routes: refusals across search, admin/infra, uploads, and rag use { error,
         origin: 'http://localhost:3000',
       },
       body: JSON.stringify({ target: 'unknown' }),
-    }) as any,
+    }) as never,
   );
   await assertErrorReply(infraTest400, 400);
 

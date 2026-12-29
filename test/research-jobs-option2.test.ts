@@ -15,7 +15,7 @@ function repoImport(relPath: string): string {
   return JSON.stringify(path.join(process.cwd(), relPath));
 }
 
-async function runInChild(env: Record<string, string>, body: string): Promise<any> {
+async function runInChild(env: Record<string, string>, body: string) {
   const { stdout } = await execFileAsync(
     process.execPath,
     ['--import', 'tsx', '--input-type=module', '-e', body],
@@ -47,7 +47,7 @@ interface TestDb {
   dbFile?: string;
   dbUrlFile?: string;
   exec: (sql: string) => Promise<unknown>;
-  query: (sql: string) => Promise<Record<string, any>[]>;
+  query: (sql: string) => Promise<Record<string, unknown>[]>;
   close: () => Promise<unknown>;
 }
 
@@ -68,7 +68,7 @@ async function openSqlite(): Promise<TestDb> {
     env: { DATA_DIR: dir, DB_BACKEND: 'sqlite' },
     dbFile: dbPath,
     exec: async (sql) => withDb((db) => db.exec(sql)),
-    query: async (sql) => withDb((db) => db.prepare(sql).all() as Record<string, any>[]),
+    query: async (sql) => withDb((db) => db.prepare(sql).all() as Record<string, unknown>[]),
     close: async () => fs.rmSync(dir, { recursive: true, force: true }),
   };
 }
@@ -114,289 +114,6 @@ const JOB2_UUID = '55555555-5555-4555-8555-555555555552';
 const JOB3_UUID = '55555555-5555-4555-8555-555555555553';
 const JOB4_UUID = '55555555-5555-4555-8555-555555555554';
 const JOB5_UUID = '55555555-5555-4555-8555-555555555555';
-
-const PRE_OPTION2_SQLITE = `
-  CREATE TABLE drizzle_migrations (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL UNIQUE,
-    run_on DATETIME DEFAULT CURRENT_TIMESTAMP
-  );
-  INSERT INTO drizzle_migrations (name) VALUES ('0000'), ('0001'), ('0002');
-
-  CREATE TABLE users (
-    id TEXT PRIMARY KEY,
-    oidc_subject TEXT NOT NULL,
-    issuer TEXT NOT NULL,
-    username TEXT NOT NULL,
-    email TEXT,
-    display_name TEXT,
-    password_hash TEXT,
-    groups TEXT NOT NULL DEFAULT '[]',
-    role TEXT NOT NULL DEFAULT 'user',
-    is_active INTEGER NOT NULL DEFAULT 1,
-    session_version INTEGER NOT NULL DEFAULT 1,
-    preferences TEXT NOT NULL DEFAULT '{}',
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL DEFAULT 0,
-    last_login_at INTEGER NOT NULL,
-    tenant_id TEXT NOT NULL DEFAULT 'default'
-  );
-  INSERT INTO users (id, oidc_subject, issuer, username, role, created_at, updated_at, last_login_at)
-  VALUES ('${U1}', 'sub-u1', 'https://idp.example', 'alice', 'user', 1768472430123, 1768472430123, 1768472430123);
-
-  CREATE TABLE chats (
-    id TEXT PRIMARY KEY,
-    external_id TEXT,
-    user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
-    title TEXT NOT NULL,
-    created_at INTEGER NOT NULL,
-    sources TEXT NOT NULL DEFAULT '[]',
-    files TEXT NOT NULL DEFAULT '[]',
-    mcp_server_ids TEXT NOT NULL DEFAULT '[]',
-    tenant_id TEXT NOT NULL DEFAULT 'default'
-  );
-  INSERT INTO chats (id, external_id, user_id, title, created_at)
-  VALUES ('${CHAT_UUID}', 'chat_ext_1', '${U1}', 'Real Chat', 1768472430123);
-
-  CREATE TABLE messages (
-    id TEXT PRIMARY KEY,
-    external_id TEXT NOT NULL,
-    chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
-    backend_id TEXT NOT NULL,
-    query TEXT NOT NULL,
-    created_at INTEGER NOT NULL,
-    response_blocks TEXT NOT NULL DEFAULT '[]',
-    agentic_digest TEXT,
-    status TEXT NOT NULL DEFAULT 'completed' CHECK (status IN ('answering', 'completed', 'error')),
-    tenant_id TEXT NOT NULL DEFAULT 'default'
-  );
-  INSERT INTO messages (id, external_id, chat_id, backend_id, query, created_at)
-  VALUES ('${MSG_UUID}', 'msg_ext_1', '${CHAT_UUID}', 'b1', 'Real Msg', 1768472430123);
-
-  CREATE TABLE research_jobs (
-    id TEXT PRIMARY KEY,
-    external_id TEXT,
-    chat_id TEXT NOT NULL,
-    message_id TEXT NOT NULL,
-    user_id TEXT,
-    status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'planning', 'awaiting_approval', 'running', 'verifying', 'synthesizing', 'completed', 'failed', 'cancelled')),
-    effort TEXT NOT NULL DEFAULT 'deep',
-    query TEXT NOT NULL,
-    config TEXT NOT NULL DEFAULT '{}',
-    plan TEXT,
-    source_registry TEXT NOT NULL DEFAULT '[]',
-    agentic_digest TEXT,
-    error TEXT,
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL,
-    completed_at INTEGER,
-    tenant_id TEXT NOT NULL DEFAULT 'default'
-  );
-
-  INSERT INTO research_jobs (id, external_id, chat_id, message_id, user_id, status, effort, query, created_at, updated_at) VALUES
-    ('${JOB1_UUID}', 'job_real', '${CHAT_UUID}', '${MSG_UUID}', '${U1}', 'completed', 'deep', 'q1', 1768472430123, 1768472430123),
-    ('${JOB2_UUID}', 'job_key', 'async_job_key', 'msg_job_key', 'key:k1', 'completed', 'deep', 'q2', 1768472430123, 1768472430123),
-    ('${JOB3_UUID}', 'job_env', 'async_job_env', 'msg_job_env', 'env:admin', 'completed', 'deep', 'q3', 1768472430123, 1768472430123),
-    ('${JOB4_UUID}', 'job_null', 'async_job_null', 'msg_job_null', NULL, 'queued', 'fast', 'q4', 1768472430123, 1768472430123),
-    ('${JOB5_UUID}', 'job_ext_ref', 'chat_ext_1', 'msg_ext_1', '${U_MISSING}', 'completed', 'deep', 'q5', 1768472430123, 1768472430123);
-
-  CREATE TABLE research_job_subagents (
-    id TEXT PRIMARY KEY,
-    external_id TEXT,
-    job_id TEXT NOT NULL REFERENCES research_jobs(id) ON DELETE CASCADE,
-    specialist TEXT NOT NULL,
-    goal TEXT NOT NULL,
-    model_role TEXT NOT NULL DEFAULT 'deepSubagent',
-    status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'running', 'completed', 'failed', 'cancelled')),
-    steps_used INTEGER NOT NULL DEFAULT 0,
-    max_steps INTEGER NOT NULL DEFAULT 5,
-    summary TEXT,
-    scratchpad_key TEXT,
-    started_at INTEGER,
-    finished_at INTEGER,
-    error TEXT,
-    created_at INTEGER NOT NULL,
-    tenant_id TEXT NOT NULL DEFAULT 'default'
-  );
-
-  CREATE TABLE research_job_artifacts (
-    id TEXT PRIMARY KEY,
-    external_id TEXT,
-    job_id TEXT NOT NULL REFERENCES research_jobs(id) ON DELETE CASCADE,
-    key TEXT NOT NULL,
-    kind TEXT NOT NULL DEFAULT 'note',
-    content_text TEXT,
-    s3_key TEXT,
-    created_by TEXT NOT NULL DEFAULT 'orchestrator',
-    created_at INTEGER NOT NULL,
-    tenant_id TEXT NOT NULL DEFAULT 'default'
-  );
-
-  CREATE TABLE upload_files (
-    id TEXT PRIMARY KEY,
-    user_id TEXT,
-    name TEXT NOT NULL DEFAULT 'f',
-    created_at INTEGER NOT NULL DEFAULT 0,
-    tenant_id TEXT NOT NULL DEFAULT 'default'
-  );
-
-  CREATE TABLE upload_chunks (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    file_id TEXT NOT NULL REFERENCES upload_files(id) ON DELETE CASCADE,
-    chunk_index INTEGER NOT NULL,
-    content TEXT NOT NULL,
-    embedding_json TEXT NOT NULL,
-    created_at INTEGER NOT NULL
-  );
-
-  CREATE INDEX IF NOT EXISTS chats_user_id_idx ON chats(user_id);
-  CREATE INDEX IF NOT EXISTS messages_chat_id_idx ON messages(chat_id);
-  CREATE INDEX IF NOT EXISTS messages_chat_id_external_id_idx ON messages(chat_id, external_id);
-  CREATE INDEX IF NOT EXISTS upload_files_user_id_idx ON upload_files(user_id);
-  CREATE UNIQUE INDEX IF NOT EXISTS research_job_artifacts_job_id_key_key ON research_job_artifacts(job_id, key);
-`;
-
-const PRE_OPTION2_PG = `
-  CREATE TABLE IF NOT EXISTS ran_migrations (
-    id text PRIMARY KEY,
-    applied_at timestamptz NOT NULL DEFAULT now(),
-    tenant_id text NOT NULL DEFAULT 'default',
-    created_at timestamptz NOT NULL DEFAULT now()
-  );
-  INSERT INTO ran_migrations (id) VALUES ('af_rsch_schema_tables') ON CONFLICT DO NOTHING;
-
-  CREATE TABLE users (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    oidc_subject TEXT NOT NULL,
-    issuer TEXT NOT NULL,
-    username TEXT NOT NULL,
-    email TEXT,
-    display_name TEXT,
-    password_hash TEXT,
-    groups JSONB NOT NULL DEFAULT '[]'::jsonb,
-    role TEXT NOT NULL DEFAULT 'user',
-    is_active BOOLEAN NOT NULL DEFAULT TRUE,
-    session_version INTEGER NOT NULL DEFAULT 1,
-    preferences JSONB NOT NULL DEFAULT '{}'::jsonb,
-    created_at TIMESTAMPTZ NOT NULL,
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    last_login_at TIMESTAMPTZ NOT NULL,
-    tenant_id TEXT NOT NULL DEFAULT 'default'
-  );
-  INSERT INTO users (id, oidc_subject, issuer, username, role, created_at, updated_at, last_login_at)
-  VALUES ('${U1}', 'sub-u1', 'https://idp.example', 'alice', 'user', NOW(), NOW(), NOW());
-
-  CREATE TABLE chats (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    external_id TEXT,
-    user_id UUID REFERENCES users(id) ON DELETE SET NULL,
-    title TEXT NOT NULL,
-    created_at TIMESTAMPTZ NOT NULL,
-    sources JSONB NOT NULL DEFAULT '[]'::jsonb,
-    files JSONB NOT NULL DEFAULT '[]'::jsonb,
-    mcp_server_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
-    tenant_id TEXT NOT NULL DEFAULT 'default'
-  );
-  INSERT INTO chats (id, external_id, user_id, title, created_at)
-  VALUES ('${CHAT_UUID}', 'chat_ext_1', '${U1}', 'Real Chat', NOW());
-
-  CREATE TABLE messages (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    external_id TEXT NOT NULL,
-    chat_id UUID NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
-    backend_id TEXT NOT NULL,
-    query TEXT NOT NULL,
-    created_at TIMESTAMPTZ NOT NULL,
-    response_blocks JSONB NOT NULL DEFAULT '[]'::jsonb,
-    agentic_digest TEXT,
-    status TEXT NOT NULL DEFAULT 'completed' CHECK (status IN ('answering', 'completed', 'error')),
-    tenant_id TEXT NOT NULL DEFAULT 'default'
-  );
-  INSERT INTO messages (id, external_id, chat_id, backend_id, query, created_at)
-  VALUES ('${MSG_UUID}', 'msg_ext_1', '${CHAT_UUID}', 'b1', 'Real Msg', NOW());
-
-  CREATE TABLE research_jobs (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    external_id TEXT,
-    chat_id TEXT NOT NULL,
-    message_id TEXT NOT NULL,
-    user_id TEXT,
-    status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'planning', 'awaiting_approval', 'running', 'verifying', 'synthesizing', 'completed', 'failed', 'cancelled')),
-    effort TEXT NOT NULL DEFAULT 'deep',
-    query TEXT NOT NULL,
-    config JSONB NOT NULL DEFAULT '{}'::jsonb,
-    plan JSONB,
-    source_registry JSONB NOT NULL DEFAULT '[]'::jsonb,
-    agentic_digest TEXT,
-    error TEXT,
-    created_at TIMESTAMPTZ NOT NULL,
-    updated_at TIMESTAMPTZ NOT NULL,
-    completed_at TIMESTAMPTZ,
-    tenant_id TEXT NOT NULL DEFAULT 'default'
-  );
-
-  INSERT INTO research_jobs (id, external_id, chat_id, message_id, user_id, status, effort, query, created_at, updated_at) VALUES
-    ('${JOB1_UUID}', 'job_real', '${CHAT_UUID}', '${MSG_UUID}', '${U1}', 'completed', 'deep', 'q1', NOW(), NOW()),
-    ('${JOB2_UUID}', 'job_key', 'async_job_key', 'msg_job_key', 'key:k1', 'completed', 'deep', 'q2', NOW(), NOW()),
-    ('${JOB3_UUID}', 'job_env', 'async_job_env', 'msg_job_env', 'env:admin', 'completed', 'deep', 'q3', NOW(), NOW()),
-    ('${JOB4_UUID}', 'job_null', 'async_job_null', 'msg_job_null', NULL, 'queued', 'fast', 'q4', NOW(), NOW()),
-    ('${JOB5_UUID}', 'job_ext_ref', 'chat_ext_1', 'msg_ext_1', '${U_MISSING}', 'completed', 'deep', 'q5', NOW(), NOW());
-
-  CREATE TABLE research_job_subagents (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    external_id TEXT,
-    job_id UUID NOT NULL REFERENCES research_jobs(id) ON DELETE CASCADE,
-    specialist TEXT NOT NULL,
-    goal TEXT NOT NULL,
-    model_role TEXT NOT NULL DEFAULT 'deepSubagent',
-    status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'running', 'completed', 'failed', 'cancelled')),
-    steps_used INTEGER NOT NULL DEFAULT 0,
-    max_steps INTEGER NOT NULL DEFAULT 5,
-    summary TEXT,
-    scratchpad_key TEXT,
-    started_at TIMESTAMPTZ,
-    finished_at TIMESTAMPTZ,
-    error TEXT,
-    created_at TIMESTAMPTZ NOT NULL,
-    tenant_id TEXT NOT NULL DEFAULT 'default'
-  );
-
-  CREATE TABLE research_job_artifacts (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    external_id TEXT,
-    job_id UUID NOT NULL REFERENCES research_jobs(id) ON DELETE CASCADE,
-    key TEXT NOT NULL,
-    kind TEXT NOT NULL DEFAULT 'note',
-    content_text TEXT,
-    s3_key TEXT,
-    created_by TEXT NOT NULL DEFAULT 'orchestrator',
-    created_at TIMESTAMPTZ NOT NULL,
-    tenant_id TEXT NOT NULL DEFAULT 'default'
-  );
-
-  CREATE TABLE upload_files (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id TEXT,
-    name TEXT NOT NULL DEFAULT 'f',
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    tenant_id TEXT NOT NULL DEFAULT 'default'
-  );
-
-  CREATE TABLE upload_chunks (
-    id SERIAL PRIMARY KEY,
-    file_id UUID NOT NULL REFERENCES upload_files(id) ON DELETE CASCADE,
-    chunk_index INTEGER NOT NULL,
-    content TEXT NOT NULL,
-    embedding_json JSONB NOT NULL,
-    created_at TIMESTAMPTZ NOT NULL
-  );
-
-  CREATE INDEX IF NOT EXISTS chats_user_id_idx ON chats(user_id);
-  CREATE INDEX IF NOT EXISTS messages_chat_id_idx ON messages(chat_id);
-  CREATE INDEX IF NOT EXISTS messages_chat_id_external_id_idx ON messages(chat_id, external_id);
-  CREATE INDEX IF NOT EXISTS upload_files_user_id_idx ON upload_files(user_id);
-  CREATE UNIQUE INDEX IF NOT EXISTS research_job_artifacts_job_id_key_key ON research_job_artifacts(job_id, key);
-`;
 
 const SEED_USERS_CHATS_JOBS_SQL = `
   INSERT INTO users (id, oidc_subject, issuer, username, role, created_at, updated_at, last_login_at, tenant_id)
@@ -564,8 +281,9 @@ for (const [backend, open, skip] of [
       try {
         const res = await execFileAsync(process.execPath, verifyArgs, { cwd: process.cwd() });
         verifyOutput = res.stdout + res.stderr;
-      } catch (err: any) {
-        verifyOutput = (err.stdout || '') + (err.stderr || '');
+      } catch (err) {
+        const failed = err as { stdout?: string; stderr?: string };
+        verifyOutput = (failed.stdout || '') + (failed.stderr || '');
       }
       const targetFindings = verifyOutput
         .split(/\r?\n/)

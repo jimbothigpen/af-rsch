@@ -13,7 +13,7 @@ import { ThemeProvider } from '@agent-fabric/core/ui';
 const REPO_ROOT = process.cwd();
 const require = createRequire(import.meta.url);
 
-function loadModule<T = any>(
+function loadModule<T = unknown>(
   relPath: string,
   mocks: Record<string, unknown> = {},
 ): T {
@@ -84,7 +84,7 @@ async function withDom(
     matches: false,
     addEventListener() {},
     removeEventListener() {},
-  })) as any;
+  })) as unknown as typeof dom.window.matchMedia;
   try {
     const { createRoot } = await import('react-dom/client');
     await fn(dom, createRoot);
@@ -133,7 +133,7 @@ test('target message action and answer components use @agent-fabric/core/ui Butt
 
 test('Copy uses core Button with a label and shows that copying worked', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  const Copy = loadModule<{ default: React.ComponentType<any> }>(
+  const Copy = loadModule<{ default: React.ComponentType<Record<string, unknown>> }>(
     'src/components/MessageActions/Copy.tsx',
   ).default;
 
@@ -205,7 +205,7 @@ test('Copy uses core Button with a label and shows that copying worked', async (
 test('CopyAgenticDigest, Rewrite, and ReadAloud render core icon Buttons with labels', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const toastMessages: string[] = [];
-  const CopyAgenticDigest = loadModule<{ default: React.ComponentType<any> }>(
+  const CopyAgenticDigest = loadModule<{ default: React.ComponentType<Record<string, unknown>> }>(
     'src/components/MessageActions/CopyAgenticDigest.tsx',
     {
       sonner: {
@@ -216,10 +216,10 @@ test('CopyAgenticDigest, Rewrite, and ReadAloud render core icon Buttons with la
       },
     },
   ).default;
-  const Rewrite = loadModule<{ default: React.ComponentType<any> }>(
+  const Rewrite = loadModule<{ default: React.ComponentType<Record<string, unknown>> }>(
     'src/components/MessageActions/Rewrite.tsx',
   ).default;
-  const ReadAloud = loadModule<{ default: React.ComponentType<any> }>(
+  const ReadAloud = loadModule<{ default: React.ComponentType<Record<string, unknown>> }>(
     'src/components/MessageActions/ReadAloud.tsx',
     {
       sonner: { toast: { error: () => {} } },
@@ -294,7 +294,7 @@ test('CopyAgenticDigest, Rewrite, and ReadAloud render core icon Buttons with la
 });
 
 test('ThinkBox uses core Button and opens and closes thinking content', async () => {
-  const ThinkBox = loadModule<{ default: React.ComponentType<any> }>(
+  const ThinkBox = loadModule<{ default: React.ComponentType<Record<string, unknown>> }>(
     'src/components/ThinkBox.tsx',
   ).default;
 
@@ -338,7 +338,7 @@ test('ThinkBox uses core Button and opens and closes thinking content', async ()
 });
 
 test('PipelineTrace uses core Button and toggles trace details', async () => {
-  const PipelineTrace = loadModule<{ default: React.ComponentType<any> }>(
+  const PipelineTrace = loadModule<{ default: React.ComponentType<Record<string, unknown>> }>(
     'src/components/MessageActions/PipelineTrace.tsx',
   ).default;
 
@@ -395,7 +395,7 @@ test('MessageBox renders Related suggestion buttons using core Button', async ()
   const stub = () => null;
   const stubMod = { __esModule: true, default: stub };
   const sent: string[] = [];
-  const MessageBox = loadModule<{ default: React.ComponentType<any> }>(
+  const MessageBox = loadModule<{ default: React.ComponentType<Record<string, unknown>> }>(
     'src/components/MessageBox.tsx',
     {
       'markdown-to-jsx': {

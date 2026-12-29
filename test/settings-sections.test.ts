@@ -9,14 +9,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-type Call = { url: string; method: string; body?: any };
+type Call = { url: string; method: string; body?: Record<string, unknown> };
 type Page = {
   dom: JSDOM;
   calls: Call[];
-  control: (label: string) => any;
+  control: (label: string) => HTMLInputElement;
   button: (name: string) => HTMLButtonElement;
   click: (element: HTMLElement) => Promise<void>;
-  type: (element: any, value: string) => Promise<void>;
+  type: (element: HTMLElement, value: string) => Promise<void>;
 };
 
 const scraping = {
@@ -54,7 +54,7 @@ async function onSection(
     matches: false,
     addEventListener() {},
     removeEventListener() {},
-  })) as any;
+  })) as unknown as typeof dom.window.matchMedia;
   const calls: Call[] = [];
   const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation((async (url: string, init: RequestInit = {}) => {
       calls.push({
@@ -87,7 +87,7 @@ async function onSection(
           (l) => l.textContent === text,
         );
         assert.ok(label, `missing label "${text}"`);
-        const found = document.getElementById(label.htmlFor);
+        const found = document.getElementById(label.htmlFor) as HTMLInputElement | null;
         assert.ok(found, `label "${text}" is not tied to a field`);
         return found;
       },

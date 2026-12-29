@@ -39,11 +39,11 @@ test("every target is asked through core's RerankerClient with queue, budget and
     delete process.env.AF_RSCH_RERANK_TOTAL_MS;
   });
   mockSafeFetchTransport(() => Response.json({ results: [{ index: 1, relevance_score: 1 }] }));
-  const seen: any[] = [];
+  const seen: { totalMs: RerankerClient['totalMs']; targets: RerankerClient['targets'] }[] = [];
   const original = RerankerClient.prototype.rerank;
-  vi.spyOn(RerankerClient.prototype, 'rerank').mockImplementation(function (this: any, ...args: any[]) {
-    seen.push({ totalMs: this.totalMs, targets: this.targets });
-    return original.apply(this, args as Parameters<typeof original>);
+  vi.spyOn(RerankerClient.prototype, 'rerank').mockImplementation(function (this: RerankerClient, ...args: Parameters<RerankerClient['rerank']>) {
+    seen.push({ totalMs: this['totalMs'], targets: this['targets'] });
+    return original.apply(this, args);
   });
 
   const out = await rerankWithStatus('q', DOCS);

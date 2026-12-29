@@ -23,7 +23,6 @@ import configManager from '../src/lib/config';
 import { getBootstrapConfig } from '../src/lib/config/bootstrap';
 import { closeDbConnections, getSqliteDb } from '../src/lib/db/client';
 import { resetMigrationsState, runMigrations } from '../src/lib/db/migrate';
-import { dbRepo } from '../src/lib/db/repository';
 import { apiKeys, localUsers, users } from '../src/lib/db/schema.sqlite';
 import {
   authenticateApiKey,

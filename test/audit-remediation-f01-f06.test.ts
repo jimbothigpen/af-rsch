@@ -436,7 +436,7 @@ test('F03: null-userId API keys do not share jobs via A2A/MCP, AG-UI rejects cro
     async () =>
       researchStatusTool.handler(
         { jobId },
-        { tenantId: 'default' } as any,
+        { tenantId: 'default' } as never,
       ),
     /job not found/,
   );
@@ -504,7 +504,7 @@ test('F03: null-userId API keys do not share jobs via A2A/MCP, AG-UI rejects cro
       '../src/app/api/jobs/[id]/control/route'
     );
     const getJobRes = await jobByIdRoute.GET(
-      new Request(`http://localhost:3000/api/jobs/${jobId}`) as any,
+      new Request(`http://localhost:3000/api/jobs/${jobId}`) as never,
       { params: Promise.resolve({ id: jobId }) },
     );
     assert.equal(getJobRes.status, 200);
@@ -517,7 +517,7 @@ test('F03: null-userId API keys do not share jobs via A2A/MCP, AG-UI rejects cro
           'content-type': 'application/json',
         },
         body: JSON.stringify({ action: 'cancel', reason: 'test' }),
-      }) as any,
+      }) as never,
       { params: Promise.resolve({ id: jobId }) },
     );
     assert.notEqual(ctrlRes.status, 403);

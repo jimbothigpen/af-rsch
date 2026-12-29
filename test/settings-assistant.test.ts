@@ -162,7 +162,7 @@ afterAll(async () => {
   model.close();
   // With Redis the settings listen for changes on their own connection.
   const { default: configManager } = await import('../src/lib/config');
-  (configManager as any).unsubscribeInvalidation?.();
+  configManager['unsubscribeInvalidation']?.();
   getRedisClient()?.disconnect();
   await closeDbConnections();
   fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -235,7 +235,7 @@ test('an assistant turned off in /api/agents stays off until turned on', async (
       request('/api/agents', adminKey, undefined, 'GET'),
     );
     assert.equal(res.status, 200);
-    return (await res.json()).agents.find((a: any) => a.key === 'settings')
+    return (await res.json()).agents.find((a: { key: string; enabled: boolean }) => a.key === 'settings')
       .enabled;
   };
 
@@ -338,7 +338,7 @@ test('the menu has the assistant and /assistant is core\'s page', async () => {
       service: { slug: 'af-rsch', name: 'af-rsch', version: '0' },
       nav: [{ id: 'home', label: 'Home', href: '/' }],
       user: null,
-      } as any),
+      } as never),
     ),
   );
   assert.ok(html.includes('href="/assistant"'), html);

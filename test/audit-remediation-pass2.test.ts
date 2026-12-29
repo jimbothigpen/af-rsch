@@ -87,7 +87,6 @@ test('F31: migrateLegacyLocalAdminOwnership migrates legacy 04782d2 local-admin 
   const legacyId = `legacy-${crypto.randomUUID()}`;
   const username = 'legacy-admin';
   const targetId = `env:${username}`;
-  const now = new Date().toISOString();
   const nowDate = new Date();
 
   await db.insert(users).values({
@@ -601,7 +600,7 @@ test('F26: live Chromium intercepts and blocks page-initiated WebSocket connecti
     return;
   }
 
-  const httpModule = require('node:http') as typeof import('node:http');
+  const { default: httpModule } = await import('node:http');
 
   // Records every raw HTTP upgrade attempt and closes the socket.
   const wsConnections: string[] = [];

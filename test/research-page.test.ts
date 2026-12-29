@@ -13,7 +13,7 @@ import { PAGE_GATE, passThroughGate } from './passThroughGate';
 const REPO_ROOT = process.cwd();
 const require = createRequire(import.meta.url);
 
-function loadComponent(relPath: string): React.ComponentType<any> {
+function loadComponent(relPath: string): React.ComponentType<Record<string, unknown>> {
   const source = readFileSync(join(REPO_ROOT, relPath), 'utf8');
   const transpiled = ts.transpileModule(source, {
     compilerOptions: {
@@ -22,7 +22,7 @@ function loadComponent(relPath: string): React.ComponentType<any> {
       esModuleInterop: true,
     },
   }).outputText;
-  const mod = { exports: {} as { default: React.ComponentType<any> } };
+  const mod = { exports: {} as { default: React.ComponentType<Record<string, unknown>> } };
   const localRequire = (specifier: string) => {
     if (specifier === PAGE_GATE) return passThroughGate;
     if (specifier === '@/lib/utils') {
@@ -172,9 +172,9 @@ test('research page shows loading, empty, and error states', async () => {
 
 test('research page: make a collection, add a page by address, search it, and view in core Dialog', async () => {
   const ResearchPage = loadComponent('src/app/research/page.tsx');
-  const collections: any[] = [];
-  const documents: any[] = [];
-  const requests: { url: string; method: string; body?: any }[] = [];
+  const collections: Record<string, unknown>[] = [];
+  const documents: Record<string, unknown>[] = [];
+  const requests: { url: string; method: string; body?: Record<string, unknown> }[] = [];
 
   const mockFetch: typeof globalThis.fetch = async (input, init) => {
     const url = String(input);
@@ -283,8 +283,8 @@ test('research page: make a collection, add a page by address, search it, and vi
 
     const colPost = requests.find((r) => r.url === '/api/rag/collections' && r.method === 'POST');
     assert.ok(colPost, 'POST /api/rag/collections called');
-    assert.equal(colPost.body.name, 'AI Notes');
-    assert.equal(colPost.body.visibility, 'shared');
+    assert.equal(colPost.body!.name, 'AI Notes');
+    assert.equal(colPost.body!.visibility, 'shared');
     assert.ok(doc.body.textContent?.includes('AI Notes'));
 
     // 2. Add a page by address
@@ -303,8 +303,8 @@ test('research page: make a collection, add a page by address, search it, and vi
 
     const docPost = requests.find((r) => r.url === '/api/rag/documents' && r.method === 'POST');
     assert.ok(docPost, 'POST /api/rag/documents called');
-    assert.equal(docPost.body.kind, 'url');
-    assert.equal(docPost.body.url, 'https://example.com/guide');
+    assert.equal(docPost.body!.kind, 'url');
+    assert.equal(docPost.body!.url, 'https://example.com/guide');
     assert.ok(doc.body.textContent?.includes('Example Guide'));
 
     // 3. Search it
@@ -317,7 +317,7 @@ test('research page: make a collection, add a page by address, search it, and vi
 
     const searchPost = requests.find((r) => r.url === '/api/rag/search' && r.method === 'POST');
     assert.ok(searchPost, 'POST /api/rag/search called');
-    assert.equal(searchPost.body.query, 'guide');
+    assert.equal(searchPost.body!.query, 'guide');
     assert.ok(doc.body.textContent?.includes('Matched passage from Example Guide'));
 
     // 4. Open document viewer in core Dialog

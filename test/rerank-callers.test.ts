@@ -124,7 +124,7 @@ test('research keeps findings beyond the document limit', async () => {
       standaloneFollowUp: 'q',
     },
     config: { llm, sources: ['web'], mode: 'speed', fileIds: [] },
-  } as any);
+  } as never);
 
   assert.deepEqual(
     out.searchFindings.map((r) => r.metadata.title),
@@ -132,7 +132,7 @@ test('research keeps findings beyond the document limit', async () => {
   );
 });
 
-class MockEmbedding extends BaseEmbedding<any> {
+class MockEmbedding extends BaseEmbedding<Record<string, unknown>> {
   async embedText(texts: string[]): Promise<number[][]> {
     return texts.map(() => [1]);
   }
@@ -157,8 +157,8 @@ test('research web search returns up to 20 results, scored or not', async () => 
     queries: ['q'],
     mode: 'speed',
     researchBlock: block,
-    session: { updateBlock: () => {} } as any,
-    llm: {} as any,
+    session: { updateBlock: () => {} } as never,
+    llm: {} as never,
     embedding,
   });
 
@@ -248,7 +248,7 @@ test('decision model away: classification is the one of the chat model', async (
     query: 'q',
     chatHistory: [],
     llm: { generateObject: async () => byChatModel },
-  } as any);
+  } as never);
 
   assert.deepEqual(out, byChatModel);
   assert.deepEqual(urls, ['http://decision.test/v1/systemone']);

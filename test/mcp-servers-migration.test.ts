@@ -25,7 +25,7 @@ const MS = Date.parse(T);
 
 const repoImport = (rel: string) => JSON.stringify(path.join(process.cwd(), rel));
 
-async function runInChild(env: Record<string, string>, body: string): Promise<any> {
+async function runInChild(env: Record<string, string>, body: string) {
   const { stdout } = await execFileAsync(
     process.execPath,
     ['--import', 'tsx', '--input-type=module', '-e', body],
@@ -84,7 +84,7 @@ async function startMcpServer() {
 interface TestDb {
   env: Record<string, string>;
   exec: (sql: string) => Promise<unknown>;
-  query: (sql: string) => Promise<Record<string, any>[]>;
+  query: (sql: string) => Promise<Record<string, unknown>[]>;
   columns: (table: string) => Promise<string[]>;
   close: () => Promise<unknown>;
 }
@@ -101,7 +101,7 @@ async function openSqlite(): Promise<TestDb> {
     }
   };
   const query = async (sql: string) =>
-    withDb((db) => db.prepare(sql).all() as Record<string, any>[]);
+    withDb((db) => db.prepare(sql).all() as Record<string, unknown>[]);
   return {
     env: { DATA_DIR: dir, DB_BACKEND: 'sqlite' },
     exec: async (sql) => withDb((db) => db.exec(sql)),

@@ -94,11 +94,11 @@ for (const backend of ['sqlite', 'postgres'] as const) {
       PATH: process.env.PATH!,
       NODE_ENV: 'test',
     };
-    const query = async (sql: string, values: any[] = []): Promise<any[]> =>
+    const query = async (sql: string, values: unknown[] = []) =>
       pg
         ? (await pg.query(sql, values)).rows
         : sqlite!.prepare(sql).all(...values);
-    const write = async (sql: string, values: any[] = []) =>
+    const write = async (sql: string, values: unknown[] = []) =>
       pg ? pg.query(sql, values) : sqlite!.prepare(sql).run(...values);
     try {
       if (backend === 'postgres') {
@@ -203,7 +203,11 @@ for (const backend of ['sqlite', 'postgres'] as const) {
         assert.ok(saved);
         assert.deepEqual(
           resolved[renamed(role)].targets,
-          saved.targets.map(({ extra, ...target }) => target),
+          saved.targets.map((saved) => {
+            const target = { ...saved };
+            delete target.extra;
+            return target;
+          }),
         );
       }
       await write(

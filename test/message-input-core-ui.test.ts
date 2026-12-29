@@ -29,8 +29,8 @@ test('chat input controls use core UI', () => {
 
 function load(
   file: string,
-  chat: Record<string, any>,
-): React.ComponentType<any> {
+  chat: Record<string, unknown>,
+): React.ComponentType<Record<string, unknown>> {
   const source = readFileSync(`src/components/${file}.tsx`, 'utf8');
   const code = ts.transpileModule(source, {
     compilerOptions: {
@@ -39,7 +39,7 @@ function load(
       esModuleInterop: true,
     },
   }).outputText;
-  const compiled = { exports: {} as { default: React.ComponentType<any> } };
+  const compiled = { exports: {} as { default: React.ComponentType<Record<string, unknown>> } };
   new Function('require', 'module', 'exports', code)(
     (id: string) => {
       if (id === '@/lib/hooks/useChat') return { useChat: () => chat };
@@ -67,7 +67,7 @@ async function mount(
   file: string,
   run: (
     document: Document,
-    chat: Record<string, any>,
+    chat: Record<string, unknown>,
     render: () => Promise<void>,
   ) => Promise<void>,
 ) {
@@ -114,7 +114,7 @@ async function mount(
       value,
     });
   const sent: string[] = [];
-  const chat: Record<string, any> = {
+  const chat: Record<string, unknown> = {
     loading: false,
     files: [],
     fileIds: [],
@@ -399,7 +399,7 @@ for (const file of ['MessageInput', 'EmptyChatMessageInput']) {
       await type(textarea, 'a');
       await type(textarea, '');
       const initialHeight = parseFloat(textarea.style.height);
-      await act(async () => chat.onTranscript('dictated words '.repeat(12)));
+      await act(async () => (chat.onTranscript as (text: string) => void)('dictated words '.repeat(12)));
       assert.equal(textarea.style.height, '116px');
       assert.ok(116 > initialHeight);
       if (file === 'MessageInput')

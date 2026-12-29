@@ -25,15 +25,15 @@ test('officeparser 8 produces plain text through upload and RAG extraction paths
   assert.equal((await parsed.to('text')).value.trim(), expectedText);
 
   const manager = new UploadManager({
-    embeddingModel: { embedText: async () => [[1]] } as any,
+    embeddingModel: { embedText: async () => [[1]] } as never,
   });
-  const chunks = await (manager as any).extractChunksAndEmbed(
+  const chunks = await manager['extractChunksAndEmbed'](
     fixture,
     docxMime,
     'docx',
     'compatibility.docx',
   );
-  assert.equal(chunks[0].content, expectedText);
+  assert.equal(chunks[0]!.content, expectedText);
 });
 
 test('RAG DOCX path uses officeparser 8 text conversion', () => {
@@ -47,7 +47,7 @@ test('RAG DOCX path uses officeparser 8 text conversion', () => {
 test('transformers 4 feature extraction invocation remains compatible offline', async () => {
   const embedding = new TransformerEmbedding({ model: 'offline-test-model' });
   let received: unknown;
-  (embedding as any).pipelinePromise = Promise.resolve(async (texts: string[], options: unknown) => {
+  embedding['pipelinePromise'] = Promise.resolve(async (texts: string[], options: unknown) => {
     received = { texts, options };
     return { tolist: () => [[0.25, 0.75]] };
   });

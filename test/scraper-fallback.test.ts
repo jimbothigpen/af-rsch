@@ -1,3 +1,4 @@
+import type { FakeRequest, FakeResponse } from './mockSafeFetch';
 import { afterEach, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -179,8 +180,8 @@ test('FetchScraper and Crawl4AIScraper forward configured timeoutMs > 15s to saf
   const observedTimeouts: number[] = [];
 
   vi.spyOn(dns, 'lookup').mockImplementation((async () => [{ address: '93.184.216.34', family: 4 }]) as never);
-  vi.spyOn(https, 'request').mockImplementation(((options: any, cb?: (res: any) => void) => {
-    const req = new EventEmitter() as any;
+  vi.spyOn(https, 'request').mockImplementation(((options: import('node:https').RequestOptions, cb?: (res: FakeResponse) => void) => {
+    const req = new EventEmitter() as FakeRequest;
     req.write = () => true;
     req.setTimeout = (ms: number) => {
       observedTimeouts.push(ms);
@@ -188,7 +189,7 @@ test('FetchScraper and Crawl4AIScraper forward configured timeoutMs > 15s to saf
     };
     req.destroy = () => req;
     req.end = () => {
-      const res = new EventEmitter() as any;
+      const res = new EventEmitter() as FakeResponse;
       res.statusCode = 200;
       const isMd = String(options.path || '').includes('/md');
       const body = isMd

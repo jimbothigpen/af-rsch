@@ -236,7 +236,7 @@ const onSetup = (
       const Steps = () => {
         const [setupState, setSetupState] = React.useState(2);
         return React.createElement(SetupConfig, {
-          configSections: { modelProviders: [] } as any,
+          configSections: { modelProviders: [] } as never,
           setupState,
           setSetupState,
         });

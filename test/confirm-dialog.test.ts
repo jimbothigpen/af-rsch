@@ -11,12 +11,12 @@ import { PAGE_GATE, passThroughGate } from './passThroughGate';
 
 const require = createRequire(import.meta.url);
 
-function loadComponent(file: string): React.ComponentType<any> {
+function loadComponent(file: string): React.ComponentType<Record<string, unknown>> {
   const source = readFileSync(file, 'utf8');
   const code = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
   }).outputText;
-  const compiled = { exports: {} as { default: React.ComponentType<any> } };
+  const compiled = { exports: {} as { default: React.ComponentType<Record<string, unknown>> } };
   new Function('require', 'module', 'exports', code)(
     (name: string) => (name === PAGE_GATE ? passThroughGate : require(name)),
     compiled,

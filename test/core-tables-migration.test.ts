@@ -17,7 +17,7 @@ function repoImport(relPath: string): string {
   return JSON.stringify(path.join(process.cwd(), relPath));
 }
 
-async function runInChild(env: Record<string, string>, body: string): Promise<any> {
+async function runInChild(env: Record<string, string>, body: string) {
   const { stdout } = await execFileAsync(
     process.execPath,
     ['--import', 'tsx', '--input-type=module', '-e', body],
@@ -41,7 +41,7 @@ interface TestDb {
   backend: 'sqlite' | 'postgres';
   env: Record<string, string>;
   exec: (sql: string) => Promise<unknown>;
-  query: (sql: string) => Promise<Record<string, any>[]>;
+  query: (sql: string) => Promise<Record<string, unknown>[]>;
   close: () => Promise<unknown>;
 }
 
@@ -61,7 +61,7 @@ async function openSqlite(): Promise<TestDb> {
     backend: 'sqlite',
     env: { DATA_DIR: dir, DB_BACKEND: 'sqlite' },
     exec: async (sql) => withDb((db) => db.exec(sql)),
-    query: async (sql) => withDb((db) => db.prepare(sql).all() as Record<string, any>[]),
+    query: async (sql) => withDb((db) => db.prepare(sql).all() as Record<string, unknown>[]),
     close: async () => fs.rmSync(dir, { recursive: true, force: true }),
   };
 }
@@ -355,7 +355,7 @@ for (const [backend, open, skip] of [
       }
       assert.ok(keyRows[1]);
       assert.notEqual(keyRows[1].id, KEY_2_NON_UUID);
-      assert.match(keyRows[1].id, UUID_RE, 'non-UUID api_keys.id must become a UUID');
+      assert.match(keyRows[1].id as string, UUID_RE, 'non-UUID api_keys.id must become a UUID');
       assert.equal(keyRows[1].user_id, null);
       assert.equal(keyRows[1].created_by, 'env:admin');
       assert.equal(keyRows[1].expires_at, null);

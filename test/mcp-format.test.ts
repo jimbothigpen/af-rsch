@@ -23,14 +23,14 @@ afterEach(() => {
 
 const ANSWER = 'Full human answer [1]';
 
-class FormatMockLLM extends BaseLLM<any> {
+class FormatMockLLM extends BaseLLM<Record<string, unknown>> {
   digestCalls = 0;
   failDigest = false;
   digestDelayMs = 0;
   constructor() {
     super({});
   }
-  async generateObject(): Promise<any> {
+  async generateObject<T>() {
     return {
       classification: {
         skipSearch: true,
@@ -40,15 +40,15 @@ class FormatMockLLM extends BaseLLM<any> {
         showCalculationWidget: false,
       },
       standaloneFollowUp: 'q',
-    };
+    } as T;
   }
-  async *streamText(): AsyncGenerator<any> {
+  async *streamText() {
     for (const chunk of ANSWER.split(' ')) {
       yield { contentChunk: `${chunk} `, toolCallChunk: [], done: false };
     }
     yield { contentChunk: '', toolCallChunk: [], done: true };
   }
-  async generateText(): Promise<any> {
+  async generateText() {
     this.digestCalls += 1;
     if (this.digestDelayMs) {
       await new Promise((resolve) => setTimeout(resolve, this.digestDelayMs));
@@ -56,12 +56,12 @@ class FormatMockLLM extends BaseLLM<any> {
     if (this.failDigest) throw new Error('digest llm down');
     return { content: 'Terse digest [1]', toolCalls: [], additionalInfo: {} };
   }
-  async *streamObject(): AsyncGenerator<any> {
+  async *streamObject(): AsyncGenerator<never> {
     throw new Error('not used');
   }
 }
 
-class MockEmbedding extends BaseEmbedding<any> {
+class MockEmbedding extends BaseEmbedding<Record<string, unknown>> {
   async embedText(): Promise<number[][]> {
     return [[0.1]];
   }

@@ -112,7 +112,7 @@ function assertSecretsReadBack(): void {
 
 test('a saved bootstrap.json holds no clear secret and reads back decrypted', () => {
   withBootstrapDir({ APP_ENCRYPTION_KEY: BOOTSTRAP_TEST_KEY }, (file) => {
-    saveBootstrapConfig(SECRET_SETTINGS as any);
+    saveBootstrapConfig(SECRET_SETTINGS as never);
     assertNoClearSecret(file);
     assert.match(JSON.parse(fs.readFileSync(file, 'utf8')).postgres.password, /^enc:v1:/);
     assertSecretsReadBack();
@@ -147,12 +147,12 @@ test('INFRA_CONFIG_LOCKED ignores an old file but still converts it', () => {
 test('without an encryption key saving a secret is refused and nothing is written', () => {
   withBootstrapDir({}, (file) => {
     assert.throws(
-      () => saveBootstrapConfig({ postgres: { password: CLEAR.pg } } as any),
+      () => saveBootstrapConfig({ postgres: { password: CLEAR.pg } } as never),
       /APP_ENCRYPTION_KEY \(or APP_ENCRYPTION_KEY_FILE\) is required/,
     );
     assert.equal(fs.existsSync(file), false);
     assert.equal(getBootstrapConfig().postgres.password, '');
-    saveBootstrapConfig({ postgres: { host: 'db.example' } } as any);
+    saveBootstrapConfig({ postgres: { host: 'db.example' } } as never);
     assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).postgres.host, 'db.example');
   });
 });
@@ -167,7 +167,7 @@ test('without an encryption key an old clear-text file still loads and is left a
 
 test('an encrypted file without the right key fails instead of dropping secrets', () => {
   withBootstrapDir({ APP_ENCRYPTION_KEY: BOOTSTRAP_TEST_KEY }, (file) => {
-    saveBootstrapConfig(SECRET_SETTINGS as any);
+    saveBootstrapConfig(SECRET_SETTINGS as never);
     const written = fs.readFileSync(file, 'utf8');
     process.env.APP_ENCRYPTION_KEY = 'another-key-0123456789abcdef0123456789';
     assert.throws(() => getBootstrapConfig(true), /cannot decrypt.*APP_ENCRYPTION_KEY/i);
@@ -508,7 +508,7 @@ const OLD_SETTINGS = {
 };
 
 /** Runs `body` in its own process, as one start of the service. */
-function start(env: Record<string, string> & { DATA_DIR: string }, body: string): any {
+function start(env: Record<string, string> & { DATA_DIR: string }, body: string) {
   const script = path.join(env.DATA_DIR, 'start.cts');
   const src = (p: string) => JSON.stringify(path.join(process.cwd(), 'src', p));
   fs.writeFileSync(
@@ -591,7 +591,7 @@ async function sqliteSettings(): Promise<SettingsDb> {
   fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
   return {
     env: { DATA_DIR: dir, DB_BACKEND: 'sqlite' },
-    rows: async () => withDb((db) => db.prepare('SELECT key, value FROM app_config').all() as any),
+    rows: async () => withDb((db) => db.prepare('SELECT key, value FROM app_config').all() as { key: string; value: string }[]),
     exec: async (sql) => withDb((db) => db.exec(sql)),
     query: async (sql) => withDb((db) => db.prepare(sql).all()),
     oldTable: `CREATE TABLE app_config (key TEXT PRIMARY KEY, value TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1, updatedAt TEXT NOT NULL, tenant_id TEXT NOT NULL DEFAULT 'default')`,
@@ -1028,7 +1028,7 @@ test('DB_SSL and DB_SSL_CA_FILE set the TLS options, a stored verify-ca still ve
   const pool = async () => {
     const client = await dbClient.connectDb();
     assert.equal(client.backend, 'postgres');
-    const options = (dbClient.getPgPool() as any).options;
+    const options = dbClient.getPgPool().options;
     const forTest = dbClient.createPgPoolConfig(getBootstrapConfig().postgres).ssl;
     await closeDbConnections();
     return { options, forTest };
@@ -1043,7 +1043,8 @@ test('DB_SSL and DB_SSL_CA_FILE set the TLS options, a stored verify-ca still ve
       getBootstrapConfig(true);
       const { options, forTest } = await pool();
       for (const ssl of [options.ssl, forTest]) {
-        const { checkServerIdentity, ...rest } = typeof ssl === 'object' ? (ssl as any) : ({} as any);
+        const rest = { ...(typeof ssl === 'object' ? ssl : {}) } as { checkServerIdentity?: unknown };
+        delete rest.checkServerIdentity;
         assert.deepEqual(typeof ssl === 'object' ? rest : ssl, expected, JSON.stringify(vars));
       }
       // Core's own reading of the same settings gives the same options.
@@ -1051,7 +1052,7 @@ test('DB_SSL and DB_SSL_CA_FILE set the TLS options, a stored verify-ca still ve
         const core = await createDbClient({ databaseUrl: url, env: { DB_SSL: vars.DB_SSL, DB_SSL_CA_FILE: vars.DB_SSL_CA_FILE } as unknown as NodeJS.ProcessEnv });
         assert.equal(core.backend, 'postgres');
         if (core.backend === 'postgres') {
-          assert.equal(JSON.stringify((core.pool as any).options.ssl), JSON.stringify(options.ssl));
+          assert.equal(JSON.stringify(core.pool.options.ssl), JSON.stringify(options.ssl));
         }
         await core.close();
       }
@@ -1073,7 +1074,7 @@ test('an address with its own SSL parameters still decides, and clashes with DB_
   const url = 'postgresql://u:p@db.invalid:5432/x?sslmode=disable';
   await withDbEnv({ DATABASE_URL: url }, async () => {
     await dbClient.connectDb();
-    assert.equal((dbClient.getPgPool() as any).options.ssl, undefined);
+    assert.equal(dbClient.getPgPool().options.ssl, undefined);
     await closeDbConnections();
     process.env.DB_SSL = 'verify-full';
     await assert.rejects(dbClient.connectDb(), /sslmode/);
