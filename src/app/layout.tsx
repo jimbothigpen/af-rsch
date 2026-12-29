@@ -14,6 +14,7 @@ import SetupWizard from '@/components/Setup/SetupWizard';
 import { ChatProvider } from '@/lib/hooks/useChat';
 import { getAuthContext } from '@/lib/auth/session';
 import LoginScreen from '@/components/Auth/LoginScreen';
+import { OpenDevProvider } from '@/components/Auth/PageGate';
 
 const NAV: readonly ServiceShellNavItem[] = [
   { id: 'home', label: 'Home', href: '/', icon: 'home' },
@@ -73,7 +74,7 @@ export default async function RootLayout({
             nav={NAV}
             session={suiteUser}
           >
-            {children}
+            <OpenDevProvider openDev={auth.openDev}>{children}</OpenDevProvider>
           </RschShell>
           <Toaster
             toastOptions={{

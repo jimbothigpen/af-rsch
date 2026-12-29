@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import ts from 'typescript';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
+import { PAGE_GATE, passThroughGate } from './passThroughGate';
 
 const REPO_ROOT = process.cwd();
 const require = createRequire(import.meta.url);
@@ -21,6 +22,7 @@ function loadSearchPage(initialQuery = ''): React.ComponentType<any> {
   }).outputText;
   const mod = { exports: {} as { default: React.ComponentType<any> } };
   const localRequire = (specifier: string) => {
+    if (specifier === PAGE_GATE) return passThroughGate;
     if (specifier === 'next/navigation') {
       return {
         useRouter: () => ({ replace() {} }),

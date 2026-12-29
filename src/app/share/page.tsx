@@ -1,4 +1,5 @@
-import { redirect } from 'next/navigation';
+import ClientRedirect from '@/components/Auth/ClientRedirect';
+import PageGate from '@/components/Auth/PageGate';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,14 +27,14 @@ export default async function ShareTargetPage({
   }
 
   const combined = uniqueParts.join(' — ');
-  if (!combined) {
-    redirect('/');
-  }
-
   const prompt =
     params.url && uniqueParts.length === 1
       ? `Analyze and summarize this link: ${params.url}`
       : combined;
 
-  redirect(`/?q=${encodeURIComponent(prompt)}`);
+  return (
+    <PageGate>
+      <ClientRedirect to={combined ? `/?q=${encodeURIComponent(prompt)}` : '/'} />
+    </PageGate>
+  );
 }

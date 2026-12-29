@@ -6,6 +6,7 @@ import ts from 'typescript';
 import { JSDOM } from 'jsdom';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { PAGE_GATE, passThroughGate } from './passThroughGate';
 
 const require = createRequire(import.meta.url);
 type Stubs = Record<string, unknown>;
@@ -33,6 +34,7 @@ function load(file: string, stubs: Stubs = {}): React.ComponentType<any> {
   const compiled = { exports: {} as { default: React.ComponentType<any> } };
   const resolve = (name: string) => {
     if (name in stubs) return stubs[name];
+    if (name === PAGE_GATE) return passThroughGate;
     if (name === '@agent-fabric/core/ui')
       return { ...require(name), ThemeToggleButton: Nothing };
     if (name === 'next/link') return { __esModule: true, default: Link };

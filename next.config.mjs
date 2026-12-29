@@ -25,6 +25,12 @@ const nextConfig = {
   env: {
     BUILD_VERSION: process.env.BUILD_VERSION || pkg.version,
   },
+  webpack(config, { isServer }) {
+    // ChartBlock takes a nav icon from `@agent-fabric/core/icons`, whose PNG
+    // builder imports zlib. The browser never calls it: leave out the polyfill.
+    if (!isServer) config.resolve.alias = { ...config.resolve.alias, zlib: false };
+    return config;
+  },
   turbopack: {
     root: process.cwd(),
   },

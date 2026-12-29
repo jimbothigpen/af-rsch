@@ -20,6 +20,7 @@ import {
   Search as SearchIcon,
   Sparkles,
 } from 'lucide-react';
+import PageGate from '@/components/Auth/PageGate';
 
 type WebResult = {
   rank: number;
@@ -452,7 +453,7 @@ function WebSearchInner() {
   );
 }
 
-export default function WebSearchPage() {
+function WebSearchContent() {
   return (
     <Suspense
       fallback={
@@ -463,5 +464,13 @@ export default function WebSearchPage() {
     >
       <WebSearchInner />
     </Suspense>
+  );
+}
+
+export default function WebSearchPage() {
+  return (
+    <PageGate>
+      <WebSearchContent />
+    </PageGate>
   );
 }

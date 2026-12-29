@@ -7,6 +7,7 @@ import ts from 'typescript';
 import { JSDOM } from 'jsdom';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { PAGE_GATE, passThroughGate } from './passThroughGate';
 
 const require = createRequire(import.meta.url);
 
@@ -17,7 +18,7 @@ function loadComponent(file: string): React.ComponentType<any> {
   }).outputText;
   const compiled = { exports: {} as { default: React.ComponentType<any> } };
   new Function('require', 'module', 'exports', code)(
-    require,
+    (name: string) => (name === PAGE_GATE ? passThroughGate : require(name)),
     compiled,
     compiled.exports,
   );
