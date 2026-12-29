@@ -1,6 +1,6 @@
 import { test, vi } from 'vitest';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -22,8 +22,12 @@ vi.mock('../src/lib/agents/search/digest', () => ({
   triggerAgenticDigestAsync: () => undefined,
 }));
 
+// GitHub's ubuntu-latest runner has no redis-server binary.
+const redisMissing =
+  (spawnSync('redis-server', ['--version']).error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT';
+
 for (const configuredPrefix of [undefined, 'prefix_probe:']) {
-  test(`search and research job Redis names share ${configuredPrefix ?? 'default prefix'}`, async () => {
+  test.skipIf(redisMissing)(`search and research job Redis names share ${configuredPrefix ?? 'default prefix'}`, async () => {
     const savedEnv = { ...process.env };
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rsch-redis-'));
     const reservation = createServer();
