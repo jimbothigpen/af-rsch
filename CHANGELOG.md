@@ -3,6 +3,7 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- `6e2c5531`: Upgrade `@agent-fabric/core` and `@agent-fabric/models` to `0.4.10`, pass `service: 'rsch'` to core routes (providers, model roles, MCP servers, local users, audit, settings agent/assistant; settings routes left unchanged for `core-1010`), and accept `rsch:admin` API keys on `/api/audit`.
 - `19530c20`: `npm run lint` now applies the af-core v0.4.9 template ESLint rules (including the TypeScript preset) with 0 errors and 0 warnings; no change for users or operators.
 - `18887044`: API keys with rsch:admin can now manage sign-in settings, audit logs, API keys and user preferences; other keys are rejected with 403.
 - `88fd89a5`: GET /api/keys returns {items,nextCursor}; POST answers 400 to wrong types; new /api/audit; unknown /api/* answers JSON 404.

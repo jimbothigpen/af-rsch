@@ -77,7 +77,7 @@ test('rsch:config:write API key is authorized on providers, model roles, shared 
         req('/api/mcp-servers', configWriteToken, 'POST', {
           name: 'shared-by-config-write',
           url: 'https://mcp.example.com/mcp',
-          scope: 'shared',
+          scope: 'global_optional',
         }),
       )
     ).status,

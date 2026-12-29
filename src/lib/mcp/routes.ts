@@ -26,14 +26,16 @@ export async function mcpServerHandlers() {
   }
   return createMcpServerHandlers({
     store: createMcpServerRegistry(getCoreDbClient()),
+    service: 'rsch',
     authorize: async (req) => {
-      const auth = await requireApiKeyOrSession(req, ['rsch:search:read']);
+      const auth = await requireApiKeyOrSession(req);
       if (!auth.ok) return auth.response;
-      const { userId, tenantId, role, groups } = auth.actor;
+      const { userId, tenantId, role, groups, scopes } = auth.actor;
       return {
         subject: userId ?? undefined,
         tenantId: normalizeTenantId(tenantId),
         roles: [role],
+        scopes: scopes ? [...scopes] : undefined,
         groups,
         authMethod: auth.apiKey ? 'api_key' : auth.actor.oidcEnabled ? 'oidc_session' : 'local',
       };
