@@ -9,15 +9,19 @@ import {
 import { dbRepo } from '@/lib/db';
 import { checkRedisHealth } from '@/lib/cache';
 import { getBlobStorage } from '@/lib/storage';
-import { requireAdmin, enforceCsrf } from '@/lib/auth/session';
+import { enforceCsrf } from '@/lib/auth/session';
+import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
 import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 import { logAuditEvent } from '@/lib/audit/logger';
 
 export const dynamic = 'force-dynamic';
 
 export const GET = async (req: NextRequest) => {
-  const auth = await requireAdmin(req);
+  const auth = await requireApiKeyOrSession(req, ['rsch:config:write']);
   if (!auth.ok) return auth.response;
+  if (!auth.apiKey && auth.actor.role !== 'admin') {
+    return apiError(403, 'admin_required', 'Admin privileges required');
+  }
 
   try {
     const config = getRedactedBootstrapConfig();
@@ -49,8 +53,11 @@ export const POST = async (req: NextRequest) => {
   const csrf = enforceCsrf(req);
   if (csrf) return csrf;
 
-  const auth = await requireAdmin(req);
+  const auth = await requireApiKeyOrSession(req, ['rsch:config:write']);
   if (!auth.ok) return auth.response;
+  if (!auth.apiKey && auth.actor.role !== 'admin') {
+    return apiError(403, 'admin_required', 'Admin privileges required');
+  }
 
   try {
     if (isInfraConfigLocked()) {
@@ -67,12 +74,17 @@ export const POST = async (req: NextRequest) => {
     saveBootstrapConfig(body);
 
     logAuditEvent({
-      actor: auth.user,
-      authMethod: auth.oidcEnabled ? 'oidc_session' : 'local',
+      actor: auth.actor.userId ?? auth.actor.subject,
+      authMethod: auth.apiKey
+        ? 'api_key'
+        : auth.actor.oidcEnabled
+          ? 'oidc_session'
+          : 'local',
       resource: '/api/admin/infra',
       action: 'infra_config.update',
       summary: 'Updated infrastructure bootstrap configuration',
       outcome: 'success',
+      tenantId: auth.actor.tenantId,
     });
 
     return json(
@@ -86,12 +98,17 @@ export const POST = async (req: NextRequest) => {
     );
   } catch (err) {
     logAuditEvent({
-      actor: auth.user,
-      authMethod: auth.oidcEnabled ? 'oidc_session' : 'local',
+      actor: auth.actor.userId ?? auth.actor.subject,
+      authMethod: auth.apiKey
+        ? 'api_key'
+        : auth.actor.oidcEnabled
+          ? 'oidc_session'
+          : 'local',
       resource: '/api/admin/infra',
       action: 'infra_config.update',
       summary: 'Failed to update infrastructure bootstrap configuration',
       outcome: 'failure',
+      tenantId: auth.actor.tenantId,
     });
     return publicError(err, {
       logMessage: 'Error saving infrastructure config',

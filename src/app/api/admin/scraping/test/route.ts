@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { apiError } from '@agent-fabric/core/ops';
-import { requireAdmin, enforceCsrf } from '@/lib/auth/session';
+import { enforceCsrf } from '@/lib/auth/session';
+import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
+import type { ScrapingConfig } from '@/lib/scraper/types';
 import Scraper, {
   Crawl4AIScraper,
   getScrapingConfig,
@@ -14,12 +16,15 @@ export async function POST(req: Request) {
   const csrf = enforceCsrf(req);
   if (csrf) return csrf;
 
-  const auth = await requireAdmin(req);
+  const auth = await requireApiKeyOrSession(req, ['rsch:config:write']);
   if (!auth.ok) return auth.response;
+  if (!auth.apiKey && auth.actor.role !== 'admin') {
+    return apiError(403, 'admin_required', 'Admin privileges required');
+  }
 
   const parsed = await parseJsonBody<{
     testUrl?: unknown;
-    config?: Record<string, unknown>;
+    config?: Partial<ScrapingConfig>;
   }>(req);
   if (!parsed.ok) return parsed.response;
 
