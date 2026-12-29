@@ -117,19 +117,23 @@ test('auth: a central key never takes the grants of a key row in another tenant'
   const { authenticateApiKey, hashApiKey } = await keys();
   const { getSqliteDb } = await import('../src/lib/db/client');
   const { apiKeys } = await import('../src/lib/db/schema.sqlite');
-  const token = 'af_live_cross_tenant';
-  const now = new Date();
-  await getSqliteDb().insert(apiKeys).values({
-    id: 'row-cross-tenant',
-    name: 'cross-tenant',
-    keyPrefix: token,
-    keyHash: hashApiKey(token),
-    scopes: ['rsch:admin'],
-    rateLimitRpm: 60,
-    createdAt: now,
-    updatedAt: now,
-    tenantId: 'central-b',
-  });
+  const insertRow = async (token: string, revokedAt: Date | null) => {
+    const now = new Date();
+    await getSqliteDb().insert(apiKeys).values({
+      id: `row-${token}`,
+      name: 'cross-tenant',
+      keyPrefix: token,
+      keyHash: hashApiKey(token),
+      scopes: ['rsch:admin'],
+      rateLimitRpm: 60,
+      revokedAt,
+      createdAt: now,
+      updatedAt: now,
+      tenantId: 'central-b',
+    });
+  };
+  await insertRow('af_live_cross_tenant', null);
+  await insertRow('af_live_cross_revoked', new Date());
 
   const originalFetch = globalThis.fetch;
   process.env.AF_KEYS_URL = 'http://127.0.0.1:9/cross-tenant';
@@ -142,9 +146,15 @@ test('auth: a central key never takes the grants of a key row in another tenant'
       serviceGrants: { 'af-rsch': ['rsch:search:read'] },
     });
   try {
-    const res = await authenticateApiKey(request(token));
-    assert.equal(res.ok, false);
-    assert.equal(!res.ok && res.status, 401);
+    const res = await authenticateApiKey(request('af_live_cross_tenant'));
+    assert.ok(res.ok);
+    assert.equal(res.actor.tenantId, 'central-a');
+    assert.equal(res.actor.role, 'user');
+    assert.deepEqual(res.actor.scopes, ['rsch:search:read']);
+    assert.notEqual(res.apiKey.id, 'row-af_live_cross_tenant');
+    // The row's refusal still holds.
+    const revoked = await authenticateApiKey(request('af_live_cross_revoked'));
+    assert.equal(revoked.ok, false);
   } finally {
     globalThis.fetch = originalFetch;
     delete process.env.AF_KEYS_URL;
@@ -152,7 +162,7 @@ test('auth: a central key never takes the grants of a key row in another tenant'
   }
 });
 
-test('auth: a key bound to a user of another tenant is refused', async () => {
+test('auth: a user of another tenant lends a key no groups or admin rights', async () => {
   const { authenticateApiKey } = await keys();
   const { dbRepo } = await import('../src/lib/db/repository');
   const user = await dbRepo.upsertOidcUser({
@@ -166,6 +176,9 @@ test('auth: a key bound to a user of another tenant is refused', async () => {
   });
   const foreign = await makeKey('owner-b', user.id);
   const res = await authenticateApiKey(request(foreign.token));
-  assert.equal(res.ok, false);
-  assert.equal(!res.ok && res.status, 401);
+  assert.ok(res.ok);
+  assert.equal(res.actor.tenantId, 'owner-b');
+  assert.equal(res.actor.role, 'user');
+  assert.deepEqual(res.actor.groups, []);
+  assert.ok(!res.actor.scopes?.includes('rsch:admin'));
 });

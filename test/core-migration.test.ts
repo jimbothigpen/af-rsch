@@ -71,7 +71,7 @@ test('af_live_* keys introspect centrally, merge additive local grants, and inhe
       revokedAt: null,
       createdAt: new Date(),
       updatedAt: new Date(),
-      tenantId: 'default',
+      tenantId: 'acme',
     });
 
   process.env.AF_KEYS_URL = 'https://af-keys.example';

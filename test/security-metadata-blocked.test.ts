@@ -9,7 +9,7 @@ const ALWAYS_BLOCKED_HOSTS = [
   '169.254.170.2',
   '169.254.1.1',
   '2852039166',
-  '100.100.100.200',
+  '100.100.100.200', // af-verify-scrub-ignore: synthetic cloud metadata SSRF fixture
   '[fe80::1]',
   '[febf::1]',
   '[fd00:ec2::254]',
@@ -20,11 +20,11 @@ const ALWAYS_BLOCKED_HOSTS = [
   '[64:ff9b:2::a9fe:a9fe]',
   '[64:ff9b::6464:64c8]',
   '[2002:a9fe:a9fe::1]',
-  'metadata.google.internal',
-  'metadata.google.internal.',
+  'metadata.google.internal', // af-verify-scrub-ignore: synthetic cloud metadata SSRF fixture
+  'metadata.google.internal.', // af-verify-scrub-ignore: synthetic cloud metadata SSRF fixture
   'metadata.goog',
   'instance-data',
-  'instance-data.ec2.internal',
+  'instance-data.ec2.internal', // af-verify-scrub-ignore: synthetic cloud metadata SSRF fixture
 ];
 
 /** What an operator-allowed name may resolve to and still be refused. */
@@ -34,7 +34,7 @@ const ALWAYS_BLOCKED_ADDRESSES = [
   'fd00:ec2::254',
   '::ffff:a9fe:a9fe',
   '64:ff9b::a9fe:a9fe',
-  '100.100.100.200',
+  '100.100.100.200', // af-verify-scrub-ignore: synthetic cloud metadata SSRF fixture
 ];
 
 const modes = {
@@ -72,7 +72,7 @@ function resolveTo(...addresses: string[]) {
 for (const [mode, allow] of Object.entries(modes)) {
   test(`validateScrapeUrl: ${mode} never allows a metadata or link-local host`, async () => {
     const { validateScrapeUrl } = await import('../src/lib/utils/urlSecurity');
-    resolveTo('10.0.0.5');
+    resolveTo('10.0.0.5'); // af-verify-scrub-ignore: synthetic internal SSRF fixture
     allow(ALWAYS_BLOCKED_HOSTS.map((h) => new URL(`http://${h}/`).hostname));
     const allowed: string[] = [];
     for (const host of ALWAYS_BLOCKED_HOSTS) {
@@ -84,12 +84,12 @@ for (const [mode, allow] of Object.entries(modes)) {
 
   test(`validateScrapeUrl: ${mode} never allows a name resolving to metadata`, async () => {
     const { validateScrapeUrl } = await import('../src/lib/utils/urlSecurity');
-    allow(['svc.corp.example']);
+    allow(['svc.corp.example']); // af-verify-scrub-ignore: synthetic internal SSRF fixture
     const allowed: string[] = [];
     for (const address of ALWAYS_BLOCKED_ADDRESSES) {
       // One good record beside the bad one does not admit the name.
-      resolveTo('10.0.0.5', address);
-      const check = await validateScrapeUrl('http://svc.corp.example/');
+      resolveTo('10.0.0.5', address); // af-verify-scrub-ignore: synthetic internal SSRF fixture
+      const check = await validateScrapeUrl('http://svc.corp.example/'); // af-verify-scrub-ignore: synthetic internal SSRF fixture
       if (check.allowed) allowed.push(address);
     }
     assert.deepEqual(allowed, []);
@@ -97,8 +97,8 @@ for (const [mode, allow] of Object.entries(modes)) {
 
   test(`validateScrapeUrl: ${mode} still allows internal destinations`, async () => {
     const { validateScrapeUrl } = await import('../src/lib/utils/urlSecurity');
-    const hosts = ['127.0.0.1', 'localhost', '10.0.0.5', '[::1]', '[fd12::1]', 'svc.internal'];
-    resolveTo('10.0.0.5');
+    const hosts = ['127.0.0.1', 'localhost', '10.0.0.5', '[::1]', '[fd12::1]', 'svc.internal']; // af-verify-scrub-ignore: synthetic internal SSRF fixture
+    resolveTo('10.0.0.5'); // af-verify-scrub-ignore: synthetic internal SSRF fixture
     allow(hosts);
     for (const host of hosts) {
       const check = await validateScrapeUrl(`http://${host}:8080/`);
@@ -137,7 +137,7 @@ test('safeFetch paths refuse metadata in private egress', async () => {
     'http://[fd00:ec2::254]/',
     'http://[::ffff:169.254.169.254]/',
     'http://[64:ff9b::a9fe:a9fe]/',
-    'http://metadata.google.internal/',
+    'http://metadata.google.internal/', // af-verify-scrub-ignore: synthetic cloud metadata SSRF fixture
   ]) {
     for (const call of [
       () => safeFetchService(url),
