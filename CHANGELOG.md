@@ -3,6 +3,7 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- `rsch-906`: Every page renders inside `PageGate` (core `AuthGate`; open-dev passes through); `/share` now redirects in the browser after the gate, not with a server redirect; the chart title icon is core's `graph` nav icon.
 - `rsch-945`: Sign-in addresses -> core's. Single sign-on `GET /api/auth/login` -> `GET /api/auth/oidc/login`; `GET /api/auth/callback` (now 404) -> `GET /api/auth/oidc/callback`; new `POST /api/auth/oidc/logout` (`/api/auth/logout` stays). Local sign-in `POST /api/auth/local` and `POST /api/auth/session` -> `POST /api/auth/login` with core's reply (`{ ok, authenticated, user, actor }` -> `{ authenticated, user: { id, label, role, authMethod, tenantId } }`); an empty username or password: `400 missing_credentials` -> `401 invalid_credentials`.
 - `8534add2`: Align setup files with the template (.mjs configs, docs/CHARTER.md, remove Prettier/.assets/.claude-plugin).
 - `rsch-942`: Align setup files with the template: rename `postcss.config.js`, `tailwind.config.ts`, `drizzle.config.ts`, and `vitest.config.ts` to `.mjs` (and update `Dockerfile*` and `test/app-shell.test.ts`); add `docs/CHARTER.md`; remove `.prettierrc.js`, `.prettierignore`, `prettier`/`format:write`, `.assets/`, `.claude-plugin/`, and the `.claude-plugin/plugin.json` test in `test/mcp-refinements.test.ts`.

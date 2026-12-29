@@ -7,6 +7,7 @@ import ts from 'typescript';
 import { JSDOM } from 'jsdom';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { PAGE_GATE, passThroughGate } from './passThroughGate';
 
 const require = createRequire(import.meta.url);
 const REPO_ROOT = process.cwd();
@@ -32,6 +33,7 @@ function loadPage(relPath: string): React.ComponentType {
   }).outputText;
   const compiled = { exports: {} as { default: React.ComponentType } };
   const stubs: Record<string, unknown> = {
+    [PAGE_GATE]: passThroughGate,
     'next/navigation': {
       __esModule: true,
       useRouter: () => ({ push: () => {}, replace: () => {} }),

@@ -72,7 +72,11 @@ test('PageGate renders its children in open-dev, and waits for AuthGate otherwis
   const page = React.createElement('p', null, 'protected content');
   const gated = React.createElement(PageGate, null, page);
   const inMode = (openDev: boolean) =>
-    renderToStaticMarkup(React.createElement(OpenDevProvider, { openDev }, gated));
+    renderToStaticMarkup(React.createElement(
+        OpenDevProvider as React.FC<{ openDev: boolean; children?: React.ReactNode }>,
+        { openDev },
+        gated,
+      ));
   assert.equal(inMode(true), '<p>protected content</p>');
   for (const html of [inMode(false), renderToStaticMarkup(gated)]) {
     assert.doesNotMatch(html, /protected content/);

@@ -8,6 +8,7 @@ import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
 // Native require cannot load this app's TypeScript sources; tsx's can.
 import { require as tsxRequire } from 'tsx/cjs/api';
+import { PAGE_GATE, passThroughGate } from './passThroughGate';
 
 const REPO_ROOT = process.cwd();
 const require = createRequire(import.meta.url);
@@ -23,6 +24,7 @@ function loadComponent(relPath: string): React.ComponentType<any> {
   }).outputText;
   const mod = { exports: {} as { default: React.ComponentType<any> } };
   const localRequire = (specifier: string) => {
+    if (specifier === PAGE_GATE) return passThroughGate;
     if (specifier === '@/lib/utils') {
       return tsxRequire(join(REPO_ROOT, 'src/lib/utils.ts'), import.meta.url);
     }
