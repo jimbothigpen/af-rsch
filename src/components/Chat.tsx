@@ -1,5 +1,6 @@
 'use client';
 
+import { formatPageTitle } from '@agent-fabric/core/icons';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import MessageInput from './MessageInput';
 import MessageBox from './MessageBox';
@@ -50,7 +51,10 @@ const Chat = () => {
 
     const [firstMessage] = messages;
     if (messages.length === 1 && firstMessage) {
-      document.title = `${firstMessage.query.substring(0, 30)} - af-rsch`;
+      document.title = formatPageTitle(
+        'af-rsch',
+        firstMessage.query.substring(0, 30),
+      );
     }
 
     if (sections.length > lastScrolledRef.current) {

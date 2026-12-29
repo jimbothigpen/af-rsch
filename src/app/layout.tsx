@@ -24,7 +24,6 @@ const NAV: readonly ServiceShellNavItem[] = [
 ];
 
 export const metadata: Metadata = serviceMetadata('af-rsch', {
-  title: 'af-rsch - Agent Fabric Research',
   description: 'af-rsch is an AI-powered research and answering engine.',
 });
 

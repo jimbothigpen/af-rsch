@@ -18,6 +18,10 @@ import {
   type SettingsSection,
 } from '@agent-fabric/core/ui';
 import {
+  defineSettings,
+  outboundSettingsDefinition,
+} from '@agent-fabric/core/config/schema';
+import {
   Check,
   Copy,
   Download,
@@ -465,6 +469,8 @@ type Access = {
   currentUserId?: string;
 };
 
+const OUTBOUND_SCHEMA = defineSettings(outboundSettingsDefinition);
+
 function buildSections({
   config,
   isAdmin,
@@ -520,6 +526,7 @@ function buildSections({
     standardSettingsSections({
       authentication: signIn,
       apiKeys: { canManageAll: isAdmin },
+      general: { schema: OUTBOUND_SCHEMA },
       providers: true,
       modelRoles: true,
       mcpServers: {
