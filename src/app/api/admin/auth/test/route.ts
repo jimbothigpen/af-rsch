@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { apiError } from '@agent-fabric/core/ops';
 import { requireAdmin, enforceCsrf } from '@/lib/auth/session';
+import { requireSessionOrAdminKey } from '@/lib/auth/apiKeys';
 import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 import { createOidcClient } from '@agent-fabric/core/auth';
 import { safeFetch } from '@agent-fabric/core/net';
@@ -20,7 +21,7 @@ export const POST = async (req: NextRequest) => {
   const csrf = enforceCsrf(req);
   if (csrf) return csrf;
 
-  const auth = await requireAdmin(req);
+  const auth = await requireSessionOrAdminKey(req, requireAdmin);
   if (!auth.ok) return auth.response;
 
   const parsed = await parseJsonBody<{ issuer?: string }>(req);
