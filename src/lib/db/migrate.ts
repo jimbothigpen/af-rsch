@@ -760,7 +760,7 @@ function sqliteSteps(): Migration[] {
  * An optional step that could not run. It is not recorded, so a later start
  * tries it again (the extension may have been installed by then).
  */
-class StepUnavailable extends Error {
+export class StepUnavailable extends Error {
   constructor(
     readonly stepId: string,
     readonly warning?: string,
@@ -4369,19 +4369,32 @@ function migrateApiKeyRights(tx: TransactionClient): void | Promise<void> {
   logDroppedInactiveKeys(droppedInactive);
 }
 
+/** Unwraps a `StepUnavailable` directly or from an error's `cause` chain. */
+function unwrapStepUnavailable(err: unknown): StepUnavailable | null {
+  const seen = new Set<unknown>();
+  let cur: unknown = err;
+  while (cur != null && typeof cur === 'object' && !seen.has(cur)) {
+    if (cur instanceof StepUnavailable) return cur;
+    seen.add(cur);
+    cur = 'cause' in cur ? (cur as { cause?: unknown }).cause : undefined;
+  }
+  return null;
+}
+
 /** Runs `steps` under one lock; an unavailable optional step is left out and stays open. */
-async function runSteps(client: DbClient, steps: Migration[]): Promise<void> {
+export async function runSteps(client: DbClient, steps: Migration[]): Promise<void> {
   let migrations = steps;
   for (;;) {
     try {
       await runAdvisoryMigrations(client, { lockKey: 'af_rsch_core_migrations', migrations });
       return;
     } catch (err) {
-      if (!(err instanceof StepUnavailable)) throw err;
-      if (err.warning) {
-        logger.warn(err.warning, errorFields(err.reason));
+      const unavailable = unwrapStepUnavailable(err);
+      if (!unavailable) throw err;
+      if (unavailable.warning) {
+        logger.warn(unavailable.warning, errorFields(unavailable.reason));
       }
-      migrations = migrations.filter((m) => m.id !== err.stepId);
+      migrations = migrations.filter((m) => m.id !== unavailable.stepId);
     }
   }
 }

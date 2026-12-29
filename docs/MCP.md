@@ -14,7 +14,7 @@ Require `rsch:search:read` for research tools, `rsch_web_search`, and `rsch_web_
 
 Require `rsch:rag:read` for RAG reads.
 
-Require `rsch:rag:write` for RAG writes.
+Require `rsch:rag:write` for RAG writes. `rsch_rag_store` advertises `idempotentHint: false`.
 
 Require `rsch:search:read` in addition for `rsch_rag_ingest_url`.
 
