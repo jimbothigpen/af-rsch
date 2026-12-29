@@ -98,12 +98,12 @@ test('ragRepo.replaceDocumentChunks rolls back delete if chunk insert fails with
     .run(docId, docId, colId, 'note', 'Doc', 'hash1', 'body', now, now, 'default');
 
   await ragRepo.replaceDocumentChunks(docId, colId, [
-    { chunkIndex: 0, headingPath: 'h1', content: 'original chunk', embedding: [0.1] },
+    { documentId: docId, collectionId: colId, chunkIndex: 0, headingPath: 'h1', content: 'original chunk', embedding: [0.1] },
   ]);
 
   await assert.rejects(() =>
     ragRepo.replaceDocumentChunks(docId, colId, [
-      { chunkIndex: 0, headingPath: 'h1', content: null as unknown as string, embedding: [0.2] },
+      { documentId: docId, collectionId: colId, chunkIndex: 0, headingPath: 'h1', content: null as unknown as string, embedding: [0.2] },
     ]),
   );
 

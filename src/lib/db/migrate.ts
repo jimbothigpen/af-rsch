@@ -11,12 +11,13 @@ import {
   normalizeColumns,
   runAdvisoryMigrations,
   toJsonText,
+  withTransaction,
   type DbClient,
   type Migration,
   type TransactionClient,
 } from '@agent-fabric/core/db';
 import { getEnvInt, getEnvOrFile } from '../config/env';
-import { connectDb, getCoreDbClient, getDbBackend, getPgPool, getSqliteInstance } from './client';
+import { connectDb, getCoreDbClient } from './client';
 import { errorFields, logger } from '../logger';
 
 export const PGVECTOR_HALFVEC_DIMS = 2560;
@@ -1151,119 +1152,101 @@ export async function migrateLegacyLocalAdminOwnership(
   const targetOwnerId = `env:${username}`;
   const legacyOidcSub = `local:${username}`;
 
-  if (getDbBackend() === 'postgres') {
-    const pool = getPgPool();
-    const client = await pool.connect();
-    try {
-      const res = await client.query<{ id: string }>(
+  await withTransaction(getCoreDbClient(), async (tx) => {
+    const fkUserTargets: ReadonlyArray<[string, string]> = [
+      ['chats', 'user_id'],
+    ];
+    const updates: ReadonlyArray<[string, string]> = [
+      ['research_collections', 'owner_user_id'],
+      ['research_documents', 'owner_user_id'],
+      ['upload_files', 'user_id'],
+      ['mcp_client_servers', 'owner_subject'],
+    ];
+
+    if (tx.backend === 'postgres') {
+      const res = await tx.client.query<{ id: string }>(
         "SELECT id FROM users WHERE issuer = 'local' AND oidc_subject = $1 LIMIT 1",
         [legacyOidcSub],
       );
       const legacyId = res.rows[0]?.id;
       if (!legacyId || legacyId === targetOwnerId) return;
 
-      await client.query('BEGIN');
-      try {
-        const fkUserTargets: ReadonlyArray<[string, string]> = [
-          ['chats', 'user_id'],
-        ];
-        const updates: ReadonlyArray<[string, string]> = [
-          ['research_collections', 'owner_user_id'],
-          ['research_documents', 'owner_user_id'],
-          ['upload_files', 'user_id'],
-          ['mcp_client_servers', 'owner_subject'],
-        ];
-        const { rows: targetUserRows } = await client.query(
-          'SELECT 1 FROM users WHERE id::text = $1 LIMIT 1',
-          [targetOwnerId],
-        );
-        const nextFkUserId = targetUserRows.length > 0 ? targetOwnerId : null;
-        for (const [table, col] of fkUserTargets) {
-          await client.query(
-            `UPDATE ${table} SET ${col} = $1 WHERE ${col}::text = $2`,
-            [nextFkUserId, legacyId],
-          );
-        }
-        for (const [table, col] of updates) {
-          await client.query(
-            `UPDATE ${table} SET ${col} = $1 WHERE ${col} = $2`,
-            [targetOwnerId, legacyId],
-          );
-        }
-        // A choice the target already made wins over the legacy one.
-        await client.query(
-          `UPDATE mcp_client_server_choices c SET subject = $1 WHERE subject = $2
-           AND NOT EXISTS (SELECT 1 FROM mcp_client_server_choices o WHERE o.subject = $1
-             AND o.tenant_id = c.tenant_id AND o.mcp_client_server_id = c.mcp_client_server_id)`,
-          [targetOwnerId, legacyId],
-        );
-        await client.query('DELETE FROM mcp_client_server_choices WHERE subject = $1', [legacyId]);
-        await client.query(
-          'UPDATE research_jobs SET user_id = NULL, created_by = $1 WHERE user_id::text = $2 OR created_by = $2',
-          [targetOwnerId, legacyId],
-        );
-        await client.query(
-          'UPDATE api_keys SET user_id = NULL, created_by = $1 WHERE user_id::text = $2',
-          [targetOwnerId, legacyId],
-        );
-        await client.query('COMMIT');
-      } catch (err) {
-        await client.query('ROLLBACK').catch(() => undefined);
-        throw err;
-      }
-    } finally {
-      client.release();
-    }
-    return;
-  }
-
-  const db = getSqliteInstance();
-  const row = db
-    .prepare(
-      "SELECT id FROM users WHERE issuer = 'local' AND oidc_subject = ? LIMIT 1",
-    )
-    .get(legacyOidcSub) as { id?: string } | undefined;
-  const legacyId = row?.id;
-  if (!legacyId || legacyId === targetOwnerId) return;
-
-  const fkUserTargets: ReadonlyArray<[string, string]> = [
-    ['chats', 'user_id'],
-  ];
-  const updates: ReadonlyArray<[string, string]> = [
-    ['research_collections', 'owner_user_id'],
-    ['research_documents', 'owner_user_id'],
-    ['upload_files', 'user_id'],
-    ['mcp_client_servers', 'owner_subject'],
-  ];
-  const targetUserExists = Boolean(
-    db.prepare('SELECT 1 FROM users WHERE id = ? LIMIT 1').get(targetOwnerId),
-  );
-  const nextFkUserId = targetUserExists ? targetOwnerId : null;
-  db.transaction(() => {
-    for (const [table, col] of fkUserTargets) {
-      db.prepare(`UPDATE ${table} SET ${col} = ? WHERE ${col} = ?`).run(
-        nextFkUserId,
-        legacyId,
+      const { rows: targetUserRows } = await tx.client.query(
+        'SELECT 1 FROM users WHERE id::text = $1 LIMIT 1',
+        [targetOwnerId],
       );
+      const nextFkUserId = targetUserRows.length > 0 ? targetOwnerId : null;
+      for (const [table, col] of fkUserTargets) {
+        await tx.client.query(
+          `UPDATE ${table} SET ${col} = $1 WHERE ${col}::text = $2`,
+          [nextFkUserId, legacyId],
+        );
+      }
+      for (const [table, col] of updates) {
+        await tx.client.query(
+          `UPDATE ${table} SET ${col} = $1 WHERE ${col} = $2`,
+          [targetOwnerId, legacyId],
+        );
+      }
+      // A choice the target already made wins over the legacy one.
+      await tx.client.query(
+        `UPDATE mcp_client_server_choices c SET subject = $1 WHERE subject = $2
+         AND NOT EXISTS (SELECT 1 FROM mcp_client_server_choices o WHERE o.subject = $1
+           AND o.tenant_id = c.tenant_id AND o.mcp_client_server_id = c.mcp_client_server_id)`,
+        [targetOwnerId, legacyId],
+      );
+      await tx.client.query('DELETE FROM mcp_client_server_choices WHERE subject = $1', [legacyId]);
+      await tx.client.query(
+        'UPDATE research_jobs SET user_id = NULL, created_by = $1 WHERE user_id::text = $2 OR created_by = $2',
+        [targetOwnerId, legacyId],
+      );
+      await tx.client.query(
+        'UPDATE api_keys SET user_id = NULL, created_by = $1 WHERE user_id::text = $2',
+        [targetOwnerId, legacyId],
+      );
+      return;
+    }
+
+    const row = tx.sqlite
+      .prepare(
+        "SELECT id FROM users WHERE issuer = 'local' AND oidc_subject = ? LIMIT 1",
+      )
+      .get(legacyOidcSub) as { id?: string } | undefined;
+    const legacyId = row?.id;
+    if (!legacyId || legacyId === targetOwnerId) return;
+
+    const targetUserExists = Boolean(
+      tx.sqlite.prepare('SELECT 1 FROM users WHERE id = ? LIMIT 1').get(targetOwnerId),
+    );
+    const nextFkUserId = targetUserExists ? targetOwnerId : null;
+    for (const [table, col] of fkUserTargets) {
+      tx.sqlite
+        .prepare(`UPDATE ${table} SET ${col} = ? WHERE ${col} = ?`)
+        .run(nextFkUserId, legacyId);
     }
     for (const [table, col] of updates) {
-      db.prepare(`UPDATE ${table} SET ${col} = ? WHERE ${col} = ?`).run(
-        targetOwnerId,
-        legacyId,
-      );
+      tx.sqlite
+        .prepare(`UPDATE ${table} SET ${col} = ? WHERE ${col} = ?`)
+        .run(targetOwnerId, legacyId);
     }
     // A choice the target already made wins over the legacy one.
-    db.prepare(
-      'UPDATE OR IGNORE mcp_client_server_choices SET subject = ? WHERE subject = ?',
-    ).run(targetOwnerId, legacyId);
-    db.prepare('DELETE FROM mcp_client_server_choices WHERE subject = ?').run(legacyId);
-    db.prepare(
-      'UPDATE research_jobs SET user_id = NULL, created_by = ? WHERE user_id = ? OR created_by = ?',
-    ).run(targetOwnerId, legacyId, legacyId);
-    db.prepare(
-      'UPDATE api_keys SET user_id = NULL, created_by = ? WHERE user_id = ?',
-    ).run(targetOwnerId, legacyId);
-  })();
+    tx.sqlite
+      .prepare(
+        'UPDATE OR IGNORE mcp_client_server_choices SET subject = ? WHERE subject = ?',
+      )
+      .run(targetOwnerId, legacyId);
+    tx.sqlite
+      .prepare('DELETE FROM mcp_client_server_choices WHERE subject = ?')
+      .run(legacyId);
+    tx.sqlite
+      .prepare(
+        'UPDATE research_jobs SET user_id = NULL, created_by = ? WHERE user_id = ? OR created_by = ?',
+      )
+      .run(targetOwnerId, legacyId, legacyId);
+    tx.sqlite
+      .prepare('UPDATE api_keys SET user_id = NULL, created_by = ? WHERE user_id = ?')
+      .run(targetOwnerId, legacyId);
+  });
 }
 
 /**
