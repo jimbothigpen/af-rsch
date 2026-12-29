@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { apiError } from '@agent-fabric/core/ops';
 import { requireAdmin, enforceCsrf } from '@/lib/auth/session';
+import { requireSessionOrAdminKey } from '@/lib/auth/apiKeys';
 import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 import { getOidcConfig, OidcRuntimeConfig } from '@/lib/auth/config';
 import { mergeRedactedConfig, redactConfigObject } from '@/lib/config/secrets';
@@ -11,7 +12,7 @@ import { errorFields, logger } from '@/lib/logger';
 export const dynamic = 'force-dynamic';
 
 export const GET = async (req: NextRequest) => {
-  const auth = await requireAdmin(req);
+  const auth = await requireSessionOrAdminKey(req, requireAdmin);
   if (!auth.ok) return auth.response;
 
   const cfg = getOidcConfig();
@@ -27,7 +28,7 @@ export const POST = async (req: NextRequest) => {
   const csrf = enforceCsrf(req);
   if (csrf) return csrf;
 
-  const auth = await requireAdmin(req);
+  const auth = await requireSessionOrAdminKey(req, requireAdmin);
   if (!auth.ok) return auth.response;
 
   const parsed = await parseJsonBody<Partial<OidcRuntimeConfig>>(req);
@@ -45,7 +46,7 @@ export const POST = async (req: NextRequest) => {
 
     logAuditEvent({
       actor: auth.user,
-      authMethod: auth.oidcEnabled ? 'oidc_session' : 'local',
+      authMethod: auth.authMethod,
       resource: '/api/admin/auth',
       action: 'auth_config.update',
       summary: 'Updated OIDC authentication configuration',
@@ -62,7 +63,7 @@ export const POST = async (req: NextRequest) => {
   } catch (err) {
     logAuditEvent({
       actor: auth.user,
-      authMethod: auth.oidcEnabled ? 'oidc_session' : 'local',
+      authMethod: auth.authMethod,
       resource: '/api/admin/auth',
       action: 'auth_config.update',
       summary: 'Failed to update OIDC authentication configuration',

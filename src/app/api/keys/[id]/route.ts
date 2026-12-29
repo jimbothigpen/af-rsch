@@ -1,9 +1,11 @@
 import { NextResponse } from 'next/server';
 import { apiError } from '@agent-fabric/core/ops';
 import { requireAuth, enforceCsrf } from '@/lib/auth/session';
+import {
+  requireSessionOrAdminKey,
+  revokeOrDeleteApiKey,
+} from '@/lib/auth/apiKeys';
 import { logAuditEvent } from '@/lib/audit/logger';
-import { actorFromAuth } from '@/lib/rag/service';
-import { revokeOrDeleteApiKey } from '@/lib/auth/apiKeys';
 
 export async function DELETE(
   req: Request,
@@ -12,17 +14,17 @@ export async function DELETE(
   const csrf = enforceCsrf(req);
   if (csrf) return csrf;
 
-  const auth = await requireAuth(req);
+  const auth = await requireSessionOrAdminKey(req, requireAuth);
   if (!auth.ok) return auth.response;
 
   const { id } = await params;
   const url = new URL(req.url);
   const hardDelete = url.searchParams.get('hard') === 'true';
   try {
-    await revokeOrDeleteApiKey(id, actorFromAuth(auth), hardDelete);
+    await revokeOrDeleteApiKey(id, auth.actor, hardDelete);
     logAuditEvent({
       actor: auth.user,
-      authMethod: auth.oidcEnabled ? 'oidc_session' : 'local',
+      authMethod: auth.authMethod,
       resource: '/api/keys/[id]',
       action: hardDelete ? 'api_key.delete' : 'api_key.revoke',
       summary: `${hardDelete ? 'Deleted' : 'Revoked'} API key "${id}"`,
@@ -34,7 +36,7 @@ export async function DELETE(
     const msg = (err as Error)?.message || 'Failed to revoke API key';
     logAuditEvent({
       actor: auth.user,
-      authMethod: auth.oidcEnabled ? 'oidc_session' : 'local',
+      authMethod: auth.authMethod,
       resource: '/api/keys/[id]',
       action: 'api_key.revoke',
       summary: `Failed to revoke API key "${id}"`,

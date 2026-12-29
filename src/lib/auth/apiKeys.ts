@@ -27,7 +27,12 @@ import { apiKeys, users } from '../db/schema.sqlite';
 import { apiKeysPg, usersPg } from '../db/schema.pg';
 import { dbRepo } from '../db/repository';
 import { checkRateLimit } from '../cache';
-import { getAuthContext, getLocalUsersHandlers } from './session';
+import {
+  getAuthContext,
+  getLocalUsersHandlers,
+  type AuthUser,
+  type requireAuth,
+} from './session';
 import { getLocalUserStore } from './local';
 import { actorFromAuth, SYSTEM_ADMIN_ACTOR } from '../rag/service';
 import type { RagActor } from '../rag/types';
@@ -822,4 +827,55 @@ export async function resolveLocalUsersHandlers(
     };
   }
   return { ok: true, handlers };
+}
+
+/**
+ * Guards a route for an `rsch:admin` API key or a browser session. A request
+ * with an API key header is judged by the key alone; any other goes to
+ * `requireSession` (`requireAuth` or `requireAdmin`).
+ */
+export async function requireSessionOrAdminKey(
+  req: Request,
+  requireSession: typeof requireAuth,
+): Promise<
+  | {
+      ok: true;
+      user: AuthUser | null;
+      actor: RagActor;
+      /** For the audit trail. */
+      authMethod: 'api_key' | 'oidc_session' | 'local';
+    }
+  | { ok: false; response: Response }
+> {
+  if (!extractApiKeyFromRequest(req)) {
+    const session = await requireSession(req);
+    if (!session.ok) return session;
+    return {
+      ok: true,
+      user: session.user,
+      actor: actorFromAuth(session),
+      authMethod: session.oidcEnabled ? 'oidc_session' : 'local',
+    };
+  }
+
+  const auth = await requireApiKeyOrSession(req, ['rsch:admin']);
+  if (!auth.ok) return auth;
+  const { actor } = auth;
+  const id = actor.subject!;
+  return {
+    ok: true,
+    actor,
+    authMethod: 'api_key',
+    user: {
+      id,
+      username: id,
+      email: null,
+      name: null,
+      groups: actor.groups,
+      role: actor.role,
+      preferences: {},
+      personalization: {},
+      tenantId: normalizeTenantId(actor.tenantId),
+    },
+  };
 }
