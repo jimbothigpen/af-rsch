@@ -36,6 +36,7 @@ export async function handleProviderRequest(
   await configManager.hydrateFromDatabase(true);
   return createProviderRoutes({
     registry: new ModelRegistry(),
+    service: 'rsch',
     authorize: async (req) => {
       const auth = await requireApiKeyOrSession(req);
       if (!auth.ok) return auth.response;

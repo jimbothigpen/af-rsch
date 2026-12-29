@@ -676,6 +676,7 @@ export async function handleAgentsRequest(request: Request): Promise<Response> {
   return createAgentDefinitionRoutes({
     agents: [SETTINGS_AGENT_DEFINITION],
     settings: options.manager,
+    service: 'rsch',
     authorize: options.authorize,
     audit: options.audit,
     csrf: options.csrf,
@@ -690,6 +691,7 @@ export async function handleAssistantRequest(
   const { agentModelRoles } = await import('../models/agentModelRoles');
   return createAssistantRoutes({
     ...options,
+    service: 'rsch',
     db: getCoreDbClient(),
     modelRoles: agentModelRoles,
   })(request);
