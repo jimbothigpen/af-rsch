@@ -1,4 +1,4 @@
-import { afterAll, test } from 'vitest';
+import { afterAll, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -70,50 +70,53 @@ test('fe9ce28a: /api/health reports the real app version and image/git revision'
   }
 });
 
-test('1ad22afa: placeholder LOCAL_ADMIN_PASSWORD is rejected in production', async () => {
+test('1ad22afa: boot refuses clear LOCAL_ADMIN_PASSWORD regardless of strength or source', async () => {
+  const { assertAuthConfigured } = await import('../src/lib/auth/config');
+  const passwordFile = path.join(tmpDir, 'local-admin-password');
+
+  try {
+    for (const nodeEnv of ['production', 'development', 'test']) {
+      vi.stubEnv('NODE_ENV', nodeEnv);
+      for (const password of [
+        'x',
+        'change-me',
+        'change-me-please',
+        'replace-with-anything',
+        'changeme',
+        'placeholder',
+        'correct-horse-battery-staple',
+        'a-long-strong-local-admin-password-4927!',
+      ]) {
+        for (const fromFile of [false, true]) {
+          fs.writeFileSync(passwordFile, `${password}\n`);
+          vi.stubEnv('LOCAL_ADMIN_PASSWORD', fromFile ? undefined : password);
+          vi.stubEnv('LOCAL_ADMIN_PASSWORD_FILE', fromFile ? passwordFile : undefined);
+          await assert.rejects(
+            () => assertAuthConfigured(),
+            /LOCAL_ADMIN_PASSWORD is no longer accepted\. Remove it and set LOCAL_ADMIN_PASSWORD_HASH instead\./,
+          );
+        }
+      }
+    }
+  } finally {
+    vi.unstubAllEnvs();
+    fs.rmSync(passwordFile, { force: true });
+  }
+});
+
+test('production secret validation leaves clear local-admin rejection to the boot auth guard', async () => {
   const { assertProductionSecrets } = await import('../src/lib/config/secrets');
 
-  const validSecret = 'a'.repeat(64);
-  const validKey = 'b'.repeat(64);
-
-  for (const placeholder of [
-    'change-me',
-    'change-me-please',
-    'replace-with-anything',
-    'changeme',
-    'placeholder',
-  ]) {
-    assert.throws(
-      () =>
-        assertProductionSecrets({
-          NODE_ENV: 'production',
-          AUTH_SESSION_SECRET: validSecret,
-          APP_ENCRYPTION_KEY: validKey,
-          LOCAL_ADMIN_PASSWORD: placeholder,
-        }),
-      /LOCAL_ADMIN_PASSWORD|placeholder/i,
-      `"${placeholder}" must be rejected`,
+  for (const password of [undefined, 'change-me', 'correct-horse-battery-staple']) {
+    assert.doesNotThrow(() =>
+      assertProductionSecrets({
+        NODE_ENV: 'production',
+        AUTH_SESSION_SECRET: 'a'.repeat(64),
+        APP_ENCRYPTION_KEY: 'b'.repeat(64),
+        LOCAL_ADMIN_PASSWORD: password,
+      }),
     );
   }
-
-  // A real (non-placeholder, sufficiently long) password is accepted.
-  assert.doesNotThrow(() =>
-    assertProductionSecrets({
-      NODE_ENV: 'production',
-      AUTH_SESSION_SECRET: validSecret,
-      APP_ENCRYPTION_KEY: validKey,
-      LOCAL_ADMIN_PASSWORD: 'correct-horse-battery-staple',
-    }),
-  );
-
-  // Unset LOCAL_ADMIN_PASSWORD remains optional.
-  assert.doesNotThrow(() =>
-    assertProductionSecrets({
-      NODE_ENV: 'production',
-      AUTH_SESSION_SECRET: validSecret,
-      APP_ENCRYPTION_KEY: validKey,
-    }),
-  );
 });
 
 test('8fe98ef1: upload extension and MIME whitelists are enforced', async () => {
