@@ -150,6 +150,23 @@ function createResearchA2aHandler(
         }
         return snapshotToA2ATask(snap, { includeA2UI });
       },
+      subscribeToTask: async (params, context) => {
+        const taskId = String(params?.id || '').trim();
+        if (!taskId) {
+          throw new A2aError(
+            A2A_JSONRPC_ERROR_CODES.INVALID_PARAMS,
+            'Invalid params: task id required',
+          );
+        }
+        const snap = await getResearchJobSnapshot(taskId);
+        if (!snap || !canAccessResearchJob(snap, actor)) {
+          throw new A2aError(
+            A2A_JSONRPC_ERROR_CODES.TASK_NOT_FOUND,
+            'Task not found',
+          );
+        }
+        return streamResearchJob(taskId, context.signal, includeA2UI);
+      },
     },
   });
 }
