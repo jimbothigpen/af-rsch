@@ -561,7 +561,6 @@ test('Phase 9: Tier 2 frontend tools handoff and HITL Plan Approval interrupt + 
 
 test('Phase 9: A2UI v0.8 declarative surfaces over AG-UI and A2A (plans, subagents, visuals, web search, userAction)', async () => {
   const {
-    A2UI_EXTENSION_URI,
     A2UI_MIME_TYPE,
     planToA2UISurface,
     subagentBoardToA2UISurface,
@@ -658,11 +657,9 @@ test('Phase 9: A2UI v0.8 declarative surfaces over AG-UI and A2A (plans, subagen
   assert.equal(ua?.name, 'approve_plan');
   assert.equal(ua?.context.jobId, 'job_a2ui_1');
 
-  // 4. A2A Agent Card extension + snapshotToA2ATask with includeA2UI
+  // 4. A2A 1.0 Agent Card + snapshotToA2ATask with includeA2UI
   const card = buildAgentCard('https://example.com');
-  assert.ok(
-    card.capabilities.extensions?.some((e) => e.uri === A2UI_EXTENSION_URI),
-  );
+  assert.equal('extensions' in card.capabilities, false);
   assert.ok(card.defaultOutputModes.includes(A2UI_MIME_TYPE));
 
   const taskWithA2UI = snapshotToA2ATask(
@@ -692,7 +689,7 @@ test('Phase 9: A2UI v0.8 declarative surfaces over AG-UI and A2A (plans, subagen
   );
   assert.ok(a2uiArtifact);
   assert.ok(a2uiArtifact?.parts[0]);
-  assert.equal(a2uiArtifact.parts[0].mimeType, A2UI_MIME_TYPE);
+  assert.equal(a2uiArtifact.parts[0].mediaType, A2UI_MIME_TYPE);
 
   // 5. AG-UI bridge emits CUSTOM a2ui.messages when enableA2UI is true
   const aguiEvents: BaseEvent[] = [];

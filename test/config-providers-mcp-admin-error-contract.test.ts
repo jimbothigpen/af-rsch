@@ -558,7 +558,8 @@ test('api/a2a: POST invalid JSON-RPC and missing scope return apiError', async (
   const badRpc = await POST(
     jsonReq('http://localhost:3000/api/a2a', { foo: 'bar' }),
   );
-  await assertApiError(badRpc, 400, 'invalid_request');
+  assert.equal(badRpc.status, 400);
+  assert.equal((await badRpc.json()).error.code, -32600);
 
   const { token } = await createApiKey(
     { name: 'scrape-only-311', scopes: ['rsch:search:read'] },
@@ -567,7 +568,7 @@ test('api/a2a: POST invalid JSON-RPC and missing scope return apiError', async (
   const forbidden = await POST(
     jsonReq(
       'http://localhost:3000/api/a2a',
-      { jsonrpc: '2.0', id: 1, method: 'tasks/get', params: { id: 'j1' } },
+      { jsonrpc: '2.0', id: 1, method: 'GetTask', params: { id: 'j1' } },
       'POST',
       { authorization: `Bearer ${token}` },
     ),
