@@ -127,6 +127,7 @@ export async function getLocalUsersHandlers(
   return createLocalUsersHandlers({
     store,
     sessionManager,
+    service: 'rsch',
     ...(options?.authenticate ? { authenticate: options.authenticate } : {}),
     requireRevocationClaims: true,
     auditStore: {

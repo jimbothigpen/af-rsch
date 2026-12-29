@@ -351,7 +351,7 @@ test('route groups refuse an API key without the required right (403)', async ()
     assert.equal(
       (
         await a2aRoute.POST(
-          new Request('http://localhost:3000/api/a2a', bearer(searchReadToken, 'POST', { jsonrpc: '2.0', id: 1, method: 'tasks/get', params: { id: 'x' } })),
+          new Request('http://localhost:3000/api/a2a', bearer(searchReadToken, 'POST', { jsonrpc: '2.0', id: 1, method: 'GetTask', params: { id: 'x' } })),
         )
       ).status,
       403,

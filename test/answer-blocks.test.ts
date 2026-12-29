@@ -15,7 +15,7 @@ import { require as tsxRequire } from 'tsx/cjs/api';
 const REPO_ROOT = process.cwd();
 const require = createRequire(import.meta.url);
 
-function loadModule<T = any>(
+function loadModule<T = unknown>(
   relPath: string,
   mocks: Record<string, unknown> = {},
 ): T {
@@ -90,7 +90,7 @@ async function withDom(
     matches: false,
     addEventListener() {},
     removeEventListener() {},
-  })) as any;
+  })) as unknown as typeof dom.window.matchMedia;
   try {
     const { createRoot } = await import('react-dom/client');
     await fn(dom, createRoot);
@@ -155,7 +155,7 @@ test('answer block components use @agent-fabric/core/ui without raw button/input
 });
 
 test('ComparisonTableBlock uses core DataTable and Input, and filters and sorts as before', async () => {
-  const ComparisonTableBlock = loadModule<{ default: React.ComponentType<any> }>(
+  const ComparisonTableBlock = loadModule<{ default: React.ComponentType<{ data: { title: string; columns: { key: string; label: string; align: string }[]; rows: Record<string, string>[] } }> }>(
     'src/components/GenerativeUI/ComparisonTableBlock.tsx',
     {
       sonner: { toast: { success() {}, error() {} } },
@@ -229,7 +229,7 @@ test('ComparisonTableBlock uses core DataTable and Input, and filters and sorts 
 });
 
 test('MermaidBlock shows its text when a diagram cannot be drawn and uses core Buttons', async () => {
-  const MermaidBlock = loadModule<{ default: React.ComponentType<any> }>(
+  const MermaidBlock = loadModule<{ default: React.ComponentType<{ data: { title: string; diagramType: string; code: string } }> }>(
     'src/components/GenerativeUI/MermaidBlock.tsx',
     {
       mermaid: {
@@ -279,7 +279,7 @@ test('ArtifactCard uses core Buttons and copies artifact content', async () => {
   onTestFinished(() => {
     vi.useRealTimers();
   });
-  const ArtifactCard = loadModule<{ default: React.ComponentType<any> }>(
+  const ArtifactCard = loadModule<{ default: React.ComponentType<{ data: { title: string; artifactType: string; content: string } }> }>(
     'src/components/GenerativeUI/ArtifactCard.tsx',
     {
       sonner: { toast: { success() {}, error() {} } },
@@ -341,7 +341,7 @@ test('CodeBlock uses core Button with a label and copies code', async () => {
   onTestFinished(() => {
     vi.useRealTimers();
   });
-  const CodeBlock = loadModule<{ default: React.ComponentType<any> }>(
+  const CodeBlock = loadModule<{ default: React.ComponentType<{ language: string; children?: React.ReactNode }> }>(
     'src/components/MessageRenderer/CodeBlock/index.tsx',
     {
       'react-syntax-highlighter': ({ children }: { children: string }) =>

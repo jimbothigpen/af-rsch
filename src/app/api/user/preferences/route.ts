@@ -3,6 +3,7 @@ import {
   createPreferencesRoutes,
 } from '@agent-fabric/core/auth';
 import { logAuditEvent } from '@/lib/audit/logger';
+import { requireSessionOrAdminKey } from '@/lib/auth/apiKeys';
 import { enforceCsrf, requireAuth } from '@/lib/auth/session';
 import { getCoreDbClient } from '@/lib/db/client';
 import { runMigrations } from '@/lib/db/migrate';
@@ -23,13 +24,13 @@ async function handle(req: Request): Promise<Response> {
         const rejected = enforceCsrf(request);
         if (rejected) return rejected;
       }
-      const auth = await requireAuth(request);
+      const auth = await requireSessionOrAdminKey(request, requireAuth);
       if (!auth.ok) return auth.response;
       // Open-dev has no user: core answers 403.
       return {
         subject: auth.user?.id,
         tenantId: auth.user?.tenantId,
-        authMethod: auth.oidcEnabled ? 'oidc_session' : 'local',
+        authMethod: auth.authMethod,
       };
     },
     audit: (entry) =>

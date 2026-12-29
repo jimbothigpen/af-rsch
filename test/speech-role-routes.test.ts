@@ -102,17 +102,22 @@ test('api/tts without a model for tts answers core no_model_for_role', async () 
   await assertNoModel(await speak(), 'tts');
 });
 
-for (const role of ['stt', 'audioUnderstanding']) {
-  test(`api/stt calls the model of the ${role} role`, async () => {
-    const server = await modelServer();
-    chooseRoles({ [role]: 'chosen-ear-model' }, server.baseURL);
-    const res = await transcribe();
-    assert.deepEqual(await res.json(), { text: 'heard', model: 'chosen-ear-model' });
-    assert.ok(server.seen[0]);
-    assert.equal(server.seen[0].path, '/v1/audio/transcriptions');
-    assert.match(server.seen[0].body, /chosen-ear-model/);
-  });
-}
+test('api/stt calls the model of the stt role', async () => {
+  const server = await modelServer();
+  chooseRoles({ stt: 'chosen-ear-model' }, server.baseURL);
+  const res = await transcribe();
+  assert.deepEqual(await res.json(), { text: 'heard', model: 'chosen-ear-model' });
+  assert.ok(server.seen[0]);
+  assert.equal(server.seen[0].path, '/v1/audio/transcriptions');
+  assert.match(server.seen[0].body, /chosen-ear-model/);
+});
+
+test('api/stt with only audioUnderstanding answers core no_model_for_role', async () => {
+  const server = await modelServer();
+  chooseRoles({ audioUnderstanding: 'chosen-ear-model' }, server.baseURL);
+  await assertNoModel(await transcribe(), 'stt');
+  assert.equal(server.seen.length, 0);
+});
 
 test('api/stt without a model for stt answers core no_model_for_role', async () => {
   chooseRoles({});
@@ -121,8 +126,8 @@ test('api/stt without a model for stt answers core no_model_for_role', async () 
 
 test('the API description lists 409 for both speech routes', async () => {
   const { openapiDocument } = await import('../src/lib/openapi');
-  const paths = (openapiDocument() as any).paths;
+  const paths = openapiDocument().paths;
   for (const path of ['/api/tts', '/api/stt']) {
-    assert.ok(paths[path].post.responses['409'], path);
+    assert.ok(paths[path]!.post!.responses['409'], path);
   }
 });

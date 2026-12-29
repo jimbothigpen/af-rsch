@@ -1,9 +1,7 @@
 import { afterEach, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
-import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
 import { NextRequest } from 'next/server';

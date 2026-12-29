@@ -4,13 +4,13 @@ import { normalizeTenantId } from '@agent-fabric/core/auth';
 import { decodeCursor, encodeCursor } from '@agent-fabric/core/db';
 import { apiError, isPublicError, publicError } from '@agent-fabric/core/ops';
 import { requireAuth, enforceCsrf } from '@/lib/auth/session';
-import { logAuditEvent } from '@/lib/audit/logger';
-import { actorFromAuth } from '@/lib/rag/service';
 import {
   createApiKey,
   listApiKeys,
+  requireSessionOrAdminKey,
   type PublicApiKey,
 } from '@/lib/auth/apiKeys';
+import { logAuditEvent } from '@/lib/audit/logger';
 import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 
 const createKeyBody = z.object({
@@ -45,14 +45,12 @@ function pageKeys(keys: PublicApiKey[], params: URLSearchParams) {
 }
 
 export async function GET(req: Request) {
-  const auth = await requireAuth(req);
+  const auth = await requireSessionOrAdminKey(req, requireAuth);
   if (!auth.ok) return auth.response;
 
-  const actor = actorFromAuth(auth);
   const params = new URL(req.url).searchParams;
-
   try {
-    const keys = await listApiKeys(actor, params.get('all') === 'true');
+    const keys = await listApiKeys(auth.actor, params.get('all') === 'true');
     const page = pageKeys(keys, params);
     return page
       ? NextResponse.json(page)
@@ -67,7 +65,7 @@ export async function POST(req: Request) {
   const csrf = enforceCsrf(req);
   if (csrf) return csrf;
 
-  const auth = await requireAuth(req);
+  const auth = await requireSessionOrAdminKey(req, requireAuth);
   if (!auth.ok) return auth.response;
 
   const parsed = await parseJsonBody(req);
@@ -95,11 +93,11 @@ export async function POST(req: Request) {
         expiresInDays: body.expiresInDays,
         expiresAt: body.expiresAt,
       },
-      actorFromAuth(auth),
+      auth.actor,
     );
     logAuditEvent({
       actor: auth.user,
-      authMethod: auth.oidcEnabled ? 'oidc_session' : 'local',
+      authMethod: auth.authMethod,
       resource: '/api/keys',
       action: 'api_key.create',
       summary: `Created API key "${body.name || 'unnamed'}"`,
@@ -111,7 +109,7 @@ export async function POST(req: Request) {
     const msg = (err as Error)?.message || 'Failed to create API key';
     logAuditEvent({
       actor: auth.user,
-      authMethod: auth.oidcEnabled ? 'oidc_session' : 'local',
+      authMethod: auth.authMethod,
       resource: '/api/keys',
       action: 'api_key.create',
       summary: 'Failed to create API key',

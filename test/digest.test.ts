@@ -1,3 +1,5 @@
+import type { GenerateTextInput } from '../src/lib/models/types';
+import type { StreamTextOutput } from '../src/lib/models/types';
 import { afterEach, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -21,25 +23,25 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-class MockLLM extends BaseLLM<any> {
-  calls: any[] = [];
+class MockLLM extends BaseLLM<Record<string, unknown>> {
+  calls: GenerateTextInput[] = [];
   constructor(
-    protected responder: (input: any) => Promise<{ content: string }>,
+    protected responder: (input: GenerateTextInput) => Promise<{ content: string }>,
   ) {
     super({});
   }
-  async generateText(input: any) {
+  async generateText(input: GenerateTextInput) {
     this.calls.push(input);
     const { content } = await this.responder(input);
     return { content, toolCalls: [], additionalInfo: {} };
   }
-  async *streamText(): AsyncGenerator<any> {
+  async *streamText(): AsyncGenerator<StreamTextOutput> {
     throw new Error('not used');
   }
-  async generateObject(): Promise<any> {
+  async generateObject<T>(): Promise<T> {
     throw new Error('not used');
   }
-  async *streamObject(): AsyncGenerator<any> {
+  async *streamObject<T>(): AsyncGenerator<Partial<T>> {
     throw new Error('not used');
   }
 }
@@ -82,14 +84,14 @@ test('generateAgenticDigest strips markup, feeds query/report/sources, preserves
     'Summary: 3.14 [1]\nKey Findings:\n- Version 1.2.3 released 2026-01-02 [1]',
   );
   assert.equal(llm.calls.length, 1);
-  const system = llm.calls[0].messages[0].content as string;
-  const user = JSON.parse(llm.calls[0].messages[1].content);
+  const system = llm.calls[0]!.messages[0]!.content as string;
+  const user = JSON.parse(llm.calls[0]!.messages[1]!.content as string);
   assert.match(system, /\[N\] citations/);
   assert.match(system, /numbers/i);
   assert.doesNotMatch(JSON.stringify(user.report), /think|uiblock/);
   assert.equal(user.query, 'What is pi ?');
   assert.match(user.sources, /https:\/\/example\.com\/a/);
-  assert.equal(llm.calls[0].options.maxTokens, 600);
+  assert.equal(llm.calls[0]!.options?.maxTokens, 600);
 });
 
 test('generateAgenticDigest rejects an empty human answer and empty model output (fail-open source)', async () => {
@@ -115,7 +117,7 @@ test('generation bounds input/output and clears its timeout', async () => {
     sources,
     llm,
   });
-  const user = JSON.parse(llm.calls[0].messages[1].content);
+  const user = JSON.parse(llm.calls[0]!.messages[1]!.content as string);
   assert.ok(getTokenCount(user.query) <= 512);
   assert.ok(getTokenCount(user.report) <= 8000);
   assert.ok(getTokenCount(user.sources) <= 3000);

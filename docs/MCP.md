@@ -26,4 +26,4 @@ Scopes are enforced by core's MCP handler. Set `MCP_ENABLED=false` to refuse eve
 
 External MCP servers are called through core's guarded MCP client: private egress mode, URLs checked first, and tool schemas converted by core's shared converter.
 
-Manage external MCP servers at `/api/mcp-servers`, `/api/mcp-servers/[id]`, and `/api/mcp-servers/test`, or in `/settings?section=mcp-servers` (`/api/admin/mcp-servers*` and `?section=external-mcp` are removed).
+Manage external MCP servers at `/api/mcp-servers`, `/api/mcp-servers/[id]`, and `/api/mcp-servers/test`, or in `/settings?section=mcp-servers` (`/api/admin/mcp-servers*` and `?section=external-mcp` are removed). An API key needs `rsch:search:read`, `rsch:config:write` or `rsch:admin` there; other keys get 403.

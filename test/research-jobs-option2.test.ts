@@ -15,7 +15,10 @@ function repoImport(relPath: string): string {
   return JSON.stringify(path.join(process.cwd(), relPath));
 }
 
-async function runInChild(env: Record<string, string>, body: string): Promise<any> {
+type JobRow = { id: string; chatId: string | null; messageId: string | null; userId: string | null; createdBy: string };
+type ChildResult = { j1: JobRow | null; j2: JobRow | null; j3: JobRow | null; j4: JobRow | null; j5: JobRow | null };
+
+async function runInChild<T = ChildResult>(env: Record<string, string>, body: string): Promise<T> {
   const { stdout } = await execFileAsync(
     process.execPath,
     ['--import', 'tsx', '--input-type=module', '-e', body],
@@ -47,7 +50,7 @@ interface TestDb {
   dbFile?: string;
   dbUrlFile?: string;
   exec: (sql: string) => Promise<unknown>;
-  query: (sql: string) => Promise<Record<string, any>[]>;
+  query: (sql: string) => Promise<Record<string, unknown>[]>;
   close: () => Promise<unknown>;
 }
 
@@ -68,7 +71,7 @@ async function openSqlite(): Promise<TestDb> {
     env: { DATA_DIR: dir, DB_BACKEND: 'sqlite' },
     dbFile: dbPath,
     exec: async (sql) => withDb((db) => db.exec(sql)),
-    query: async (sql) => withDb((db) => db.prepare(sql).all() as Record<string, any>[]),
+    query: async (sql) => withDb((db) => db.prepare(sql).all() as Record<string, unknown>[]),
     close: async () => fs.rmSync(dir, { recursive: true, force: true }),
   };
 }
@@ -115,7 +118,7 @@ const JOB3_UUID = '55555555-5555-4555-8555-555555555553';
 const JOB4_UUID = '55555555-5555-4555-8555-555555555554';
 const JOB5_UUID = '55555555-5555-4555-8555-555555555555';
 
-const PRE_OPTION2_SQLITE = `
+void `
   CREATE TABLE drizzle_migrations (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL UNIQUE,
@@ -256,7 +259,7 @@ const PRE_OPTION2_SQLITE = `
   CREATE UNIQUE INDEX IF NOT EXISTS research_job_artifacts_job_id_key_key ON research_job_artifacts(job_id, key);
 `;
 
-const PRE_OPTION2_PG = `
+void `
   CREATE TABLE IF NOT EXISTS ran_migrations (
     id text PRIMARY KEY,
     applied_at timestamptz NOT NULL DEFAULT now(),
@@ -564,8 +567,9 @@ for (const [backend, open, skip] of [
       try {
         const res = await execFileAsync(process.execPath, verifyArgs, { cwd: process.cwd() });
         verifyOutput = res.stdout + res.stderr;
-      } catch (err: any) {
-        verifyOutput = (err.stdout || '') + (err.stderr || '');
+      } catch (err: unknown) {
+        const output = err as { stdout?: string; stderr?: string };
+        verifyOutput = (output.stdout || '') + (output.stderr || '');
       }
       const targetFindings = verifyOutput
         .split(/\r?\n/)
@@ -608,7 +612,7 @@ for (const [backend, open, skip] of [
 
         console.log(JSON.stringify({ afterMsg, afterChat, afterUser }));
       `;
-      const del = await runInChild(db.env, deleteScript);
+      const del = await runInChild<{ afterMsg: JobRow | null; afterChat: JobRow | null; afterUser: JobRow | null }>(db.env, deleteScript);
       assert.equal(del.afterMsg?.id, 'job_real');
       assert.equal(del.afterMsg?.messageId, null);
       assert.equal(del.afterMsg?.chatId, CHAT_UUID);
@@ -665,7 +669,7 @@ test('startAsyncResearchJob stores null chatId/messageId and resolves createdBy 
 
       console.log(JSON.stringify({ rUser, rKey, rAdmin }));
     `;
-    const res = await runInChild({
+    const res = await runInChild<{ rUser: JobRow | null; rKey: JobRow | null; rAdmin: JobRow | null }>({
       ...db.env,
       AUTH_MODE: 'local',
       LOCAL_ADMIN_USERNAME: 'admin',
@@ -821,7 +825,7 @@ test('owner access checks use created_by across user, API key, and local admin',
         const req = new Request('http://localhost/api/a2a', {
           method: 'POST',
           headers: { 'content-type': 'application/json', ...header },
-          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tasks/get', params: { id } }),
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'GetTask', params: { id } }),
         });
         const res = await a2aPost(req);
         const json = await res.json();
@@ -841,7 +845,7 @@ test('owner access checks use created_by across user, API key, and local admin',
         k1OnK1A2A: await callA2AGet('job_own_k1', { authorization: \`Bearer \${k1.token}\` }),
       }));
     `;
-    const res = await runInChild({
+    const res = await runInChild<{ u1Own: number; u2OnU1: number; u1OnK1: number; u1OnEnv: number; adminOnU1: number; adminOnEnv: number; k1OwnStream: number; k2OnK1Stream: number; k1OnU1A2A: boolean; k1OnK1A2A: boolean }>({
       ...db.env,
       AUTH_MODE: 'local',
       LOCAL_ADMIN_USERNAME: 'admin',

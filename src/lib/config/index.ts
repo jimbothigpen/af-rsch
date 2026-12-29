@@ -49,7 +49,7 @@ const SETTINGS_SCHEMA = defineSettings({
     secretPaths: ['providers.config.apiKey'],
   },
   search: { type: 'document' },
-  auth: { type: 'document', secretPaths: ['oidc.clientSecret'] },
+  auth: { type: 'document', secretPaths: ['oidc.clientSecret'], adminOnly: true },
   modelRoles: { type: 'document' },
   scraping: { type: 'document', secretPaths: ['crawl4aiApiToken'] },
   /** Any other top-level key an admin has saved. */
@@ -667,7 +667,7 @@ export async function handleSettingsRequest(
 ): Promise<Response> {
   const options = await openSettingsRoutes('/api/settings');
   if (!options) return settingsUnavailable();
-  return createSettingsRoutes(options)(request);
+  return createSettingsRoutes({ ...options, service: 'rsch' })(request);
 }
 
 export async function handleAgentsRequest(request: Request): Promise<Response> {
@@ -676,6 +676,7 @@ export async function handleAgentsRequest(request: Request): Promise<Response> {
   return createAgentDefinitionRoutes({
     agents: [SETTINGS_AGENT_DEFINITION],
     settings: options.manager,
+    service: 'rsch',
     authorize: options.authorize,
     audit: options.audit,
     csrf: options.csrf,
@@ -690,6 +691,7 @@ export async function handleAssistantRequest(
   const { agentModelRoles } = await import('../models/agentModelRoles');
   return createAssistantRoutes({
     ...options,
+    service: 'rsch',
     db: getCoreDbClient(),
     modelRoles: agentModelRoles,
   })(request);

@@ -1,3 +1,4 @@
+import type { StreamTextOutput } from '../src/lib/models/types';
 import { afterEach, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -28,25 +29,25 @@ const NAMED_FILES = [
   'src/lib/agents/search/widgets/executor.ts',
 ];
 
-class DummyLLM extends BaseLLM<any> {
+class DummyLLM extends BaseLLM<Record<string, unknown>> {
   constructor() {
     super({});
   }
-  async generateObject(): Promise<any> {
+  async generateObject<T>(): Promise<T> {
     throw new Error('not expected');
   }
-  async *streamObject(): AsyncGenerator<any> {
+  async *streamObject<T>(): AsyncGenerator<Partial<T>> {
     yield {};
   }
-  async *streamText(): AsyncGenerator<any> {
-    yield { contentChunk: '', done: true };
+  async *streamText(): AsyncGenerator<StreamTextOutput> {
+    yield { contentChunk: '', done: true } as StreamTextOutput;
   }
-  async generateText(): Promise<any> {
-    return { text: '' };
+  async generateText() {
+    return { text: '' } as unknown as import('../src/lib/models/types').GenerateTextOutput;
   }
 }
 
-class DummyEmbedding extends BaseEmbedding<any> {
+class DummyEmbedding extends BaseEmbedding<Record<string, unknown>> {
   constructor() {
     super({});
   }
@@ -94,7 +95,7 @@ test('SearchAgent.searchAsync emits safe generic error + code and logs one JSON 
   const { lines, consoleCalls } = captureLoggerLines();
 
   const session = SessionManager.createSession();
-  const emitted: Array<{ event: string; data: any }> = [];
+  const emitted: Array<{ event: string; data: import('../src/lib/session').SessionEventData }> = [];
   session.subscribe((event, data) => {
     emitted.push({ event, data });
   });
@@ -118,7 +119,7 @@ test('SearchAgent.searchAsync emits safe generic error + code and logs one JSON 
   const errorEvents = emitted.filter((e) => e.event === 'error');
   assert.equal(errorEvents.length, 1);
   assert.ok(errorEvents[0]);
-  const payload = errorEvents[0].data;
+  const payload = errorEvents[0].data as { data: string; code: string };
   assert.equal(typeof payload.data, 'string');
   assert.ok(payload.data.length > 0);
   assert.ok(!payload.data.includes(secretMessage));
@@ -159,7 +160,7 @@ test('SearchAgent.searchAsync emits safe generic error + code for non-Error thro
   const { lines, consoleCalls } = captureLoggerLines();
 
   const session = SessionManager.createSession();
-  const emitted: Array<{ event: string; data: any }> = [];
+  const emitted: Array<{ event: string; data: import('../src/lib/session').SessionEventData }> = [];
   session.subscribe((event, data) => {
     emitted.push({ event, data });
   });
@@ -183,7 +184,7 @@ test('SearchAgent.searchAsync emits safe generic error + code for non-Error thro
   const errorEvents = emitted.filter((e) => e.event === 'error');
   assert.equal(errorEvents.length, 1);
   assert.ok(errorEvents[0]);
-  const payload = errorEvents[0].data;
+  const payload = errorEvents[0].data as { data: string; code: string };
   assert.equal(typeof payload.data, 'string');
   assert.ok(!payload.data.includes(secretString));
   assert.equal(payload.code, 'internal_error');
@@ -220,7 +221,7 @@ test('WidgetExecutor logs one JSON line without secret when a widget fails', asy
 
   const { lines, consoleCalls } = captureLoggerLines();
   const results = await WidgetExecutor.executeAll({
-    classification: {} as any,
+    classification: {} as import('../src/lib/agents/search/types').ClassifierOutput,
     chatHistory: [],
     followUp: 'test',
     llm: new DummyLLM(),

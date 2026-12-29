@@ -6,7 +6,7 @@ Run deep research and URL scraping.
 
 Serve MCP at `POST /api/mcp`.
 
-Serve A2A at `POST /api/a2a`.
+Serve A2A v1.0.0 at `POST /api/a2a`, with the Agent Card at `GET /.well-known/agent-card.json` (also `agent.json`). See [A2A](docs/API/A2A.md).
 
 Serve AG-UI at `GET` and `POST /api/ag-ui`.
 

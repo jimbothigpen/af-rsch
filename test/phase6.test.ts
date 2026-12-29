@@ -45,7 +45,7 @@ test('Phase 6: OpenAI /api/v1/models and resolveVirtualModel enforce scopes and 
   const unauth = await GET(new Request('http://localhost:3000/api/v1/models'));
   assert.equal(unauth.status, 401);
 
-  // Key without openai scope -> 403
+  // Key without research:run scope -> 403
   const { token: noOpenAi } = await createApiKey(
     { name: 'no-openai', scopes: ['rsch:search:read'] },
     SYSTEM_ADMIN_ACTOR,
@@ -57,7 +57,7 @@ test('Phase 6: OpenAI /api/v1/models and resolveVirtualModel enforce scopes and 
   );
   assert.equal(forbidden.status, 403);
 
-  // Key with openai scope -> 200 with virtual + collection models
+  // Key with research:run scope -> 200 with virtual + collection models
   const { token: openAiToken } = await createApiKey(
     { name: 'openai-ok', scopes: ['rsch:research:run'] },
     SYSTEM_ADMIN_ACTOR,
@@ -69,7 +69,7 @@ test('Phase 6: OpenAI /api/v1/models and resolveVirtualModel enforce scopes and 
   );
   assert.equal(okRes.status, 200);
   const modelsJson = await okRes.json();
-  const ids: string[] = modelsJson.data.map((m: any) => m.id);
+  const ids: string[] = modelsJson.data.map((m: { id: string }) => m.id);
   assert.ok(ids.includes('af-rsch-fast'));
   assert.ok(ids.includes('af-rsch-balanced'));
   assert.ok(ids.includes('af-rsch-quality'));
@@ -115,7 +115,7 @@ test('Phase 6: OpenAI /api/v1/models and resolveVirtualModel enforce scopes and 
 });
 
 test('Phase 6: PipelineTraceCollector records stages, PII, reranker, and exports OTLP spans fail-open', async () => {
-  const receivedPayloads: any[] = [];
+  const receivedPayloads: { resourceSpans: { scopeSpans: { spans: unknown[] }[] }[] }[] = [];
   const collectorServer = http.createServer((req, res) => {
     let body = '';
     req.on('data', (c) => (body += c));
@@ -179,7 +179,7 @@ test('Phase 6: PipelineTraceCollector records stages, PII, reranker, and exports
       await new Promise((r) => setTimeout(r, 25));
     }
     assert.ok(receivedPayloads.length >= 1);
-    const spans = receivedPayloads[0].resourceSpans[0].scopeSpans[0].spans;
+    const spans = receivedPayloads[0]!.resourceSpans[0]!.scopeSpans[0]!.spans;
     assert.equal(spans.length, 3); // root + 2 stages
   } finally {
     delete process.env.OTEL_ENABLED;
@@ -457,7 +457,7 @@ test('Phase 6: System-1 /v1/systemone classifier parses noul probabilities and f
         targets: [{ modelKey: 'decision-local' }],
         failOpen: true,
       },
-    } as any);
+    });
 
     const { classifyWithSystemOne } = await import('../src/lib/models/systemOne');
     const out = await classifyWithSystemOne({

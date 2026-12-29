@@ -1,6 +1,9 @@
+import type { NextRequest } from 'next/server';
 import { afterAll, afterEach, beforeAll, onTestFinished, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 import { closeDbConnections } from '../src/lib/db/client';
 import { resetMigrationsState, runMigrations } from '../src/lib/db/migrate';
@@ -14,7 +17,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const tmpDir = fs.mkdtempSync('/var/tmp/af-rsch-refusals-');
+const tmpDir = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'af-rsch-refusals-'));
 process.env.DATA_DIR = tmpDir;
 process.env.DB_BACKEND = 'sqlite';
 process.env.AUTH_MODE = 'open-dev';
@@ -29,21 +32,21 @@ delete process.env.AF_KEYS_INTROSPECT_TOKEN;
 const base = 'http://localhost:3000';
 const params = (id: string) => ({ params: Promise.resolve({ id }) });
 const get = (path: string, method = 'GET') =>
-  new Request(`${base}${path}`, { method }) as any;
+  new Request(`${base}${path}`, { method }) as unknown as NextRequest;
 const post = (path: string, body: unknown, method = 'POST') =>
   new Request(`${base}${path}`, {
     method,
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
-  }) as any;
+  }) as unknown as NextRequest;
 const badType = (path: string, method = 'POST') =>
   new Request(`${base}${path}`, {
     method,
     headers: { 'content-type': 'text/plain' },
     body: 'x',
-  }) as any;
+  }) as unknown as NextRequest;
 const form = (path: string) =>
-  new Request(`${base}${path}`, { method: 'POST', body: new FormData() }) as any;
+  new Request(`${base}${path}`, { method: 'POST', body: new FormData() }) as unknown as NextRequest;
 
 /** The whole body of one of core's `apiError` replies. */
 async function refused(
@@ -55,6 +58,7 @@ async function refused(
   assert.equal(res.status, status);
   assert.equal(res.headers.get('cache-control'), 'no-store');
   const { requestId: _requestId, ...body } = await res.json();
+  void _requestId;
   assert.deepEqual(body, { error, message });
 }
 
@@ -76,7 +80,7 @@ test('jobs/[id] refuses an unknown job and a foreign one', async () => {
   const route = await import('../src/app/api/jobs/[id]/route');
   await refused(await route.GET(get('/api/jobs/nope'), params('nope')), 404, 'not_found', 'Research job not found');
   await refused(await route.GET(get('/api/jobs/'), params('')), 400, 'invalid_request', 'Job ID required');
-  vi.spyOn(dbRepo, 'getResearchJob').mockImplementation(async () => ({ id: 'j', tenantId: 'other' }) as any);
+  vi.spyOn(dbRepo, 'getResearchJob').mockImplementation(async () => ({ id: 'j', tenantId: 'other' }) as Awaited<ReturnType<typeof dbRepo.getResearchJob>>);
   await refused(await route.GET(get('/api/jobs/j'), params('j')), 403, 'forbidden', 'Access to this research job is denied');
 });
 
@@ -84,7 +88,7 @@ test('jobs/[id]/stream refuses an unknown job and a foreign one', async () => {
   const route = await import('../src/app/api/jobs/[id]/stream/route');
   await refused(await route.GET(get('/api/jobs/nope/stream'), params('nope')), 404, 'not_found', 'Research job not found');
   await refused(await route.GET(get('/api/jobs//stream'), params('')), 400, 'invalid_request', 'Job ID required');
-  vi.spyOn(dbRepo, 'getResearchJob').mockImplementation(async () => ({ id: 'j', tenantId: 'other' }) as any);
+  vi.spyOn(dbRepo, 'getResearchJob').mockImplementation(async () => ({ id: 'j', tenantId: 'other' }) as Awaited<ReturnType<typeof dbRepo.getResearchJob>>);
   await refused(await route.GET(get('/api/jobs/j/stream'), params('j')), 403, 'forbidden', 'Access to this research job is denied');
 });
 
@@ -114,7 +118,7 @@ test('jobs/[id]/control refusals', async () => {
   controller.tenantId = 'other';
   await refused(await send('live', { action: 'cancel' }), 403, 'forbidden', 'Access to this research job is denied');
 
-  vi.spyOn(dbRepo, 'getResearchJob').mockImplementation(async () => ({ id: 'done', tenantId: 'default', status: 'completed' }) as any);
+  vi.spyOn(dbRepo, 'getResearchJob').mockImplementation(async () => ({ id: 'done', tenantId: 'default', status: 'completed' }) as Awaited<ReturnType<typeof dbRepo.getResearchJob>>);
   await refused(await send('done', { action: 'cancel' }), 409, 'conflict', 'Job is no longer actively running');
 });
 

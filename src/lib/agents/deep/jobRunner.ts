@@ -33,6 +33,8 @@ import {
 } from './types';
 
 export interface StartAsyncResearchJobInput {
+  /** Server-generated job id; A2A streaming needs it before the job starts. */
+  jobId?: string;
   query: string;
   mode?: InputOptimizationMode | string;
   sources?: SearchSources[];
@@ -107,7 +109,7 @@ export async function startAsyncResearchJob(
       : effort === 'deep'
         ? ['web', 'academic']
         : ['web'];
-  const jobId = `job_${crypto.randomBytes(6).toString('hex')}`;
+  const jobId = input.jobId ?? `job_${crypto.randomBytes(6).toString('hex')}`;
   const chatId: string | null = null;
   const messageId: string | null = null;
   const ownerSubject = input.userId ?? getActorOwnerSubject(input.ragActor);

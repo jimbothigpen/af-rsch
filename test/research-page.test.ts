@@ -13,7 +13,7 @@ import { PAGE_GATE, passThroughGate } from './passThroughGate';
 const REPO_ROOT = process.cwd();
 const require = createRequire(import.meta.url);
 
-function loadComponent(relPath: string): React.ComponentType<any> {
+function loadComponent<Props = Record<string, never>>(relPath: string): React.ComponentType<Props> {
   const source = readFileSync(join(REPO_ROOT, relPath), 'utf8');
   const transpiled = ts.transpileModule(source, {
     compilerOptions: {
@@ -22,7 +22,7 @@ function loadComponent(relPath: string): React.ComponentType<any> {
       esModuleInterop: true,
     },
   }).outputText;
-  const mod = { exports: {} as { default: React.ComponentType<any> } };
+  const mod = { exports: {} as { default: React.ComponentType<Props> } };
   const localRequire = (specifier: string) => {
     if (specifier === PAGE_GATE) return passThroughGate;
     if (specifier === '@/lib/utils') {
@@ -172,9 +172,9 @@ test('research page shows loading, empty, and error states', async () => {
 
 test('research page: make a collection, add a page by address, search it, and view in core Dialog', async () => {
   const ResearchPage = loadComponent('src/app/research/page.tsx');
-  const collections: any[] = [];
-  const documents: any[] = [];
-  const requests: { url: string; method: string; body?: any }[] = [];
+  const collections: { id: string; slug: string; name: string; description: string; visibility: string; allowedGroups: string[]; documentCount: number; updatedAt: string }[] = [];
+  const documents: { id: string; collectionId: string; kind: string; title: string; sourceUrl: string; summary: string; tags: string[]; citations: never[]; chunkCount: number; refreshIntervalHours: null; lastCrawledAt: string; nextCrawlAt: null; crawlStatus: string; crawlError: null; updatedAt: string }[] = [];
+  const requests: { url: string; method: string; body?: { name?: string; description?: string; visibility?: string; allowedGroups?: string[]; collectionId?: string; kind?: string; url?: string; query?: string } }[] = [];
 
   const mockFetch: typeof globalThis.fetch = async (input, init) => {
     const url = String(input);
@@ -283,8 +283,8 @@ test('research page: make a collection, add a page by address, search it, and vi
 
     const colPost = requests.find((r) => r.url === '/api/rag/collections' && r.method === 'POST');
     assert.ok(colPost, 'POST /api/rag/collections called');
-    assert.equal(colPost.body.name, 'AI Notes');
-    assert.equal(colPost.body.visibility, 'shared');
+    assert.equal(colPost.body!.name, 'AI Notes');
+    assert.equal(colPost.body!.visibility, 'shared');
     assert.ok(doc.body.textContent?.includes('AI Notes'));
 
     // 2. Add a page by address
@@ -303,8 +303,8 @@ test('research page: make a collection, add a page by address, search it, and vi
 
     const docPost = requests.find((r) => r.url === '/api/rag/documents' && r.method === 'POST');
     assert.ok(docPost, 'POST /api/rag/documents called');
-    assert.equal(docPost.body.kind, 'url');
-    assert.equal(docPost.body.url, 'https://example.com/guide');
+    assert.equal(docPost.body!.kind, 'url');
+    assert.equal(docPost.body!.url, 'https://example.com/guide');
     assert.ok(doc.body.textContent?.includes('Example Guide'));
 
     // 3. Search it
@@ -317,7 +317,7 @@ test('research page: make a collection, add a page by address, search it, and vi
 
     const searchPost = requests.find((r) => r.url === '/api/rag/search' && r.method === 'POST');
     assert.ok(searchPost, 'POST /api/rag/search called');
-    assert.equal(searchPost.body.query, 'guide');
+    assert.equal(searchPost.body!.query, 'guide');
     assert.ok(doc.body.textContent?.includes('Matched passage from Example Guide'));
 
     // 4. Open document viewer in core Dialog
@@ -339,7 +339,7 @@ test('research page: make a collection, add a page by address, search it, and vi
 });
 
 test('SaveToResearchKB uses core Button, Dialog, Select, and Input', async () => {
-  const SaveToResearchKB = loadComponent('src/components/MessageActions/SaveToResearchKB.tsx');
+  const SaveToResearchKB = loadComponent<{ initialMessage: string; section: { message: { query: string; responseBlocks: never[] } } }>('src/components/MessageActions/SaveToResearchKB.tsx');
 
   await withDom(
     'http://localhost/chat',
@@ -384,8 +384,8 @@ test('SaveToResearchKB uses core Button, Dialog, Select, and Input', async () =>
 });
 
 test('ResearchPlanCard and SubagentBoard use core Button and Input', async () => {
-  const ResearchPlanCard = loadComponent('src/components/GenerativeUI/ResearchPlanCard.tsx');
-  const SubagentBoard = loadComponent('src/components/GenerativeUI/SubagentBoard.tsx');
+  const ResearchPlanCard = loadComponent<{ isLive: boolean; data: { kind: string; jobId: string; title: string; effort: string; status: string; awaitingApproval: boolean; steps: { id: string; title: string; specialist: string; status: string }[] } }>('src/components/GenerativeUI/ResearchPlanCard.tsx');
+  const SubagentBoard = loadComponent<{ isLive: boolean; data: { kind: string; jobId: string; maxConcurrency: number; subagents: { id: string; specialist: string; goal: string; status: string; modelRole: string; stepsUsed: number; pagesRead: number; maxSteps: number }[] } }>('src/components/GenerativeUI/SubagentBoard.tsx');
 
   await withDom('http://localhost/chat', async () => Response.json({}), async (dom, createRoot) => {
     const root = createRoot(dom.window.document.getElementById('root')!);

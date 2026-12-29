@@ -13,6 +13,7 @@ function handler() {
   return createModelRoleRoutes({
     roles: roleCatalogue,
     registry: new ModelRegistry(),
+    service: 'rsch',
     authorize: async (req) => {
       const auth = await requireApiKeyOrSession(req);
       if (!auth.ok) return auth.response;

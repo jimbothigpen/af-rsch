@@ -4,7 +4,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import z from 'zod';
-import { EventType, type BaseEvent } from '@ag-ui/core';
+import { EventType, type BaseEvent, type TextMessageContentEvent, type ReasoningMessageContentEvent, type RunFinishedEvent, type CustomEvent } from '@ag-ui/core';
+import type { EventEmitter } from 'node:events';
+import type { A2UISurfaceUpdateMessage, A2UIBeginRenderingMessage, A2UIDataModelUpdateMessage } from '../src/lib/a2ui';
 import { EventEncoder } from '@ag-ui/encoder';
 
 afterEach(() => {
@@ -43,14 +45,14 @@ while (heartbeat !== ': heartbeat\n\n') {
 heartbeat = new TextDecoder().decode((await reader.read()).value);
 if (heartbeat.startsWith(':')) assert.equal(heartbeat, ': heartbeat\n\n');
 }
-assert.ok((session as any).emitter.listenerCount('data') > 0);
+assert.ok((session as unknown as { emitter: EventEmitter }).emitter.listenerCount('data') > 0);
 if (preset) {
 abort.abort();
 assert.equal((await reader.read()).done, true);
 } else {
 await reader.cancel();
 }
-assert.equal((session as any).emitter.listenerCount('data'), 0);
+assert.equal((session as unknown as { emitter: EventEmitter }).emitter.listenerCount('data'), 0);
 } finally {
 abort.abort();
 unregisterActiveJob(jobId);
@@ -113,7 +115,7 @@ test('Phase 9: jsonSchemaToZodObject and parseAgUiRunInput normalize Tier 1 & Ti
     },
     required: ['theme'],
   });
-  const roundTripped = z.toJSONSchema(zodObj) as any;
+  const roundTripped = z.toJSONSchema(zodObj) as unknown as { required: string[]; properties: { theme: { enum: string[] }; limit: { type: string }; tags: { type: string } } };
   assert.deepEqual(roundTripped.required, ['theme']);
   assert.deepEqual(roundTripped.properties.theme.enum, ['light', 'dark']);
   assert.equal(roundTripped.properties.limit.type, 'integer');
@@ -354,13 +356,13 @@ test('Phase 9: AgUiSessionBridge streams full Tier 1 lifecycle, subagents, reaso
 
   const textDeltas = events
     .filter((e) => e.type === EventType.TEXT_MESSAGE_CONTENT)
-    .map((e: any) => e.delta)
+    .map((e) => (e as TextMessageContentEvent | ReasoningMessageContentEvent).delta)
     .join('');
   assert.equal(textDeltas, 'pgvector delivers sub-10ms p95 [1].');
 
   const reasoningDeltas = events
     .filter((e) => e.type === EventType.REASONING_MESSAGE_CONTENT)
-    .map((e: any) => e.delta)
+    .map((e) => (e as TextMessageContentEvent | ReasoningMessageContentEvent).delta)
     .join('');
   assert.equal(reasoningDeltas, 'Synthesizing benchmarks');
 });
@@ -386,7 +388,7 @@ test('Phase 9: Tier 2 frontend tools handoff and HITL Plan Approval interrupt + 
   );
 
   // 1. Tier 2B: Frontend tool pass invokes declared client tool
-  const fakeLlm: any = {
+  const fakeLlm = {
     generateText: async () => ({
       content: '',
       toolCalls: [
@@ -399,7 +401,7 @@ test('Phase 9: Tier 2 frontend tools handoff and HITL Plan Approval interrupt + 
     }),
   };
   const pass = await runAgUiFrontendToolPass({
-    llm: fakeLlm,
+    llm: fakeLlm as unknown as Parameters<typeof runAgUiFrontendToolPass>[0]['llm'],
     tools: [
       {
         name: 'set_chart_filter',
@@ -423,7 +425,7 @@ test('Phase 9: Tier 2 frontend tools handoff and HITL Plan Approval interrupt + 
   // 2. Auth scope checks & capability discovery
   const capRes = await agUiGet(new Request('http://localhost:3000/api/ag-ui'));
   assert.equal(capRes.status, 200);
-  const capJson: any = await capRes.json();
+  const capJson: { humanInTheLoop?: { interrupts: boolean }; tools?: { clientProvided: boolean }; multiAgent?: { supported: boolean; subagents: unknown[] } } = await capRes.json();
   assert.equal(capJson.humanInTheLoop?.interrupts, true);
   assert.equal(capJson.tools?.clientProvided, true);
   assert.equal(capJson.multiAgent?.supported, true);
@@ -494,10 +496,10 @@ test('Phase 9: Tier 2 frontend tools handoff and HITL Plan Approval interrupt + 
 
   assert.equal(interruptedId, `plan_approval:${jobId}`);
   assert.ok(getPendingAgUiInterrupt(interruptedId));
-  const finishedEv = interruptEvents[interruptEvents.length - 1] as any;
+  const finishedEv = interruptEvents[interruptEvents.length - 1] as RunFinishedEvent & { outcome: { type: string; interrupts: { id: string }[] } }
   assert.equal(finishedEv.type, EventType.RUN_FINISHED);
   assert.equal(finishedEv.outcome.type, 'interrupt');
-  assert.equal(finishedEv.outcome.interrupts[0].id, interruptedId);
+  assert.equal(finishedEv.outcome.interrupts[0]!.id, interruptedId);
 
   // Register a mock job controller that emits text + end when approved
   let approvedReceived = false;
@@ -559,7 +561,6 @@ test('Phase 9: Tier 2 frontend tools handoff and HITL Plan Approval interrupt + 
 
 test('Phase 9: A2UI v0.8 declarative surfaces over AG-UI and A2A (plans, subagents, visuals, web search, userAction)', async () => {
   const {
-    A2UI_EXTENSION_URI,
     A2UI_MIME_TYPE,
     planToA2UISurface,
     subagentBoardToA2UISurface,
@@ -582,12 +583,12 @@ test('Phase 9: A2UI v0.8 declarative surfaces over AG-UI and A2A (plans, subagen
     steps: [{ id: 's1', title: 'Inspect spec', status: 'pending' }],
   });
   assert.equal(planSurf.messages.length, 3);
-  const compIds = (planSurf.messages[0] as any).surfaceUpdate.components.map(
-    (c: any) => c.id,
+  const compIds = (planSurf.messages[0] as A2UISurfaceUpdateMessage).surfaceUpdate.components.map(
+    (c) => c.id,
   );
   assert.ok(compIds.includes('btn_approve'));
   assert.ok(compIds.includes('btn_cancel'));
-  assert.equal((planSurf.messages[2] as any).beginRendering.root, 'root');
+  assert.equal((planSurf.messages[2] as A2UIBeginRenderingMessage).beginRendering.root, 'root');
   assert.equal(toA2UIJsonl(planSurf.messages).split('\n').length, 3);
 
   // 2. Subagent board, rich UI blocks, and web lookup surfaces
@@ -608,7 +609,7 @@ test('Phase 9: A2UI v0.8 declarative surfaces over AG-UI and A2A (plans, subagen
       },
     ],
   });
-  assert.equal((boardSurf.messages[2] as any).beginRendering.surfaceId, boardSurf.surfaceId);
+  assert.equal((boardSurf.messages[2] as A2UIBeginRenderingMessage).beginRendering.surfaceId, boardSurf.surfaceId);
 
   const tableSurf = richUIBlockToA2UISurface('tbl_1', {
     kind: 'comparison_table',
@@ -617,8 +618,8 @@ test('Phase 9: A2UI v0.8 declarative surfaces over AG-UI and A2A (plans, subagen
     rows: [{ name: 'AG-UI' }, { name: 'A2UI' }],
   });
   assert.ok(
-    (tableSurf.messages[1] as any).dataModelUpdate.contents.some(
-      (c: any) => c.key === 'tableJson',
+    (tableSurf.messages[1] as A2UIDataModelUpdateMessage).dataModelUpdate.contents.some(
+      (c) => c.key === 'tableJson',
     ),
   );
 
@@ -656,11 +657,9 @@ test('Phase 9: A2UI v0.8 declarative surfaces over AG-UI and A2A (plans, subagen
   assert.equal(ua?.name, 'approve_plan');
   assert.equal(ua?.context.jobId, 'job_a2ui_1');
 
-  // 4. A2A Agent Card extension + snapshotToA2ATask with includeA2UI
+  // 4. A2A 1.0 Agent Card + snapshotToA2ATask with includeA2UI
   const card = buildAgentCard('https://example.com');
-  assert.ok(
-    card.capabilities.extensions?.some((e: any) => e.uri === A2UI_EXTENSION_URI),
-  );
+  assert.equal('extensions' in card.capabilities, false);
   assert.ok(card.defaultOutputModes.includes(A2UI_MIME_TYPE));
 
   const taskWithA2UI = snapshotToA2ATask(
@@ -682,7 +681,7 @@ test('Phase 9: A2UI v0.8 declarative surfaces over AG-UI and A2A (plans, subagen
       ],
       report: 'Done.',
       updatedAt: new Date().toISOString(),
-    } as any,
+    } as unknown as Parameters<typeof snapshotToA2ATask>[0],
     { includeA2UI: true },
   );
   const a2uiArtifact = taskWithA2UI.artifacts?.find(
@@ -690,7 +689,7 @@ test('Phase 9: A2UI v0.8 declarative surfaces over AG-UI and A2A (plans, subagen
   );
   assert.ok(a2uiArtifact);
   assert.ok(a2uiArtifact?.parts[0]);
-  assert.equal(a2uiArtifact.parts[0].mimeType, A2UI_MIME_TYPE);
+  assert.equal(a2uiArtifact.parts[0].mediaType, A2UI_MIME_TYPE);
 
   // 5. AG-UI bridge emits CUSTOM a2ui.messages when enableA2UI is true
   const aguiEvents: BaseEvent[] = [];
@@ -719,8 +718,8 @@ test('Phase 9: A2UI v0.8 declarative surfaces over AG-UI and A2A (plans, subagen
     },
   });
   const a2uiCustom = aguiEvents.find(
-    (e: any) => e.type === EventType.CUSTOM && e.name === 'a2ui.messages',
-  ) as any;
+    (e) => e.type === EventType.CUSTOM && (e as CustomEvent).name === 'a2ui.messages',
+  ) as CustomEvent & { value: { mimeType: string; messages: unknown[] } };
   assert.ok(a2uiCustom);
   assert.equal(a2uiCustom.value.mimeType, A2UI_MIME_TYPE);
   assert.equal(a2uiCustom.value.messages.length, 3);
@@ -766,7 +765,7 @@ test('SSE adoption: OpenAI preserves bytes and DONE, heartbeats while quiet, and
         choices: [{ index: 0, delta: { role: 'assistant', content: 'First\n"雪"' }, finish_reason: null }],
       };
       assert.deepEqual(first, new TextEncoder().encode(`data: ${JSON.stringify(expected)}\n\n`));
-      assert.equal((session as any).emitter.listenerCount('data'), 1);
+      assert.equal((session as unknown as { emitter: EventEmitter }).emitter.listenerCount('data'), 1);
       if (mode === 'cancel') {
         assert.deepEqual((await reader.read()).value, new TextEncoder().encode(': heartbeat\n\n'));
         const pending = reader.read();
@@ -783,18 +782,18 @@ test('SSE adoption: OpenAI preserves bytes and DONE, heartbeats while quiet, and
         assert.deepEqual((await reader.read()).value, new TextEncoder().encode('data: [DONE]\n\n'));
         assert.equal((await reader.read()).done, true);
       }
-      for (const event of ['data', 'end', 'error']) assert.equal((session as any).emitter.listenerCount(event), 0);
+      for (const event of ['data', 'end', 'error']) assert.equal((session as unknown as { emitter: EventEmitter }).emitter.listenerCount(event), 0);
     } finally {
       abort.abort();
       await reader.cancel();
     }
   }
-  const calls = (APISearchAgent.prototype.searchAsync as any).mock.calls.length;
+  const calls = (APISearchAgent.prototype.searchAsync as import('vitest').MockedFunction<typeof APISearchAgent.prototype.searchAsync>).mock.calls.length;
   const aborted = new AbortController();
   aborted.abort();
   const response = await POST(request(aborted.signal));
   assert.equal(await response.text(), '');
-  assert.equal((APISearchAgent.prototype.searchAsync as any).mock.calls.length, calls);
+  assert.equal((APISearchAgent.prototype.searchAsync as import('vitest').MockedFunction<typeof APISearchAgent.prototype.searchAsync>).mock.calls.length, calls);
 });
 
 test('SSE adoption: chat retains NDJSON bytes and detaches quiet streams on cancel or abort', { timeout: 10_000 }, async () => {
@@ -835,7 +834,7 @@ test('SSE adoption: chat retains NDJSON bytes and detaches quiet streams on canc
     const reader = response.body!.getReader();
     try {
       assert.deepEqual((await reader.read()).value, new TextEncoder().encode(JSON.stringify({ type: 'block', block }) + '\n'));
-      assert.equal((session as any).emitter.listenerCount('data'), 1);
+      assert.equal((session as unknown as { emitter: EventEmitter }).emitter.listenerCount('data'), 1);
       const pending = reader.read();
       if (mode === 'end') {
         session!.emit('end', {});
@@ -846,7 +845,7 @@ test('SSE adoption: chat retains NDJSON bytes and detaches quiet streams on canc
         else await reader.cancel();
         assert.equal((await pending).done, true);
       }
-      for (const event of ['data', 'end', 'error']) assert.equal((session as any).emitter.listenerCount(event), 0);
+      for (const event of ['data', 'end', 'error']) assert.equal((session as unknown as { emitter: EventEmitter }).emitter.listenerCount(event), 0);
     } finally {
       abort.abort();
       await reader.cancel();

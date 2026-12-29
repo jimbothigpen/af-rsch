@@ -23,7 +23,6 @@ import configManager from '../src/lib/config';
 import { getBootstrapConfig } from '../src/lib/config/bootstrap';
 import { closeDbConnections, getSqliteDb } from '../src/lib/db/client';
 import { resetMigrationsState, runMigrations } from '../src/lib/db/migrate';
-import { dbRepo } from '../src/lib/db/repository';
 import { apiKeys, localUsers, users } from '../src/lib/db/schema.sqlite';
 import {
   authenticateApiKey,
@@ -87,7 +86,7 @@ test('F07: saveToCollection requires rag:write scope on A2A, AG-UI, /api/search,
     'content-type': 'application/json',
   };
 
-  // A2A message/send
+  // A2A SendMessage
   const a2aRoute = await import('../src/app/api/a2a/route');
   const a2aSendRes = await a2aRoute.POST(
     new Request('http://localhost:3000/api/a2a', {
@@ -96,9 +95,9 @@ test('F07: saveToCollection requires rag:write scope on A2A, AG-UI, /api/search,
       body: JSON.stringify({
         jsonrpc: '2.0',
         id: 1,
-        method: 'message/send',
+        method: 'SendMessage',
         params: {
-          message: { role: 'user', parts: [{ kind: 'text', text: 'hello' }] },
+          message: { messageId: 'm1', role: 'ROLE_USER', parts: [{ text: 'hello' }] },
           metadata: { saveToCollection: 'col-1' },
         },
       }),
@@ -106,7 +105,7 @@ test('F07: saveToCollection requires rag:write scope on A2A, AG-UI, /api/search,
   );
   assert.equal(a2aSendRes.status, 403);
 
-  // A2A message/stream
+  // A2A SendStreamingMessage
   const a2aStreamRes = await a2aRoute.POST(
     new Request('http://localhost:3000/api/a2a', {
       method: 'POST',
@@ -114,9 +113,9 @@ test('F07: saveToCollection requires rag:write scope on A2A, AG-UI, /api/search,
       body: JSON.stringify({
         jsonrpc: '2.0',
         id: 2,
-        method: 'message/stream',
+        method: 'SendStreamingMessage',
         params: {
-          message: { role: 'user', parts: [{ kind: 'text', text: 'hello' }] },
+          message: { messageId: 'm1', role: 'ROLE_USER', parts: [{ text: 'hello' }] },
           metadata: { saveToCollection: 'col-1' },
         },
       }),
@@ -220,6 +219,21 @@ test('F08: scrape-only API key is rejected (403) on chats*, mcp-servers*, tts, a
   assert.equal(
     (await mcpRoute.GET(new Request('http://localhost:3000/api/mcp-servers', { headers: authScrape }))).status,
     403,
+  );
+  assert.equal(
+    (await mcpRoute.GET(new Request('http://localhost:3000/api/mcp-servers', { headers: authSearch }))).status,
+    200,
+  );
+  const configKey = await seedApiKey(['rsch:config:write'], 'f08-user');
+  assert.equal(
+    (
+      await mcpRoute.GET(
+        new Request('http://localhost:3000/api/mcp-servers', {
+          headers: { authorization: `Bearer ${configKey}` },
+        }),
+      )
+    ).status,
+    200,
   );
   assert.equal(
     (
@@ -625,4 +639,21 @@ test('RFC 9728: oauth-protected-resource enforces strict slug allowlist', async 
     if (prevAuthServer === undefined) delete process.env.AF_OAUTH_AUTHORIZATION_SERVER;
     else process.env.AF_OAUTH_AUTHORIZATION_SERVER = prevAuthServer;
   }
+});
+
+test('sign-in settings are adminOnly: rsch:config:write changes preferences but not auth', async () => {
+  const { handleSettingsRequest } = await import('../src/lib/config');
+  const writer = await seedApiKey(['rsch:config:write']);
+  const patch = (token: string, body: unknown) =>
+    handleSettingsRequest(
+      new Request('http://localhost:3000/api/settings', {
+        method: 'PATCH',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+    );
+
+  assert.equal((await patch(writer, { preferences: { compact: true } })).status, 200);
+  assert.equal((await patch(writer, { auth: {} })).status, 403);
+  assert.equal((await patch(await seedApiKey(['rsch:admin']), { auth: {} })).status, 200);
 });

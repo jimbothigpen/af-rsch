@@ -4,11 +4,14 @@ import { normalizeTenantId } from '@agent-fabric/core/auth';
 import { createMcpServerHandlers, createMcpServerRegistry } from '@agent-fabric/core/mcp';
 import { apiError } from '@agent-fabric/core/ops';
 import { logAuditEvent } from '@/lib/audit/logger';
-import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
+import { hasScopes, requireApiKeyOrSession } from '@/lib/auth/apiKeys';
 import { getOidcConfig } from '@/lib/auth/config';
 import { SESSION_COOKIE_NAME } from '@/lib/auth/session';
 import { connectDb, getCoreDbClient } from '@/lib/db/client';
 import { errorFields, logger } from '@/lib/logger';
+
+/** An API key needs one of these; sessions are left to core's rules. */
+const API_KEY_SCOPES = ['rsch:search:read', 'rsch:config:write', 'rsch:admin'] as const;
 
 /** Generic 503 response returned when the MCP server store cannot connect. */
 export function mcpServerUnavailable(): Response {
@@ -26,14 +29,19 @@ export async function mcpServerHandlers() {
   }
   return createMcpServerHandlers({
     store: createMcpServerRegistry(getCoreDbClient()),
+    service: 'rsch',
     authorize: async (req) => {
-      const auth = await requireApiKeyOrSession(req, ['rsch:search:read']);
+      const auth = await requireApiKeyOrSession(req);
       if (!auth.ok) return auth.response;
-      const { userId, tenantId, role, groups } = auth.actor;
+      const { userId, tenantId, role, groups, scopes } = auth.actor;
+      if (auth.apiKey && !API_KEY_SCOPES.some((scope) => hasScopes(scopes ?? [], [scope]).ok)) {
+        return apiError(403, 'forbidden', `Requires one of the scopes: ${API_KEY_SCOPES.join(', ')}`);
+      }
       return {
         subject: userId ?? undefined,
         tenantId: normalizeTenantId(tenantId),
         roles: [role],
+        scopes: scopes ? [...scopes] : undefined,
         groups,
         authMethod: auth.apiKey ? 'api_key' : auth.actor.oidcEnabled ? 'oidc_session' : 'local',
       };

@@ -365,7 +365,7 @@ function withFreshDataDir<T>(fn: () => T): T {
   }
 }
 
-function persistedBootstrapFile(): Record<string, any> {
+function persistedBootstrapFile(): BootstrapConfig {
   return JSON.parse(
     fs.readFileSync(path.join(process.env.DATA_DIR!, 'data', 'bootstrap.json'), 'utf8'),
   );

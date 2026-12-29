@@ -1,6 +1,7 @@
 import { afterAll, afterEach, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 import { getBootstrapConfig } from '../src/lib/config/bootstrap';
@@ -15,7 +16,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const tmpDir = fs.mkdtempSync('/var/tmp/af-rsch-h4-routes-');
+const tmpDir = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'af-rsch-h4-routes-'));
 process.env.DATA_DIR = tmpDir;
 process.env.DB_BACKEND = 'sqlite';
 process.env.REDIS_ENABLED = 'false';

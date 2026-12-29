@@ -11,7 +11,7 @@ import { PAGE_GATE, passThroughGate } from './passThroughGate';
 const REPO_ROOT = process.cwd();
 const require = createRequire(import.meta.url);
 
-function loadSearchPage(initialQuery = ''): React.ComponentType<any> {
+function loadSearchPage(initialQuery = ''): React.ComponentType {
   const source = readFileSync(join(REPO_ROOT, 'src/app/search/page.tsx'), 'utf8');
   const transpiled = ts.transpileModule(source, {
     compilerOptions: {
@@ -20,7 +20,7 @@ function loadSearchPage(initialQuery = ''): React.ComponentType<any> {
       esModuleInterop: true,
     },
   }).outputText;
-  const mod = { exports: {} as { default: React.ComponentType<any> } };
+  const mod = { exports: {} as { default: React.ComponentType } };
   const localRequire = (specifier: string) => {
     if (specifier === PAGE_GATE) return passThroughGate;
     if (specifier === 'next/navigation') {
@@ -32,7 +32,7 @@ function loadSearchPage(initialQuery = ''): React.ComponentType<any> {
     if (specifier === 'next/link') {
       return {
         __esModule: true,
-        default: ({ href, children, ...rest }: any) =>
+        default: ({ href, children, ...rest }: React.ComponentProps<'a'>) =>
           React.createElement('a', { href, ...rest }, children),
       };
     }
@@ -198,7 +198,7 @@ test('search page shows loading, empty, and error states', async () => {
 
 test('search page submits query and refreshes when filters change', async () => {
   const SearchPage = loadSearchPage();
-  const requests: Array<{ url: string; body: Record<string, any> }> = [];
+  const requests: Array<{ url: string; body: { query?: string; categories?: string[]; timeRange?: string; limit?: number } }> = [];
 
   await withDom(
     'http://localhost/search',

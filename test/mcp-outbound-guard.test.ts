@@ -1,9 +1,11 @@
 import { afterAll, test } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { SafeFetchError } from '@agent-fabric/core/net';
 
-const tmpDir = fs.mkdtempSync('/var/tmp/af-rsch-mcp-guard-');
+const tmpDir = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'af-rsch-mcp-guard-'));
 process.env.DATA_DIR = tmpDir;
 process.env.DB_BACKEND = 'sqlite';
 process.env.REDIS_ENABLED = 'false';

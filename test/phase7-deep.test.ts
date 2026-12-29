@@ -7,7 +7,6 @@ import SessionManager from '../src/lib/session';
 import BaseLLM from '../src/lib/models/base/llm';
 import BaseEmbedding from '../src/lib/models/base/embedding';
 import type {
-  GenerateObjectInput,
   GenerateTextInput,
   GenerateTextOutput,
   StreamTextOutput,
@@ -57,7 +56,7 @@ afterEach(() => {
 
 class MockPlannerLLM extends BaseLLM<Record<string, never>> {
   private turn = 0;
-  public seenMessages: any[][] = [];
+  public seenMessages: GenerateTextInput['messages'][] = [];
   constructor(
     private readonly handler: (
       turn: number,
@@ -73,10 +72,10 @@ class MockPlannerLLM extends BaseLLM<Record<string, never>> {
   async *streamText(): AsyncGenerator<StreamTextOutput> {
     yield { contentChunk: '', toolCallChunk: [], done: true };
   }
-  async generateObject<T>(_input: GenerateObjectInput): Promise<any> {
+  async generateObject<T>(): Promise<T> {
     return {} as T;
   }
-  async *streamObject<T>(_input: GenerateObjectInput): AsyncGenerator<Partial<T>> {
+  async *streamObject<T>(): AsyncGenerator<Partial<T>> {
     yield {};
   }
 }
@@ -88,7 +87,7 @@ class MockEmbedding extends BaseEmbedding<Record<string, never>> {
   async embedText(texts: string[]): Promise<number[][]> {
     return texts.map(() => [0.1, 0.2, 0.3]);
   }
-  async embedChunks(chunks: any[]): Promise<number[][]> {
+  async embedChunks(chunks: Parameters<BaseEmbedding<Record<string, never>>['embedChunks']>[0]): Promise<number[][]> {
     return chunks.map(() => [0.1, 0.2, 0.3]);
   }
 }
@@ -1173,7 +1172,7 @@ test('Phase 7: cancel while the model answers stops the run at once and starts n
   }
 });
 
-test('Phase 7: time spent waiting for plan approval does not count for the time limit', async (t) => {
+test('Phase 7: time spent waiting for plan approval does not count for the time limit', async () => {
   const tmpDir = await setupIsolatedSqlite();
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: 0 });
   try {

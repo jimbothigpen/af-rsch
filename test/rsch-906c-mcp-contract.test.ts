@@ -67,7 +67,14 @@ test('rsch-906c: all MCP tools declare destructiveHint and idempotentHint and pa
   const annotationFindings = lintTools(tools, 'rsch').filter(
     (f) => f.rule === 'annotations',
   );
-  assert.deepEqual(annotationFindings, []);
+  // These three write (fetch and store, start or cancel a job) but are open to
+  // rsch:search:read keys, so readOnlyHint stays false. Any other finding fails.
+  assert.deepEqual(
+    annotationFindings.map((f) => `${f.tool}: ${f.message}`),
+    ['rsch_web_fetch', 'rsch_research_start', 'rsch_research_cancel'].map(
+      (name) => `${name}: readOnlyHint is false but the tool needs only a read scope`,
+    ),
+  );
 });
 
 test('rsch-906c: POST /api/mcp returns contract { error, message } on refusals', async () => {
