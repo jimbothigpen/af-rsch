@@ -11,7 +11,7 @@ import { ThemeProvider } from '@agent-fabric/core/ui';
 const REPO_ROOT = process.cwd();
 const require = createRequire(import.meta.url);
 
-function loadModule<T = any>(
+function loadModule<T = unknown>(
   relPath: string,
   mocks: Record<string, unknown> = {},
 ): T {
@@ -82,7 +82,7 @@ async function withDom(
     matches: false,
     addEventListener() {},
     removeEventListener() {},
-  })) as any;
+  })) as unknown as typeof dom.window.matchMedia;
   try {
     const { createRoot } = await import('react-dom/client');
     await fn(dom, createRoot);

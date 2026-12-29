@@ -1,3 +1,5 @@
+import type BaseLLM from '../src/lib/models/base/llm';
+import type { ClassifierInput, ResearcherInput } from '../src/lib/agents/search/types';
 import { afterEach, onTestFinished, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -124,7 +126,7 @@ test('research keeps findings beyond the document limit', async () => {
       standaloneFollowUp: 'q',
     },
     config: { llm, sources: ['web'], mode: 'speed', fileIds: [] },
-  } as any);
+  } as unknown as ResearcherInput);
 
   assert.deepEqual(
     out.searchFindings.map((r) => r.metadata.title),
@@ -132,7 +134,7 @@ test('research keeps findings beyond the document limit', async () => {
   );
 });
 
-class MockEmbedding extends BaseEmbedding<any> {
+class MockEmbedding extends BaseEmbedding<Record<string, unknown>> {
   async embedText(texts: string[]): Promise<number[][]> {
     return texts.map(() => [1]);
   }
@@ -157,8 +159,8 @@ test('research web search returns up to 20 results, scored or not', async () => 
     queries: ['q'],
     mode: 'speed',
     researchBlock: block,
-    session: { updateBlock: () => {} } as any,
-    llm: {} as any,
+    session: { updateBlock: () => {} } as unknown as SessionManager,
+    llm: {} as BaseLLM<Record<string, unknown>>,
     embedding,
   });
 
@@ -248,7 +250,7 @@ test('decision model away: classification is the one of the chat model', async (
     query: 'q',
     chatHistory: [],
     llm: { generateObject: async () => byChatModel },
-  } as any);
+  } as unknown as ClassifierInput);
 
   assert.deepEqual(out, byChatModel);
   assert.deepEqual(urls, ['http://decision.test/v1/systemone']);

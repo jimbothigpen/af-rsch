@@ -23,7 +23,7 @@ const Link = ({ children, ...props }: { children?: React.ReactNode }) =>
   React.createElement('a', props, children);
 
 /** Loads a component with core's real UI parts and everything local stubbed. */
-function load(file: string, stubs: Stubs = {}): React.ComponentType<any> {
+function load(file: string, stubs: Stubs = {}): React.ComponentType {
   const code = ts.transpileModule(readFileSync(file, 'utf8'), {
     compilerOptions: {
       module: ts.ModuleKind.CommonJS,
@@ -31,7 +31,7 @@ function load(file: string, stubs: Stubs = {}): React.ComponentType<any> {
       esModuleInterop: true,
     },
   }).outputText;
-  const compiled = { exports: {} as { default: React.ComponentType<any> } };
+  const compiled = { exports: {} as { default: React.ComponentType } };
   const resolve = (name: string) => {
     if (name in stubs) return stubs[name];
     if (name === PAGE_GATE) return passThroughGate;
@@ -67,7 +67,7 @@ const ok =
     Response.json(body);
 
 async function render(
-  component: React.ComponentType<any>,
+  component: React.ComponentType,
   reply: Reply,
   check: (document: Document) => void,
 ) {
@@ -109,7 +109,7 @@ async function render(
     console.error = originalError;
     for (const [key, descriptor] of saved) {
       if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else delete (globalThis as any)[key];
+      else delete (globalThis as Record<string, unknown>)[key];
     }
     dom.window.close();
   }

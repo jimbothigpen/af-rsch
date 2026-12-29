@@ -3,6 +3,7 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- `19530c20`: `npm run lint` now applies the af-core v0.4.9 template ESLint rules (including the TypeScript preset) with 0 errors and 0 warnings; no change for users or operators.
 - `18887044`: API keys with rsch:admin can now manage sign-in settings, audit logs, API keys and user preferences; other keys are rejected with 403.
 - `88fd89a5`: GET /api/keys returns {items,nextCursor}; POST answers 400 to wrong types; new /api/audit; unknown /api/* answers JSON 404.
 - `17ee345a`: API keys with rsch:admin can now manage local users via /api/auth/local-users*, while non-admin and other service scopes are rejected with 403.

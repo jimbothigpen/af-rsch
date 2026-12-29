@@ -57,10 +57,10 @@ const settle = () =>
   });
 
 type Page = {
-  control: (label: string) => any;
+  control: (label: string) => HTMLInputElement | HTMLSelectElement;
   click: (button: string) => Promise<void>;
   type: (label: string, value: string) => Promise<void>;
-  sent: () => [string, any][];
+  sent: () => [string, { redis: Record<string, unknown> }][];
 };
 
 async function onSection(
@@ -76,7 +76,7 @@ async function onSection(
     IS_REACT_ACT_ENVIRONMENT: true,
   });
   const document = dom.window.document;
-  const posts: [string, any][] = [];
+  const posts: [string, { redis: Record<string, unknown> }][] = [];
   const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation((async (url: string, init: RequestInit = {}) => {
       if (init.method === 'POST') {
         posts.push([url, JSON.parse(init.body as string)]);
@@ -91,14 +91,14 @@ async function onSection(
   const { default: Section } =
     await import('../src/components/Settings/Sections/Infrastructure');
   const root = createRoot(document.getElementById('root')!);
-  const control = (text: string): any => {
+  const control = (text: string): HTMLInputElement | HTMLSelectElement => {
     const label = [...document.querySelectorAll('label')].find(
       (l) => l.textContent === text,
     );
     assert.ok(label, `missing label "${text}"`);
     const found = document.getElementById(label.htmlFor);
     assert.ok(found, `label "${text}" is not tied to a field`);
-    return found;
+    return found as HTMLInputElement | HTMLSelectElement;
   };
   try {
     await act(async () => root.render(React.createElement(Section)));
@@ -142,9 +142,10 @@ const HIDDEN = {
 
 /** The stored config without the hidden values. */
 const withoutHidden = () => {
-  const config: any = stored('sentinel');
-  for (const [section, keys] of Object.entries(HIDDEN)) {
-    for (const key of keys) delete config[section][key];
+  const config = stored('sentinel') as { [K in keyof ReturnType<typeof stored>]: K extends 'postgres' | 'redis' | 's3' ? Partial<ReturnType<typeof stored>[K]> : ReturnType<typeof stored>[K] };
+  for (const section of Object.keys(HIDDEN) as (keyof typeof HIDDEN)[]) {
+    const keys = HIDDEN[section];
+    for (const key of keys) delete (config[section] as Record<string, unknown>)[key];
   }
   return config;
 };

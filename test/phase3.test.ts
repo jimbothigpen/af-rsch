@@ -384,7 +384,7 @@ test('stream of a tool call in several parts preserves incremental deltas', asyn
 
   const llm = new MultiPartToolLLM({ id: 'tool-stream' });
   const chatModel = toChatModel(
-    { loadChatModel: async () => llm } as unknown as BaseModelProvider<any>,
+    { loadChatModel: async () => llm } as unknown as BaseModelProvider<Record<string, unknown>>,
     'tool-stream',
   );
   const coreDeltas: Array<{ index: number; id?: string; name?: string; argumentsDelta?: string }> = [];
@@ -439,7 +439,7 @@ test('usage unknown stays unknown and toolChoice/responseFormat are passed on', 
 
   const llm = new InspectLLM({ id: 'inspect' });
   const chatModel = toChatModel(
-    { loadChatModel: async () => llm } as unknown as BaseModelProvider<any>,
+    { loadChatModel: async () => llm } as unknown as BaseModelProvider<Record<string, unknown>>,
     'inspect',
   );
   const coreRes = await chatModel.complete({

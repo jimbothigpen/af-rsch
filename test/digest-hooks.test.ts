@@ -1,3 +1,6 @@
+import type { GenerateTextInput } from '../src/lib/models/types';
+import type { ClassifierOutput } from '../src/lib/agents/search/types';
+import type { StreamTextOutput } from '../src/lib/models/types';
 import { afterEach, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -11,7 +14,6 @@ import BaseLLM from '../src/lib/models/base/llm';
 import BaseEmbedding from '../src/lib/models/base/embedding';
 import ModelRegistry from '../src/lib/models/registry';
 import SessionManager from '../src/lib/session';
-import type { Chunk } from '../src/lib/types';
 import { getBootstrapConfig } from '../src/lib/config/bootstrap';
 import { closeDbConnections } from '../src/lib/db/client';
 import { resetMigrationsState, runMigrations } from '../src/lib/db/migrate';
@@ -21,16 +23,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const sources: Chunk[] = [
-  { content: 'chunk', metadata: { title: 'Docs', url: 'https://example.com/a' } },
-];
-
-class PipelineMockLLM extends BaseLLM<any> {
+class PipelineMockLLM extends BaseLLM<Record<string, unknown>> {
   calls = { object: 0, stream: 0, text: 0 };
   lastDigestInput = '';
   constructor(
     private readonly opts: {
-      classification?: any;
+      classification?: ClassifierOutput;
       answer?: string;
       digest?: string;
       failDigest?: boolean;
@@ -38,7 +36,7 @@ class PipelineMockLLM extends BaseLLM<any> {
   ) {
     super({});
   }
-  async generateObject(): Promise<any> {
+  async generateObject<T>(): Promise<T> {
     this.calls.object += 1;
     return (
       this.opts.classification ?? {
@@ -51,9 +49,9 @@ class PipelineMockLLM extends BaseLLM<any> {
         },
         standaloneFollowUp: 'q',
       }
-    );
+    ) as T;
   }
-  async *streamText(): AsyncGenerator<any> {
+  async *streamText(): AsyncGenerator<StreamTextOutput> {
     this.calls.stream += 1;
     const answer = this.opts.answer ?? 'Answer [1]';
     for (const chunk of answer.split(' ')) {
@@ -61,18 +59,18 @@ class PipelineMockLLM extends BaseLLM<any> {
     }
     yield { contentChunk: '', toolCallChunk: [], done: true };
   }
-  async generateText(input: any): Promise<any> {
+  async generateText(input: GenerateTextInput) {
     this.calls.text += 1;
-    this.lastDigestInput = input.messages?.[1]?.content ?? '';
+    this.lastDigestInput = (input.messages?.[1]?.content as string) ?? '';
     if (this.opts.failDigest) throw new Error('digest llm down');
     return { content: this.opts.digest ?? 'Summary [1]', toolCalls: [], additionalInfo: {} };
   }
-  async *streamObject(): AsyncGenerator<any> {
+  async *streamObject<T>(): AsyncGenerator<Partial<T>> {
     throw new Error('not used');
   }
 }
 
-class MockEmbedding extends BaseEmbedding<any> {
+class MockEmbedding extends BaseEmbedding<Record<string, unknown>> {
   async embedText(): Promise<number[][]> {
     return [[0.1, 0.2, 0.3]];
   }
@@ -81,12 +79,12 @@ class MockEmbedding extends BaseEmbedding<any> {
   }
 }
 
-function baseConfig(llm: BaseLLM<any>) {
+function baseConfig(llm: BaseLLM<Record<string, unknown>>) {
   return {
     sources: ['web' as const],
     fileIds: [] as string[],
     llm,
-    embedding: {} as any,
+    embedding: {} as BaseEmbedding<Record<string, unknown>>,
     mode: 'fast' as const,
     systemInstructions: '',
   };
@@ -268,7 +266,7 @@ test('SearchAgent persists the digest from the exact saved text and session back
 
 
 class JobRunnerMockLLM extends PipelineMockLLM {
-  override async *streamText(): AsyncGenerator<any> {
+  override async *streamText(): AsyncGenerator<StreamTextOutput> {
     this.calls.stream += 1;
     yield { contentChunk: '<think>scratch</think>Job report [1]', toolCallChunk: [], done: true };
   }

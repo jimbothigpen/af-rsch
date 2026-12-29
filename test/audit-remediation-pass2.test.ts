@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type * as http from 'node:http';
+import * as http from 'node:http';
 import type * as net from 'node:net';
 import { eq } from 'drizzle-orm';
 
@@ -87,7 +87,6 @@ test('F31: migrateLegacyLocalAdminOwnership migrates legacy 04782d2 local-admin 
   const legacyId = `legacy-${crypto.randomUUID()}`;
   const username = 'legacy-admin';
   const targetId = `env:${username}`;
-  const now = new Date().toISOString();
   const nowDate = new Date();
 
   await db.insert(users).values({
@@ -601,7 +600,7 @@ test('F26: live Chromium intercepts and blocks page-initiated WebSocket connecti
     return;
   }
 
-  const httpModule = require('node:http') as typeof import('node:http');
+  const httpModule = http;
 
   // Records every raw HTTP upgrade attempt and closes the socket.
   const wsConnections: string[] = [];

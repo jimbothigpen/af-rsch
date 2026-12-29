@@ -61,7 +61,7 @@ describe('MCP rename: rsch_ names are listed and work', () => {
   let DELETE: Route['DELETE'];
   let full: Key, none: Key, searchOnly: Key, scrapeOnly: Key;
   let ragReadOnly: Key, ragWriteOnly: Key, ragWriteAndScrape: Key, searchAndRagWrite: Key;
-  let call: (name: string, args: Record<string, unknown>, token?: string) => Promise<any>;
+  let call: (name: string, args: Record<string, unknown>, token?: string) => Promise<{ id: string; jobId: string; results: { markdown: string }[]; report: string }>;
   let callDenied: (
     name: string,
     args: Record<string, unknown>,
@@ -106,7 +106,7 @@ describe('MCP rename: rsch_ names are listed and work', () => {
           ),
     );
 
-    const mint = (name: string, scopes: any[], userId?: string) =>
+    const mint = (name: string, scopes: string[], userId?: string) =>
       createApiKey(
         { name, scopes, rateLimitRpm: 1000 },
         userId ? { ...SYSTEM_ADMIN_ACTOR, userId } : SYSTEM_ADMIN_ACTOR,
@@ -175,7 +175,7 @@ describe('MCP rename: rsch_ names are listed and work', () => {
       const res = await POST(rpc(full.token, 'tools/list', {}));
       const { tools } = (await res.json()).result;
       assert.deepEqual(
-        tools.map((tool: any) => tool.name).sort(),
+        tools.map((tool: { name: string }) => tool.name).sort(),
         [...NEW_NAMES].sort(),
       );
       for (const tool of tools) {
@@ -190,7 +190,7 @@ describe('MCP rename: rsch_ names are listed and work', () => {
     it('skills name only the new tools', async () => {
       const list = await POST(rpc(full.token, 'resources/list', {}));
       const { resources } = (await list.json()).result;
-      const skills = resources.filter((r: any) =>
+      const skills = resources.filter((r: { uri: string }) =>
         /^skill:\/\/(af-rsch|rag-)/.test(r.uri),
       );
       assert.ok(skills.length >= 4);
@@ -286,7 +286,7 @@ describe('MCP rename: rsch_ names are listed and work', () => {
         },
         scrapeOnly.token,
       );
-      assert.match(fetched.results[0].markdown, /Rename fixture page body/);
+      assert.match(fetched.results[0]!.markdown, /Rename fixture page body/);
 
       await call(
         'rsch_web_search',
@@ -306,9 +306,9 @@ describe('MCP rename: rsch_ names are listed and work', () => {
             embeddingModels: [{ key: 'e' }],
           },
         ] as never);
-      const llm = vi.spyOn(ModelRegistry.prototype, 'loadChatModel').mockImplementation(async () => ({}) as any);
-      const embedding = vi.spyOn(ModelRegistry.prototype, 'loadEmbeddingModel').mockImplementation(async () => ({}) as any);
-      const agent = vi.spyOn(APISearchAgent.prototype, 'searchAsync').mockImplementation(async (session: any, input: any) => {
+      const llm = vi.spyOn(ModelRegistry.prototype, 'loadChatModel').mockImplementation(async () => ({}) as Awaited<ReturnType<ModelRegistry['loadChatModel']>>);
+      const embedding = vi.spyOn(ModelRegistry.prototype, 'loadEmbeddingModel').mockImplementation(async () => ({}) as Awaited<ReturnType<ModelRegistry['loadEmbeddingModel']>>);
+      const agent = vi.spyOn(APISearchAgent.prototype, 'searchAsync').mockImplementation(async (session, input) => {
           session.emit('data', { type: 'response', data: 'Answer' });
           session.emit('end', {});
           setImmediate(() => input.config.onDigestSettled?.(null));

@@ -1,3 +1,4 @@
+import type { NextRequest } from 'next/server';
 import { afterAll, afterEach, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -355,7 +356,7 @@ test('routes: refusals across search, admin/infra, uploads, and rag use { error,
           origin: 'http://localhost:3000',
         },
         body: JSON.stringify({}),
-      }) as any,
+      }) as unknown as NextRequest,
     );
     await assertErrorReply(infra403, 403);
   } finally {
@@ -372,7 +373,7 @@ test('routes: refusals across search, admin/infra, uploads, and rag use { error,
         origin: 'http://localhost:3000',
       },
       body: JSON.stringify({ target: 'unknown' }),
-    }) as any,
+    }) as unknown as NextRequest,
   );
   await assertErrorReply(infraTest400, 400);
 

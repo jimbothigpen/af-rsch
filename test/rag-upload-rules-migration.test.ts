@@ -15,7 +15,15 @@ function repoImport(relPath: string): string {
   return JSON.stringify(path.join(process.cwd(), relPath));
 }
 
-async function runInChild(env: Record<string, string>, body: string): Promise<any> {
+type UploadRow = { id: string; userId: string | null; s3Key: string | null; localPath: string | null };
+type CollectionRow = { id: string; ownerUserId: string | null; allowedGroups: string[] };
+type DocumentRow = { id: string; ownerUserId: string | null; summary: string | null; crawlError: string | null; lastCrawledAt: string | null; nextCrawlAt: string | null };
+type ChildResult = { f1: UploadRow | null; f2: UploadRow | null; f3: UploadRow | null;
+  cols: unknown[]; c1: CollectionRow | null; c2: CollectionRow | null; c3: CollectionRow | null;
+  d1: DocumentRow | null; d2: DocumentRow | null; d3: DocumentRow | null;
+  idem1: { id: string } | null; idem2: { id: string } | null; idem3: { id: string } | null };
+
+async function runInChild<T = ChildResult>(env: Record<string, string>, body: string): Promise<T> {
   const { stdout } = await execFileAsync(
     process.execPath,
     ['--import', 'tsx', '--input-type=module', '-e', body],
@@ -41,7 +49,7 @@ interface TestDb {
   dbFile?: string;
   dbUrlFile?: string;
   exec: (sql: string) => Promise<unknown>;
-  query: (sql: string) => Promise<Record<string, any>[]>;
+  query: (sql: string) => Promise<Record<string, unknown>[]>;
   close: () => Promise<unknown>;
 }
 
@@ -62,7 +70,7 @@ async function openSqlite(): Promise<TestDb> {
     env: { DATA_DIR: dir, DB_BACKEND: 'sqlite' },
     dbFile: dbPath,
     exec: async (sql) => withDb((db) => db.exec(sql)),
-    query: async (sql) => withDb((db) => db.prepare(sql).all() as Record<string, any>[]),
+    query: async (sql) => withDb((db) => db.prepare(sql).all() as Record<string, unknown>[]),
     close: async () => fs.rmSync(dir, { recursive: true, force: true }),
   };
 }
@@ -518,8 +526,9 @@ for (const [backend, open, skip] of [
       try {
         const res = await execFileAsync(process.execPath, verifyArgs, { cwd: process.cwd() });
         verifyOutput = res.stdout + res.stderr;
-      } catch (err: any) {
-        verifyOutput = (err.stdout || '') + (err.stderr || '');
+      } catch (err: unknown) {
+        const output = err as { stdout?: string; stderr?: string };
+        verifyOutput = (output.stdout || '') + (output.stderr || '');
       }
       const targetFindings = verifyOutput
         .split(/\r?\n/)

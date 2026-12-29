@@ -31,7 +31,6 @@ import {
   getSqliteDb,
 } from '../src/lib/db/client';
 import { resetMigrationsState, runMigrations } from '../src/lib/db/migrate';
-import dbRepo from '../src/lib/db/repository';
 import { createApiKey } from '../src/lib/auth/apiKeys';
 import { SYSTEM_ADMIN_ACTOR } from '../src/lib/rag/service';
 import { getLocalUserStore } from '../src/lib/auth/local';
@@ -136,7 +135,7 @@ test('api/settings: API key with UI_ENABLED=false reads all, changes one, refuse
     assert.equal(readRes.status, 200);
     const snapshot = (await readRes.json()) as {
       fields: Array<{ key: string }>;
-      values: Record<string, any>;
+      values: Record<string, Record<string, unknown>>;
       sources: Record<string, string>;
     };
     assert.ok(Array.isArray(snapshot.fields));
@@ -153,7 +152,7 @@ test('api/settings: API key with UI_ENABLED=false reads all, changes one, refuse
       ),
     );
     assert.equal(patchRes.status, 200, await patchRes.clone().text());
-    const updated = (await patchRes.json()) as { values: Record<string, any> };
+    const updated = (await patchRes.json()) as { values: Record<string, Record<string, unknown>> };
     assert.equal(updated.values.search?.searxngURL, 'http://searx.example.com:8080');
     assert.equal(configManager.getConfig('search.searxngURL'), 'http://searx.example.com:8080');
 

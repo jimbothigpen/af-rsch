@@ -1,3 +1,4 @@
+import type { StreamTextOutput } from '../src/lib/models/types';
 import { afterEach, onTestFinished, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -85,8 +86,8 @@ const rerankCalls = (calls: MockHttpRequest[]) =>
 function budgets() {
   const seen: number[] = [];
   const original = RerankerClient.prototype.rerank;
-  vi.spyOn(RerankerClient.prototype, 'rerank').mockImplementation(function (this: any, ...args: any[]) {
-    seen.push(this.targets[0].budgetMs);
+  vi.spyOn(RerankerClient.prototype, 'rerank').mockImplementation(function (this: RerankerClient, ...args: Parameters<typeof original>) {
+    seen.push((this as unknown as { targets: { budgetMs: number; maxConcurrent: number }[] }).targets[0]!.budgetMs);
     return original.apply(this, args as Parameters<typeof original>);
   });
   return seen;
@@ -208,11 +209,11 @@ test('a document limit below the result limit does not shorten web search result
   assert.deepEqual(out.results.map((r) => r.title), ['delta', 'gamma', 'beta', 'alpha', 'epsilon']);
 });
 
-class MockLLM extends BaseLLM<any> {
+class MockLLM extends BaseLLM<Record<string, unknown>> {
   constructor() {
     super({});
   }
-  async generateObject(): Promise<any> {
+  async generateObject<T>(): Promise<T> {
     return {
       classification: {
         skipSearch: false,
@@ -222,20 +223,20 @@ class MockLLM extends BaseLLM<any> {
         showCalculationWidget: false,
       },
       standaloneFollowUp: 'q',
-    };
+    } as T;
   }
-  async *streamText(): AsyncGenerator<any> {
+  async *streamText(): AsyncGenerator<StreamTextOutput> {
     yield { contentChunk: 'answer', toolCallChunk: [], done: true };
   }
-  async generateText(): Promise<any> {
+  async generateText() {
     return { content: 'answer', toolCalls: [], additionalInfo: {} };
   }
-  async *streamObject(): AsyncGenerator<any> {
+  async *streamObject<T>(): AsyncGenerator<Partial<T>> {
     throw new Error('not used');
   }
 }
 
-class MockEmbedding extends BaseEmbedding<any> {
+class MockEmbedding extends BaseEmbedding<Record<string, unknown>> {
   async embedText(): Promise<number[][]> {
     return [[0.1]];
   }

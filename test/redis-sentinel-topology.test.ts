@@ -1,3 +1,4 @@
+import type { NextRequest } from 'next/server';
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -14,7 +15,6 @@ import {
 import { assertRschHaTopology } from '../src/lib/db/client';
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-sentinel-topo-'));
-const SENTINEL_REFUSAL = 'refusing to start without sentinel hosts';
 const RESET_KEYS = ['DATA_DIR', 'INFRA_CONFIG_LOCKED', 'AUTH_MODE', 'HOSTNAME', 'SEARXNG_URL', 'NEXT_RUNTIME'];
 
 /** Runs fn with a fresh DATA_DIR and only the given env (Redis names cleared). */
@@ -86,7 +86,7 @@ test('POST /api/admin/infra persists a partial sentinel save and answers 200', (
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ redis: { backend: 'sentinel', sentinelHosts: '' } }),
     });
-    const res = await POST(req as any);
+    const res = await POST(req as unknown as NextRequest);
     const body = await res.json();
     assert.equal(res.status, 200, JSON.stringify(body));
     assert.equal(body.config.redis.backend, 'sentinel');

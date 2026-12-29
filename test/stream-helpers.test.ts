@@ -228,7 +228,7 @@ test('POST /api/chat: keepalive and error-handling parity with shared NDJSON hel
     assert.deepEqual(errPayload, { type: 'error', data: 'search failed' });
     assert.equal((await reader.read()).done, true);
     for (const ev of ['data', 'end', 'error']) {
-      assert.equal((capturedSession as any).emitter.listenerCount(ev), 0);
+      assert.equal((capturedSession as unknown as { emitter: import("node:events").EventEmitter }).emitter.listenerCount(ev), 0);
     }
   } finally {
     abort.abort();
@@ -297,7 +297,7 @@ test('POST /api/search & POST /api/reconnect/[id]: clean up session listeners on
     JSON.parse(decoder.decode((await searchReader.read()).value)),
     { type: 'init', data: 'Stream connected' },
   );
-  assert.equal((searchSession as any).emitter.listenerCount('data'), 1);
+  assert.equal((searchSession as unknown as { emitter: import("node:events").EventEmitter }).emitter.listenerCount('data'), 1);
   searchAbort.abort();
   const bounded = async <T>(p: Promise<T>): Promise<T> => {
     let timer: ReturnType<typeof setTimeout>;
@@ -314,7 +314,7 @@ test('POST /api/search & POST /api/reconnect/[id]: clean up session listeners on
   };
   assert.equal((await bounded(searchReader.read())).done, true);
   for (const ev of ['data', 'end', 'error']) {
-    assert.equal((searchSession as any).emitter.listenerCount(ev), 0);
+    assert.equal((searchSession as unknown as { emitter: import("node:events").EventEmitter }).emitter.listenerCount(ev), 0);
   }
 
   // Reconnect route: emits blocks and detaches on abort without throwing
@@ -337,10 +337,10 @@ test('POST /api/search & POST /api/reconnect/[id]: clean up session listeners on
     JSON.parse(decoder.decode((await reconnectReader.read()).value)),
     { type: 'researchComplete' },
   );
-  assert.equal((reconnectSession as any).emitter.listenerCount('data'), 1);
+  assert.equal((reconnectSession as unknown as { emitter: import("node:events").EventEmitter }).emitter.listenerCount('data'), 1);
   reconnectAbort.abort();
   assert.equal((await bounded(reconnectReader.read())).done, true);
   for (const ev of ['data', 'end', 'error']) {
-    assert.equal((reconnectSession as any).emitter.listenerCount(ev), 0);
+    assert.equal((reconnectSession as unknown as { emitter: import("node:events").EventEmitter }).emitter.listenerCount(ev), 0);
   }
 });

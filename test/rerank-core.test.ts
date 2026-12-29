@@ -39,10 +39,10 @@ test("every target is asked through core's RerankerClient with queue, budget and
     delete process.env.AF_RSCH_RERANK_TOTAL_MS;
   });
   mockSafeFetchTransport(() => Response.json({ results: [{ index: 1, relevance_score: 1 }] }));
-  const seen: any[] = [];
+  const seen: { totalMs: number; targets: { budgetMs: number; maxConcurrent: number }[] }[] = [];
   const original = RerankerClient.prototype.rerank;
-  vi.spyOn(RerankerClient.prototype, 'rerank').mockImplementation(function (this: any, ...args: any[]) {
-    seen.push({ totalMs: this.totalMs, targets: this.targets });
+  vi.spyOn(RerankerClient.prototype, 'rerank').mockImplementation(function (this: RerankerClient, ...args: Parameters<typeof original>) {
+    seen.push({ totalMs: (this as unknown as { totalMs: number }).totalMs, targets: (this as unknown as { targets: { budgetMs: number; maxConcurrent: number }[] }).targets });
     return original.apply(this, args as Parameters<typeof original>);
   });
 
@@ -53,8 +53,8 @@ test("every target is asked through core's RerankerClient with queue, budget and
   for (const client of seen) {
     assert.equal(client.totalMs, 7000);
     assert.equal(client.targets.length, 1);
-    assert.equal(client.targets[0].maxConcurrent, 1);
-    assert.equal(client.targets[0].budgetMs, 3000);
+    assert.equal(client.targets[0]!.maxConcurrent, 1);
+    assert.equal(client.targets[0]!.budgetMs, 3000);
   }
 });
 
