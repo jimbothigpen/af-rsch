@@ -720,11 +720,11 @@ test('owner access checks use created_by across user, API key, and local admin',
 
       const now = new Date().toISOString();
       const k1 = await createApiKey(
-        { name: 'k1', scopes: ['search', 'a2a'] },
+        { name: 'k1', scopes: ['rsch:search:read', 'rsch:research:run'] },
         { userId: null, keyId: 'k1_creator', groups: [], role: 'user', oidcEnabled: true, tenantId: 'default' },
       );
       const k2 = await createApiKey(
-        { name: 'k2', scopes: ['search', 'a2a'] },
+        { name: 'k2', scopes: ['rsch:search:read', 'rsch:research:run'] },
         { userId: null, keyId: 'k2_creator', groups: [], role: 'user', oidcEnabled: true, tenantId: 'default' },
       );
 

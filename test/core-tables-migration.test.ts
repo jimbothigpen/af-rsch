@@ -248,8 +248,8 @@ const SEED_SQL = `
     ('${USER_3}', 'sub-3', 'https://idp.example', 'carol', 'carol@example.com', 'Carol', '["readers"]', 'user', '{"lang":"en"}', '{}', '2026-12-25T00:00:00.000000Z', '2026-12-25T00:00:00.000000Z', 'default');
 
   INSERT INTO api_keys VALUES
-    ('${KEY_1}', '${USER_1}', 'alice-key', 'af_rsch_live_1', 'hash-1', '["search","rag:read"]', 120, '2027-01-01T00:00:00.111222Z', '${T_MICRO}', NULL, '2026-12-20T00:00:00.000000Z', 'default'),
-    ('${KEY_2_NON_UUID}', 'env:admin', 'legacy-env-key', 'af_rsch_live_2', 'hash-2', '["admin"]', 60, NULL, NULL, NULL, '2026-12-21T00:00:00.000000Z', 'default'),
+    ('${KEY_1}', '${USER_1}', 'alice-key', 'af_rsch_live_1', 'hash-1', '["rsch:search:read","rsch:rag:read"]', 120, '2027-01-01T00:00:00.111222Z', '${T_MICRO}', NULL, '2026-12-20T00:00:00.000000Z', 'default'),
+    ('${KEY_2_NON_UUID}', 'env:admin', 'legacy-env-key', 'af_rsch_live_2', 'hash-2', '["rsch:admin"]', 60, NULL, NULL, NULL, '2026-12-21T00:00:00.000000Z', 'default'),
     ('${KEY_3}', NULL, 'unbound-revoked', 'af_rsch_live_3', 'hash-3', '[]', 30, NULL, NULL, '2026-12-22T05:06:07.789012Z', '2026-12-21T01:00:00.000000Z', 'tenant-a');
 
   INSERT INTO audit_logs VALUES
