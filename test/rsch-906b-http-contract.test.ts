@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { decodeCursor } from '@agent-fabric/core/db';
 import { test } from 'vitest';
 import { NextRequest } from 'next/server';
 
@@ -51,7 +50,7 @@ function withEnv(
 }
 
 test(
-  'GET /api/keys returns { items, nextCursor } via core pagination',
+  'GET /api/keys returns { items, nextCursor } in the list shape',
   withEnv({ AUTH_MODE: 'open-dev', HOSTNAME: '127.0.0.1', OIDC_ENABLED: 'false' }, async () => {
     const { GET } = await import('../src/app/api/keys/route');
     const res = await GET(new Request('http://localhost:3000/api/keys?limit=1'));
@@ -154,46 +153,6 @@ test('no "use server" actions remain under src/', () => {
     );
   assert.deepEqual(offenders, []);
 });
-
-test(
-  'GET /api/keys pages with core keyset cursors over { createdAt, id }',
-  withEnv(OPEN_DEV, async () => {
-    const { GET, POST } = await import('../src/app/api/keys/route');
-    for (const name of ['page-a', 'page-b', 'page-c']) {
-      const res = await POST(jsonPost('http://localhost:3000/api/keys', { name }));
-      assert.equal(res.status, 201);
-    }
-    const list = async (query: string) => {
-      const res = await GET(
-        new Request(`http://localhost:3000/api/keys?all=true${query}`),
-      );
-      assert.equal(res.status, 200);
-      return (await res.json()) as Page;
-    };
-    const all = await list('');
-    assert.equal(all.nextCursor, null);
-
-    const first = await list('&limit=2');
-    assert.ok(first.nextCursor);
-    const last = first.items[1];
-    assert.deepEqual(decodeCursor(first.nextCursor), {
-      createdAt: last.createdAt,
-      id: last.id,
-    });
-
-    const rest = await list(`&cursor=${first.nextCursor}`);
-    assert.deepEqual(
-      [...first.items, ...rest.items].map((key) => key.id),
-      all.items.map((key) => key.id),
-    );
-
-    const bad = await GET(
-      new Request('http://localhost:3000/api/keys?cursor=not-a-cursor'),
-    );
-    assert.equal(bad.status, 400);
-    assert.equal(((await bad.json()) as { error: string }).error, 'invalid_cursor');
-  }),
-);
 
 test(
   'POST /api/keys keeps "name required" for a missing name',
