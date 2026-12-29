@@ -1,5 +1,4 @@
-import { apiError } from '@agent-fabric/core/ops';
-import { getLocalUsersHandlers } from '@/lib/auth/session';
+import { resolveLocalUsersHandlers } from '@/lib/auth/apiKeys';
 
 export const dynamic = 'force-dynamic';
 
@@ -7,14 +6,8 @@ export async function PATCH(
   request: Request,
   context: { params: Promise<{ id: string }> },
 ): Promise<Response> {
-  const handlers = await getLocalUsersHandlers();
-  if (!handlers) {
-    return apiError(
-      503,
-      'local_users_unavailable',
-      'Local user store is not available',
-    );
-  }
+  const resolved = await resolveLocalUsersHandlers(request);
+  if (!resolved.ok) return resolved.response;
   const { id } = await context.params;
-  return handlers.update(request, id);
+  return resolved.handlers.update(request, id);
 }

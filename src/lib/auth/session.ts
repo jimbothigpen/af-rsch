@@ -13,6 +13,7 @@ import {
   getSessionSecret,
   isSecureCookie,
   normalizeTenantId,
+  type Actor,
   type AsyncSessionManager,
   resolveLocalUserBySubject,
   type LocalSessionActor,
@@ -115,6 +116,9 @@ export function getSessionManager(
 
 export async function getLocalUsersHandlers(
   env: NodeJS.ProcessEnv = process.env,
+  options?: {
+    authenticate?: (request: Request) => Promise<Actor | null> | Actor | null;
+  },
 ): Promise<LocalUsersHandlers | null> {
   const store = await getLocalUserStore(env);
   if (!store) return null;
@@ -123,6 +127,7 @@ export async function getLocalUsersHandlers(
   return createLocalUsersHandlers({
     store,
     sessionManager,
+    ...(options?.authenticate ? { authenticate: options.authenticate } : {}),
     requireRevocationClaims: true,
     auditStore: {
       insert(row) {
