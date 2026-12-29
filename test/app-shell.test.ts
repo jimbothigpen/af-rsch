@@ -182,3 +182,19 @@ test('repo setup files match the template layout', () => {
     assert.match(text, /postcss\.config\.mjs\s+drizzle\.config\.mjs\s+tailwind\.config\.mjs/);
   }
 });
+
+test('next, eslint and zod use the core template versions', () => {
+  const shared = JSON.parse(
+    read('node_modules/@agent-fabric/verify/dist/standard/shared-versions.json'),
+  ) as {
+    packages: Record<string, string>;
+    optionalPackages: Record<string, string>;
+  };
+  const pkg = JSON.parse(read('package.json')) as {
+    dependencies?: Record<string, string>;
+    devDependencies?: Record<string, string>;
+  };
+  assert.equal(pkg.dependencies?.next, shared.packages.next);
+  assert.equal(pkg.devDependencies?.eslint, shared.packages.eslint);
+  assert.equal(pkg.dependencies?.zod, shared.optionalPackages.zod);
+});
