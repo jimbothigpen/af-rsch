@@ -35,7 +35,6 @@ let searchReadKeyToken = '';
 let coreAdminKeyToken = '';
 let adminSessionCookie = '';
 let regularSessionCookie = '';
-let regularUserId = '';
 
 async function insertKey(
   name: string,
@@ -98,7 +97,6 @@ beforeAll(async () => {
     role: 'user',
     tenantId: 'default',
   });
-  regularUserId = regularUser.id;
 
   const sessionManager = getSessionManager();
   const adminSess = await sessionManager.create({

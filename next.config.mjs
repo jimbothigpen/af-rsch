@@ -1,4 +1,3 @@
-import path from 'node:path';
 import { buildSecurityHeaders } from '@agent-fabric/core/ops';
 import pkg from './package.json' with { type: 'json' };
 

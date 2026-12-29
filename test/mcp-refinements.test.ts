@@ -1,3 +1,13 @@
+import type BaseLLMType from '../src/lib/models/base/llm';
+import type BaseEmbeddingType from '../src/lib/models/base/embedding';
+import type { RagActor, ResearchDocumentRecord, ResearchCollectionRecord } from '../src/lib/rag/types';
+import type { ResearchBlock } from '../src/lib/types';
+import type { z } from 'zod';
+import type { Excerpt } from '../src/lib/mcp/excerpts';
+
+type FetchTool = { handler: (args: Record<string, unknown>, context: undefined) => Promise<{ results: { markdown: string; excerpts?: Excerpt[]; links?: string[]; metadata?: Record<string, unknown>; error?: string }[] }> };
+type ToolSchema = { inputSchema: z.ZodObject<Record<string, z.ZodType>> };
+import type { StreamTextOutput } from '../src/lib/models/types';
 import { afterEach, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import { mockSafeFetchTransport } from './mockSafeFetch';
@@ -53,7 +63,7 @@ Yet more padding so selected excerpts are a strict subset of the page.
 Final extra section that is irrelevant to the query topic.
 `;
 
-const FAKE_ACTOR: any = {
+const FAKE_ACTOR: RagActor = {
   userId: 'u-test',
   groups: ['dev'],
   role: 'user',
@@ -139,7 +149,7 @@ test('mcp-refinements: runWebLookup applies domain query + post-filter + publish
       { title: 'reddit dup', url: 'https://www.reddit.com/r/x/c', content: 'dup' },
       { title: 'outside', url: 'https://news.ycombinator.com/d', content: 'noise' },
       { title: 'sneaky', url: 'https://github.com.fake.com/e', content: 'typosquat' },
-    ] as any[],
+    ],
   };
 
   const out = await runWebLookup({
@@ -175,7 +185,7 @@ test('mcp-refinements: runWebLookup applies domain query + post-filter + publish
 test('mcp-refinements: rsch_web_fetch returns excerpts when query is provided', async () => {
   const { createAfRschMcpTools } = await import('../src/lib/mcp/server');
   const tools = createAfRschMcpTools({ actor: FAKE_ACTOR, authMethod: 'api_key' });
-  const scrape = tools.find((tt: any) => tt.name === 'rsch_web_fetch');
+  const scrape = tools.find((tt) => tt.name === 'rsch_web_fetch');
   assert.ok(scrape, 'rsch_web_fetch tool not found');
 
   const scraped = {
@@ -200,7 +210,7 @@ test('mcp-refinements: rsch_web_fetch returns excerpts when query is provided', 
     return scraped;
   });
 
-  const { results } = await (scrape as any).handler(
+  const { results } = await (scrape as unknown as FetchTool).handler(
     {
       urls: ['https://example.com/article'],
       query: 'query topic',
@@ -212,12 +222,12 @@ test('mcp-refinements: rsch_web_fetch returns excerpts when query is provided', 
 
   assert.equal(callCount, 1);
   assert.equal(results.length, 1);
-  const r = results[0];
+  const r = results[0]!;
   assert.ok(r.excerpts && r.excerpts.length > 0, 'expected excerpts');
   // The excerpt text is returned once: markdown is empty when query selects excerpts.
   assert.strictEqual(r.markdown, '');
   assert.ok(
-    r.excerpts.reduce((n: number, e: any) => n + e.content.length, 0) < BIG_DOC.length,
+    r.excerpts.reduce((n: number, e: Excerpt) => n + e.content.length, 0) < BIG_DOC.length,
     'excerpts should be shorter than the full page',
   );
   for (const e of r.excerpts) {
@@ -230,16 +240,16 @@ test('mcp-refinements: rsch_web_fetch returns excerpts when query is provided', 
   assert.deepEqual(r.links, ['https://example.com/1', 'https://example.com/2']);
   // metadata surfaced without rawHtml/pdfBuffer; links kept because includeLinks was true.
   assert.ok(r.metadata);
-  assert.strictEqual((r.metadata as any).rawHtml, undefined);
-  assert.strictEqual((r.metadata as any).pdfBuffer, undefined);
-  assert.strictEqual((r.metadata as any).contentType, 'text/html');
-  assert.strictEqual((r.metadata as any).statusCode, 200);
+  assert.strictEqual(r.metadata.rawHtml, undefined);
+  assert.strictEqual(r.metadata.pdfBuffer, undefined);
+  assert.strictEqual(r.metadata.contentType, 'text/html');
+  assert.strictEqual(r.metadata.statusCode, 200);
 });
 
 test('mcp-refinements: rsch_web_fetch keeps markdown when no query is given', async () => {
   const { createAfRschMcpTools } = await import('../src/lib/mcp/server');
   const tools = createAfRschMcpTools({ actor: FAKE_ACTOR, authMethod: 'api_key' });
-  const scrape = tools.find((tt: any) => tt.name === 'rsch_web_fetch');
+  const scrape = tools.find((tt) => tt.name === 'rsch_web_fetch');
   vi.spyOn((await import('../src/lib/scraper')).default, 'scrapeRich').mockImplementation(async () => ({
     title: 'Article',
     markdown: BIG_DOC,
@@ -250,13 +260,13 @@ test('mcp-refinements: rsch_web_fetch keeps markdown when no query is given', as
     metadata: { url: 'https://example.com/article' },
   }));
 
-  const { results } = await (scrape as any).handler(
+  const { results } = await (scrape as unknown as FetchTool).handler(
     { urls: ['https://example.com/article'] },
     undefined,
   );
 
-  assert.strictEqual(results[0].markdown, BIG_DOC);
-  assert.strictEqual(results[0].excerpts, undefined);
+  assert.strictEqual(results[0]!.markdown, BIG_DOC);
+  assert.strictEqual(results[0]!.excerpts, undefined);
 });
 
 test('mcp-refinements: runWebLookup omits summary unless the summarizer provided one', async () => {
@@ -289,7 +299,7 @@ test('mcp-refinements: runWebLookup omits summary unless the summarizer provided
   });
   assert.deepEqual(partial.results.map((r) => r.snippet), snippets);
   assert.ok(partial.results[0]);
-  assert.strictEqual(partial.results[0].summary, 'Summary of A');
+  assert.strictEqual(partial.results[0]!.summary, 'Summary of A');
   assert.ok(partial.results[1]);
   assert.ok(!('summary' in partial.results[1]));
 });
@@ -297,7 +307,7 @@ test('mcp-refinements: runWebLookup omits summary unless the summarizer provided
 test('mcp-refinements: rsch_web_fetch skips excerpts on scrape errors and omits optional fields by default', async () => {
   const { createAfRschMcpTools } = await import('../src/lib/mcp/server');
   const tools = createAfRschMcpTools({ actor: FAKE_ACTOR, authMethod: 'api_key' });
-  const scrape = tools.find((tt: any) => tt.name === 'rsch_web_fetch');
+  const scrape = tools.find((tt) => tt.name === 'rsch_web_fetch');
   const errorRes = {
     title: 'Failed',
     markdown: '# Error\n\nblocked',
@@ -309,22 +319,22 @@ test('mcp-refinements: rsch_web_fetch skips excerpts on scrape errors and omits 
   };
   vi.spyOn((await import('../src/lib/scraper')).default, 'scrapeRich').mockImplementation(async () => errorRes);
 
-  const { results } = await (scrape as any).handler(
+  const { results } = await (scrape as unknown as FetchTool).handler(
     { urls: ['https://example.com/blocked'], query: 'anything' },
     undefined,
   );
 
-  assert.equal(results[0].excerpts, undefined);
-  assert.equal(results[0].links, undefined);
-  assert.equal(results[0].metadata, undefined);
-  assert.ok(results[0].error);
-  assert.equal(results[0].markdown, '# Error\n\nblocked');
+  assert.equal(results[0]!.excerpts, undefined);
+  assert.equal(results[0]!.links, undefined);
+  assert.equal(results[0]!.metadata, undefined);
+  assert.ok(results[0]!.error);
+  assert.equal(results[0]!.markdown, '# Error\n\nblocked');
 });
 
 test('mcp-refinements: rsch_web_fetch schema accepts query/includeLinks/includeMetadata', async () => {
   const { createAfRschMcpTools } = await import('../src/lib/mcp/server');
   const tools = createAfRschMcpTools({ actor: FAKE_ACTOR, authMethod: 'api_key' });
-  const schema = (tools.find((tt: any) => tt.name === 'rsch_web_fetch') as any).inputSchema;
+  const schema = (tools.find((tt) => tt.name === 'rsch_web_fetch') as unknown as ToolSchema).inputSchema;
   assert.throws(() => schema.parse({ urls: [] }), /urls/);
   assert.throws(() => schema.parse({ urls: ['not-a-url'] }), /urls/);
   assert.throws(() => schema.parse({ urls: ['https://a.com'], query: '' }), /query/);
@@ -345,9 +355,9 @@ test('mcp-refinements: rsch_web_fetch schema accepts query/includeLinks/includeM
 test('mcp-refinements: rsch_research_search and rsch_web_search accept domains', async () => {
   const { createAfRschMcpTools } = await import('../src/lib/mcp/server');
   const tools = createAfRschMcpTools({ actor: FAKE_ACTOR, authMethod: 'api_key' });
-  const searchSchema = (tools.find((tt: any) => tt.name === 'rsch_research_search') as any)
+  const searchSchema = (tools.find((tt) => tt.name === 'rsch_research_search') as unknown as ToolSchema)
     .inputSchema;
-  const webSchema = (tools.find((tt: any) => tt.name === 'rsch_web_search') as any)
+  const webSchema = (tools.find((tt) => tt.name === 'rsch_web_search') as unknown as ToolSchema)
     .inputSchema;
   assert.throws(() => webSchema.parse({ query: 'q', domains: Array(11).fill('x.com') }), /domains/);
   assert.throws(() => webSchema.parse({ query: 'q', domains: [''] }), /domains/);
@@ -364,7 +374,7 @@ test('mcp-refinements: schema guardrails - format supersedes responseFormat', as
   const { createAfRschMcpTools } = await import('../src/lib/mcp/server');
   const tools = createAfRschMcpTools({ actor: FAKE_ACTOR, authMethod: 'api_key' });
   const getDesc = (name: string, field: string) =>
-    (tools.find((tt: any) => tt.name === name) as any).inputSchema.shape[field].description;
+    (tools.find((tt) => tt.name === name) as unknown as ToolSchema).inputSchema.shape[field]!.description!;
 
   const searchFmtDesc = getDesc('rsch_research_search', 'format');
   const deepFmtDesc = getDesc('rsch_research_result', 'format');
@@ -384,8 +394,8 @@ test('mcp-refinements: schema guardrails - format supersedes responseFormat', as
 test('mcp-refinements: schema guardrails - saveToCollection requires rag:write', async () => {
   const { createAfRschMcpTools } = await import('../src/lib/mcp/server');
   const tools = createAfRschMcpTools({ actor: FAKE_ACTOR, authMethod: 'api_key' });
-  const desc = (tools.find((tt: any) => tt.name === 'rsch_research_search') as any).inputSchema
-    .shape.saveToCollection.description;
+  const desc = (tools.find((tt) => tt.name === 'rsch_research_search') as unknown as ToolSchema).inputSchema
+    .shape.saveToCollection!.description!;
   assert.ok(desc.includes('rag:write'), desc);
 });
 
@@ -393,7 +403,7 @@ test('mcp-refinements: schema guardrails - maxDurationSeconds 0 equals disableTi
   const { createAfRschMcpTools } = await import('../src/lib/mcp/server');
   const tools = createAfRschMcpTools({ actor: FAKE_ACTOR, authMethod: 'api_key' });
   const getDesc = (name: string, field: string) =>
-    (tools.find((tt: any) => tt.name === name) as any).inputSchema.shape[field].description;
+    (tools.find((tt) => tt.name === name) as unknown as ToolSchema).inputSchema.shape[field]!.description!;
 
   const searchMd = getDesc('rsch_research_search', 'maxDurationSeconds');
   const deepMd = getDesc('rsch_research_start', 'maxDurationSeconds');
@@ -407,7 +417,7 @@ test('mcp-refinements: schema guardrails - maxDurationSeconds 0 equals disableTi
 });
 
 test('mcp-refinements: extracts query-focused excerpts from scraped Markdown', async () => {
-  const { extractExcerpts, lexicalOverlapScores } = await import('../src/lib/mcp/excerpts');
+  const { extractExcerpts } = await import('../src/lib/mcp/excerpts');
   const md =
     '# Intro\n\nintro text\n\n## Relevant\n\nthe query topic is explained here in detail\n\n## Other\n\nunrelated padding '.repeat(10);
   const { excerpts, markdown } = await extractExcerpts(md, 'query topic');
@@ -451,7 +461,7 @@ test('baseSearch: domains forward into site: operators and post-filter results (
     return fallback;
   });
 
-  class ThrowingEmbedding extends BaseEmbedding<any> {
+  class ThrowingEmbedding extends BaseEmbedding<Record<string, unknown>> {
     constructor() {
       super({});
     }
@@ -486,7 +496,7 @@ test('baseSearch: domains forward into site: operators and post-filter results (
     id: 'rb-1',
     type: 'research',
     data: { subSteps: [] },
-  } as any;
+  } as ResearchBlock;
   const session = new SessionManager();
   session.emitBlock(researchBlock);
 
@@ -495,9 +505,9 @@ test('baseSearch: domains forward into site: operators and post-filter results (
     mode: 'fast',
     domains: ['github.com', '-reddit.com'],
     researchBlock,
-    session: session as any,
-    llm: {} as any,
-    embedding: new ThrowingEmbedding() as any,
+    session,
+    llm: {} as BaseLLMType<Record<string, unknown>>,
+    embedding: new ThrowingEmbedding(),
   });
 
   assert.ok(
@@ -539,13 +549,13 @@ test('webSearch/academicSearch/socialSearch forward domains into executeSearch',
     id: 'rb-x',
     type: 'research',
     data: { subSteps: [] },
-  } as any;
+  } as ResearchBlock;
   const session = new SessionManager();
   session.emitBlock(researchBlock);
   const additionalConfig = {
-    llm: {} as any,
-    embedding: {} as any,
-    session: session as any,
+    llm: {} as BaseLLMType<Record<string, unknown>>,
+    embedding: {} as BaseEmbeddingType<Record<string, unknown>>,
+    session,
     mode: 'fast' as const,
     fileIds: [],
     researchBlockId: researchBlock.id,
@@ -562,7 +572,7 @@ test('webSearch/academicSearch/socialSearch forward domains into executeSearch',
     '../src/lib/agents/search/researcher/actions/search/socialSearch'
   );
 
-  await webSearch.execute({ type: 'web_search', queries: ['q'] } as any, additionalConfig);
+  await webSearch.execute({ type: 'web_search', queries: ['q'] } as unknown as Parameters<typeof webSearch.execute>[0], additionalConfig);
   await academicSearch.execute({ queries: ['qa'] }, additionalConfig);
   await socialSearch.execute({ queries: ['qs'] }, additionalConfig);
 
@@ -583,28 +593,28 @@ test('Researcher fast mode forwards domains to ActionRegistry', async () => {
   const BaseLLM = (await import('../src/lib/models/base/llm')).default;
   const BaseEmbedding = (await import('../src/lib/models/base/embedding')).default;
 
-  class ToolCallLLM extends BaseLLM<any> {
+  class ToolCallLLM extends BaseLLM<Record<string, unknown>> {
     constructor() {
       super({});
     }
-    async generateText(): Promise<any> {
+    async generateText() {
       return { content: '', toolCalls: [], additionalInfo: {} };
     }
-    async *streamText(): AsyncGenerator<any> {
+    async *streamText(): AsyncGenerator<StreamTextOutput> {
       yield {
         contentChunk: '',
         toolCallChunk: [{ id: 'call-1', name: 'web_search', arguments: { type: 'web_search', queries: ['q'] } }],
         done: true,
       };
     }
-    async generateObject(): Promise<any> {
-      return {};
+    async generateObject<T>(): Promise<T> {
+      return {} as T;
     }
-    async *streamObject(): AsyncGenerator<any> {
+    async *streamObject<T>(): AsyncGenerator<Partial<T>> {
       yield {};
     }
   }
-  class MockEmbedding extends BaseEmbedding<any> {
+  class MockEmbedding extends BaseEmbedding<Record<string, unknown>> {
     constructor() {
       super({});
     }
@@ -616,7 +626,7 @@ test('Researcher fast mode forwards domains to ActionRegistry', async () => {
     }
   }
 
-  const executeAll = vi.spyOn(ActionRegistry, 'executeAll').mockImplementation(async (_calls: any, config: any) => {
+  const executeAll = vi.spyOn(ActionRegistry, 'executeAll').mockImplementation(async (_calls, config) => {
     assert.deepEqual(config.domains, ['docs.example.com']);
     return [{ type: 'search_results', results: [] }];
   });
@@ -692,7 +702,7 @@ test('mcp-refinements: rsch_rag_get_document lowers default and large maxChars t
     markdown: full,
     chunkCount: 1,
     updatedAt: '2026-12-28T00:00:00.000Z',
-  }) as any);
+  }) as unknown as ResearchDocumentRecord);
   vi.spyOn(ragRepo, 'getCollectionById').mockImplementation(async () => ({
     id: 'col-1',
     tenantId: 't-default',
@@ -700,7 +710,7 @@ test('mcp-refinements: rsch_rag_get_document lowers default and large maxChars t
     name: 'General',
     visibility: 'shared',
     documentCount: 1,
-  }) as any);
+  }) as ResearchCollectionRecord);
 
   const tools = createAfRschMcpTools({
     actor: FAKE_ACTOR,
@@ -710,9 +720,9 @@ test('mcp-refinements: rsch_rag_get_document lowers default and large maxChars t
   assert.ok(tool, 'rsch_rag_get_document tool not found');
 
   const defaultArgs = tool.inputSchema.parse({ id: 'doc-1' });
-  const page0 = (await (tool as any).handler(defaultArgs, {
+  const page0 = (await tool.handler(defaultArgs, {
     tenantId: 't-default',
-  })) as Record<string, unknown>;
+  } as Parameters<typeof tool.handler>[1])) as Record<string, unknown>;
   const budgeted0 = applyOutputBudget(page0, DEFAULT_MAX_OUTPUT_CHARS);
   assert.equal(budgeted0.truncated, false);
   assert.equal(page0.hasMore, true);
@@ -723,9 +733,9 @@ test('mcp-refinements: rsch_rag_get_document lowers default and large maxChars t
     offsetChars: page0.nextOffsetChars,
     maxChars: 200000,
   });
-  const page1 = (await (tool as any).handler(largeArgs, {
+  const page1 = (await tool.handler(largeArgs, {
     tenantId: 't-default',
-  })) as Record<string, unknown>;
+  } as Parameters<typeof tool.handler>[1])) as Record<string, unknown>;
   const budgeted1 = applyOutputBudget(page1, DEFAULT_MAX_OUTPUT_CHARS);
   assert.equal(budgeted1.truncated, false);
   assert.equal(

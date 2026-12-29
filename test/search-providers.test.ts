@@ -266,8 +266,8 @@ async function lookupWithStoredAnswer(answer: string) {
   ]) as never);
   vi.spyOn(ModelRegistry.prototype, 'loadChatModel').mockImplementation(async () => ({
     generateText: async () => ({ content: answer }),
-  }) as any);
-  vi.spyOn(ModelRegistry.prototype, 'loadEmbeddingModel').mockImplementation(async () => ({}) as any);
+  }) as unknown as Awaited<ReturnType<InstanceType<typeof ModelRegistry>['loadChatModel']>>);
+  vi.spyOn(ModelRegistry.prototype, 'loadEmbeddingModel').mockImplementation(async () => ({}) as Awaited<ReturnType<InstanceType<typeof ModelRegistry>['loadEmbeddingModel']>>);
   return runWebLookup({
     query: 'q',
     rerank: false,

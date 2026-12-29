@@ -21,8 +21,6 @@ delete process.env.SCRAPER_ALLOWED_INTERNAL_HOSTS;
 const PUBLIC_IP = '93.184.216.34';
 const PUBLIC_URL = `https://${PUBLIC_IP}/article`;
 
-type Recorded = { url: string };
-
 function recordingFetch(
   handler: (url: string, hop: number) => Response,
 ) {

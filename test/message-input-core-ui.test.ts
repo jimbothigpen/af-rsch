@@ -27,10 +27,25 @@ test('chat input controls use core UI', () => {
   }
 });
 
+type ChatStub = {
+  loading: boolean;
+  files: unknown;
+  fileIds: unknown;
+  thinkingLevel: unknown;
+  chatModelProvider?: unknown;
+  sendMessage: (message: string) => number;
+  sent: string[];
+  setFiles?: (value: unknown) => void;
+  setFileIds?: (value: unknown) => void;
+  setThinkingLevel?: (value: unknown) => void;
+  setChatModelProvider?: (value: unknown) => void;
+  onTranscript?: (text: string) => void;
+};
+
 function load(
   file: string,
-  chat: Record<string, any>,
-): React.ComponentType<any> {
+  chat: ChatStub,
+): React.ComponentType {
   const source = readFileSync(`src/components/${file}.tsx`, 'utf8');
   const code = ts.transpileModule(source, {
     compilerOptions: {
@@ -39,7 +54,7 @@ function load(
       esModuleInterop: true,
     },
   }).outputText;
-  const compiled = { exports: {} as { default: React.ComponentType<any> } };
+  const compiled = { exports: {} as { default: React.ComponentType } };
   new Function('require', 'module', 'exports', code)(
     (id: string) => {
       if (id === '@/lib/hooks/useChat') return { useChat: () => chat };
@@ -67,7 +82,7 @@ async function mount(
   file: string,
   run: (
     document: Document,
-    chat: Record<string, any>,
+    chat: ChatStub,
     render: () => Promise<void>,
   ) => Promise<void>,
 ) {
@@ -114,7 +129,7 @@ async function mount(
       value,
     });
   const sent: string[] = [];
-  const chat: Record<string, any> = {
+  const chat: ChatStub = {
     loading: false,
     files: [],
     fileIds: [],
@@ -399,7 +414,7 @@ for (const file of ['MessageInput', 'EmptyChatMessageInput']) {
       await type(textarea, 'a');
       await type(textarea, '');
       const initialHeight = parseFloat(textarea.style.height);
-      await act(async () => chat.onTranscript('dictated words '.repeat(12)));
+      await act(async () => chat.onTranscript!('dictated words '.repeat(12)));
       assert.equal(textarea.style.height, '116px');
       assert.ok(116 > initialHeight);
       if (file === 'MessageInput')
