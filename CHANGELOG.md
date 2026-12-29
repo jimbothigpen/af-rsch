@@ -1,4 +1,5 @@
 # Changelog
+- `88d413e8`: Local-user PATCH protects last active administrator with core refusal codes.
 
 All notable changes to `af-rsch` are documented in this file.
 

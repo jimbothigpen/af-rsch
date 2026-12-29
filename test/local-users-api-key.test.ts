@@ -16,6 +16,9 @@ process.env.AUTH_SESSION_SECRET = 'test-session-secret-local-users-api-key';
 process.env.PUBLIC_URL = 'http://localhost:3000';
 delete process.env.AF_KEYS_URL;
 delete process.env.AF_KEYS_INTROSPECT_TOKEN;
+// An env break-glass admin would count as a second active admin.
+delete process.env.LOCAL_ADMIN_USERNAME;
+delete process.env.LOCAL_ADMIN_PASSWORD_HASH;
 
 import { hashPassword } from '@agent-fabric/core/auth';
 import { generateApiKeyToken, hashApiKey } from '../src/lib/auth/apiKeys';
@@ -33,6 +36,7 @@ let coreAdminKeyToken = '';
 let adminSessionCookie = '';
 let regularSessionCookie = '';
 let regularUserId = '';
+let adminUserId = '';
 
 async function insertKey(name: string, scopes: string[]): Promise<string> {
   const token = generateApiKeyToken();
@@ -78,6 +82,8 @@ beforeAll(async () => {
     tenantId: 'default',
   });
   regularUserId = regularUser.id;
+
+  adminUserId = adminUser.id;
 
   const sessionManager = getSessionManager();
   const adminSess = await sessionManager.create({
@@ -351,4 +357,67 @@ test('browser session behaviour remains unchanged on /api/auth/local-users*', as
     }),
   );
   assert.equal(userSelfPw.status, 200);
+});
+
+/**
+ * PATCHes the only active admin and checks the refusal left the account as it
+ * was. The row is restored afterwards so one failure cannot cascade.
+ */
+async function assertAdminPatchRefused(
+  auth: 'session' | 'api-key',
+  patch: { role?: 'user'; isActive?: false },
+  status: number,
+  error: string,
+): Promise<void> {
+  const idRoute = await import('../src/app/api/auth/local-users/[id]/route');
+  const store = await getLocalUserStore();
+  assert.ok(store?.findById && store.updateUser, 'expected a writable user store');
+
+  let headers: Record<string, string> = { authorization: `Bearer ${adminKeyToken}` };
+  if (auth === 'session') {
+    const session = await getSessionManager().create({
+      sub: adminUserId,
+      tenantId: 'default',
+      roles: ['admin'],
+      authMethod: 'local',
+      username: 'browser-admin',
+    });
+    headers = {
+      cookie: session.setCookie.split(';')[0] ?? '',
+      origin: 'http://localhost:3000',
+    };
+  }
+
+  try {
+    const res = await idRoute.PATCH(
+      new Request(`http://localhost:3000/api/auth/local-users/${adminUserId}`, {
+        method: 'PATCH',
+        headers: { ...headers, 'content-type': 'application/json' },
+        body: JSON.stringify(patch),
+      }),
+      { params: Promise.resolve({ id: adminUserId }) },
+    );
+    assert.equal(res.status, status);
+    assert.equal(((await res.json()) as { error: string }).error, error);
+
+    const after = await store.findById(adminUserId, 'default');
+    assert.equal(after?.role, 'admin');
+    assert.equal(after?.isActive, true);
+  } finally {
+    await store.updateUser(adminUserId, { role: 'admin', isActive: true }, 'default');
+  }
+}
+
+test('an admin cannot disable their own account (cannot_disable_self)', async () => {
+  await assertAdminPatchRefused('session', { isActive: false }, 400, 'cannot_disable_self');
+});
+
+test('an admin cannot demote their own account (cannot_demote_self)', async () => {
+  await assertAdminPatchRefused('session', { role: 'user' }, 400, 'cannot_demote_self');
+});
+
+test('the last active admin cannot be disabled or demoted (last_active_admin)', async () => {
+  // An unbound API key is not "self", so only the last-admin guard applies.
+  await assertAdminPatchRefused('api-key', { isActive: false }, 409, 'last_active_admin');
+  await assertAdminPatchRefused('api-key', { role: 'user' }, 409, 'last_active_admin');
 });
