@@ -124,7 +124,7 @@ Run `npm run typecheck`.
 
 Run `npm run lint`.
 
-Run `npm test`.
+Run `npm test`. The live browser test uses `AF_RSCH_PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` or `/usr/bin/chromium`; without either, the test setup downloads Playwright's headless Chromium.
 
 Run `npm run build`.
 

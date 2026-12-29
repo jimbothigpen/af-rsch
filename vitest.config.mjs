@@ -11,6 +11,7 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['test/**/*.test.ts'],
+    globalSetup: ['./test/globalSetup.ts'],
     // The tsc and migration tests run for about a minute.
     testTimeout: 180_000,
     hookTimeout: 60_000,

@@ -65,7 +65,6 @@ import {
 } from '../src/lib/config/secrets';
 import {
   createPlaywrightSsrfWebSocketHandler,
-  isPlaywrightAvailable,
   PlaywrightScraper,
 } from '../src/lib/scraper/playwrightScraper';
 import { listAuditLogs } from '../src/lib/audit/logger';
@@ -594,12 +593,7 @@ test('F22b: sync decrypt paths fail closed on bao: refs even with a resolver reg
   }
 });
 
-test('F26: live Chromium intercepts and blocks page-initiated WebSocket connections (SSRF)', { timeout: 120000 }, async ({ skip }) => {
-  if (!isPlaywrightAvailable()) {
-    skip('Chromium not available in this environment');
-    return;
-  }
-
+test('F26: live Chromium intercepts and blocks page-initiated WebSocket connections (SSRF)', { timeout: 120000 }, async () => {
   const httpModule = http;
 
   // Records every raw HTTP upgrade attempt and closes the socket.
@@ -622,8 +616,7 @@ test('F26: live Chromium intercepts and blocks page-initiated WebSocket connecti
       `<!doctype html><html><body><h1>ws-ssrf</h1><script>
         const ws = new WebSocket('ws://127.0.0.1:${wsPort}/probe');
         ws.onopen = () => { document.title = 'ws-open'; };
-        ws.onerror = () => { document.title = 'ws-error'; };
-        ws.onclose = () => { document.title = 'ws-closed'; };
+        ws.onclose = (e) => { document.title = 'ws-closed ' + e.code + ' ' + e.reason; };
       </script></body></html>`,
     );
   });
@@ -640,13 +633,16 @@ test('F26: live Chromium intercepts and blocks page-initiated WebSocket connecti
   delete process.env.SCRAPER_ALLOW_INTERNAL_URLS;
   try {
     const scraper = new PlaywrightScraper();
-    await scraper
-      .scrape(`http://localhost:${pagePort}/`, { timeoutMs: 90000 })
-      .catch(() => undefined);
+    // A failed launch must fail the test: with no browser, nothing could reach
+    // the upgrade server and the assertion below would pass on its own.
+    const page = await scraper.scrape(`http://localhost:${pagePort}/`, { timeoutMs: 90000 });
 
     // Allow any stray upgrade attempt to land before asserting.
     await new Promise((r) => setTimeout(r, 1500));
 
+    // Chromium's Local Network Access check also refuses this socket, so only
+    // the handler's close code and reason show that the SSRF guard acted.
+    assert.match(page.rawHtml ?? '', /<title>ws-closed 1008 Blocked by SSRF policy<\/title>/);
     assert.equal(
       wsConnections.length,
       0,
