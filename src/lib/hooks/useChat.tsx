@@ -202,9 +202,9 @@ const checkConfig = async (
     });
 
     setIsConfigReady(true);
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error('An error occurred while checking the configuration:', err);
-    toast.error(err.message);
+    toast.error(err instanceof Error ? err.message : String(err));
     setIsConfigReady(false);
     setHasError(true);
   }
@@ -255,9 +255,13 @@ const loadMessages = async (
     msg.responseBlocks.forEach((block) => {
       if (block.type === 'ui' && block.data?.kind === 'comparison_table') {
         const tbl = block.data;
-        const cols = (tbl.columns || []).map((c: any) => c.label || c.key);
-        const rows = (tbl.rows || []).slice(0, 12).map((r: any) =>
-          (tbl.columns || []).map((c: any) => String(r[c.key] ?? '')).join(' | '),
+        const cols = (tbl.columns || []).map(
+          (c: { label?: string; key: string }) => c.label || c.key,
+        );
+        const rows = (tbl.rows || []).slice(0, 12).map((r: Record<string, unknown>) =>
+          (tbl.columns || [])
+            .map((c: { key: string }) => String(r[c.key] ?? ''))
+            .join(' | '),
         );
         if (cols.length > 0 && rows.length > 0) {
           textParts.push(
@@ -281,7 +285,7 @@ const loadMessages = async (
     document.title = firstMessage.query;
   }
 
-  const files = data.chat.files.map((file: any) => {
+  const files = data.chat.files.map((file: { name: string; fileId: string }) => {
     return {
       fileName: file.name,
       fileExtension: file.name.split('.').pop(),
@@ -372,9 +376,17 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
       const res = await fetch('/api/mcp-servers');
       if (!res.ok) return;
       const data = await res.json();
-      const list: McpServerSummary[] = (data.items || [])
-        .filter((s: any) => s.enabled)
-        .map((s: any) => ({
+      type RawMcpServer = {
+        id: unknown;
+        name: unknown;
+        scope: McpServerSummary['scope'];
+        enabled?: boolean;
+        effectiveDefault?: boolean;
+        allowedTools?: unknown;
+      };
+      const list: McpServerSummary[] = ((data.items || []) as RawMcpServer[])
+        .filter((s) => s.enabled)
+        .map((s) => ({
           id: String(s.id),
           name: String(s.name),
           scope: s.scope,
@@ -765,7 +777,14 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
   const getMessageHandler = (message: Message) => {
     const messageId = message.messageId;
 
-    return async (data: any) => {
+    return async (
+      data:
+        | { type: 'error'; data: string }
+        | { type: 'researchComplete' }
+        | { type: 'block'; block: Block }
+        | { type: 'updateBlock'; blockId: string; patch: Parameters<typeof applyPatch>[1] }
+        | { type: 'messageEnd' },
+    ) => {
       if (data.type === 'error') {
         toast.error(data.data);
         setLoading(false);
@@ -1074,7 +1093,9 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
           if (pollRes.ok) {
             const pollData = await pollRes.json();
             const persisted = Array.isArray(pollData?.messages)
-              ? pollData.messages.find((m: any) => m.messageId === messageId)
+              ? pollData.messages.find(
+                  (m: { messageId?: string }) => m.messageId === messageId,
+                )
               : null;
 
             if (persisted) {

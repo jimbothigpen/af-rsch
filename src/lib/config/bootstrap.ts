@@ -223,12 +223,12 @@ function buildEnvSeedConfig(): BootstrapConfig {
   };
 }
 
-function deepMergeSeed<T extends Record<string, any>>(
+function deepMergeSeed<T extends object>(
   seed: T,
   saved: Partial<T> | undefined,
 ): T {
   if (!saved || typeof saved !== 'object') return seed;
-  const out: Record<string, any> = { ...seed };
+  const out: Record<string, unknown> = { ...(seed as Record<string, unknown>) };
   for (const [k, v] of Object.entries(saved)) {
     if (v === undefined) continue;
     if (
@@ -238,7 +238,10 @@ function deepMergeSeed<T extends Record<string, any>>(
       out[k] &&
       typeof out[k] === 'object'
     ) {
-      out[k] = deepMergeSeed(out[k], v);
+      out[k] = deepMergeSeed(
+        out[k] as Record<string, unknown>,
+        v as Record<string, unknown>,
+      );
     } else if (v !== '' || out[k] === '') {
       out[k] = v;
     }
@@ -279,7 +282,7 @@ function mapSecretFields<T>(
   config: T,
   change: (value: string, field: SecretField) => string,
 ): T {
-  const out = { ...config } as Record<string, any>;
+  const out = { ...config } as Record<string, Record<string, unknown>>;
   for (const field of SECRET_FIELDS) {
     const value = out[field.section]?.[field.key];
     if (typeof value !== 'string' || value === '') continue;

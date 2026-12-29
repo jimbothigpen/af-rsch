@@ -138,8 +138,8 @@ class Scraper {
 
         getActivePipelineTrace()?.recordScraperBackend(result.backend);
         return result;
-      } catch (err: any) {
-        const msg = `${provider.name}: ${err?.message || String(err)}`;
+      } catch (err: unknown) {
+        const msg = `${provider.name}: ${err instanceof Error ? err.message : String(err)}`;
         errors.push(msg);
         logger.warn('scraper provider failed', {
           provider: provider.name,

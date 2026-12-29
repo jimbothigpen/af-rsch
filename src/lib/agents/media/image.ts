@@ -23,7 +23,7 @@ type ImageSearchResult = {
 
 const searchImages = async (
   input: ImageSearchChainInput,
-  llm: BaseLLM<any>,
+  llm: BaseLLM<Record<string, unknown>>,
 ) => {
   const schema = z.object({
     query: z.string().describe('The image search query.'),

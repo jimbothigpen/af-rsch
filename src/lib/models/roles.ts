@@ -352,10 +352,10 @@ export function computeRoleCallTimeoutMs(
  */
 export function resolveRoleLLM(
   role: ModelRoleName,
-  defaultLlm: BaseLLM<any>,
+  defaultLlm: BaseLLM<Record<string, unknown>>,
   registry?: ModelRegistry,
   options?: ResolveRoleLLMOptions,
-): BaseLLM<any> {
+): BaseLLM<Record<string, unknown>> {
   const slot = getModelRolesConfig()[role];
   if (!slot.enabled || slot.targets.length === 0) {
     return defaultLlm;
@@ -369,7 +369,7 @@ export function resolveRoleLLM(
       modelKey: string;
       headers?: Record<string, string>;
     };
-    load: () => Promise<BaseLLM<any>>;
+    load: () => Promise<BaseLLM<Record<string, unknown>>>;
   }[] = [];
 
   const configuredProviders = getConfiguredModelProviders();
@@ -454,10 +454,10 @@ export function resolveRoleLLM(
  */
 export function resolveRoleLLMChain(
   roles: ModelRoleName[],
-  defaultLlm: BaseLLM<any>,
+  defaultLlm: BaseLLM<Record<string, unknown>>,
   registry?: ModelRegistry,
   options?: ResolveRoleLLMOptions,
-): { role: ModelRoleName | 'default'; llm: BaseLLM<any> } {
+): { role: ModelRoleName | 'default'; llm: BaseLLM<Record<string, unknown>> } {
   const cfg = getModelRolesConfig();
   for (const role of roles) {
     const slot = cfg[role];

@@ -16,7 +16,7 @@ import {
 import FallbackLLM from '@/lib/models/fallbackLLM';
 import { triggerAgenticDigestAsync } from './digest';
 
-function describeUsedLlm(role: string, llm: any): string {
+function describeUsedLlm(role: string, llm: unknown): string {
   if (llm instanceof FallbackLLM) {
     const used = llm.getLastUsedLabel();
     if (used) return `${role} (${used})`;

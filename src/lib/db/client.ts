@@ -119,7 +119,12 @@ async function openDbClient(): Promise<DbClient> {
   if (client.backend === 'postgres') {
     // Scripts and tests may end while connections are idle.
     for (const pool of [client.pool, client.readPool]) {
-      if (pool) Object.assign((pool as any).options, { allowExitOnIdle: true });
+      if (pool) {
+        Object.assign(
+          (pool as unknown as { options: Record<string, unknown> }).options,
+          { allowExitOnIdle: true },
+        );
+      }
     }
   }
   return client;

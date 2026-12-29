@@ -151,9 +151,9 @@ export function createBraveProvider(): SearchProvider {
           });
         }
         return { results, suggestions: [] };
-      } catch (err: any) {
+      } catch (err: unknown) {
         if (
-          err?.name === 'AbortError' ||
+          (err instanceof Error && err.name === 'AbortError') ||
           (err instanceof SafeFetchError && err.code === 'timeout')
         ) {
           throw new Error('Brave search timed out');

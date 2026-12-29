@@ -108,8 +108,8 @@ export class DeepResearchOrchestrator {
     const persistJob = async (
       patch?: Partial<{
         status: ResearchJobStatus;
-        planJson: Record<string, any> | null;
-        sourceRegistryJson: Record<string, any>[];
+        planJson: ResearchPlan | Record<string, unknown> | null;
+        sourceRegistryJson: Record<string, unknown>[];
         error: string | null;
         completedAt: string | null;
       }>,
@@ -118,7 +118,9 @@ export class DeepResearchOrchestrator {
       await dbRepo
         .updateResearchJob(jobId, {
           status: patch?.status ?? status,
-          planJson: patch?.planJson !== undefined ? patch.planJson : currentPlan ?? null,
+          planJson: (patch?.planJson !== undefined
+            ? patch.planJson
+            : currentPlan ?? null) as Record<string, unknown> | null,
           sourceRegistryJson:
             patch?.sourceRegistryJson ?? sourceRegistry.toJSON(),
           error: patch?.error,

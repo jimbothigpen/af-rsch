@@ -23,8 +23,8 @@ export const executeSearch = async (input: {
   domains?: string[];
   researchBlock: ResearchBlock;
   session: InstanceType<typeof SessionManager>;
-  llm: BaseLLM<any>;
-  embedding: BaseEmbedding<any>;
+  llm: BaseLLM<Record<string, unknown>>;
+  embedding: BaseEmbedding<Record<string, unknown>>;
 }) => {
   const researchBlock = input.researchBlock;
   // Strictly honor the domain allowlist/denylist: append `site:`/`-site:`
@@ -155,18 +155,23 @@ export const executeSearch = async (input: {
 
     await Promise.all(queries.map(search));
 
-    results.sort((a, b) => b.metadata.similarity - a.metadata.similarity);
+    results.sort(
+      (a, b) =>
+        Number(b.metadata.similarity ?? 0) - Number(a.metadata.similarity ?? 0),
+    );
 
     const uniqueChunks: Chunk[] = [];
 
     for (const result of results) {
       const isDuplicate = uniqueChunks.some(
         (kept) =>
+          Array.isArray(result.metadata.embedding) &&
+          Array.isArray(kept.metadata.embedding) &&
           result.metadata.embedding.length > 0 &&
           kept.metadata.embedding.length > 0 &&
           computeSimilarity(
-            result.metadata.embedding,
-            kept.metadata.embedding,
+            result.metadata.embedding as number[],
+            kept.metadata.embedding as number[],
           ) > 0.75,
       );
 

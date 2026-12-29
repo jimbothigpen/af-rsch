@@ -22,7 +22,7 @@ type VideoSearchResult = {
 
 const searchVideos = async (
   input: VideoSearchChainInput,
-  llm: BaseLLM<any>,
+  llm: BaseLLM<Record<string, unknown>>,
 ) => {
   const schema = z.object({
     query: z.string().describe('The video search query.'),

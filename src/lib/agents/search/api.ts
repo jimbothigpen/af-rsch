@@ -346,10 +346,10 @@ class APISearchAgent {
             onDigestSettled,
           });
         }
-      } catch (err: any) {
+      } catch (err: unknown) {
         logger.error('APISearchAgent failed', errorFields(err));
         session.emit('error', {
-          data: err?.message || 'Search failed',
+          data: err instanceof Error ? err.message : 'Search failed',
         });
       }
     });

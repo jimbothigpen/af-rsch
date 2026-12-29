@@ -64,7 +64,7 @@ export type McpClientServerRecord = {
 export type McpDiscoveredTool = {
   name: string;
   description?: string;
-  inputSchema?: Record<string, any>;
+  inputSchema?: Record<string, unknown>;
   annotations?: {
     readOnlyHint?: boolean;
     destructiveHint?: boolean;
@@ -90,7 +90,7 @@ export type NativeMcpToolset = {
   hasTool: (toolName: string) => boolean;
   executeTool: (
     toolName: string,
-    args: Record<string, any>,
+    args: Record<string, unknown>,
   ) => Promise<NativeMcpToolResult>;
 };
 
@@ -133,7 +133,25 @@ function toIsoString(value: Date | string): string {
 const MCP_UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function mapRow(row: any): McpClientServerRecord {
+type RawMcpServerRow = {
+  id: string;
+  name: string;
+  url: string;
+  isEnabled: boolean | number;
+  authHeaderName: string | null;
+  encryptedAuthHeaderValue: string | null;
+  allowedTools: unknown;
+  allowedGroups: unknown;
+  timeoutMs: number | null;
+  scope: string | null;
+  ownerSubject: string | null;
+  isDefaultEnabled: boolean | number;
+  tenantId: string | null;
+  createdAt: Date | string;
+  updatedAt: Date | string;
+};
+
+function mapRow(row: RawMcpServerRow): McpClientServerRecord {
   const enc = row.encryptedAuthHeaderValue || '';
   const decrypted = enc ? decryptString(enc) : '';
   return {
@@ -155,7 +173,7 @@ function mapRow(row: any): McpClientServerRecord {
   };
 }
 
-async function findMcpServerRow(id: string): Promise<any | null> {
+async function findMcpServerRow(id: string): Promise<RawMcpServerRow | null> {
   if (getDbBackend() === 'postgres') {
     // The column is a uuid: anything else names no server.
     if (!MCP_UUID_RE.test(id)) return null;
@@ -318,7 +336,19 @@ export async function discoverMcpServerTools(
   await assertMcpServerUrlSafe(server.url);
   const { tools: rawTools } = await connectMcpServer(server).listTools();
 
-  const discovered: McpDiscoveredTool[] = rawTools.map((t: any) => {
+  interface RawMcpTool {
+    name: string;
+    description?: unknown;
+    inputSchema?: unknown;
+    annotations?: {
+      readOnlyHint?: unknown;
+      destructiveHint?: unknown;
+      idempotentHint?: unknown;
+      openWorldHint?: unknown;
+    };
+  }
+
+  const discovered: McpDiscoveredTool[] = (rawTools as RawMcpTool[]).map((t) => {
     const annotations =
       t?.annotations && typeof t.annotations === 'object'
         ? {
@@ -346,7 +376,7 @@ export async function discoverMcpServerTools(
       description: t.description ? String(t.description) : undefined,
       inputSchema:
         t.inputSchema && typeof t.inputSchema === 'object'
-          ? t.inputSchema
+          ? (t.inputSchema as Record<string, unknown>)
           : undefined,
       annotations,
       isReadOnly: isReadOnlyMcpTool({ name, annotations }),
@@ -383,11 +413,11 @@ export async function testExternalMcpServer(server: {
       latencyMs: Date.now() - started,
       tools,
     };
-  } catch (err: any) {
+  } catch (err: unknown) {
     return {
       ok: false,
       latencyMs: Date.now() - started,
-      error: err?.message || 'MCP connection failed',
+      error: err instanceof Error ? err.message : 'MCP connection failed',
     };
   }
 }
@@ -497,7 +527,7 @@ export async function buildNativeMcpTools(
 
   const executeTool = async (
     toolName: string,
-    args: Record<string, any>,
+    args: Record<string, unknown>,
   ): Promise<NativeMcpToolResult> => {
     const entry = registry.get(toolName);
     if (!entry) {
@@ -554,8 +584,8 @@ export async function buildNativeMcpTools(
             serverUrl: srv.url,
             remoteToolName: remoteTool.name,
           };
-        } catch (err: any) {
-          const errMsg = err?.message || String(err);
+        } catch (err: unknown) {
+          const errMsg = err instanceof Error ? err.message : String(err);
           return {
             content: `MCP call to ${srv.name}/${remoteTool.name} failed: ${errMsg}`,
             chunks: [],
@@ -578,8 +608,14 @@ export async function buildNativeMcpTools(
   };
 }
 
-function buildToolArguments(tool: any, query: string): Record<string, any> {
-  const props = tool?.inputSchema?.properties || {};
+function buildToolArguments(
+  tool: McpDiscoveredTool,
+  query: string,
+): Record<string, unknown> {
+  const props = (tool?.inputSchema?.properties ?? {}) as Record<
+    string,
+    { type?: string }
+  >;
   const keys = Object.keys(props);
   for (const candidate of [
     'query',
@@ -672,10 +708,10 @@ export async function queryExternalMcpServers(
                 });
               }
             }
-          } catch (err: any) {
+          } catch (err: unknown) {
             errors.push({
               server: srv.name,
-              error: err?.message || String(err),
+              error: err instanceof Error ? err.message : String(err),
             });
           }
         },

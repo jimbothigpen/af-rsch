@@ -479,7 +479,7 @@ interface PreparedWrite {
 
 async function indexDocumentMarkdown(
   doc: ResearchDocumentRecord,
-  overrideEmbedding?: BaseEmbedding<any>,
+  overrideEmbedding?: BaseEmbedding<Record<string, unknown>>,
 ): Promise<ResearchDocumentRecord> {
   const prepared = await prepareIndex(doc, overrideEmbedding);
   await prepared.write();
@@ -489,7 +489,7 @@ async function indexDocumentMarkdown(
 /** Embeds and archives; nothing reaches the database until `write`. */
 async function prepareIndex(
   doc: ResearchDocumentRecord,
-  overrideEmbedding?: BaseEmbedding<any>,
+  overrideEmbedding?: BaseEmbedding<Record<string, unknown>>,
 ): Promise<PreparedWrite> {
   const chunks = chunkMarkdown(doc.markdown);
   const { vectors, modelName } = await embedTextsForRag(
@@ -779,13 +779,13 @@ export async function recrawlDocument(
       actor,
     );
     return { document: res.document, unchanged: res.unchanged };
-  } catch (err: any) {
+  } catch (err: unknown) {
     const failed: ResearchDocumentRecord = {
       ...existing,
       lastCrawledAt: nowIso,
       nextCrawlAt: computeNextCrawlAt(existing.refreshIntervalHours, now),
       crawlStatus: 'error',
-      crawlError: err?.message || String(err),
+      crawlError: err instanceof Error ? err.message : String(err),
       updatedAt: nowIso,
     };
     await ragRepo.upsertDocument(failed);
@@ -1157,7 +1157,7 @@ export async function searchRag(
     collectionSlug?: string | null;
     tags?: string[];
     topK?: number;
-    overrideEmbedding?: BaseEmbedding<any>;
+    overrideEmbedding?: BaseEmbedding<Record<string, unknown>>;
   },
   actor: RagActor,
 ): Promise<{ hits: RagSearchHit[]; reranked: boolean }> {

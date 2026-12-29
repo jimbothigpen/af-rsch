@@ -190,7 +190,7 @@ export interface SourceRegistryEntry {
   title: string;
   url: string;
   content: string;
-  metadata: Record<string, any>;
+  metadata: Record<string, unknown>;
 }
 
 export interface ScratchpadEntry {
@@ -215,10 +215,10 @@ export interface DeepResearchOrchestratorInput {
   mcpServerIds?: string[];
   fileIds: string[];
   classification: ClassifierOutput;
-  plannerLlm: BaseLLM<any>;
-  subagentLlm: BaseLLM<any>;
-  verifierLlm: BaseLLM<any>;
-  embedding: BaseEmbedding<any>;
+  plannerLlm: BaseLLM<Record<string, unknown>>;
+  subagentLlm: BaseLLM<Record<string, unknown>>;
+  verifierLlm: BaseLLM<Record<string, unknown>>;
+  embedding: BaseEmbedding<Record<string, unknown>>;
   ragActor?: RagActor;
   ragCollection?: string;
   reviewPlanFirst?: boolean;

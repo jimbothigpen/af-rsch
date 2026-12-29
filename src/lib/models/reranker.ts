@@ -91,12 +91,19 @@ interface Attempt {
 
 /** The indexes the target scored; core's result also lists unscored documents. */
 async function scoredIndexes(res: Response): Promise<Set<number>> {
-  const payload: any = await res.json().catch(() => null);
-  const entries: any[] = Array.isArray(payload?.results) ? payload.results : [];
+  const payload = (await res.json().catch(() => null)) as {
+    results?: Array<{
+      index?: number;
+      relevance_score?: number;
+      score?: number;
+    }>;
+  } | null;
+  const entries = Array.isArray(payload?.results) ? payload.results : [];
   return new Set(
     entries
       .filter((e) => Number.isFinite(e?.relevance_score ?? e?.score))
-      .map((e) => e.index),
+      .map((e) => e.index)
+      .filter((idx): idx is number => typeof idx === 'number'),
   );
 }
 

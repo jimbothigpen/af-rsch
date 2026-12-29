@@ -50,7 +50,7 @@ export interface SubagentToolResult {
   finished?: boolean;
 }
 
-type ToolArgs = Record<string, any> | undefined;
+type ToolArgs = Record<string, unknown> | undefined;
 
 export function doneTool(
   args: ToolArgs,
@@ -137,7 +137,9 @@ export async function scrapeUrlTool(
       ? [args.url]
       : [];
   const urls = rawUrls
-    .filter((u: any) => typeof u === 'string' && /^https?:\/\//i.test(u.trim()))
+    .filter(
+      (u): u is string => typeof u === 'string' && /^https?:\/\//i.test(u.trim()),
+    )
     .slice(0, 3);
   state.currentActivity = `Reading ${urls.length} page${urls.length === 1 ? '' : 's'}`;
   context.emitBoardUpdate();
@@ -286,7 +288,7 @@ export function buildSubagentTools(options: BuildSubagentToolsOptions): AgentToo
             options.emitBoardUpdate();
             const res = await options.nativeMcp!.executeTool(
               tool.name,
-              (args as Record<string, any>) || {},
+              (args as Record<string, unknown>) || {},
             );
             const citedIds: number[] = [];
             for (const chunk of res.chunks) {
@@ -310,8 +312,8 @@ export function buildSubagentTools(options: BuildSubagentToolsOptions): AgentToo
                 ? `[Citation ${citedIds.map((id) => `[${id}]`).join(', ')}]\n`
                 : '';
             return `${prefix}${res.content}`.slice(0, 10_000);
-          } catch (mcpErr: any) {
-            return `MCP tool ${tool.name} failed: ${mcpErr?.message || String(mcpErr)}`;
+          } catch (mcpErr: unknown) {
+            return `MCP tool ${tool.name} failed: ${mcpErr instanceof Error ? mcpErr.message : String(mcpErr)}`;
           }
         },
       };

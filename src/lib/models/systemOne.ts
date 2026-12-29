@@ -155,7 +155,7 @@ export function mapSystemOneEffortMode(
 async function rewriteFollowUp(
   query: string,
   chatHistory: ChatTurnMessage[],
-  rewriteLlm?: BaseLLM<any>,
+  rewriteLlm?: BaseLLM<Record<string, unknown>>,
 ): Promise<string> {
   if (!chatHistory || chatHistory.length === 0 || !rewriteLlm) {
     return query;
@@ -192,7 +192,7 @@ async function rewriteFollowUp(
 export async function classifyWithSystemOne(input: {
   query: string;
   chatHistory: ChatTurnMessage[];
-  rewriteLlm?: BaseLLM<any>;
+  rewriteLlm?: BaseLLM<Record<string, unknown>>;
 }): Promise<ClassifierOutput | null> {
   const roleCfg = getModelRolesConfig().decision;
   if (!roleCfg || !roleCfg.enabled || !roleCfg.targets.length) {

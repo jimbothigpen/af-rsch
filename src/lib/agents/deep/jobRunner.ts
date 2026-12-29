@@ -61,7 +61,7 @@ export interface AsyncJobSnapshot {
   status: string;
   effort: string;
   query: string;
-  plan?: Record<string, any> | null;
+  plan?: Record<string, unknown> | null;
   subagents: {
     id: string;
     specialist: string;
@@ -541,7 +541,13 @@ export async function getResearchJobSnapshot(
       startedAt: s.startedAt,
       finishedAt: s.finishedAt,
     })),
-    sources: (job.sourceRegistryJson || []).map((s: any) => ({
+    sources: (
+      (job.sourceRegistryJson || []) as Array<{
+        citationId: number;
+        title: string;
+        url: string;
+      }>
+    ).map((s) => ({
       citationId: s.citationId,
       title: s.title,
       url: s.url,
