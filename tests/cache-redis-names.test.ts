@@ -41,7 +41,7 @@ for (const configuredPrefix of [undefined, 'prefix_probe:']) {
     const stopped = once(server, 'exit');
     let observer: Redis | undefined;
     let monitor: Redis | undefined;
-    const cleanup: (() => void)[] = [];
+    const cleanup: (() => void | Promise<void>)[] = [];
     const g = globalThis as typeof globalThis & { _afRschRedis?: Redis };
     try {
       await new Promise<void>((resolve, reject) => {
@@ -68,14 +68,17 @@ for (const configuredPrefix of [undefined, 'prefix_probe:']) {
       observer = new Redis(url);
       monitor = await observer.monitor();
       const channels = new Set<string>();
+      const subscriptions = new Set<string>();
       monitor.on('monitor', (_time: string, args: string[]) => {
         if (['publish', 'subscribe'].includes(args[0]?.toLowerCase() ?? '')) {
           channels.add(args[1]!);
+          if (args[0]?.toLowerCase() === 'subscribe') subscriptions.add(args[1]!);
         }
       });
-      const { runMigrations } = await import('../src/lib/db/migrate');
+      const { runMigrations, resetMigrationsState } = await import('../src/lib/db/migrate');
       const { closeDbConnections } = await import('../src/lib/db/client');
-      cleanup.push(() => { void closeDbConnections(); });
+      cleanup.push(closeDbConnections);
+      resetMigrationsState();
       await runMigrations();
       const { default: ModelRegistry } = await import('../src/lib/models/registry');
       const llm = {
@@ -95,11 +98,14 @@ for (const configuredPrefix of [undefined, 'prefix_probe:']) {
       const search = await executeSearch({ query: 'Prefix probe', sources: ['web'], mode: 'fast' });
       assert.equal(search.message, 'Prefix probe answer [1]');
       const events = await import('../src/lib/agents/deep/jobEvents');
-      const { startAsyncResearchJob, waitForResearchJobTerminal } = await import('../src/lib/agents/deep/jobRunner');
+      const { startAsyncResearchJob, getResearchJobSnapshot } = await import('../src/lib/agents/deep/jobRunner');
       const job = await startAsyncResearchJob({ query: 'Prefix probe', mode: 'fast' });
       cleanup.push(events.subscribeJobEvents(job.jobId, () => undefined));
       cleanup.push(events.subscribeJobControl(job.jobId, () => undefined));
-      const completed = await waitForResearchJobTerminal(job.jobId, 10_000);
+      await vi.waitFor(async () => {
+        assert.equal((await getResearchJobSnapshot(job.jobId))?.status, 'completed');
+      }, { timeout: 10_000 });
+      const completed = await getResearchJobSnapshot(job.jobId);
       assert.equal(completed?.status, 'completed');
       assert.equal(completed?.report, 'Prefix probe answer [1]');
       assert.equal(await events.publishJobControl(job.jobId, { action: 'steer', instruction: 'Probe' }), true);
@@ -113,6 +119,8 @@ for (const configuredPrefix of [undefined, 'prefix_probe:']) {
       await vi.waitFor(() => {
         assert.ok(channels.has(`${prefix}job:${job.jobId}`));
         assert.ok(channels.has(`${prefix}job:${job.jobId}:control`));
+        assert.ok(subscriptions.has(`${prefix}job:${job.jobId}`));
+        assert.ok(subscriptions.has(`${prefix}job:${job.jobId}:control`));
         assert.ok([...channels].some((name) => name.startsWith(`${prefix}session:`)));
       });
       const keys = await observer.keys('*');
@@ -128,7 +136,7 @@ for (const configuredPrefix of [undefined, 'prefix_probe:']) {
       await cache.cacheDel(`${prefix}already-prefixed`);
       assert.equal(await observer.exists(`${prefix}already-prefixed`), 0);
     } finally {
-      for (const fn of cleanup.reverse()) fn();
+      for (const fn of cleanup.reverse()) await fn();
       vi.restoreAllMocks();
       g._afRschRedis?.disconnect();
       delete g._afRschRedis;
