@@ -3,7 +3,7 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
-- Build version, deep-agent concurrency, and Playwright Chromium path now use typed env helpers with `*_FILE` override support; existing defaults remain unchanged.
+- Build version, deep-agent concurrency and subagent timeout, and Playwright Chromium path now use typed env helpers with `*_FILE` override support; existing defaults remain unchanged.
 - `bf1ba02f`: Adopt `@agent-fabric/core/ops` `installDrain()` in `src/instrumentation.ts` for SIGTERM HTTP keep-alive connection draining.
 - `cd319e9e`: Log records from the service logger now include a `version` field.
 - `2a606ba6`: Adopt @agent-fabric/core getEnvInt in capabilities.ts and roles.ts (supporting *_FILE overrides) and core assertSecrets placeholder checks in session.ts.

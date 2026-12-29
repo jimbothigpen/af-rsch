@@ -75,7 +75,7 @@ export function getConfiguredMaxConcurrency(): number {
 }
 
 export function getConfiguredSubagentTimeoutMs(fallbackMs: number): number {
-  const raw = process.env.AF_RSCH_DEEP_SUBAGENT_TIMEOUT_MS;
+  const raw = getEnvOrFile('AF_RSCH_DEEP_SUBAGENT_TIMEOUT_MS');
   if (!raw) return fallbackMs;
   const parsed = Number.parseInt(raw, 10);
   if (!Number.isFinite(parsed) || parsed < 15_000) return fallbackMs;
