@@ -368,15 +368,6 @@ test('dbRepo isolates chats and sessions per OIDC user', async () => {
 
 });
 
-test('a session store that is away gives an error reply', async () => {
-  await ensureDb();
-  getSqliteDb().run(sql`DROP TABLE user_sessions`);
-  const res = await signIn({ sub: 's-away', groups: ['admins'] });
-  assert.equal(res.status, 503);
-  assert.equal(((await res.json()) as { error: string }).error, 'service_unavailable');
-  assert.ok(!res.headers.getSetCookie().some((c) => c.startsWith(`${SESSION_COOKIE_NAME}=`)));
-});
-
 /** POST /api/auth/oidc/logout with the session cookie of `signedIn`. */
 async function signOut(signedIn: Response, origin: string) {
   const cookie = signedIn.headers
@@ -411,4 +402,13 @@ test('another site cannot sign a user out', async () => {
   const { res, authenticated } = await signOut(signedIn, 'https://evil.example');
   assert.equal(res.status, 403);
   assert.equal(authenticated, true);
+});
+
+test('a session store that is away gives an error reply', async () => {
+  await ensureDb();
+  getSqliteDb().run(sql`DROP TABLE user_sessions`);
+  const res = await signIn({ sub: 's-away', groups: ['admins'] });
+  assert.equal(res.status, 503);
+  assert.equal(((await res.json()) as { error: string }).error, 'service_unavailable');
+  assert.ok(!res.headers.getSetCookie().some((c) => c.startsWith(`${SESSION_COOKIE_NAME}=`)));
 });

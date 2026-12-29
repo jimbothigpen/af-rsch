@@ -332,7 +332,7 @@ test('local route: sets af_rsch_session cookie with admin role on success', asyn
   const res = await postLocal({ username: 'admin', password: 's3cret-pass' }, '192.0.2.4');
   assert.equal(res.status, 200);
   const body = await res.json();
-  assert.equal(body.ok, true);
+  assert.equal(body.authenticated, true);
   assert.equal(body.user.role, 'admin');
 
   const cookie = res.headers.get('set-cookie') || '';

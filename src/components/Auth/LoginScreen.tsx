@@ -54,7 +54,7 @@ const LoginCard = () => {
     setBusy(true);
     setLoginError(undefined);
     try {
-      const res = await fetch('/api/auth/local', {
+      const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(credentials),
@@ -85,7 +85,7 @@ const LoginCard = () => {
       oidcEnabled={capabilities.oidcEnabled}
       localEnabled={capabilities.localEnabled}
       onOidcLogin={() => {
-        window.location.href = '/api/auth/login';
+        window.location.href = '/api/auth/oidc/login';
       }}
       onLocalLogin={onLocalLogin}
       busy={busy}

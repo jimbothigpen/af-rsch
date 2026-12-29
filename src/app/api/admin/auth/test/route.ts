@@ -37,7 +37,7 @@ export const POST = async (req: NextRequest) => {
     const doc = await createOidcClient({
       issuer: body.issuer,
       clientId: 'discovery-test',
-      redirectUri: 'http://localhost/api/auth/callback',
+      redirectUri: 'http://localhost/api/auth/oidc/callback',
       discoveryTtlMs: 0,
       fetch: publicFetch,
       // The test uses no role or group setting; a broken one must not fail it.
