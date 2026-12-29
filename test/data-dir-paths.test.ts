@@ -42,7 +42,7 @@ test('DATA_DIR: SQLite database, uploads, blobs, and bootstrap config land below
       const sqlitePath = path.join(dataDir, 'data', 'db.sqlite');
       assert.equal(fs.existsSync(sqlitePath), true, 'expected SQLite file at DATA_DIR/data/db.sqlite');
 
-      const drizzleRows = coreDb.sqlite.prepare('SELECT name FROM drizzle_migrations ORDER BY name').all();
+      const drizzleRows = coreDb.sqlite.prepare("SELECT id FROM ran_migrations WHERE id LIKE 'af_rsch_schema_drizzle_%'").all();
       assert.equal(drizzleRows.length >= 3, true, 'expected drizzle SQL migrations to run from WORKDIR/drizzle');
 
       const manager = new UploadManager({ embeddingModel });

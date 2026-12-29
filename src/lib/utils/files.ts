@@ -1,9 +1,10 @@
 import path from 'path';
 import fs from 'fs';
+import { getEnvOrFile } from '@/lib/config/env';
 
 export const getFileDetails = (fileId: string) => {
   const fileLoc = path.join(
-    process.env.DATA_DIR || process.cwd(),
+    getEnvOrFile('DATA_DIR') || process.cwd(),
     'data',
     'uploads',
     fileId + '-extracted.json',
