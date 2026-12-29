@@ -3,6 +3,7 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- SQLite: a new database no longer gets a `drizzle_migrations` table; `ran_migrations` alone records which `drizzle/*.sql` files ran. Existing databases keep the old table, which is only read, and upgrade without running a file again. `DATA_DIR_FILE` now also sets where `drizzle/` is looked up.
 - `292cbd71`: Auth logout (PUBLIC_URL) and Android APK download (AF_RSCH_ANDROID_APK_PATH) routes now use getEnvOrFile (supporting *_FILE overrides) instead of direct process.env reads.
 - `1ec960e1`: Remove redundant clear `LOCAL_ADMIN_PASSWORD` strength validation; boot still rejects clear passwords of any strength, including `LOCAL_ADMIN_PASSWORD_FILE`, and requires `LOCAL_ADMIN_PASSWORD_HASH` instead.
 - Auth logout (`PUBLIC_URL`) and Android APK download (`AF_RSCH_ANDROID_APK_PATH`) routes now use `getEnvOrFile` (supporting `*_FILE` overrides) instead of direct `process.env` reads.

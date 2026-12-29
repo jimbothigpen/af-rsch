@@ -802,7 +802,7 @@ for (const [backend, open, skip] of [
       }
       if (sqlite) {
         assert.ok(ids.includes('af_rsch_schema_drizzle_0002'));
-        assert.deepEqual(await db.query('SELECT name FROM drizzle_migrations ORDER BY name'), [{ name: '0000' }, { name: '0001' }, { name: '0002' }]);
+        assert.deepEqual(await db.query("SELECT name FROM sqlite_master WHERE name = 'drizzle_migrations'"), []);
       } else {
         // An optional step is recorded only when its extension is there.
         const vector = (await db.query(`SELECT 1 FROM pg_extension WHERE extname = 'vector'`)).length > 0;
@@ -824,7 +824,12 @@ for (const [backend, open, skip] of [
       await migrateStart(db.env);
       const ids = await ledger(db);
       assert.ok(ids.includes('af_rsch_schema_tables'));
-      // That version had the same schema and recorded only core's steps.
+      // That version had the same schema and recorded only core's steps; on SQLite
+      // it kept the files that ran in `drizzle_migrations`.
+      if (sqlite) {
+        await db.exec(`CREATE TABLE drizzle_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, run_on DATETIME DEFAULT CURRENT_TIMESTAMP);
+          INSERT INTO drizzle_migrations (name) VALUES ('0000'), ('0001'), ('0002')`);
+      }
       await db.exec(`DELETE FROM ran_migrations WHERE id LIKE 'af_rsch_schema_%'`);
       await db.exec(names.chat);
       const chats = await db.query('SELECT * FROM chats');
@@ -923,7 +928,9 @@ test('SQLite: the old ledger named ran_migrations is moved aside and its files a
   try {
     fs.cpSync(path.join(process.cwd(), 'drizzle'), path.join(db.env.DATA_DIR, 'drizzle'), { recursive: true });
     await migrateStart(db.env);
-    await db.exec(`DROP TABLE ran_migrations; DROP TABLE local_users; ALTER TABLE drizzle_migrations RENAME TO ran_migrations`);
+    await db.exec(`DROP TABLE ran_migrations; DROP TABLE local_users;
+      CREATE TABLE ran_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, run_on DATETIME DEFAULT CURRENT_TIMESTAMP);
+      INSERT INTO ran_migrations (name) VALUES ('0000'), ('0001'), ('0002')`);
     const at = Date.now() + 4000;
     await Promise.all([migrateStart(db.env, at), migrateStart(db.env, at)]);
     assert.ok((await ledger(db)).includes('af_rsch_schema_drizzle_0002'));
