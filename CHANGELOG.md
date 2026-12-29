@@ -3,6 +3,7 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- `d6dcaefd`: `DATA_DIR_FILE` now sets where `config.json` and `bootstrap.json` are read and written, and `PUBLIC_URL_FILE` sets the MCP protected resource address (with `/api/mcp`); the `_FILE` value wins over the plain variable.
 - `1abc08b6`: `GET /api/capabilities` adds `coreCapabilities` (id, area and title of every capability in the installed `@agent-fabric/core` catalogue, used by af-rsch or not). The server logs a warning at start for an MCP tool that breaks core's tool contract.
 - `bf1ba02f`: Adopt `@agent-fabric/core/ops` `installDrain()` in `src/instrumentation.ts` for SIGTERM HTTP keep-alive connection draining.
 - `72f4f16d`: `extractApiKeyFromRequest` now delegates `Authorization: Bearer` parsing to `@agent-fabric/core/auth` `parseBearer` (rejecting multi-token Bearer headers while accepting tab/whitespace variations).
