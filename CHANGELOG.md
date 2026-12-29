@@ -3,6 +3,7 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- Log records from the service logger now include a `version` field.
 - `af-verify.json`: records six coordinator-approved `noPlace` answers for the alignment check (`db-text-filter`, `mcp-events-emit`, `mcp-events-subscribe`, `webhook-delivery`, `agent-run-files`, `ui-activity-list`); no change for users or operators.
 - `76e8d377`: rsch-603 README and the example settings name what exists
 - `rsch-603`: `.env.example` and `README.md` list every setting the code reads and drop unused/legacy names (`OIDC_SESSION_TTL_SECONDS` -> `AUTH_SESSION_MAX_AGE_SECONDS`, `OLLAMA_API_URL` -> `OLLAMA_BASE_URL`, `AF_RSCH_LOCAL_LOGIN_UNKNOWN_IP_RPM` removed).
