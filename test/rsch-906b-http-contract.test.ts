@@ -1,8 +1,32 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { decodeCursor } from '@agent-fabric/core/db';
 import { test } from 'vitest';
 import { NextRequest } from 'next/server';
+
+process.env.DATA_DIR = mkdtempSync(path.join(os.tmpdir(), 'rsch-906b-'));
+
+const OPEN_DEV = {
+  AUTH_MODE: 'open-dev',
+  HOSTNAME: '127.0.0.1',
+  OIDC_ENABLED: 'false',
+};
+
+function jsonPost(url: string, body: unknown): Request {
+  return new Request(url, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      origin: 'http://localhost:3000',
+      host: 'localhost:3000',
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+type Page = { items: { id: string; createdAt: string }[]; nextCursor: string | null };
 
 function withEnv(
   overrides: Record<string, string | undefined>,
@@ -120,10 +144,97 @@ test('unknown /api/* GET and POST return 404 { error: "not_found" }', async () =
   }
 });
 
-test('src/lib/serverActions.ts has no "use server" directive', () => {
-  const content = readFileSync(
-    path.join(process.cwd(), 'src', 'lib', 'serverActions.ts'),
-    'utf8',
-  );
-  assert.equal(content.includes('use server'), false);
+test('no "use server" actions remain under src/', () => {
+  const src = path.join(process.cwd(), 'src');
+  assert.equal(existsSync(path.join(src, 'lib', 'serverActions.ts')), false);
+  const offenders = readdirSync(src, { recursive: true, encoding: 'utf8' })
+    .filter((file) => /\.tsx?$/.test(file))
+    .filter((file) =>
+      /^\s*['"]use server['"]/m.test(readFileSync(path.join(src, file), 'utf8')),
+    );
+  assert.deepEqual(offenders, []);
 });
+
+test(
+  'GET /api/keys pages with core keyset cursors over { createdAt, id }',
+  withEnv(OPEN_DEV, async () => {
+    const { GET, POST } = await import('../src/app/api/keys/route');
+    for (const name of ['page-a', 'page-b', 'page-c']) {
+      const res = await POST(jsonPost('http://localhost:3000/api/keys', { name }));
+      assert.equal(res.status, 201);
+    }
+    const list = async (query: string) => {
+      const res = await GET(
+        new Request(`http://localhost:3000/api/keys?all=true${query}`),
+      );
+      assert.equal(res.status, 200);
+      return (await res.json()) as Page;
+    };
+    const all = await list('');
+    assert.equal(all.nextCursor, null);
+
+    const first = await list('&limit=2');
+    assert.ok(first.nextCursor);
+    const last = first.items[1];
+    assert.deepEqual(decodeCursor(first.nextCursor), {
+      createdAt: last.createdAt,
+      id: last.id,
+    });
+
+    const rest = await list(`&cursor=${first.nextCursor}`);
+    assert.deepEqual(
+      [...first.items, ...rest.items].map((key) => key.id),
+      all.items.map((key) => key.id),
+    );
+
+    const bad = await GET(
+      new Request('http://localhost:3000/api/keys?cursor=not-a-cursor'),
+    );
+    assert.equal(bad.status, 400);
+    assert.equal(((await bad.json()) as { error: string }).error, 'invalid_cursor');
+  }),
+);
+
+test(
+  'POST /api/keys keeps "name required" for a missing name',
+  withEnv(OPEN_DEV, async () => {
+    const { POST } = await import('../src/app/api/keys/route');
+    const res = await POST(jsonPost('http://localhost:3000/api/keys', {}));
+    assert.equal(res.status, 400);
+    assert.equal(((await res.json()) as { message: string }).message, 'name required');
+  }),
+);
+
+test(
+  'GET /api/admin/audit-logs cursor reaches the next page',
+  withEnv(OPEN_DEV, async () => {
+    const { logAuditEvent, listAuditLogs } = await import('../src/lib/audit/logger');
+    for (const n of [1, 2, 3]) {
+      logAuditEvent({
+        actor: null,
+        authMethod: 'local',
+        resource: '/api/keys',
+        action: 'api_key.create',
+        summary: `paging ${n}`,
+        outcome: 'success',
+      });
+    }
+    for (let i = 0; i < 100 && (await listAuditLogs(10)).length < 3; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    const { GET } = await import('../src/app/api/admin/audit-logs/route');
+    const list = async (query: string) => {
+      const res = await GET(
+        new NextRequest(`http://localhost:3000/api/admin/audit-logs?${query}`),
+      );
+      assert.equal(res.status, 200);
+      return (await res.json()) as Page;
+    };
+    const first = await list('limit=2');
+    assert.ok(first.nextCursor, 'expected a cursor when more entries exist');
+    const second = await list(`limit=2&cursor=${first.nextCursor}`);
+    assert.ok(second.items.length > 0);
+    const seen = new Set(first.items.map((entry) => entry.id));
+    assert.ok(second.items.every((entry) => !seen.has(entry.id)));
+  }),
+);
