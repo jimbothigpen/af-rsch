@@ -71,6 +71,10 @@ test('target modules use core env readers instead of direct process.env reads', 
     { file: 'src/lib/db/client.ts', forbidden: /process\.env\.DATA_DIR/ },
     { file: 'src/lib/auth/session.ts', forbidden: /process\.env\.HOSTNAME/ },
     { file: 'src/lib/auth/session.ts', forbidden: /\benv\.PUBLIC_URL\b/ },
+    { file: 'src/lib/auth/session.ts', forbidden: /PLACEHOLDER_PREFIXES|extraPlaceholders/ },
+    { file: 'src/lib/capabilities.ts', forbidden: /process\.env\.TRUST_PROXY/ },
+    { file: 'src/lib/models/roles.ts', forbidden: /process\.env\.AF_RSCH_DEEP_LLM_TIMEOUT_MS/ },
+    { file: 'src/lib/models/roles.ts', forbidden: /process\.env\.AF_RSCH_WRITER_TIMEOUT_MS/ },
   ];
 
   for (const { file, forbidden } of checks) {
@@ -118,4 +122,59 @@ test('resolveSessionSecret validates production secrets with core secret-validat
     }),
     'a-very-strong-session-secret-0123456789',
   );
+  assert.throws(
+    () =>
+      resolveSessionSecret({
+        NODE_ENV: 'production',
+        AUTH_SESSION_SECRET: 'changeme-012345678901234567890123456',
+      }),
+    /placeholder/i,
+  );
+});
+
+test('getCapabilitiesOptions reads TRUST_PROXY_FILE via core env readers', async () => {
+  const trustProxyFile = path.join(tmpDir, 'trust_proxy');
+  fs.writeFileSync(trustProxyFile, '2\n', 'utf8');
+  const prevTrustProxy = process.env.TRUST_PROXY;
+  const prevTrustProxyFile = process.env.TRUST_PROXY_FILE;
+  delete process.env.TRUST_PROXY;
+  process.env.TRUST_PROXY_FILE = trustProxyFile;
+  try {
+    const { getCapabilitiesOptions } = await import('../src/lib/capabilities');
+    assert.equal(getCapabilitiesOptions().runtimeFlags?.trustProxy, 2);
+  } finally {
+    if (prevTrustProxy === undefined) delete process.env.TRUST_PROXY;
+    else process.env.TRUST_PROXY = prevTrustProxy;
+    if (prevTrustProxyFile === undefined) delete process.env.TRUST_PROXY_FILE;
+    else process.env.TRUST_PROXY_FILE = prevTrustProxyFile;
+  }
+});
+
+test('computeRoleCallTimeoutMs reads timeout *_FILE env vars via core env readers', async () => {
+  const deepFile = path.join(tmpDir, 'deep_timeout');
+  const writerFile = path.join(tmpDir, 'writer_timeout');
+  fs.writeFileSync(deepFile, '120000\n', 'utf8');
+  fs.writeFileSync(writerFile, '300000\n', 'utf8');
+  const prevDeep = process.env.AF_RSCH_DEEP_LLM_TIMEOUT_MS;
+  const prevDeepFile = process.env.AF_RSCH_DEEP_LLM_TIMEOUT_MS_FILE;
+  const prevWriter = process.env.AF_RSCH_WRITER_TIMEOUT_MS;
+  const prevWriterFile = process.env.AF_RSCH_WRITER_TIMEOUT_MS_FILE;
+  delete process.env.AF_RSCH_DEEP_LLM_TIMEOUT_MS;
+  delete process.env.AF_RSCH_WRITER_TIMEOUT_MS;
+  process.env.AF_RSCH_DEEP_LLM_TIMEOUT_MS_FILE = deepFile;
+  process.env.AF_RSCH_WRITER_TIMEOUT_MS_FILE = writerFile;
+  try {
+    const { computeRoleCallTimeoutMs } = await import('../src/lib/models/roles');
+    assert.equal(computeRoleCallTimeoutMs('deepPlanner'), 120_000);
+    assert.equal(computeRoleCallTimeoutMs('writerQuality'), 300_000);
+  } finally {
+    if (prevDeep === undefined) delete process.env.AF_RSCH_DEEP_LLM_TIMEOUT_MS;
+    else process.env.AF_RSCH_DEEP_LLM_TIMEOUT_MS = prevDeep;
+    if (prevDeepFile === undefined) delete process.env.AF_RSCH_DEEP_LLM_TIMEOUT_MS_FILE;
+    else process.env.AF_RSCH_DEEP_LLM_TIMEOUT_MS_FILE = prevDeepFile;
+    if (prevWriter === undefined) delete process.env.AF_RSCH_WRITER_TIMEOUT_MS;
+    else process.env.AF_RSCH_WRITER_TIMEOUT_MS = prevWriter;
+    if (prevWriterFile === undefined) delete process.env.AF_RSCH_WRITER_TIMEOUT_MS_FILE;
+    else process.env.AF_RSCH_WRITER_TIMEOUT_MS_FILE = prevWriterFile;
+  }
 });
