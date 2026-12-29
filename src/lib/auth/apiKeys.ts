@@ -8,6 +8,7 @@ getEnvAfKeysClient,
 hashApiKey as coreHashApiKey,
 keyPrefix as coreKeyPrefix,
 normalizeTenantId,
+parseBearer,
 type Actor,
 type AfKeysIntrospection,
 type ApiKeyRecord as CoreApiKeyRecord,
@@ -185,11 +186,8 @@ async function resolveStoredUserId(
 }
 
 export function extractApiKeyFromRequest(req: Request): string | null {
-  const authHeader = req.headers.get('authorization') || '';
-  if (authHeader.toLowerCase().startsWith('bearer ')) {
-    const token = authHeader.slice(7).trim();
-    if (token) return token;
-  }
+  const bearer = parseBearer(req.headers.get('authorization'));
+  if (bearer) return bearer;
   const xApiKey = (req.headers.get('x-api-key') || '').trim();
   if (xApiKey) return xApiKey;
   return null;

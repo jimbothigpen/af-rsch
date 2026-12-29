@@ -4,6 +4,7 @@ All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
 - `bf1ba02f`: Adopt `@agent-fabric/core/ops` `installDrain()` in `src/instrumentation.ts` for SIGTERM HTTP keep-alive connection draining.
+- `72f4f16d`: `extractApiKeyFromRequest` now delegates `Authorization: Bearer` parsing to `@agent-fabric/core/auth` `parseBearer` (rejecting multi-token Bearer headers while accepting tab/whitespace variations).
 - `cd319e9e`: Log records from the service logger now include a `version` field.
 - `2a606ba6`: Adopt @agent-fabric/core getEnvInt in capabilities.ts and roles.ts (supporting *_FILE overrides) and core assertSecrets placeholder checks in session.ts.
 - `2778a98a`: Removed unused server-action placeholder; added contract regression guard.
