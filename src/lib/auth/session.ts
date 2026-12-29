@@ -43,12 +43,6 @@ export const OIDC_STATE_COOKIE_NAME = 'af_rsch_oidc_tx';
 export const OIDC_STATE_COOKIE = OIDC_STATE_COOKIE_NAME;
 
 const DEV_SESSION_SECRET_KEY = Symbol.for('af-rsch/dev-session-secret');
-const PLACEHOLDER_PREFIXES = [
-  'test-session-secret',
-  'af-core-development-key',
-  'dev-session-secret',
-  'dev-encryption-key',
-];
 
 export function resolveSessionSecret(env: NodeJS.ProcessEnv = process.env): string {
   const configured = getSessionSecret(env)?.trim();
@@ -58,10 +52,6 @@ export function resolveSessionSecret(env: NodeJS.ProcessEnv = process.env): stri
     }
     assertSecrets([{ name: 'AUTH_SESSION_SECRET', value: configured }], {
       env,
-      extraPlaceholders: {
-        prefixes: PLACEHOLDER_PREFIXES,
-        contains: ['change-me', 'changeme'],
-      },
     });
     return configured;
   }

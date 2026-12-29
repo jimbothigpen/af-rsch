@@ -12,7 +12,7 @@ import {
 import { z } from 'zod';
 import { API_KEY_SCOPES } from './auth/apiKeys';
 import { getOidcConfig } from './auth/config';
-import { getEnvBool } from './config/env';
+import { getEnvBool, getEnvInt } from './config/env';
 import { createAfRschMcpTools, MCP_TOOL_SCOPES } from './mcp/server';
 
 export const RSCH_MCP_TOOLS: readonly CapabilityMcpToolInput[] = createAfRschMcpTools({
@@ -221,8 +221,8 @@ export const RSCH_CONFIG_UI_HINTS: Record<string, ConfigUiHint> = {
 };
 
 function resolveTrustProxyHops(): number {
-  const raw = Number(process.env.TRUST_PROXY || 0);
-  return Number.isFinite(raw) ? Math.max(0, Math.floor(raw)) : 0;
+  const raw = getEnvInt('TRUST_PROXY', 0);
+  return Math.max(0, raw);
 }
 
 export function getCapabilitiesOptions(): CapabilitiesHandlerOptions {
