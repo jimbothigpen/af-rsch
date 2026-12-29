@@ -49,16 +49,15 @@ export async function GET(req: Request) {
   if (!auth.ok) return auth.response;
 
   const params = new URL(req.url).searchParams;
-  const keys = await listApiKeys(auth.actor, params.get('all') === 'true');
-
   try {
+    const keys = await listApiKeys(auth.actor, params.get('all') === 'true');
     const page = pageKeys(keys, params);
     return page
       ? NextResponse.json(page)
       : apiError(400, 'invalid_limit', 'limit must be a positive integer');
   } catch (err) {
     if (isPublicError(err)) return publicError(err);
-    throw err;
+    return apiError(500, 'internal_error', 'Failed to list API keys');
   }
 }
 
