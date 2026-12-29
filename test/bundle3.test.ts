@@ -196,9 +196,9 @@ test('b7758352: rsch_web_fetch refuses private addresses and requires scrape sco
   const fetchTool = tools.find((t: { name: string }) => t.name === 'rsch_web_fetch');
   assert.ok(fetchTool, 'rsch_web_fetch tool not found');
 
-  const { results } = (await (fetchTool as any).handler(
-    { urls: ['http://127.0.0.1:8080/', 'http://169.254.169.254/latest/meta-data'] },
-    {},
+  const { results } = (await fetchTool.handler(
+    { urls: ['http://127.0.0.1:8080/', 'http://169.254.169.254/latest/meta-data'] } as never,
+    {} as never,
   )) as { results: { backend: string; error?: string }[] };
   assert.equal(results.length, 2);
   for (const result of results) {

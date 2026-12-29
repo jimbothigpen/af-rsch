@@ -46,7 +46,7 @@ function fileOperations(): string[] {
 
 function documentOperations() {
   return Object.entries(openapiDocument().paths).flatMap(([url, item]) =>
-    Object.entries(item as Record<string, any>).map(([method, operation]) => ({
+    Object.entries(item as Record<string, { operationId?: string; security?: unknown; responses: Record<string, { content?: Record<string, { schema?: { $ref?: string } }> }> }>).map(([method, operation]) => ({
       key: `${method.toUpperCase()} ${url}`,
       operation,
     })),
@@ -67,12 +67,12 @@ test('every route file has an entry with its methods, and every entry has a file
 
 test("error replies refer to core's error schema in components.schemas", () => {
   assert.deepEqual(
-    (openapiDocument().components as any).schemas.ErrorResponse,
+    (openapiDocument().components as { schemas: Record<string, unknown> }).schemas.ErrorResponse,
     zodToOpenApi(coreErrorSchema),
   );
   const wrong: string[] = [];
   for (const { key, operation } of documentOperations()) {
-    for (const [status, response] of Object.entries<any>(operation.responses)) {
+    for (const [status, response] of Object.entries(operation.responses)) {
       // The readiness 503 carries the readiness report, not an error.
       if (Number(status) < 400 || (key === 'GET /api/ready' && status === '503')) continue;
       const schema = response.content?.['application/json']?.schema;
@@ -110,8 +110,8 @@ test('security names only what the route accepts', () => {
 });
 
 test('GET /api/openapi.json serves the same document', async () => {
-  const served: any = await GET().json();
+  const served: { paths: Record<string, { post: { responses: Record<string, { content: Record<string, { schema: unknown }> }> } }> } = await GET().json();
   assert.deepEqual(served, JSON.parse(JSON.stringify(openapiDocument())));
-  const logout = served.paths['/api/auth/logout'].post.responses;
-  assert.deepEqual(logout['503']?.content['application/json'].schema, ERROR_REF);
+  const logout = served.paths['/api/auth/logout']!.post.responses;
+  assert.deepEqual(logout['503']?.content['application/json']!.schema, ERROR_REF);
 });

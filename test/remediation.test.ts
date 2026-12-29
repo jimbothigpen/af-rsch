@@ -121,12 +121,12 @@ test('embeddings: wrong override count is an error and no registry fallback runs
       throw new Error('must not discover arbitrary providers');
     });
   assert.deepEqual(
-    await embedTextsForRag(['a', 'b'], { embedText: async () => [[1]] } as any),
+    await embedTextsForRag(['a', 'b'], { embedText: async () => [[1]] } as unknown as Parameters<typeof embedTextsForRag>[1]),
     { vectors: [[], []], modelName: null },
   );
   assert.equal(registry.mock.calls.length, 0);
   assert.deepEqual(
-    await embedTextsForRag(['a'], { embedText: async () => [[3]] } as any),
+    await embedTextsForRag(['a'], { embedText: async () => [[3]] } as unknown as Parameters<typeof embedTextsForRag>[1]),
     { vectors: [[3]], modelName: 'active-embedding' },
   );
 });
