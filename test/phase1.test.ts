@@ -1088,6 +1088,37 @@ test('an address with its own SSL parameters still decides, and clashes with DB_
   });
 });
 
+test('the database client takes its Drizzle instances from core', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/lib/db/client.ts'), 'utf8');
+  assert.doesNotMatch(source, /drizzle-orm\/(better-sqlite3|node-postgres)/);
+});
+
+test('SQLite: getSqliteDb is the core client db, bound to the service schema', async () => {
+  await withDbEnv({ DB_BACKEND: 'sqlite' }, async () => {
+    const client = await dbClient.connectDb();
+    // Not assert.equal: diffing two Drizzle instances on failure exhausts memory.
+    assert.ok(dbClient.getSqliteDb() === client.db);
+    assert.ok(dbClient.getSqliteDb().query.researchJobs);
+  });
+});
+
+test('PostgreSQL: getPgDb and getPgReadDb are the core client handles, bound to the service schema', async () => {
+  // Pools open on the first query, so no server is needed.
+  const url = 'postgresql://u:p@db.invalid:5432/x';
+  await withDbEnv({ DATABASE_URL: url, DB_SSL: 'disable' }, async () => {
+    const client = await dbClient.connectDb();
+    assert.ok(dbClient.getPgDb() === client.db);
+    assert.ok(dbClient.getPgReadDb() === client.db);
+    assert.ok(dbClient.getPgDb().query.researchJobsPg);
+  });
+  await withDbEnv({ DATABASE_URL: url, DATABASE_READ_URL: 'postgresql://u:p@ro.invalid:5432/x', DB_SSL: 'disable' }, async () => {
+    const client = await dbClient.connectDb();
+    assert.ok(client.backend === 'postgres' && client.readDb);
+    assert.ok(dbClient.getPgReadDb() === client.readDb);
+    assert.ok(dbClient.getPgReadDb().query.researchJobsPg);
+  });
+});
+
 const PG_SKIP = !process.env.TEST_POSTGRES_URL;
 
 test('PostgreSQL: server away at the first call, then back: the second call works', { skip: PG_SKIP }, async () => {
