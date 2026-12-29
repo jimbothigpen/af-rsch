@@ -1,4 +1,5 @@
 # Changelog
+- `1d803891`: Make rerank-queue total-timeout test deterministic under heavy CPU load
 - `33fc7a68`: Explicitly enforce egress: 'public' on Brave search and OIDC auth test safeFetch calls regardless of outbound.allowPrivate settings.
 - `88d413e8`: Local-user PATCH protects last active administrator with core refusal codes.
 
