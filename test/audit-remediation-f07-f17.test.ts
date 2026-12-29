@@ -625,3 +625,20 @@ test('RFC 9728: oauth-protected-resource enforces strict slug allowlist', async 
     else process.env.AF_OAUTH_AUTHORIZATION_SERVER = prevAuthServer;
   }
 });
+
+test('sign-in settings are adminOnly: rsch:config:write changes preferences but not auth', async () => {
+  const { handleSettingsRequest } = await import('../src/lib/config');
+  const writer = await seedApiKey(['rsch:config:write']);
+  const patch = (token: string, body: unknown) =>
+    handleSettingsRequest(
+      new Request('http://localhost:3000/api/settings', {
+        method: 'PATCH',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+    );
+
+  assert.equal((await patch(writer, { preferences: { compact: true } })).status, 200);
+  assert.equal((await patch(writer, { auth: {} })).status, 403);
+  assert.equal((await patch(await seedApiKey(['rsch:admin']), { auth: {} })).status, 200);
+});
