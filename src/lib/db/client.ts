@@ -1,15 +1,15 @@
 import fs from 'node:fs';
 import type Database from 'better-sqlite3';
-import { drizzle as drizzleSqlite, BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
-import { drizzle as drizzlePg, NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { ConnectionOptions } from 'node:tls';
 import type { Pool, PoolConfig } from 'pg';
 import {
   assertHaTopology,
   createDbClient,
   HaTopologyError,
-  type DbClient,
+  type DbClient as CoreDbClient,
   type HaTopology,
+  type PgDbClient,
+  type SqliteDbClient,
 } from '@agent-fabric/core/db';
 import { getEnvOrFile as coreGetEnvOrFile } from '@agent-fabric/core/config';
 import * as sqliteSchema from './schema.sqlite';
@@ -23,15 +23,15 @@ import {
 import { getEnvInt, getEnvOrFile } from '../config/env';
 import { errorFields, logger } from '../logger';
 
-export type SqliteDB = BetterSQLite3Database<typeof sqliteSchema>;
-export type PostgresDB = NodePgDatabase<typeof pgSchema>;
+/** The shared client, its Drizzle instances bound to the service's tables too. */
+type DbClient = CoreDbClient<typeof pgSchema, typeof sqliteSchema>;
+
+export type SqliteDB = SqliteDbClient<typeof sqliteSchema>['db'];
+export type PostgresDB = PgDbClient<typeof pgSchema>['db'];
 
 const globalForDb = globalThis as unknown as {
   _afRschClient?: DbClient;
   _afRschConnect?: Promise<DbClient>;
-  _afRschSqliteDb?: SqliteDB;
-  _afRschPgDb?: PostgresDB;
-  _afRschPgReadDb?: PostgresDB;
 };
 
 export function getDbBackend(): DbBackendType {
@@ -88,8 +88,9 @@ export function createPgPoolConfig(
 async function openDbClient(): Promise<DbClient> {
   if (getDbBackend() !== 'postgres') {
     // Core turns foreign keys on and sets a 5 s busy timeout.
-    return createDbClient({
+    return createDbClient<typeof pgSchema, typeof sqliteSchema>({
       backend: 'sqlite',
+      sqliteSchema,
       dataDir: getEnvOrFile('DATA_DIR') || process.cwd(),
     });
   }
@@ -102,8 +103,9 @@ async function openDbClient(): Promise<DbClient> {
     !getEnvOrFile('DB_SSL') &&
     [databaseUrl, cfg.readUrl || databaseUrl].every((url) => URL_SSL_PARAMS.test(url));
 
-  const client = await createDbClient({
+  const client = await createDbClient<typeof pgSchema, typeof sqliteSchema>({
     backend: 'postgres',
+    pgSchema,
     databaseUrl,
     readUrl: cfg.readUrl,
     pool: {
@@ -169,9 +171,7 @@ export function getSqliteInstance(): Database.Database {
 }
 
 export function getSqliteDb(): SqliteDB {
-  const sqlite = getSqliteInstance();
-  globalForDb._afRschSqliteDb ??= drizzleSqlite(sqlite, { schema: sqliteSchema });
-  return globalForDb._afRschSqliteDb;
+  return connectedSqlite().db;
 }
 
 export function getPgPool(): Pool {
@@ -185,16 +185,13 @@ export function getPgReadPool(): Pool {
 }
 
 export function getPgDb(): PostgresDB {
-  const pool = getPgPool();
-  globalForDb._afRschPgDb ??= drizzlePg(pool, { schema: pgSchema });
-  return globalForDb._afRschPgDb;
+  return connectedPg().db;
 }
 
 /** The replica when a read URL is set, else the primary. Reads only. */
 export function getPgReadDb(): PostgresDB {
-  if (!connectedPg().readPool) return getPgDb();
-  globalForDb._afRschPgReadDb ??= drizzlePg(getPgReadPool(), { schema: pgSchema });
-  return globalForDb._afRschPgReadDb;
+  const client = connectedPg();
+  return client.readDb ?? client.db;
 }
 
 /** The client for core's stores. Closing it is left to `closeDbConnections`. */
@@ -266,9 +263,6 @@ export async function closeDbConnections(): Promise<void> {
   globalForDb._afRschConnect = undefined;
   const client = await pending?.catch(() => undefined);
   globalForDb._afRschClient = undefined;
-  globalForDb._afRschSqliteDb = undefined;
-  globalForDb._afRschPgDb = undefined;
-  globalForDb._afRschPgReadDb = undefined;
   try {
     await client?.close();
   } catch {
