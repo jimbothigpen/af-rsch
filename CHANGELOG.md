@@ -3,6 +3,8 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## [0.4.17] — 2026-12-29
+- `1d803891`: Make rerank-queue total-timeout test deterministic under heavy CPU load
+- `fcf51d0f`: Upgrade Playwright to 1.66.1, whose browser install completes under Node 26; `npm test` installs headless Chromium when none is present and the live WebSocket SSRF test no longer skips.
 - `33fc7a68`: Explicitly enforce egress: 'public' on Brave search and OIDC auth test safeFetch calls regardless of outbound.allowPrivate settings.
 - `88d413e8`: Local-user PATCH protects last active administrator with core refusal codes.
 - `80012112`: Security: cloud metadata and link-local destinations are refused even with `SCRAPER_ALLOW_INTERNAL_URLS` or `SCRAPER_ALLOWED_INTERNAL_HOSTS` (allowed hostnames must now resolve); API keys are listed, revoked, deleted and authenticated only within their tenant.
