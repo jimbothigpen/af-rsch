@@ -475,4 +475,44 @@ describe('MCP rename: rsch_ names are listed and work', () => {
         else process.env.AF_KEYS_INTROSPECT_TOKEN = prevToken;
       }
     });
+
+    it('marks rsch_rag_store idempotentHint: false because repeating without idempotencyKey can create duplicate documents', async () => {
+      const listRes = await POST(rpc(full.token, 'tools/list', {}));
+      assert.equal(listRes.status, 200);
+      const listJson = await listRes.json();
+      const tools = listJson.result.tools as Array<{
+        name: string;
+        annotations?: { idempotentHint?: boolean };
+      }>;
+      const ragStore = tools.find((t) => t.name === 'rsch_rag_store');
+      assert.ok(ragStore, 'rsch_rag_store must be listed');
+      assert.equal(ragStore.annotations?.idempotentHint, false);
+
+      const col = await call(
+        'rsch_rag_create_collection',
+        { name: 'Idempotency Check', slug: 'idem-check', visibility: 'shared' },
+        ragWriteOnly.token,
+      );
+      const [first, second] = await Promise.all([
+        call(
+          'rsch_rag_store',
+          {
+            title: 'Concurrent Note',
+            markdown: 'Concurrent note without idempotencyKey.',
+            collection: col.id,
+          },
+          ragWriteOnly.token,
+        ),
+        call(
+          'rsch_rag_store',
+          {
+            title: 'Concurrent Note',
+            markdown: 'Concurrent note without idempotencyKey.',
+            collection: col.id,
+          },
+          ragWriteOnly.token,
+        ),
+      ]);
+      assert.notEqual(first.id, second.id);
+    });
 });

@@ -420,7 +420,7 @@ test('Phase 5: stateless Streamable HTTP /api/mcp handshake, terse tools, scope 
         destructiveHint: false,
         idempotentHint: false,
       },
-      rsch_rag_store: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+      rsch_rag_store: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
       rsch_rag_ingest_url: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
       rsch_research_start: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
       rsch_research_cancel: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
