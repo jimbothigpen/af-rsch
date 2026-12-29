@@ -12,6 +12,7 @@ All notable changes to `af-rsch` are documented in this file.
 - `rsch-961`: test folder `tests/` -> `test/` (`vitest.config.ts` runs `test/**/*.test.ts`), as in all services.
 - `fa1015af` (`rsch-963`): Audit actions: bare verbs (`create`, `update`, `delete`, `revoke`, `cancel`, `crawl`, `recrawl`, `call`, `error`, `approve_plan`, `cancel_subagent`, `retry_subagent`, `steer`) -> `<thing>.<verb>` conforming to `@agent-fabric/core/contract` `auditContract`, guarded by `tests/audit-names.test.ts`.
 - Chat input: textarea stayed tall after sending and did not grow on voice dictation -> height (and follow-up input layout) now follows the message text, however it changes.
+- `rsch-943`: Redis name verification: unchecked mixed-name risk -> isolated redis-server regression coverage for `af_rsch:` keys/channels after search and research jobs, plus configured-prefix coverage; existing canonical prefix retained, no data migration.
 - `fb63a277` (`rsch-941`): Remaining tests (`phase0`–end, `answer-blocks`, `app-shell`): `node:test` -> `vitest`; `npm test`: `vitest run && tsx --test` -> `vitest run` only (no `node:test` imports remain).
 - `858d4c0b` (`rsch-905`): Vitest setup (`vitest.config.ts`) and tests `audit-*` to `openapi-routes`: `node:test` -> `vitest`; `npm test`: `tsx --test` -> `vitest run` then `tsx --test` for remaining files.
 - `91722c5b` (`rsch-940`): `tsconfig.json` `noUncheckedIndexedAccess`: off -> on; all tests pass typecheck (`205` reports -> `0`).
