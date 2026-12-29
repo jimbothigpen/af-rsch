@@ -3,6 +3,7 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- `24c591a6`: Upgrade `@agent-fabric/core`, `models` and `verify` to 0.4.13; no change for users or operators.
 - `d2871f2c`: The database client takes its Drizzle instances from `@agent-fabric/core` `createDbClient`, clearing the `db-client` alignment error; no change for users or operators.
 - `7bd87251`: Upgrade `@agent-fabric/core`, `models` and `verify` to 0.4.12; `LOG_LEVEL`, `MCP_MAX_OUTPUT_CHARS` and `PGHOST` are now declared by core, so strict contract checks no longer flag them.
 - `1adc143e`: Build version, deep concurrency/subagent timeout, and Chromium executable path support *_FILE overrides while retaining defaults.
