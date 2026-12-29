@@ -68,7 +68,7 @@ async function seedKey(userId: string | null, tenantId = 'default'): Promise<str
       name: `h4-${userId ?? 'null'}`,
       keyPrefix: token.slice(0, 18),
       keyHash: hashApiKey(token),
-      scopes: ['search', 'rag:read'],
+      scopes: ['rsch:search:read', 'rsch:rag:read'],
       rateLimitRpm: 600,
       expiresAt: null,
       lastUsedAt: null,
