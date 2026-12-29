@@ -3,6 +3,7 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- `rsch-603`: `.env.example` and `README.md` list every setting the code reads and drop unused/legacy names (`OIDC_SESSION_TTL_SECONDS` -> `AUTH_SESSION_MAX_AGE_SECONDS`, `OLLAMA_API_URL` -> `OLLAMA_BASE_URL`, `AF_RSCH_LOCAL_LOGIN_UNKNOWN_IP_RPM` removed).
 - `dc198dc3`: Pass af:rsch: keyPrefix to in-memory rate limiter and lock stores in src/lib/cache/index.ts to satisfy redis-names contract.
 - `694d4eef`: package.json next ^16.5.1 -> ^16.5.0, eslint ^9 -> ^9.39.5, zod ^4.1.12 -> ^4.6.7 as in the core template; no change for users or operators.
 - `39acd38c`: Tests: use `process.env.TMPDIR || os.tmpdir()` instead of hardcoded `/var/tmp/` in `chats-h4*`, `mcp-outbound-guard`, and `route-refusals` test suites (no runtime changes).
