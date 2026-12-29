@@ -3,6 +3,7 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- `GET /api/capabilities` adds `coreCapabilities` (id, area and title of every capability in the installed `@agent-fabric/core` catalogue, used by af-rsch or not). The server logs a warning at start for an MCP tool that breaks core's tool contract.
 - `2a606ba6`: Adopt @agent-fabric/core getEnvInt in capabilities.ts and roles.ts (supporting *_FILE overrides) and core assertSecrets placeholder checks in session.ts.
 - Adopt `@agent-fabric/core` `getEnvInt` in `src/lib/capabilities.ts` and `src/lib/models/roles.ts` (supporting `*_FILE` overrides for `TRUST_PROXY`, `AF_RSCH_DEEP_LLM_TIMEOUT_MS`, and `AF_RSCH_WRITER_TIMEOUT_MS`) and core `assertSecrets` placeholder checks in `src/lib/auth/session.ts`.
 - `2778a98a`: Removed unused server-action placeholder; added contract regression guard.

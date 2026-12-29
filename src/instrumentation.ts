@@ -46,6 +46,13 @@ export const register = async () => {
     }
 
     try {
+      const { checkMcpToolContract } = await import('./lib/mcp/contract');
+      checkMcpToolContract();
+    } catch (error) {
+      logger.error('Failed to check the MCP tool contract', errorFields(error));
+    }
+
+    try {
       const { startRagRefreshScheduler } = await import('./lib/rag/scheduler');
       startRagRefreshScheduler();
     } catch (error) {

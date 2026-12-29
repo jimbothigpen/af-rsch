@@ -41,6 +41,7 @@ test('a tool that breaks the MCP contract is reported', async () => {
       description: '',
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
       scopes: ['rsch:search:read'],
+      inputSchema: { type: 'object', additionalProperties: false },
     },
   ]);
   // The accepted annotation finding is left out; the missing description is not.

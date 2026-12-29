@@ -1,14 +1,15 @@
 import { isLocalAdminEnabled, isLocalLoginEnabled } from '@agent-fabric/core/auth';
 import {
   buildCapabilitiesPayload,
-  createCapabilitiesHandler,
   isUiEnabled,
+  json,
   resolveVersion,
   type CapabilitiesHandlerOptions,
   type CapabilitiesPayload,
   type CapabilityMcpToolInput,
   type ConfigUiHint,
 } from '@agent-fabric/core/ops';
+import { catalogue } from '@agent-fabric/core/contract';
 import { z } from 'zod';
 import { API_KEY_SCOPES } from './auth/apiKeys';
 import { getOidcConfig } from './auth/config';
@@ -247,10 +248,18 @@ export function getCapabilitiesOptions(): CapabilitiesHandlerOptions {
   };
 }
 
-export function buildRschCapabilities(): CapabilitiesPayload {
-  return buildCapabilitiesPayload(getCapabilitiesOptions());
+export type RschCapabilitiesPayload = CapabilitiesPayload & {
+  /** Every capability of the installed `@agent-fabric/core` and `models`, used here or not. */
+  coreCapabilities: { id: string; area: string; title: string }[];
+};
+
+export function buildRschCapabilities(): RschCapabilitiesPayload {
+  return {
+    ...buildCapabilitiesPayload(getCapabilitiesOptions()),
+    coreCapabilities: catalogue.map(({ id, area, title }) => ({ id, area, title })),
+  };
 }
 
 export function capabilitiesHandler(): Response {
-  return createCapabilitiesHandler(getCapabilitiesOptions())();
+  return json(buildRschCapabilities());
 }
