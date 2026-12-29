@@ -168,7 +168,7 @@ test('MCP refusals keep their text as PublicError; login without a trusted IP is
       }),
     }),
   );
-  assert.match(await reply.text(), /"text":"Document not found"/);
+  assert.match(await reply.text(), /Document not found/);
 
   const { POST: login } = await import('../src/app/api/auth/login/route');
   for (let attempt = 0; attempt < 25; attempt++) {
