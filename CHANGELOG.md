@@ -3,6 +3,7 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- `7a51a4b7`: Fix `runSteps` in `src/lib/db/migrate.ts` to unwrap `StepUnavailable` from `MigrationError.cause` so startup no longer fails on databases whose role cannot create optional extensions (such as `vector`).
 - `694d4eef`: package.json next ^16.5.1 -> ^16.5.0, eslint ^9 -> ^9.39.5, zod ^4.1.12 -> ^4.6.7 as in the core template; no change for users or operators.
 - `39acd38c`: Tests: use `process.env.TMPDIR || os.tmpdir()` instead of hardcoded `/var/tmp/` in `chats-h4*`, `mcp-outbound-guard`, and `route-refusals` test suites (no runtime changes).
 - `58071650`: Upgrade `@agent-fabric/core`, `models` and `verify` to `0.4.11`. Sign-in settings need the admin right; `rsch:config:write` keys can change other settings. `/api/mcp-servers*` answers 403 to API keys without `rsch:search:read`, `rsch:config:write` or `rsch:admin`. `/api/stt` answers 409 `no_model_for_role` unless the `stt` role has a model (`audioUnderstanding` alone is not used).
