@@ -2,6 +2,8 @@ import type { NextRequest } from 'next/server';
 import { afterAll, afterEach, beforeAll, onTestFinished, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 import { closeDbConnections } from '../src/lib/db/client';
 import { resetMigrationsState, runMigrations } from '../src/lib/db/migrate';
@@ -15,7 +17,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const tmpDir = fs.mkdtempSync('/var/tmp/af-rsch-refusals-');
+const tmpDir = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'af-rsch-refusals-'));
 process.env.DATA_DIR = tmpDir;
 process.env.DB_BACKEND = 'sqlite';
 process.env.AUTH_MODE = 'open-dev';
