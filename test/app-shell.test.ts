@@ -77,13 +77,20 @@ test('layout.tsx and RschShell.tsx use ServiceDocument, serviceMetadata, service
   assert.match(layout, /<ServiceDocument\b/);
   assert.match(layout, /serviceMetadata\(/);
   assert.match(layout, /serviceViewport\(/);
-  assert.doesNotMatch(layout, /next\/font\/google/);
   assert.doesNotMatch(layout, /<html\b|<body\b|<ThemeProvider\b/);
 
   const shell = read('src/components/RschShell.tsx');
   assert.match(shell, /from '@agent-fabric\/core\/next'/);
   assert.match(shell, /<ServiceShell\b/);
   assert.doesNotMatch(shell, /<SuiteShell\b/);
+});
+
+test('layout.tsx loads Montserrat as --font-montserrat and passes it to ServiceDocument', () => {
+  const layout = read('src/app/layout.tsx');
+  assert.match(layout, /import\s*\{[^}]*\bMontserrat\b[^}]*\}\s*from 'next\/font\/google'/);
+  const font = /const (\w+) = Montserrat\(\{[^}]*\bvariable:\s*'--font-montserrat'[^}]*\}\)/.exec(layout);
+  assert.ok(font, 'Montserrat must be loaded with variable --font-montserrat');
+  assert.match(layout, new RegExp(`<ServiceDocument\\s[^>]*fontClassName=\\{${font[1]}\\.variable\\}`));
 });
 
 test('globals.css and tailwind.config.mjs use core styles and serviceTailwindConfig', () => {
