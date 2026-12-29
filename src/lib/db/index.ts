@@ -15,8 +15,8 @@ export {
 // Lazy Proxy preserving legacy `import db from '@/lib/db'` compatibility for SQLite callers
 const legacyDbProxy = new Proxy({} as ReturnType<typeof getSqliteDb>, {
   get(_target, prop) {
-    const db = getSqliteDb() as any;
-    const val = db[prop];
+    const db = getSqliteDb() as unknown as Record<string, unknown>;
+    const val = db[prop as string];
     return typeof val === 'function' ? val.bind(db) : val;
   },
 });

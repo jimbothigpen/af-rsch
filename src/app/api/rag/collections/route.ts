@@ -29,7 +29,11 @@ export async function POST(req: Request) {
   const auth = await requireApiKeyOrSession(req, ['rsch:rag:write']);
   if (!auth.ok) return auth.response;
 
-  const parsed = await parseJsonBody<any>(req);
+  const parsed = await parseJsonBody<
+    Omit<Parameters<typeof createCollection>[0], 'allowedGroups'> & {
+      allowedGroups?: string[] | string;
+    }
+  >(req);
   if (!parsed.ok) return parsed.response;
 
   try {

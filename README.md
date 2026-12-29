@@ -38,6 +38,8 @@ API keys use the canonical `rsch:*` rights (`rsch:search:read`, `rsch:research:r
 | `rag:read`, `rag:write` | `rsch:rag:write` |
 | `admin` (with any other rights) | `rsch:admin` |
 
+API keys with `rsch:config:write` or `rsch:admin` can access `/api/config/setup-complete`, `/api/admin/infra*`, and `/api/admin/scraping*`. `/api/admin/auth*` and local user management (`/api/auth/local-users*`) require `rsch:admin`.
+
 ## Settings
 
 Service-specific settings are declared in [src/lib/env.ts](src/lib/env.ts) with the `AF_RSCH_` prefix.

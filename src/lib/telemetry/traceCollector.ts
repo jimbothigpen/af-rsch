@@ -80,14 +80,15 @@ export class PipelineTraceCollector {
         statusCode: 1,
       });
       return res;
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : String(err);
       const t1 = Date.now();
       this.stages.push({
         name,
         durationMs: t1 - t0,
         model: opts.model,
         status: 'error',
-        detail: err?.message || String(err),
+        detail: errMsg,
       });
       this.spans.push({
         traceId: this.traceId,
@@ -98,7 +99,7 @@ export class PipelineTraceCollector {
         endTimeUnixNano: (BigInt(t1) * BigInt(1_000_000)).toString(),
         attributes: { 'af-rsch.mode': this.meta.mode },
         statusCode: 2,
-        statusMessage: err?.message || String(err),
+        statusMessage: errMsg,
       });
       throw err;
     }

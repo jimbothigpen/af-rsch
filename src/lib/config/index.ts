@@ -68,14 +68,16 @@ const WRAPPED_KEYS = new Set(['version', 'setupComplete', 'modelProviders']);
 
 type Documents = Record<string, Record<string, unknown>>;
 
-function toDocuments(config: Record<string, any>): Documents {
+function toDocuments(config: Record<string, unknown>): Documents {
   const docs: Documents = {};
   for (const [key, value] of Object.entries(config)) {
     if (value === undefined || key === 'modelProviders') continue;
     if (!SETTINGS_SCHEMA.has(key) || key === 'extra') {
       docs.extra = { ...docs.extra, [key]: value };
     } else {
-      docs[key] = WRAPPED_KEYS.has(key) ? { value } : value;
+      docs[key] = WRAPPED_KEYS.has(key)
+        ? { value }
+        : (value as Record<string, unknown>);
     }
   }
   return docs;
@@ -413,9 +415,9 @@ class ConfigManager {
       });
 
       if (this.isPostgresConfigBacked() && !this.unsubscribeInvalidation) {
-        this.unsubscribeInvalidation = subscribeChannel(
+        this.unsubscribeInvalidation = subscribeChannel<{ origin?: string }>(
           CONFIG_INVALIDATE_CHANNEL,
-          (msg: any) => {
+          (msg) => {
             if (msg?.origin === this.instanceId) return;
             void this.hydrateFromDatabase(true);
           },
@@ -522,20 +524,20 @@ class ConfigManager {
     });
   }
 
-  public getConfig(key: string, defaultValue?: any): any {
+  public getConfig<T = unknown>(key: string, defaultValue?: T): T {
     const nested = key.split('.');
-    let obj: any = this.currentConfig;
+    let obj: unknown = this.currentConfig;
 
     for (const part of nested) {
-      if (obj == null) return defaultValue;
+      if (obj == null || typeof obj !== 'object') return defaultValue as T;
 
-      obj = obj[part];
+      obj = (obj as Record<string, unknown>)[part];
     }
 
-    return obj === undefined ? defaultValue : obj;
+    return (obj === undefined ? defaultValue : obj) as T;
   }
 
-  public async updateConfig(key: string, val: any): Promise<void> {
+  public async updateConfig(key: string, val: unknown): Promise<void> {
     if (isRedactedSecret(val)) return;
     if (key === 'modelProviders' || key.startsWith('modelProviders.')) {
       throw new Error('Manage providers through /api/providers');
@@ -545,19 +547,22 @@ class ConfigManager {
     const finalKey = parents.pop() ?? '';
 
     await this.commit(parents[0] ?? finalKey, (draft) => {
-      let target: any = draft;
+      let target: Record<string, unknown> = draft as unknown as Record<string, unknown>;
       for (const part of parents) {
         if (target[part] === null || typeof target[part] !== 'object') {
           target[part] = {};
         }
 
-        target = target[part];
+        target = target[part] as Record<string, unknown>;
       }
 
       // A masked value inside a saved object keeps the stored secret.
       target[finalKey] =
         val && typeof val === 'object' && !Array.isArray(val)
-          ? mergeRedactedConfig(target[finalKey], val)
+          ? mergeRedactedConfig(
+              target[finalKey] as Record<string, unknown> | undefined,
+              val as Record<string, unknown>,
+            )
           : val;
     });
   }

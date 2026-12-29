@@ -176,14 +176,28 @@ async function resolveDocumentInternalId(
   return rows[0]?.id ?? idOrExternalId;
 }
 
-function mapCollection(row: any): ResearchCollectionRecord {
+type RawCollectionRow = {
+  id: string;
+  externalId?: string | null;
+  slug: string;
+  name: string;
+  description?: string | null;
+  ownerUserId?: string | null;
+  visibility?: string | null;
+  allowedGroups?: unknown;
+  tenantId?: string | null;
+  createdAt: Date | string;
+  updatedAt: Date | string;
+};
+
+function mapCollection(row: RawCollectionRow): ResearchCollectionRecord {
   return {
     id: row.externalId ?? row.id,
     slug: row.slug,
     name: row.name,
     description: row.description || '',
     ownerUserId: row.ownerUserId ?? null,
-    visibility: row.visibility || 'private',
+    visibility: (row.visibility || 'private') as ResearchCollectionRecord['visibility'],
     allowedGroups: Array.isArray(row.allowedGroups) ? row.allowedGroups : [],
     tenantId: normalizeTenantId(row.tenantId),
     createdAt: toIso(row.createdAt),
@@ -191,12 +205,41 @@ function mapCollection(row: any): ResearchCollectionRecord {
   };
 }
 
-function mapDocument(row: any): ResearchDocumentRecord {
+type RawDocumentRow = {
+  id: string;
+  externalId?: string | null;
+  collectionId: string;
+  ownerUserId?: string | null;
+  kind?: string | null;
+  title: string;
+  sourceUrl?: string | null;
+  canonicalUrl?: string | null;
+  contentHash: string;
+  markdown: string;
+  summary?: string | null;
+  tags?: unknown;
+  citations?: unknown;
+  s3RawKey?: string | null;
+  s3MarkdownKey?: string | null;
+  mimeType?: string | null;
+  embeddingModel?: string | null;
+  chunkCount?: number | null;
+  refreshIntervalHours?: number | null;
+  lastCrawledAt?: Date | string | null;
+  nextCrawlAt?: Date | string | null;
+  crawlStatus?: string | null;
+  crawlError?: string | null;
+  tenantId?: string | null;
+  createdAt: Date | string;
+  updatedAt: Date | string;
+};
+
+function mapDocument(row: RawDocumentRow): ResearchDocumentRecord {
   return {
     id: row.externalId ?? row.id,
     collectionId: row.collectionId,
     ownerUserId: row.ownerUserId ?? null,
-    kind: row.kind || 'note',
+    kind: (row.kind || 'note') as ResearchDocumentRecord['kind'],
     title: row.title,
     sourceUrl: row.sourceUrl ?? null,
     canonicalUrl: row.canonicalUrl ?? null,
@@ -216,7 +259,7 @@ function mapDocument(row: any): ResearchDocumentRecord {
         : null,
     lastCrawledAt: toNullableIso(row.lastCrawledAt),
     nextCrawlAt: toNullableIso(row.nextCrawlAt),
-    crawlStatus: row.crawlStatus || 'idle',
+    crawlStatus: (row.crawlStatus || 'idle') as ResearchDocumentRecord['crawlStatus'],
     crawlError: row.crawlError ?? null,
     tenantId: normalizeTenantId(row.tenantId),
     createdAt: toIso(row.createdAt),
@@ -725,10 +768,14 @@ export const ragRepo = {
       const docId = rows[0]?.documentId;
       if (!docId) return null;
       return this.getDocumentById(docId, resolvedTenant);
-    } catch (err: any) {
-      const msg = String(err?.message || '');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err || '');
+      const code =
+        err && typeof err === 'object' && 'code' in err
+          ? (err as { code?: unknown }).code
+          : undefined;
       if (
-        err?.code === '42P01' ||
+        code === '42P01' ||
         msg.includes('no such table') ||
         msg.includes('does not exist')
       ) {

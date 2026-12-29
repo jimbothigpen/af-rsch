@@ -23,7 +23,7 @@ function sanitizeSuggestion(raw: string): string {
 
 const generateSuggestions = async (
   input: SuggestionGeneratorInput,
-  llm: BaseLLM<any>,
+  llm: BaseLLM<Record<string, unknown>>,
 ) => {
   const cleanedHistory: ChatTurnMessage[] = input.chatHistory
     .slice(-6)

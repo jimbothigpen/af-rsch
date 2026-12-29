@@ -185,7 +185,7 @@ async function onRendered(
           actor: { authMethod: 'local' },
         },
         '/api/auth/local-users': { users: [] },
-        '/api/keys': { keys: [KEY], isAdmin: role === 'admin' },
+        '/api/keys': { items: [KEY], nextCursor: null },
         '/api/admin/audit-logs': { logs: [LOG] },
       };
       return Response.json(replies[pathname] ?? {}, {

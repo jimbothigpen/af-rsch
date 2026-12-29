@@ -150,7 +150,7 @@ class Researcher {
               block.type === 'research'
             ) {
               const subStepIndex = block.data.subSteps.findIndex(
-                (step: any) => step.id === reasoningId,
+                (step) => step.id === reasoningId,
               );
 
               if (subStepIndex !== -1) {

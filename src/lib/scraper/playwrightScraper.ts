@@ -1,4 +1,6 @@
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import type { Browser } from 'playwright';
 import { JSDOM } from 'jsdom';
 import { Readability } from '@mozilla/readability';
 import { Mutex } from 'async-mutex';
@@ -169,7 +171,8 @@ export function isPlaywrightAvailable(): boolean {
       if (configured) {
         chromiumAvailable = fs.existsSync(configured);
       } else {
-        const { registry } = require('playwright-core/lib/server/registry/index');
+        const req = createRequire(import.meta.url);
+        const { registry } = req('playwright-core/lib/server/registry/index');
         const executable = registry.findExecutable(CHROMIUM_CHANNEL)?.executablePath();
         chromiumAvailable = Boolean(executable && fs.existsSync(executable));
       }
@@ -183,7 +186,7 @@ export function isPlaywrightAvailable(): boolean {
 export class PlaywrightScraper implements ScraperProvider {
   readonly name = 'playwright' as const;
 
-  private static browser: any | undefined;
+  private static browser: Browser | undefined;
   private static IDLE_KILL_TIMEOUT = 30000;
   private static idleTimeout: NodeJS.Timeout | undefined;
   private static browserMutex = new Mutex();

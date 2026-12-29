@@ -246,37 +246,43 @@ export function isSecretField(
   return SECRET_KEY_PATTERN.test(key);
 }
 
-export function redactConfigObject(
-  config: Record<string, any>,
+export function redactConfigObject<T extends object>(
+  config: T,
   fields?: UIConfigField[],
-): Record<string, any> {
+): T {
   if (!config || typeof config !== 'object') return config;
 
-  const secretKeys = Object.keys(config).filter(
+  const record = config as Record<string, unknown>;
+  const secretKeys = Object.keys(record).filter(
     (key) =>
       isSecretField(key, fields) &&
-      typeof config[key] === 'string' &&
-      config[key].length > 0,
+      typeof record[key] === 'string' &&
+      (record[key] as string).length > 0,
   );
-  const redacted: Record<string, any> = redactSecrets(config, secretKeys);
+  const redacted: Record<string, unknown> = redactSecrets(record, secretKeys);
   for (const [key, value] of Object.entries(redacted)) {
     if (value && typeof value === 'object' && !Array.isArray(value)) {
-      redacted[key] = redactConfigObject(value);
+      redacted[key] = redactConfigObject(value as Record<string, unknown>);
     }
   }
-  return redacted;
+  return redacted as T;
 }
 
-export function mergeRedactedConfig(
-  existing: Record<string, any> | undefined,
-  incoming: Record<string, any>,
+export function mergeRedactedConfig<T extends object>(
+  existing: T | undefined,
+  incoming: T,
   fields?: UIConfigField[],
-): Record<string, any> {
+): T {
   if (!incoming || typeof incoming !== 'object') return incoming;
-  const prev = existing && typeof existing === 'object' ? existing : {};
-  const merged: Record<string, any> = {};
+  const prev =
+    existing && typeof existing === 'object'
+      ? (existing as Record<string, unknown>)
+      : {};
+  const merged: Record<string, unknown> = {};
 
-  for (const [key, value] of Object.entries(incoming)) {
+  for (const [key, value] of Object.entries(
+    incoming as Record<string, unknown>,
+  )) {
     if (isSecretField(key, fields) && isRedactedSecret(value)) {
       if (key in prev) {
         merged[key] = prev[key];
@@ -286,13 +292,16 @@ export function mergeRedactedConfig(
       typeof value === 'object' &&
       !Array.isArray(value)
     ) {
-      merged[key] = mergeRedactedConfig(prev[key], value);
+      merged[key] = mergeRedactedConfig(
+        prev[key] as Record<string, unknown> | undefined,
+        value as Record<string, unknown>,
+      );
     } else {
       merged[key] = value;
     }
   }
 
-  return merged;
+  return merged as T;
 }
 
 export function redactProvider(
@@ -313,7 +322,7 @@ export function redactFullConfig(
   config: Config,
   sections: UIConfigSections,
 ): Config {
-  const base = redactConfigObject(config as Record<string, any>) as Config;
+  const base = redactConfigObject(config as unknown as Record<string, unknown>) as unknown as Config;
   return {
     ...base,
     preferences: redactConfigObject(config.preferences, sections.preferences),

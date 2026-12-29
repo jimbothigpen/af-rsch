@@ -101,8 +101,8 @@ type Target = keyof typeof HIDDEN_KEYS;
  */
 function changedOnly(
   target: Target,
-  part: Record<string, any>,
-  loaded: Record<string, any>,
+  part: Record<string, unknown>,
+  loaded: Record<string, unknown>,
 ) {
   const out = { ...part };
   for (const key of HIDDEN_KEYS[target]) {
@@ -185,9 +185,9 @@ const Infrastructure = () => {
       setLoaded(json.config);
       setRestartNeeded(Boolean(json.restartRequired));
       toast.success(json.message || 'Infrastructure configuration saved.');
-    } catch (err: any) {
+    } catch (err) {
       toast.error(
-        err?.message || 'Failed to save infrastructure configuration.',
+        (err as Error)?.message || 'Failed to save infrastructure configuration.',
       );
     } finally {
       setSaving(false);
@@ -218,8 +218,8 @@ const Infrastructure = () => {
           `${target.toUpperCase()} connection failed: ${json.error || 'Unknown error'}`,
         );
       }
-    } catch (err: any) {
-      toast.error(err?.message || `Failed to test ${target}`);
+    } catch (err) {
+      toast.error((err as Error)?.message || `Failed to test ${target}`);
     } finally {
       setTesting(null);
     }
@@ -393,7 +393,8 @@ const Infrastructure = () => {
                     ...data.config,
                     postgres: {
                       ...data.config.postgres,
-                      sslMode: e.target.value as any,
+                      sslMode: e.target
+                        .value as typeof data.config.postgres.sslMode,
                     },
                   },
                 })

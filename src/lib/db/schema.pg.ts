@@ -250,12 +250,12 @@ export const researchJobsPg = pgTable('research_jobs', {
   effort: text('effort').notNull().default('deep'),
   query: text('query').notNull(),
   configJson: jsonb('config')
-    .$type<Record<string, any>>()
+    .$type<Record<string, unknown>>()
     .notNull()
     .default(sql`'{}'::jsonb`),
-  planJson: jsonb('plan').$type<Record<string, any> | null>(),
+  planJson: jsonb('plan').$type<Record<string, unknown> | null>(),
   sourceRegistryJson: jsonb('source_registry')
-    .$type<Record<string, any>[]>()
+    .$type<Record<string, unknown>[]>()
     .notNull()
     .default(sql`'[]'::jsonb`),
   agenticDigest: text('agentic_digest'),

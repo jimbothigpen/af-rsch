@@ -31,14 +31,14 @@ export interface FallbackCandidate {
     modelKey: string;
     headers?: Record<string, string>;
   };
-  load: () => Promise<BaseLLM<any>>;
+  load: () => Promise<BaseLLM<Record<string, unknown>>>;
 }
 
-export interface FallbackLLMConfig {
+export type FallbackLLMConfig = {
   role: string;
   candidates: FallbackCandidate[];
-  fallbackLlm?: BaseLLM<any>;
-}
+  fallbackLlm?: BaseLLM<Record<string, unknown>>;
+};
 
 const FALLBACK_DEFAULT_LABEL = '__fallback_default__';
 
@@ -84,7 +84,7 @@ function toCoreTools(tools?: Tool[]): ChatToolDefinition[] | undefined {
   }));
 }
 
-function parseToolArgs(raw: string): Record<string, any> {
+function parseToolArgs(raw: string): Record<string, unknown> {
   if (!raw) return {};
   try {
     const parsed = JSON.parse(raw);
@@ -98,7 +98,7 @@ function parseToolArgs(raw: string): Record<string, any> {
 
 class FallbackLLM extends BaseLLM<FallbackLLMConfig> {
   private readonly chain: CoreFallbackLLM;
-  private readonly fallbackLlm?: BaseLLM<any>;
+  private readonly fallbackLlm?: BaseLLM<Record<string, unknown>>;
   private readonly role: string;
   private readonly candidateLabels = new Set<string>();
   private readonly pendingObjectInputs = new WeakMap<ChatRequest, GenerateObjectInput>();
@@ -156,11 +156,11 @@ class FallbackLLM extends BaseLLM<FallbackLLMConfig> {
   }
 
   private wrapTarget(
-    loadLlm: () => Promise<BaseLLM<any>>,
+    loadLlm: () => Promise<BaseLLM<Record<string, unknown>>>,
     modelKey: string,
   ): ChatModel {
     const chatModel = toChatModel(
-      { loadChatModel: loadLlm } as unknown as BaseModelProvider<any>,
+      { loadChatModel: loadLlm } as unknown as BaseModelProvider<Record<string, unknown>>,
       modelKey,
     );
     return {
@@ -236,7 +236,7 @@ class FallbackLLM extends BaseLLM<FallbackLLMConfig> {
     return this.lastUsedLabel;
   }
 
-  getBaseFallback(): BaseLLM<any> | undefined {
+  getBaseFallback(): BaseLLM<Record<string, unknown>> | undefined {
     let cur = this.fallbackLlm;
     while (cur instanceof FallbackLLM) {
       cur = cur.fallbackLlm;
@@ -250,9 +250,9 @@ class FallbackLLM extends BaseLLM<FallbackLLMConfig> {
 
     const rawInfo =
       res.raw && typeof res.raw === 'object' && 'additionalInfo' in res.raw
-        ? (res.raw as { additionalInfo?: Record<string, any> }).additionalInfo
+        ? (res.raw as { additionalInfo?: Record<string, unknown> }).additionalInfo
         : undefined;
-    const additionalInfo: Record<string, any> = rawInfo ? { ...rawInfo } : {};
+    const additionalInfo: Record<string, unknown> = rawInfo ? { ...rawInfo } : {};
     if (res.usage !== undefined && additionalInfo.usage === undefined) {
       additionalInfo.usage = res.usage;
     }

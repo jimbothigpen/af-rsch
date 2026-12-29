@@ -56,23 +56,17 @@ type ConfigModelProvider = {
   type: string;
   chatModels: Model[];
   embeddingModels: Model[];
-  config: { [key: string]: any };
+  config: Record<string, unknown>;
   hash?: string;
 };
 
 type Config = {
   version: number;
   setupComplete: boolean;
-  preferences: {
-    [key: string]: any;
-  };
-  personalization: {
-    [key: string]: any;
-  };
+  preferences: Record<string, unknown>;
+  personalization: Record<string, unknown>;
   modelProviders: ConfigModelProvider[];
-  search: {
-    [key: string]: any;
-  };
+  search: Record<string, unknown>;
 };
 
 type EnvMap = {

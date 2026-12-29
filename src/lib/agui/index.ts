@@ -97,8 +97,8 @@ export interface AgUiSharedState {
     url: string;
     snippet?: string;
   }[];
-  uiBlocks: Record<string, any>[];
-  trace: Record<string, any> | null;
+  uiBlocks: Record<string, unknown>[];
+  trace: Record<string, unknown> | null;
 }
 
 export interface ParsedAgUiRun {
@@ -241,14 +241,19 @@ export class ThinkingStreamSplitter {
 }
 
 function extractMessageText(msg: AgUiMessage): string {
-  const content: any = (msg as any).content;
+  const content = (msg as { content?: unknown }).content;
   if (typeof content === 'string') return content;
   if (Array.isArray(content)) {
     return content
-      .map((part: any) => {
+      .map((part: unknown) => {
         if (typeof part === 'string') return part;
-        if (part?.type === 'text' && typeof part.text === 'string') {
-          return part.text;
+        if (
+          part &&
+          typeof part === 'object' &&
+          (part as { type?: unknown }).type === 'text' &&
+          typeof (part as { text?: unknown }).text === 'string'
+        ) {
+          return (part as { text: string }).text;
         }
         return '';
       })
@@ -286,7 +291,7 @@ export function parseAgUiRunInput(
     return { ok: false, error: 'Request body must be a JSON object.' };
   }
 
-  const body = rawBody as Record<string, any>;
+  const body = rawBody as Record<string, unknown>;
   const threadId =
     typeof body.threadId === 'string' && body.threadId.trim()
       ? body.threadId.trim()
@@ -312,11 +317,11 @@ export function parseAgUiRunInput(
   const resume: ResumeEntry[] = Array.isArray(body.resume) ? body.resume : [];
   const forwarded =
     body.forwardedProps && typeof body.forwardedProps === 'object'
-      ? (body.forwardedProps as Record<string, any>)
+      ? (body.forwardedProps as Record<string, unknown>)
       : {};
   const state =
     body.state && typeof body.state === 'object'
-      ? (body.state as Record<string, any>)
+      ? (body.state as Record<string, unknown>)
       : {};
 
   const requestedModeRaw =
@@ -345,7 +350,7 @@ export function parseAgUiRunInput(
   const mcpServerIds = Array.isArray(rawMcpServerIds)
     ? Array.from(
         new Set(
-          rawMcpServerIds.map((id: any) => String(id).trim()).filter(Boolean),
+          rawMcpServerIds.map((id: unknown) => String(id).trim()).filter(Boolean),
         ),
       )
     : undefined;
@@ -388,14 +393,20 @@ export function parseAgUiRunInput(
       lastUserIndex = turns.length;
       turns.push({ role: 'user', content: text });
     } else if (m.role === 'assistant') {
-      const toolCalls = Array.isArray((m as any).toolCalls)
-        ? (m as any).toolCalls
+      const assistantMsg = m as {
+        toolCalls?: Array<{
+          function?: { name?: string; arguments?: string };
+          name?: string;
+        }>;
+      };
+      const toolCalls = Array.isArray(assistantMsg.toolCalls)
+        ? assistantMsg.toolCalls
         : [];
       const tcSummary =
         toolCalls.length > 0
           ? toolCalls
               .map(
-                (tc: any) =>
+                (tc) =>
                   `[Called frontend tool ${tc.function?.name || tc.name || 'tool'}(${tc.function?.arguments || '{}'})]`,
               )
               .join('\n')
@@ -405,7 +416,8 @@ export function parseAgUiRunInput(
         turns.push({ role: 'assistant', content: combined });
       }
     } else if (m.role === 'tool') {
-      const toolCallId = (m as any).toolCallId || 'unknown';
+      const toolCallId =
+        (m as { toolCallId?: string }).toolCallId || 'unknown';
       const content = text || '(empty tool result)';
       turns.push({
         role: 'user',
@@ -633,13 +645,13 @@ export function buildAgUiCapabilities(
  * execute them locally.
  */
 export async function runAgUiFrontendToolPass(params: {
-  llm: BaseLLM<any>;
+  llm: BaseLLM<Record<string, unknown>>;
   tools: AgUiTool[];
   followUp: string;
   chatHistory: ChatTurnMessage[];
   systemInstructions: string;
 }): Promise<{
-  toolCalls: { id: string; name: string; arguments: Record<string, any> }[];
+  toolCalls: { id: string; name: string; arguments: Record<string, unknown> }[];
   assistantText: string;
 }> {
   if (params.tools.length === 0) {
@@ -799,7 +811,7 @@ export class AgUiSessionBridge {
       this.opts.emit({
         type: EventType.STATE_DELTA,
         timestamp: Date.now(),
-        delta: patch as any,
+        delta: patch as unknown as never[],
       });
     }
   }
@@ -928,7 +940,7 @@ export class AgUiSessionBridge {
         });
       } else if (step.type === 'reading') {
         const tcId = `tc_${step.id}`;
-        const urls = (step.reading || []).map((c: any) => c?.metadata?.url).filter(Boolean);
+        const urls = (step.reading || []).map((c) => c?.metadata?.url).filter(Boolean);
         this.opts.emit({
           type: EventType.TOOL_CALL_START,
           timestamp: Date.now(),
@@ -974,7 +986,7 @@ export class AgUiSessionBridge {
         timestamp: Date.now(),
         messageId: block.id,
         activityType: 'research_plan',
-        content: planData as unknown as Record<string, any>,
+        content: planData as unknown as Record<string, unknown>,
         replace: true,
       });
 
@@ -1064,7 +1076,7 @@ export class AgUiSessionBridge {
         timestamp: Date.now(),
         messageId: block.id,
         activityType: 'subagent_board',
-        content: board as unknown as Record<string, any>,
+        content: board as unknown as Record<string, unknown>,
         replace: true,
       });
 
@@ -1186,7 +1198,7 @@ export class AgUiSessionBridge {
 
   private handleTraceBlock(block: TraceBlock): void {
     this.updateState((draft) => {
-      draft.trace = block.data as unknown as Record<string, any>;
+      draft.trace = block.data as unknown as Record<string, unknown>;
     });
     this.opts.emit({
       type: EventType.CUSTOM,
@@ -1196,7 +1208,7 @@ export class AgUiSessionBridge {
     });
   }
 
-  onSessionEvent(event: string, data: any): void {
+  onSessionEvent(event: string, data: Record<string, unknown>): void {
     if (this.pausedForApproval) return;
 
     if (event === 'data') {
@@ -1204,16 +1216,20 @@ export class AgUiSessionBridge {
         const blk = structuredClone(data.block) as Block;
         this.emittedBlocks.set(blk.id, blk);
         this.dispatchBlock(blk);
-      } else if (data?.type === 'updateBlock' && data.blockId) {
+      } else if (data?.type === 'updateBlock' && typeof data.blockId === 'string') {
         const existing = this.emittedBlocks.get(data.blockId);
         if (existing) {
           // SessionManager already mutated its block; apply patch to our cloned copy
-          for (const op of data.patch || []) {
+          const ops = Array.isArray(data.patch)
+            ? (data.patch as Array<{ op?: string; path?: string; value?: unknown }>)
+            : [];
+          for (const op of ops) {
             if (op.op === 'replace' && op.path === '/data') {
-              (existing as any).data = structuredClone(op.value);
+              (existing as { data: unknown }).data = structuredClone(op.value);
             } else if (op.op === 'replace' && op.path === '/data/subSteps') {
-              (existing as any).data = {
-                ...(existing as any).data,
+              const target = existing as { data: Record<string, unknown> };
+              target.data = {
+                ...target.data,
                 subSteps: structuredClone(op.value),
               };
             }
@@ -1583,7 +1599,7 @@ export async function handleAgUiRunPost(
 
         // Attach to session BEFORE approving so zero post-approval events are missed
         if (closed) return;
-        unsubscribeSession = session.subscribe((event: string, data: any) => {
+        unsubscribeSession = session.subscribe((event: string, data: Record<string, unknown>) => {
           bridge.onSessionEvent(event, data);
           if (event === 'end' || event === 'error') {
             closeStream();
@@ -1870,7 +1886,7 @@ export async function handleAgUiRunPost(
       bridge.start(true);
 
       if (closed) return;
-      unsubscribeSession = session.subscribe((event: string, data: any) => {
+      unsubscribeSession = session.subscribe((event: string, data: Record<string, unknown>) => {
         bridge.onSessionEvent(event, data);
         if (event === 'end' || event === 'error') {
           closeStream();

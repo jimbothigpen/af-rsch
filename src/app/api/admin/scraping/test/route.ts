@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { apiError } from '@agent-fabric/core/ops';
-import { requireAdmin, enforceCsrf } from '@/lib/auth/session';
+import { enforceCsrf } from '@/lib/auth/session';
+import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
+import type { ScrapingConfig } from '@/lib/scraper/types';
 import Scraper, {
   Crawl4AIScraper,
   getScrapingConfig,
@@ -14,10 +16,16 @@ export async function POST(req: Request) {
   const csrf = enforceCsrf(req);
   if (csrf) return csrf;
 
-  const auth = await requireAdmin(req);
+  const auth = await requireApiKeyOrSession(req, ['rsch:config:write']);
   if (!auth.ok) return auth.response;
+  if (!auth.apiKey && auth.actor.role !== 'admin') {
+    return apiError(403, 'admin_required', 'Admin privileges required');
+  }
 
-  const parsed = await parseJsonBody<any>(req);
+  const parsed = await parseJsonBody<{
+    testUrl?: unknown;
+    config?: Partial<ScrapingConfig>;
+  }>(req);
   if (!parsed.ok) return parsed.response;
 
   try {
@@ -57,13 +65,13 @@ export async function POST(req: Request) {
           latencyMs: Date.now() - started,
           preview: result.markdown.slice(0, 400),
         });
-      } catch (err: any) {
+      } catch (err) {
         return NextResponse.json(
           {
             ok: false,
             backend: 'crawl4ai',
             latencyMs: Date.now() - started,
-            error: err?.message || 'Crawl4AI scrape failed',
+            error: (err as Error)?.message || 'Crawl4AI scrape failed',
           },
           { status: 502 },
         );

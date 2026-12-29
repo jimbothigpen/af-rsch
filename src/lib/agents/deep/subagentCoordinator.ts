@@ -123,9 +123,9 @@ export interface SubagentCoordinatorOptions {
   session: SessionManager;
   sourceRegistry: SourceRegistry;
   scratchpad: JobScratchpad;
-  subagentLlm: BaseLLM<any>;
-  verifierLlm: BaseLLM<any>;
-  embedding: BaseEmbedding<any>;
+  subagentLlm: BaseLLM<Record<string, unknown>>;
+  verifierLlm: BaseLLM<Record<string, unknown>>;
+  embedding: BaseEmbedding<Record<string, unknown>>;
   sources: SearchSources[];
   nativeMcp?: NativeMcpToolset;
   fileIds: string[];
@@ -601,7 +601,7 @@ export class SubagentCoordinator {
         state.currentActivity = 'Completed';
         state.finishedAt = new Date().toISOString();
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (timedOutWallClock && state.summary) {
         // Preserve partial findings when hitting wall-clock limit cleanly
         state.status = 'completed';
@@ -643,18 +643,28 @@ export class SubagentCoordinator {
    * while feeding real-time activity strings into this subagent's swimlane.
    */
   private createVirtualSession(state: SubagentState): SessionManager {
-    const blocks = new Map<string, any>();
+    const blocks = new Map<string, unknown>();
     blocks.set(`virtual_${state.id}`, {
       id: `virtual_${state.id}`,
       type: 'research',
       data: { subSteps: [] },
     });
 
-    const proxy: any = {
+    const proxy = {
       id: `virtual_${state.id}`,
       getBlock: (id: string) => blocks.get(id),
-      emitBlock: (b: any) => blocks.set(b.id, b),
-      updateBlock: (_id: string, patch: any[]) => {
+      emitBlock: (b: { id: string }) => blocks.set(b.id, b),
+      updateBlock: (
+        _id: string,
+        patch: Array<{
+          value?: {
+            type?: string;
+            searching?: unknown;
+            reading?: unknown;
+            queries?: unknown;
+          };
+        }>,
+      ) => {
         for (const op of patch || []) {
           const val = op?.value;
           if (!val || typeof val !== 'object') continue;
@@ -673,7 +683,7 @@ export class SubagentCoordinator {
       },
       emit: () => undefined,
     };
-    return proxy as SessionManager;
+    return proxy as unknown as SessionManager;
   }
 
   private async executeLeafLoop(

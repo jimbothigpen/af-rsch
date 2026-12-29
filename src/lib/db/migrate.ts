@@ -167,9 +167,20 @@ function applySqlFile(
                     VALUES (?, ?, ?, ?, ?, ?)
                 `);
 
-    messages.forEach((msg: any) => {
+    (
+      messages as Array<{
+        type: string;
+        chatId: string;
+        messageId: string;
+        content: string;
+        metadata: string | { createdAt?: unknown; sources?: unknown[] };
+      }>
+    ).forEach((msg) => {
       while (typeof msg.metadata === 'string') {
-        msg.metadata = JSON.parse(msg.metadata || '{}');
+        msg.metadata = JSON.parse(msg.metadata || '{}') as {
+          createdAt?: unknown;
+          sources?: unknown[];
+        };
       }
       if (msg.type === 'user') {
         insertMessage.run(
@@ -226,7 +237,14 @@ function applySqlFile(
             VALUES (?, ?, ?, ?, ?)
           `);
 
-    chats.forEach((chat: any) => {
+    (
+      chats as Array<{
+        id: string;
+        title: string;
+        createdAt: string;
+        files: unknown;
+      }>
+    ).forEach((chat) => {
       let files = chat.files;
       while (typeof files === 'string') {
         files = JSON.parse(files || '[]');
@@ -271,7 +289,7 @@ function applySqlFile(
           `);
 
     let currentMessageData: {
-      sources?: any[];
+      sources?: unknown[];
       response?: string;
       query?: string;
       messageId?: string;
@@ -280,7 +298,16 @@ function applySqlFile(
     } = {};
     let lastCompleted = true;
 
-    messages.forEach((msg: any) => {
+    (
+      messages as Array<{
+        type: string;
+        messageId: string;
+        chatId: string;
+        content: string;
+        createdAt: string;
+        sources?: unknown;
+      }>
+    ).forEach((msg) => {
       if (msg.type === 'user' && lastCompleted) {
         currentMessageData = {};
         currentMessageData.messageId = msg.messageId;
@@ -295,7 +322,7 @@ function applySqlFile(
           sources = JSON.parse(sources || '[]');
         }
 
-        currentMessageData.sources = sources;
+        currentMessageData.sources = Array.isArray(sources) ? sources : [];
       } else if (msg.type === 'assistant' && !lastCompleted) {
         currentMessageData.response = msg.content;
         insertMessage.run(
@@ -2322,7 +2349,7 @@ function migrateMessagesTableSqlite(tx: TransactionClient): void {
   ) {
     const existingRows = tx.sqlite
       .prepare('SELECT * FROM messages')
-      .all() as Array<Record<string, any>>;
+      .all() as Array<Record<string, unknown>>;
     const chatFkSql =
       orphanChats === 0 ? ' REFERENCES chats(id) ON DELETE CASCADE' : '';
     tx.sqlite.exec(`
@@ -4036,7 +4063,7 @@ function currentChoices(
  * stays as `mcp_client_servers_before_core`.
  */
 function prepareMcpServersForCore(tx: TransactionClient): void | Promise<void> {
-  const parse = (value: unknown): any => {
+  const parse = (value: unknown): unknown => {
     if (typeof value !== 'string') return value;
     try {
       return JSON.parse(value);
@@ -4044,7 +4071,7 @@ function prepareMcpServersForCore(tx: TransactionClient): void | Promise<void> {
       return null;
     }
   };
-  function* steps(): Generator<[string, unknown[]?], void, Record<string, any>[]> {
+  function* steps(): Generator<[string, unknown[]?], void, Record<string, unknown>[]> {
     const columns = yield [
       tx.backend === 'postgres'
         ? `SELECT column_name AS name FROM information_schema.columns
@@ -4068,7 +4095,7 @@ function prepareMcpServersForCore(tx: TransactionClient): void | Promise<void> {
           [Date.parse(server.timeout_ms), server.id],
         ];
       }
-      if (!MCP_SCOPES.has(server.scope)) {
+      if (!MCP_SCOPES.has(String(server.scope))) {
         yield [
           "UPDATE mcp_client_servers SET scope = 'global_optional' WHERE id = $1",
           [server.id],
@@ -4086,10 +4113,13 @@ function prepareMcpServersForCore(tx: TransactionClient): void | Promise<void> {
     }
 
     for (const user of yield ['SELECT id, preferences FROM users']) {
-      const preferences = parse(user.preferences);
+      const preferences = parse(user.preferences) as Record<string, unknown> | null;
       const choices = preferences?.mcpDefaultServerIds;
       if (!choices || typeof choices !== 'object' || Array.isArray(choices)) continue;
-      preferences.mcpDefaultServerIds = currentChoices(choices, known);
+      preferences.mcpDefaultServerIds = currentChoices(
+        choices as Record<string, unknown>,
+        known,
+      );
       yield [
         'UPDATE users SET preferences = $1 WHERE id = $2',
         [JSON.stringify(preferences), user.id],
@@ -4115,8 +4145,8 @@ function prepareMcpServersForCore(tx: TransactionClient): void | Promise<void> {
   while (!step.done) {
     const [sql, values = []] = step.value;
     const statement = tx.sqlite.prepare(sql.replace(/\$\d+/g, '?'));
-    let found: Record<string, any>[] = [];
-    if (statement.reader) found = statement.all(...values) as Record<string, any>[];
+    let found: Record<string, unknown>[] = [];
+    if (statement.reader) found = statement.all(...values) as Record<string, unknown>[];
     else statement.run(...values);
     step = script.next(found);
   }

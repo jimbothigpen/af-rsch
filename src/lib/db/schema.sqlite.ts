@@ -248,12 +248,12 @@ export const researchJobs = sqliteTable('research_jobs', {
   effort: text('effort').notNull().default('deep'),
   query: text('query').notNull(),
   configJson: text('config', { mode: 'json' })
-    .$type<Record<string, any>>()
+    .$type<Record<string, unknown>>()
     .notNull()
     .default(sql`'{}'`),
-  planJson: text('plan', { mode: 'json' }).$type<Record<string, any> | null>(),
+  planJson: text('plan', { mode: 'json' }).$type<Record<string, unknown> | null>(),
   sourceRegistryJson: text('source_registry', { mode: 'json' })
-    .$type<Record<string, any>[]>()
+    .$type<Record<string, unknown>[]>()
     .notNull()
     .default(sql`'[]'`),
   agenticDigest: text('agentic_digest'),

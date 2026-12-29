@@ -68,7 +68,11 @@ function applyControlLocally(
 ): { ok: boolean; subagentId?: string; error?: string } {
   switch (cmd.action) {
     case 'approve_plan':
-      return { ok: controller.approvePlan(cmd.editedPlan) };
+      return {
+        ok: controller.approvePlan(
+          cmd.editedPlan as Parameters<ActiveJobController['approvePlan']>[0],
+        ),
+      };
     case 'cancel':
       controller.cancelJob(cmd.reason);
       return { ok: true };

@@ -76,8 +76,8 @@ const OidcSettings = () => {
       if (!res.ok) throw new Error(json.error || 'Save failed');
       setOidc(json.oidc);
       toast.success('OIDC authentication settings saved.');
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to save OIDC settings.');
+    } catch (err) {
+      toast.error((err as Error)?.message || 'Failed to save OIDC settings.');
     } finally {
       setSaving(false);
     }
@@ -103,8 +103,8 @@ const OidcSettings = () => {
       } else {
         toast.error(`OIDC discovery failed: ${json.error}`);
       }
-    } catch (err: any) {
-      toast.error(err?.message || 'Discovery test failed.');
+    } catch (err) {
+      toast.error((err as Error)?.message || 'Discovery test failed.');
     } finally {
       setTesting(false);
     }
@@ -288,7 +288,9 @@ async function keysRequest(url: string, init?: RequestInit) {
   return body;
 }
 
-const toKeyItem = (key: any): ApiKeyItem => ({
+const toKeyItem = (
+  key: ApiKeyItem & { keyPrefix: string },
+): ApiKeyItem => ({
   ...key,
   prefix: key.keyPrefix,
 });
@@ -298,7 +300,7 @@ function rschKeysApi(all: boolean): ApiKeysApi {
   return {
     async list() {
       const data = await keysRequest(`/api/keys${all ? '?all=true' : ''}`);
-      return data.keys.map(toKeyItem);
+      return data.items.map(toKeyItem);
     },
     async create(input) {
       const data = await keysRequest('/api/keys', {
@@ -417,6 +419,7 @@ const McpClientExtras = () => {
         </div>
         <a
           href="/api/downloads/android"
+          download
           className="shrink-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium bg-af-accent-500 text-af-light-primary hover:opacity-90 transition"
         >
           <Download size={14} />
@@ -452,7 +455,11 @@ export const ApiKeysPart = ({ isAdmin }: { isAdmin: boolean }) => {
 };
 
 type Access = {
-  config: any;
+  config: {
+    oidcEnabled: boolean;
+    fields: Record<string, UIConfigField[]>;
+    values: Record<string, unknown>;
+  };
   isAdmin: boolean;
   localEnabled: boolean;
   currentUserId?: string;
@@ -467,7 +474,10 @@ function buildSections({
   const own = (
     id: string,
     title: string,
-    Component: React.ComponentType<any>,
+    Component: React.ComponentType<{
+      fields: UIConfigField[];
+      values: Record<string, unknown>;
+    }>,
     dataAdd: string,
     adminOnly = false,
   ) => ({
@@ -476,8 +486,8 @@ function buildSections({
     adminOnly,
     render: () => (
       <Component
-        fields={config.fields[dataAdd]}
-        values={config.values[dataAdd]}
+        fields={config.fields[dataAdd] as UIConfigField[]}
+        values={config.values[dataAdd] as Record<string, unknown>}
       />
     ),
   });
@@ -625,8 +635,8 @@ const RschSettings = () => {
       const me = await meRes.json();
       const isAdmin = Boolean(me.openDev) || me.user?.role === 'admin';
 
-      let settings: { values?: Record<string, any> } | null = null;
-      let providersData: { providers?: any[]; types?: any[] } | null = null;
+      let settings: { values?: Record<string, unknown> } | null = null;
+      let providersData: { providers?: unknown[]; types?: UIConfigField[] } | null = null;
       if (isAdmin) {
         const [settingsRes, providersRes] = await Promise.all([
           fetch('/api/settings', { cache: 'no-store' }),

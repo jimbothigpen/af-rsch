@@ -46,8 +46,8 @@ const Scraping = () => {
       if (!res.ok) throw new Error(json.error || 'Save failed');
       setCfg(json.scraping);
       toast.success('Scraping settings saved.');
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to save scraping settings.');
+    } catch (err) {
+      toast.error((err as Error)?.message || 'Failed to save scraping settings.');
     } finally {
       setSaving(false);
     }
@@ -82,8 +82,8 @@ const Scraping = () => {
         toast.error(json.error || 'Test failed');
         setTestOutput(`Error: ${json.error || 'Test failed'}`);
       }
-    } catch (err: any) {
-      toast.error(err?.message || 'Test request failed.');
+    } catch (err) {
+      toast.error((err as Error)?.message || 'Test request failed.');
     } finally {
       setTesting(false);
     }

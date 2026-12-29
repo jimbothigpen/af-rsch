@@ -119,7 +119,7 @@ const scrapeURLAction: ResearchAction<typeof schema> = {
             researchBlock.type === 'research'
           ) {
             const subStepIndex = researchBlock.data.subSteps.findIndex(
-              (step: any) => step.id === readingBlockId,
+              (step) => step.id === readingBlockId,
             );
 
             const subStep = researchBlock.data.subSteps[

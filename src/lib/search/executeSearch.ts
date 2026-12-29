@@ -81,8 +81,13 @@ export type ExecuteSearchOutput = {
   reason?: RerankReason;
 };
 
+type RawSearchSource = {
+  metadata?: { title?: string; url?: string };
+  content?: string;
+};
+
 export function formatSearchSources(
-  rawSources: any[],
+  rawSources: RawSearchSource[],
   format: SearchResponseFormat,
 ): FormattedSource[] {
   const list = Array.isArray(rawSources) ? rawSources : [];
@@ -178,22 +183,26 @@ export async function executeSearch(
     settleDigest?.(digest);
   };
 
-  const result = await new Promise<{ message: string; rawSources: any[] }>(
+  const result = await new Promise<{ message: string; rawSources: RawSearchSource[] }>(
     (resolve, reject) => {
       let message = '';
-      let rawSources: any[] = [];
+      let rawSources: RawSearchSource[] = [];
 
-      session.subscribe((event: string, data: Record<string, any>) => {
+      session.subscribe((event: string, data: Record<string, unknown>) => {
         if (event === 'data') {
           if (data.type === 'response') {
             message += data.data;
           } else if (data.type === 'searchResults') {
-            rawSources = data.data || [];
+            rawSources = (Array.isArray(data.data) ? data.data : []) as RawSearchSource[];
           }
         } else if (event === 'end') {
           resolve({ message, rawSources });
         } else if (event === 'error') {
-          reject(new Error(data?.data || 'search failed'));
+          reject(
+            new Error(
+              typeof data?.data === 'string' ? data.data : 'search failed',
+            ),
+          );
         }
       });
 
@@ -232,7 +241,9 @@ export async function executeSearch(
         query: input.query,
         markdown: result.message,
         citations: result.rawSources
-          .filter((s) => s?.metadata?.url)
+          .filter((s): s is RawSearchSource & { metadata: { url: string } } =>
+            Boolean(s?.metadata?.url),
+          )
           .map((s) => ({
             title: String(s.metadata.title || s.metadata.url),
             url: String(s.metadata.url),
@@ -245,7 +256,9 @@ export async function executeSearch(
 
   if (input.format) {
     const citations = (result.rawSources || [])
-      .filter((s) => s?.metadata?.url)
+      .filter((s): s is RawSearchSource & { metadata: { url: string } } =>
+        Boolean(s?.metadata?.url),
+      )
       .map((s) => ({
         title: String(s.metadata.title || s.metadata.url).slice(0, 160),
         url: String(s.metadata.url),

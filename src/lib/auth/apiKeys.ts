@@ -2,14 +2,17 @@ import crypto from 'node:crypto';
 import { desc, eq, or } from 'drizzle-orm';
 import {
 authenticateApiKey as coreAuthenticateApiKey,
+createActor,
 generateApiKey as coreGenerateApiKey,
 getEnvAfKeysClient,
 hashApiKey as coreHashApiKey,
 keyPrefix as coreKeyPrefix,
 normalizeTenantId,
+type Actor,
 type AfKeysIntrospection,
 type ApiKeyRecord as CoreApiKeyRecord,
 type LocalUserRecord,
+type LocalUsersHandlers,
 } from '@agent-fabric/core/auth';
 import { apiError } from '@agent-fabric/core/ops';
 import { getEnvInt } from '../config/env';
@@ -24,7 +27,7 @@ import { apiKeys, users } from '../db/schema.sqlite';
 import { apiKeysPg, usersPg } from '../db/schema.pg';
 import { dbRepo } from '../db/repository';
 import { checkRateLimit } from '../cache';
-import { getAuthContext } from './session';
+import { getAuthContext, getLocalUsersHandlers } from './session';
 import { getLocalUserStore } from './local';
 import { actorFromAuth, SYSTEM_ADMIN_ACTOR } from '../rag/service';
 import type { RagActor } from '../rag/types';
@@ -114,7 +117,23 @@ function toNullableIso(value: Date | string | null | undefined): string | null {
   return String(value);
 }
 
-function mapKeyRow(row: any): ApiKeyRecord {
+type ApiKeyRow = {
+  id: string;
+  userId: string | null;
+  createdBy?: string | null;
+  name: string;
+  keyPrefix: string;
+  keyHash: string;
+  scopes: unknown;
+  rateLimitRpm: number | null;
+  expiresAt: Date | string | null;
+  lastUsedAt: Date | string | null;
+  revokedAt: Date | string | null;
+  createdAt: Date | string | null;
+  tenantId?: string | null;
+};
+
+function mapKeyRow(row: ApiKeyRow): ApiKeyRecord {
   return {
     id: row.id,
     userId: row.userId ?? row.createdBy ?? null,
@@ -353,7 +372,7 @@ export async function listApiKeys(
   includeAllForAdmin = false,
 ): Promise<PublicApiKey[]> {
   await connectDb();
-  let rows: any[];
+  let rows: ApiKeyRow[];
   if (getDbBackend() === 'postgres') {
     const db = getPgReadDb();
     rows =
@@ -762,4 +781,45 @@ export async function requireApiKeyOrSession(
     ok: false,
     response: apiError(401, 'unauthorized', 'Unauthorized'),
   };
+}
+
+/**
+ * Resolves local-user route handlers, authenticating `rsch:admin` API keys
+ * when an API key header is present and preserving browser session auth
+ * otherwise.
+ */
+export async function resolveLocalUsersHandlers(
+  request: Request,
+): Promise<
+  | { ok: true; handlers: LocalUsersHandlers }
+  | { ok: false; response: Response }
+> {
+  const token = extractApiKeyFromRequest(request);
+  let authenticate: ((req: Request) => Actor) | undefined;
+
+  if (token) {
+    const auth = await requireApiKeyOrSession(request, ['rsch:admin']);
+    if (!auth.ok) return auth;
+    const actor = createActor({
+      subject: auth.actor.subject ?? undefined,
+      tenantId: auth.actor.tenantId,
+      authMethod: 'api_key',
+      roles: auth.actor.role === 'admin' ? ['admin'] : [],
+      scopes: auth.actor.scopes ? [...auth.actor.scopes] : undefined,
+    });
+    authenticate = () => actor;
+  }
+
+  const handlers = await getLocalUsersHandlers(process.env, { authenticate });
+  if (!handlers) {
+    return {
+      ok: false,
+      response: apiError(
+        503,
+        'local_users_unavailable',
+        'Local user store is not available',
+      ),
+    };
+  }
+  return { ok: true, handlers };
 }

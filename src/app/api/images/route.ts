@@ -9,7 +9,7 @@ import { errorFields, logger } from '@/lib/logger';
 
 interface ImageSearchBody {
   query: string;
-  chatHistory: any[];
+  chatHistory: [string, string][];
   chatModel: ModelWithProvider;
 }
 

@@ -125,8 +125,8 @@ function WebSearchInner() {
           throw new Error(json.error || `HTTP ${res.status}`);
         }
         setData(json);
-      } catch (err: any) {
-        setError(err?.message || 'Web search failed');
+      } catch (err) {
+        setError((err as Error)?.message || 'Web search failed');
       } finally {
         setLoading(false);
       }

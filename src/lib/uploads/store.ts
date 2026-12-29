@@ -8,7 +8,7 @@ import { rerankItems } from '../models/reranker';
 import { logger } from '../logger';
 
 type UploadStoreParams = {
-  embeddingModel: BaseEmbedding<any>;
+  embeddingModel: BaseEmbedding<Record<string, unknown>>;
   fileIds: string[];
 };
 
@@ -17,11 +17,11 @@ type StoreRecord = {
   content: string;
   fileId: string;
   chunkIndex: number;
-  metadata: Record<string, any>;
+  metadata: Record<string, unknown>;
 };
 
 class UploadStore {
-  embeddingModel: BaseEmbedding<any>;
+  embeddingModel: BaseEmbedding<Record<string, unknown>>;
   fileIds: string[];
   records: StoreRecord[] = [];
   private loaded = false;
@@ -179,7 +179,7 @@ class UploadStore {
                   fileId: record.fileId,
                   chunkIndex: record.chunkIndex,
                 },
-              } as Chunk,
+              } as unknown as Chunk,
               score: computeSimilarity(query, record.embedding),
             }))
             .sort((a, b) => b.score - a.score);

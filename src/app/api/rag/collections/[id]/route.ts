@@ -28,7 +28,11 @@ export async function PATCH(
   if (!auth.ok) return auth.response;
 
   const { id } = await params;
-  const parsed = await parseJsonBody<any>(req);
+  const parsed = await parseJsonBody<
+    Omit<Parameters<typeof updateCollection>[1], 'allowedGroups'> & {
+      allowedGroups?: string[] | string;
+    }
+  >(req);
   if (!parsed.ok) return parsed.response;
 
   try {

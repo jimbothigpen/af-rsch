@@ -12,9 +12,64 @@ const AUTH_ERROR_MESSAGES: Record<string, string> = {
   callback_failed: 'Authentication failed during callback verification.',
 };
 
+const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f-\u009f]/;
+const MAX_DECODE_PASSES = 3;
+const MAX_RETURN_PATH_LENGTH = 1024;
+
+function splitPathPart(value: string): string {
+  const q = value.indexOf('?');
+  const h = value.indexOf('#');
+  let end = value.length;
+  if (q !== -1 && q < end) end = q;
+  if (h !== -1 && h < end) end = h;
+  return value.slice(0, end);
+}
+
+function hasUnsafePathChars(pathPart: string): boolean {
+  return !pathPart.startsWith('/') || pathPart.includes('//') || pathPart.includes('\\');
+}
+
+/** Sanitizes a post-login redirect target so only same-origin relative paths are accepted. */
+function safeReturnPath(value: string | null | undefined): string {
+  if (typeof value !== 'string' || value.length === 0) return '/';
+  if (CONTROL_CHARS_RE.test(value)) return '/';
+  const rawPath = splitPathPart(value);
+  if (hasUnsafePathChars(rawPath)) return '/';
+
+  let decoded = value;
+  let decodedPath = rawPath;
+  for (
+    let i = 0;
+    i < MAX_DECODE_PASSES && (decoded.includes('%') || decodedPath.includes('%'));
+    i += 1
+  ) {
+    try {
+      const next = decodeURIComponent(decoded);
+      const nextPath = decodeURIComponent(decodedPath);
+      if (next === decoded && nextPath === decodedPath) break;
+      decoded = next;
+      decodedPath = nextPath;
+    } catch {
+      return '/';
+    }
+    if (CONTROL_CHARS_RE.test(decoded) || hasUnsafePathChars(decodedPath)) return '/';
+  }
+
+  try {
+    const parsed = new URL(value, 'https://placeholder.invalid');
+    if (parsed.origin !== 'https://placeholder.invalid') return '/';
+    const encoded = parsed.pathname + parsed.search + parsed.hash;
+    if (encoded.length > MAX_RETURN_PATH_LENGTH) return '/';
+    return encoded;
+  } catch {
+    return '/';
+  }
+}
+
 const LoginCard = () => {
   const searchParams = useSearchParams();
   const authError = searchParams?.get('authError');
+  const returnTo = safeReturnPath(searchParams?.get('return_to'));
   const [capabilities, setCapabilities] = useState<{
     oidcEnabled?: boolean;
     localEnabled?: boolean;
@@ -50,6 +105,7 @@ const LoginCard = () => {
   const onLocalLogin = async (credentials: {
     username: string;
     password: string;
+    returnTo?: string;
   }) => {
     setBusy(true);
     setLoginError(undefined);
@@ -57,10 +113,13 @@ const LoginCard = () => {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(credentials),
+        body: JSON.stringify({
+          username: credentials.username,
+          password: credentials.password,
+        }),
       });
       if (res.ok) {
-        window.location.href = '/';
+        window.location.href = safeReturnPath(credentials.returnTo ?? returnTo);
         return;
       }
       const data = await res.json().catch(() => null);
@@ -84,8 +143,13 @@ const LoginCard = () => {
       service="af-rsch"
       oidcEnabled={capabilities.oidcEnabled}
       localEnabled={capabilities.localEnabled}
-      onOidcLogin={() => {
-        window.location.href = '/api/auth/oidc/login';
+      returnTo={returnTo}
+      onOidcLogin={(target) => {
+        const next = safeReturnPath(target ?? returnTo);
+        window.location.href =
+          next === '/'
+            ? '/api/auth/oidc/login'
+            : `/api/auth/oidc/login?return_to=${encodeURIComponent(next)}`;
       }}
       onLocalLogin={onLocalLogin}
       busy={busy}

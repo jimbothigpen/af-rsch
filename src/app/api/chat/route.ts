@@ -77,7 +77,7 @@ const safeValidateBody = (data: unknown) => {
   if (!result.success) {
     return {
       success: false,
-      error: result.error.issues.map((e: any) => ({
+      error: result.error.issues.map((e) => ({
         path: e.path.join('.'),
         message: e.message,
       })),

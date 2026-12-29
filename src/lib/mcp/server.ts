@@ -456,7 +456,7 @@ rsch_rag_store: (base) =>
 defineTool({
 name: 'rsch_rag_store',
 description: 'Store Markdown text as a document in the Research KB.',
-annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
 scopes: ['rsch:rag:write'],
 inputSchema: z
 .object({

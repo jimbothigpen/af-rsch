@@ -3,9 +3,17 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- `88fd89a5`: GET /api/keys returns {items,nextCursor}; POST answers 400 to wrong types; new /api/audit; unknown /api/* answers JSON 404.
+- `17ee345a`: API keys with rsch:admin can now manage local users via /api/auth/local-users*, while non-admin and other service scopes are rejected with 403.
+- `rsch-906b`: GET /api/keys returns { items, nextCursor } with optional limit and cursor (was { keys, availableScopes, isAdmin }); POST /api/keys answers 400 to wrongly typed fields; new /api/audit (PUT answers 405); unknown /api/* addresses answer a JSON 404.
+- `60cae23b`: MCP tool rsch_rag_store now advertises idempotentHint: false.
+- `b41e1c57`: Adds a public /login page; after sign-in users return to a same-origin return_to path.
+- `46ce20bd`: API keys with rsch:config:write or rsch:admin can now access /api/config/setup-complete, /api/admin/infra*, and /api/admin/scraping*, while browser sessions remain restricted to admin and /api/admin/auth* rejects rsch:config:write.
 - `d5f03e70`: Align MCP and API tests with canonical `rsch:*` scopes, structured MCP error assertions, and non-`.internal` test domains.
-- `8a51ba32`: Align auth, admin, settings, and migration tests with canonical `rsch:*` API key scopes.
+- `8a51ba32`: Tests: align auth, admin, settings, and migration test suites with canonical rsch:* API key scopes (no runtime changes).
+- `40290b77`: `src/app` and `src/components`: `90` `no-explicit-any` errors under the af-core v0.4.9 template ESLint config -> `0`; types only, no change for users or operators.
 - `71dc69ab`: Pages are gated by core AuthGate (open-dev unaffected); /share redirects client-side after the gate; chart title icon changed.
+- `4bb2365e`: Fix all 248 ESLint errors (`@typescript-eslint/no-explicit-any` and `@typescript-eslint/no-require-imports`) in `src/lib/` under the af-core v0.4.9 template `eslint.config.mjs` rules without modifying `eslint.config.mjs`.
 - `bac5ea4e`: Use @agent-fabric/core withTransaction for DB, migration, and RAG chunk transactions across SQLite and PostgreSQL.
 - `08dbe5de`: Align MCP tool annotations, refusal error format ({ error, message }), and service-scoped matching with core mcp-contract.
 - `81aa40f7`: All touched modules now read environment variables via @agent-fabric/core env readers (supporting *_FILE overrides) and .env.example documents LOG_LEVEL, MCP_MAX_OUTPUT_CHARS, and PGHOST.

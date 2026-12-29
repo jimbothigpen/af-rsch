@@ -91,8 +91,8 @@ const SaveToResearchKB = ({
           : 'Saved report to Research KB.',
       );
       setTimeout(() => setSaved(false), 3000);
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to save to Research KB.');
+    } catch (err) {
+      toast.error((err as Error)?.message || 'Failed to save to Research KB.');
     } finally {
       setSaving(false);
     }

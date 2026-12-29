@@ -3,14 +3,14 @@
 import { CheckIcon, CopyIcon } from '@phosphor-icons/react';
 import React, { useMemo, useState, useSyncExternalStore } from 'react';
 import { Button, useTheme } from '@agent-fabric/core/ui';
-import SyntaxHighlighter from 'react-syntax-highlighter';
+import SyntaxHighlighter, { type SyntaxHighlighterProps } from 'react-syntax-highlighter';
 import darkTheme from './CodeBlockDarkTheme';
 import lightTheme from './CodeBlockLightTheme';
 
 const subscribe = () => () => {};
 
 const SyntaxHighlighterComponent =
-  SyntaxHighlighter as unknown as React.ComponentType<any>;
+  SyntaxHighlighter as unknown as React.ComponentType<SyntaxHighlighterProps>;
 
 const CodeBlock = ({
   language,
