@@ -1,5 +1,4 @@
 import type { AuditEntryInput, AuditLogRow } from '@agent-fabric/core/auth';
-import { auditContract, isAuditExcluded } from '@agent-fabric/core/contract';
 import {
   listAudit,
   resolveTenantId,
@@ -35,23 +34,6 @@ summary: string;
 outcome: AuditOutcome;
 /** Tenant scope; defaults to `'default'`. */
 tenantId?: string;
-}
-
-const AUDIT_ACTION_RE = /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/;
-const AUDIT_VERB_SET = new Set<string>(auditContract.verbs);
-
-/** Returns true when `action` satisfies `@agent-fabric/core/contract`'s `auditContract`. */
-export function isValidAuditAction(
-  action: string,
-  resourceType?: string | null,
-): boolean {
-  if (action !== action.toLowerCase()) return false;
-  if (isAuditExcluded(action, resourceType)) return false;
-  if (action === auditContract.mcpToolAction) return true;
-  if (action.startsWith('mcp.tool.')) return false;
-  if (!AUDIT_ACTION_RE.test(action)) return false;
-  const verb = action.split('.').at(-1) ?? '';
-  return AUDIT_VERB_SET.has(verb);
 }
 
 export interface AuditLogRecord {
