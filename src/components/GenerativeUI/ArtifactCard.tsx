@@ -82,8 +82,8 @@ export default function ArtifactCard({ data }: { data: ArtifactBlockData }) {
         throw new Error(err.error || 'Failed to save artifact');
       }
       toast.success(`Saved "${data.title}" to Research KB (${target.name})`);
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to save to Research KB');
+    } catch (err) {
+      toast.error((err as Error)?.message || 'Failed to save to Research KB');
     } finally {
       setSavingKb(false);
     }

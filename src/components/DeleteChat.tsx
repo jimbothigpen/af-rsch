@@ -40,8 +40,8 @@ const DeleteChat = ({
       if (redirect) {
         window.location.href = '/';
       }
-    } catch (err: any) {
-      toast.error(err.message);
+    } catch (err) {
+      toast.error((err as Error).message);
     } finally {
       setConfirmationDialogOpen(false);
       setLoading(false);

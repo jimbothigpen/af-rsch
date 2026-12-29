@@ -9,7 +9,7 @@ import { errorFields, logger } from '@/lib/logger';
 
 interface VideoSearchBody {
   query: string;
-  chatHistory: any[];
+  chatHistory: [string, string][];
   chatModel: ModelWithProvider;
 }
 

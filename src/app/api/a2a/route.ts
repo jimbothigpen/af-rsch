@@ -74,13 +74,24 @@ export async function POST(req: Request) {
     return apiError(403, 'forbidden', 'Requires "rsch:research:run" scope');
   }
 
-  const parsedBody = await parseJsonBody<any>(req);
+  const parsedBody = await parseJsonBody<{
+    jsonrpc?: unknown;
+    id?: string | number | null;
+    method?: unknown;
+    params?: unknown;
+  }>(req);
   if (!parsedBody.ok) return parsedBody.response;
   const body = parsedBody.data;
 
   const id: string | number | null = body?.id ?? null;
   const method: string = typeof body?.method === 'string' ? body.method : '';
-  const params: Record<string, any> =
+  const params: {
+    id?: unknown;
+    taskId?: unknown;
+    contextId?: unknown;
+    metadata?: { a2ui?: unknown };
+    message?: { parts?: unknown };
+  } =
     body?.params && typeof body.params === 'object' ? body.params : {};
 
   if (body?.jsonrpc !== '2.0' || !method) {
@@ -91,7 +102,7 @@ export async function POST(req: Request) {
 
   if (method === 'message/send') {
     // Handle incoming A2UI userAction parts (e.g., Approve / Cancel Plan buttons)
-    const msgParts: any[] = Array.isArray(params?.message?.parts)
+    const msgParts: { kind?: unknown; data?: unknown }[] = Array.isArray(params?.message?.parts)
       ? params.message.parts
       : [];
     for (const part of msgParts) {
@@ -216,7 +227,7 @@ export async function POST(req: Request) {
     const initialSnap = await getResearchJobSnapshot(taskId);
     return createSseStreamResponse(
       (stream) => {
-        const writeEvent = (resultPayload: Record<string, any>) => {
+        const writeEvent = (resultPayload: object) => {
           stream.send({
             data: JSON.stringify({
               jsonrpc: '2.0',
@@ -277,7 +288,7 @@ export async function POST(req: Request) {
           }
 
           if (env.type === 'ui_block' && env.data?.block) {
-            const uiParts: Record<string, any>[] = [
+            const uiParts: object[] = [
               {
                 kind: 'data',
                 data: env.data.block.data,

@@ -3,6 +3,7 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- `40290b77`: `src/app` and `src/components`: `90` `no-explicit-any` errors under the af-core v0.4.9 template ESLint config -> `0`; types only, no change for users or operators.
 - `71dc69ab`: Pages are gated by core AuthGate (open-dev unaffected); /share redirects client-side after the gate; chart title icon changed.
 - `4bb2365e`: Fix all 248 ESLint errors (`@typescript-eslint/no-explicit-any` and `@typescript-eslint/no-require-imports`) in `src/lib/` under the af-core v0.4.9 template `eslint.config.mjs` rules without modifying `eslint.config.mjs`.
 - `bac5ea4e`: Use @agent-fabric/core withTransaction for DB, migration, and RAG chunk transactions across SQLite and PostgreSQL.

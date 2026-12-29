@@ -62,7 +62,9 @@ async function convertBlobToWav(
   blob: Blob,
 ): Promise<{ file: Blob; filename: string }> {
   try {
-    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+    const AudioCtx = window.AudioContext || (window as Window &
+          typeof globalThis & { webkitAudioContext: typeof AudioContext })
+          .webkitAudioContext;
     if (!AudioCtx) {
       return { file: blob, filename: 'recording.webm' };
     }
@@ -217,12 +219,12 @@ const VoiceInput = ({
 
       recorder.start();
       setState('recording');
-    } catch (err: any) {
+    } catch (err) {
       releaseTracks();
       setState('idle');
       if (
-        err?.name === 'NotAllowedError' ||
-        err?.name === 'PermissionDeniedError'
+        (err as Error)?.name === 'NotAllowedError' ||
+        (err as Error)?.name === 'PermissionDeniedError'
       ) {
         toast.error('Microphone permission denied');
       } else {

@@ -104,7 +104,22 @@ export async function POST(req: Request) {
       return json(result, 201);
     }
 
-    const parsed = await parseJsonBody<any>(req);
+    const parsed = await parseJsonBody<{
+      kind?: string;
+      url: string;
+      title: string;
+      content: string;
+      collectionId?: string;
+      tags?: string[] | string;
+      refreshIntervalHours?: number | string | null;
+      bypassCache?: unknown;
+      id?: string;
+      query: string;
+      markdown: string;
+      citations?: Parameters<typeof ingestReport>[0]['citations'];
+      summary?: string;
+      sourceUrl?: string;
+    }>(req);
     if (!parsed.ok) return parsed.response;
     const body = parsed.data;
     const kind = body?.kind || (body?.url ? 'url' : 'note');

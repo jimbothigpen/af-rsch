@@ -30,7 +30,14 @@ export async function POST(req: Request) {
       outcome,
       tenantId: auth.actor.tenantId,
     });
-  const parsed = await parseJsonBody<any>(req);
+  const parsed = await parseJsonBody<{
+    url?: unknown;
+    collectionId?: string | null;
+    title?: unknown;
+    tags?: string[] | string;
+    refreshIntervalHours?: number | string | null;
+    bypassCache?: unknown;
+  }>(req);
   if (!parsed.ok) return parsed.response;
 
   try {

@@ -8,7 +8,7 @@ import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 import { errorFields, logger } from '@/lib/logger';
 
 interface SuggestionsGenerationBody {
-  chatHistory: any[];
+  chatHistory: [string, string][];
   chatModel: ModelWithProvider;
 }
 

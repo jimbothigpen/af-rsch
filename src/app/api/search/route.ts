@@ -1,6 +1,6 @@
 import { ModelWithProvider } from '@/lib/models/types';
 import SessionManager from '@/lib/session';
-import { ChatTurnMessage } from '@/lib/types';
+import { ChatTurnMessage, Chunk } from '@/lib/types';
 import { SearchSources } from '@/lib/agents/search/types';
 import APISearchAgent from '@/lib/agents/search/api';
 import { hasScopes, requireApiKeyOrSession } from '@/lib/auth/apiKeys';
@@ -158,29 +158,29 @@ export const POST = async (req: Request) => {
     if (!streamEnabled) {
       return new Promise<Response>((resolve) => {
         let message = '';
-        let rawSources: any[] = [];
+        let rawSources: Chunk[] = [];
         let responded = false;
 
-        const respond = async (payloadStatus: number, body: any) => {
+        const respond = async (payloadStatus: number, body: unknown) => {
           if (responded) return;
           responded = true;
           resolve(json(body, payloadStatus));
         };
 
-        session.subscribe(async (event: string, data: Record<string, any>) => {
+        session.subscribe(async (event: string, data: { type?: string; data?: unknown }) => {
           if (event === 'data') {
             if (data.type === 'response') {
-              message += data.data;
+              message += data.data as string;
             } else if (data.type === 'searchResults') {
-              rawSources = data.data || [];
+              rawSources = (data.data as Chunk[]) || [];
             }
           }
 
           if (event === 'end') {
             if (wantBrief) {
               const citations = (rawSources || [])
-                .filter((s: any) => s?.metadata?.url)
-                .map((s: any) => ({
+                .filter((s) => s?.metadata?.url)
+                .map((s) => ({
                   title: String(s.metadata.title || s.metadata.url).slice(
                     0,
                     160,
@@ -205,8 +205,8 @@ export const POST = async (req: Request) => {
             }
             if (wantFull) {
               const citations = (rawSources || [])
-                .filter((s: any) => s?.metadata?.url)
-                .map((s: any) => ({
+                .filter((s) => s?.metadata?.url)
+                .map((s) => ({
                   title: String(s.metadata.title || s.metadata.url).slice(
                     0,
                     160,
@@ -245,7 +245,7 @@ export const POST = async (req: Request) => {
         });
 
         const unsubscribe = session.subscribe(
-          (event: string, data: Record<string, any>) => {
+          (event: string, data: { type?: string; data?: unknown }) => {
             if (stream.closed) return;
             if (event === 'data') {
               try {
@@ -261,7 +261,7 @@ export const POST = async (req: Request) => {
                   const payload =
                     responseFormat === 'full'
                       ? data.data
-                      : formatSearchSources(data.data, responseFormat);
+                      : formatSearchSources(data.data as Chunk[], responseFormat);
                   stream.send({
                     type: 'sources',
                     data: payload,

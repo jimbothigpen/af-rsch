@@ -7,7 +7,7 @@ import {
   resolveVirtualModel,
 } from '@/lib/search/executeSearch';
 import { fallbackAgenticDigest } from '@/lib/agents/search/digest';
-import { ChatTurnMessage } from '@/lib/types';
+import { ChatTurnMessage, Chunk } from '@/lib/types';
 import { SearchSources } from '@/lib/agents/search/types';
 import SessionManager from '@/lib/session';
 import APISearchAgent from '@/lib/agents/search/api';
@@ -32,7 +32,7 @@ function extractText(content: OpenAIMessage['content']): string {
   return '';
 }
 
-function formatCitationsFooter(rawSources: any[]): string {
+function formatCitationsFooter(rawSources: Chunk[]): string {
   const list = (Array.isArray(rawSources) ? rawSources : []).filter(
     (s) => s?.metadata?.url,
   );
@@ -48,7 +48,13 @@ export async function POST(req: Request) {
   const auth = await requireApiKeyOrSession(req, ['rsch:research:run']);
   if (!auth.ok) return auth.response;
 
-  const parsed = await parseJsonBody<any>(req);
+  const parsed = await parseJsonBody<{
+    messages?: OpenAIMessage[];
+    model?: unknown;
+    stream?: unknown;
+    format?: unknown;
+    sources?: unknown;
+  }>(req);
   if (!parsed.ok) return parsed.response;
   const body = parsed.data;
 
@@ -112,8 +118,8 @@ export async function POST(req: Request) {
   const completionId = `chatcmpl-${crypto.randomBytes(12).toString('hex')}`;
   const created = Math.floor(Date.now() / 1000);
 
-  let llm: any;
-  let embedding: any;
+  let llm: Awaited<ReturnType<typeof resolveDefaultModels>>['llm'];
+  let embedding: Awaited<ReturnType<typeof resolveDefaultModels>>['embedding'];
   try {
     const loaded = await resolveDefaultModels();
     llm = loaded.llm;
@@ -169,18 +175,18 @@ export async function POST(req: Request) {
       async () => {
         const result = await new Promise<{
           content: string;
-          sources: any[];
+          sources: Chunk[];
         }>((resolve, reject) => {
           let content = '';
-          let foundSources: any[] = [];
-          session.subscribe((event: string, data: Record<string, any>) => {
+          let foundSources: Chunk[] = [];
+          session.subscribe((event: string, data: { type?: string; data?: unknown }) => {
             if (event === 'data') {
-              if (data.type === 'response') content += data.data;
-              if (data.type === 'searchResults') foundSources = data.data || [];
+              if (data.type === 'response') content += data.data as string;
+              if (data.type === 'searchResults') foundSources = (data.data as Chunk[]) || [];
             } else if (event === 'end') {
               resolve({ content, sources: foundSources });
             } else if (event === 'error') {
-              reject(new Error(data?.data || 'search failed'));
+              reject(new Error((data?.data as string) || 'search failed'));
             }
           });
           runSearch();
@@ -233,11 +239,11 @@ export async function POST(req: Request) {
 
   return createSseStreamResponse(
     (stream) => {
-      let foundSources: any[] = [];
+      let foundSources: Chunk[] = [];
       let sentRole = false;
 
       const sendChunk = (
-        delta: Record<string, any>,
+        delta: Record<string, unknown>,
         finishReason: string | null = null,
       ) => {
         const payload = {
@@ -251,12 +257,12 @@ export async function POST(req: Request) {
       };
 
       const unsubscribe = session.subscribe(
-        (event: string, data: Record<string, any>) => {
+        (event: string, data: { type?: string; data?: unknown }) => {
           if (stream.closed) return;
           try {
             if (event === 'data') {
               if (data.type === 'searchResults') {
-                foundSources = data.data || [];
+                foundSources = (data.data as Chunk[]) || [];
               } else if (data.type === 'response' && data.data) {
                 if (!sentRole) {
                   sentRole = true;

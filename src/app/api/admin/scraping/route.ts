@@ -25,7 +25,7 @@ export async function POST(req: Request) {
   const auth = await requireAdmin(req);
   if (!auth.ok) return auth.response;
 
-  const parsed = await parseJsonBody<any>(req);
+  const parsed = await parseJsonBody<Parameters<typeof saveScrapingConfig>[0]>(req);
   if (!parsed.ok) return parsed.response;
 
   try {

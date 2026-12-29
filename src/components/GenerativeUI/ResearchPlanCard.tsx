@@ -111,7 +111,7 @@ export default function ResearchPlanCard({
       data.status === 'running' ||
       data.status === 'verifying');
 
-  const sendControl = async (payload: Record<string, any>) => {
+  const sendControl = async (payload: Record<string, unknown>) => {
     setSubmitting(true);
     try {
       const res = await fetch(`/api/jobs/${encodeURIComponent(data.jobId)}/control`, {

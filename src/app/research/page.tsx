@@ -177,8 +177,8 @@ function ResearchLibraryContent() {
       await loadCollections();
       setSelectedCollection(json.collection.id);
       toast.success(`Created collection "${json.collection.name}".`);
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to create collection.');
+    } catch (err) {
+      toast.error((err as Error)?.message || 'Failed to create collection.');
     }
   };
 
@@ -192,8 +192,8 @@ function ResearchLibraryContent() {
       const cols = await loadCollections();
       setSelectedCollection(cols[0]?.id || '');
       toast.success(`Deleted "${col.name}".`);
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to delete collection.');
+    } catch (err) {
+      toast.error((err as Error)?.message || 'Failed to delete collection.');
     }
   };
 
@@ -223,8 +223,8 @@ function ResearchLibraryContent() {
           ? 'URL already up to date in Research KB.'
           : `Indexed "${json.document.title}" (${json.document.chunkCount} chunks).`,
       );
-    } catch (err: any) {
-      toast.error(err?.message || 'URL crawl & index failed.');
+    } catch (err) {
+      toast.error((err as Error)?.message || 'URL crawl & index failed.');
     } finally {
       setIngesting(false);
     }
@@ -252,8 +252,8 @@ function ResearchLibraryContent() {
       setNoteTags('');
       await Promise.all([loadCollections(), loadDocuments(selectedCollection)]);
       toast.success(`Saved note "${json.document.title}".`);
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to save note.');
+    } catch (err) {
+      toast.error((err as Error)?.message || 'Failed to save note.');
     } finally {
       setIngesting(false);
     }
@@ -276,8 +276,8 @@ function ResearchLibraryContent() {
       }
       await Promise.all([loadCollections(), loadDocuments(selectedCollection)]);
       toast.success('Uploaded and indexed file(s).');
-    } catch (err: any) {
-      toast.error(err?.message || 'File upload failed.');
+    } catch (err) {
+      toast.error((err as Error)?.message || 'File upload failed.');
     } finally {
       setIngesting(false);
     }
@@ -304,9 +304,9 @@ function ResearchLibraryContent() {
       if (!signal.aborted) {
         setSearchHits(json.hits || []);
       }
-    } catch (err: any) {
-      if (signal.aborted || err?.name === 'AbortError') return;
-      toast.error(err?.message || 'Search failed.');
+    } catch (err) {
+      if (signal.aborted || (err as Error)?.name === 'AbortError') return;
+      toast.error((err as Error)?.message || 'Search failed.');
     }
   };
 
@@ -330,8 +330,8 @@ function ResearchLibraryContent() {
       toast.success(
         json.unchanged ? 'Source unchanged.' : 'Document re-crawled & re-indexed.',
       );
-    } catch (err: any) {
-      toast.error(err?.message || 'Recrawl failed.');
+    } catch (err) {
+      toast.error((err as Error)?.message || 'Recrawl failed.');
     } finally {
       setRecrawlingId(null);
     }
@@ -349,8 +349,8 @@ function ResearchLibraryContent() {
       if (viewingDoc?.id === docId) setViewingDoc(null);
       await Promise.all([loadCollections(), loadDocuments(selectedCollection)]);
       toast.success('Document deleted.');
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to delete document.');
+    } catch (err) {
+      toast.error((err as Error)?.message || 'Failed to delete document.');
     }
   };
 
@@ -419,7 +419,7 @@ function ResearchLibraryContent() {
           <Select
             aria-label="Collection visibility"
             value={newColVis}
-            onChange={(e) => setNewColVis(e.target.value as any)}
+            onChange={(e) => setNewColVis(e.target.value as Collection['visibility'])}
             options={[
               { value: 'private', label: 'Private (owner only)' },
               { value: 'group', label: 'Group (OIDC groups)' },

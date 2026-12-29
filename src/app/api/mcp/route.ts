@@ -164,7 +164,13 @@ parsed = await req.clone().json();
 return false;
 }
 const calls = Array.isArray(parsed) ? parsed : [parsed];
-for (const rpc of calls as Array<Record<string, any>>) {
+for (const rpc of calls as Array<{
+      method?: unknown;
+      params?: {
+        name?: unknown;
+        arguments?: { format?: unknown; responseFormat?: unknown };
+      };
+    }>) {
 if (rpc?.method !== 'tools/call') continue;
 if (String(rpc?.params?.name || '') !== 'rsch_research_result') continue;
 const fmt = rpc?.params?.arguments?.format;

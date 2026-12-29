@@ -32,7 +32,11 @@ export interface File {
 
 export interface Widget {
   widgetType: string;
-  params: Record<string, any>;
+  params: {
+    expression: string;
+    result: number;
+    [key: string]: unknown;
+  };
 }
 
 const ChatWindow = () => {
