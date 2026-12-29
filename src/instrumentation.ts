@@ -2,6 +2,9 @@ import { errorFields, logger } from './lib/logger';
 
 export const register = async () => {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
+    const { installDrain } = await import('@agent-fabric/core/ops');
+    installDrain();
+
     try {
       const { assertRschHaTopology } = await import('./lib/db/client');
       assertRschHaTopology();
