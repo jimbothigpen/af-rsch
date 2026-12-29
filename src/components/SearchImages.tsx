@@ -23,7 +23,7 @@ const SearchImages = ({
   const [images, setImages] = useState<Image[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
-  const [slides, setSlides] = useState<any[]>([]);
+  const [slides, setSlides] = useState<{ src: string }[]>([]);
 
   return (
     <>
@@ -97,7 +97,7 @@ const SearchImages = ({
                     onClick={() => {
                       setOpen(true);
                       setSlides([
-                        slides[i],
+                        slides[i] as { src: string },
                         ...slides.slice(0, i),
                         ...slides.slice(i + 1),
                       ]);
@@ -113,7 +113,7 @@ const SearchImages = ({
                     onClick={() => {
                       setOpen(true);
                       setSlides([
-                        slides[i],
+                        slides[i] as { src: string },
                         ...slides.slice(0, i),
                         ...slides.slice(i + 1),
                       ]);

@@ -11,7 +11,7 @@ import {
 import jsPDF from 'jspdf';
 import Link from 'next/link';
 import { useChat, Section } from '@/lib/hooks/useChat';
-import { SourceBlock } from '@/lib/types';
+import { Chunk, SourceBlock } from '@/lib/types';
 import { Button, ThemeToggleButton } from '@agent-fabric/core/ui';
 
 const downloadFile = (filename: string, content: string, type: string) => {
@@ -64,7 +64,7 @@ const exportAsMarkdown = (sections: Section[], title: string) => {
       sourceResponseBlock.data.length > 0
     ) {
       md += `\n**Citations:**\n`;
-      sourceResponseBlock.data.forEach((src: any, i: number) => {
+      sourceResponseBlock.data.forEach((src: Chunk, i: number) => {
         const url = src.metadata?.url || '';
         md += `- [${i + 1}] [${url}](${url})\n`;
       });
@@ -173,7 +173,7 @@ const exportAsPDF = (sections: Section[], title: string) => {
         }
         doc.text('Citations:', 12, y);
         y += 5;
-        sourceResponseBlock.data.forEach((src: any, i: number) => {
+        sourceResponseBlock.data.forEach((src: Chunk, i: number) => {
           const url = src.metadata?.url || '';
           if (y > pageHeight - 15) {
             doc.addPage();

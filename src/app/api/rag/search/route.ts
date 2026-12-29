@@ -11,7 +11,14 @@ export async function POST(req: Request) {
   const auth = await requireApiKeyOrSession(req, ['rsch:rag:read']);
   if (!auth.ok) return auth.response;
 
-  const parsed = await parseJsonBody<any>(req);
+  const parsed = await parseJsonBody<{
+    query?: unknown;
+    collectionId?: string | null;
+    collectionSlug?: string | null;
+    collection?: string | null;
+    tags?: string[] | string;
+    topK?: number | string;
+  }>(req);
   if (!parsed.ok) return parsed.response;
 
   try {

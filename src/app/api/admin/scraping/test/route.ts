@@ -17,7 +17,10 @@ export async function POST(req: Request) {
   const auth = await requireAdmin(req);
   if (!auth.ok) return auth.response;
 
-  const parsed = await parseJsonBody<any>(req);
+  const parsed = await parseJsonBody<{
+    testUrl?: unknown;
+    config?: Record<string, unknown>;
+  }>(req);
   if (!parsed.ok) return parsed.response;
 
   try {
@@ -57,13 +60,13 @@ export async function POST(req: Request) {
           latencyMs: Date.now() - started,
           preview: result.markdown.slice(0, 400),
         });
-      } catch (err: any) {
+      } catch (err) {
         return NextResponse.json(
           {
             ok: false,
             backend: 'crawl4ai',
             latencyMs: Date.now() - started,
-            error: err?.message || 'Crawl4AI scrape failed',
+            error: (err as Error)?.message || 'Crawl4AI scrape failed',
           },
           { status: 502 },
         );

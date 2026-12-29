@@ -127,8 +127,8 @@ const ReadAloud = ({ text }: { text: string }) => {
         setStatus('idle');
         toast.error('Text-to-speech is unavailable');
       }
-    } catch (err: any) {
-      if (err?.name === 'AbortError') {
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError') {
         setStatus('idle');
         return;
       }

@@ -59,10 +59,10 @@ const AttachSmall = () => {
       setFiles([...files, ...resData.files]);
       setFileIds([
         ...fileIds,
-        ...resData.files.map((file: any) => file.fileId),
+        ...resData.files.map((file: { fileId: string }) => file.fileId),
       ]);
-    } catch (err: any) {
-      toast(err?.message || 'Failed to upload file(s).');
+    } catch (err) {
+      toast((err as Error)?.message || 'Failed to upload file(s).');
     } finally {
       setLoading(false);
       e.target.value = '';

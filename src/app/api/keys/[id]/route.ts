@@ -30,8 +30,8 @@ export async function DELETE(
       tenantId: auth.user?.tenantId,
     });
     return NextResponse.json({ ok: true });
-  } catch (err: any) {
-    const msg = err?.message || 'Failed to revoke API key';
+  } catch (err) {
+    const msg = (err as Error)?.message || 'Failed to revoke API key';
     logAuditEvent({
       actor: auth.user,
       authMethod: auth.oidcEnabled ? 'oidc_session' : 'local',

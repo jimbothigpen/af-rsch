@@ -18,7 +18,7 @@ export const dynamic = 'force-dynamic';
 
 type TestBody = {
   target: 'postgres' | 'redis' | 's3';
-  config?: Record<string, any>;
+  config?: Record<string, unknown>;
 };
 
 export const POST = async (req: NextRequest) => {

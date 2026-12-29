@@ -18,15 +18,15 @@ const SectionField = ({
   onSaveServer,
 }: {
   field: UIConfigField;
-  initialValue: any;
-  onSaveServer: (key: string, newValue: any) => Promise<void>;
+  initialValue: unknown;
+  onSaveServer: (key: string, newValue: unknown) => Promise<void>;
 }) => {
   const [value, setValue] = useState(initialValue);
   const [saving, setSaving] = useState(false);
   const [show, setShow] = useState(false);
   const { setMode: setTheme } = useTheme();
 
-  const save = async (newValue: any) => {
+  const save = async (newValue: unknown) => {
     // The server's mask stands for the stored secret, which must stay.
     if (field.type === 'password' && newValue === '********') return;
     setSaving(true);
@@ -34,7 +34,7 @@ const SectionField = ({
     try {
       if (field.scope === 'client') {
         localStorage.setItem(field.key, String(newValue));
-        if (field.key === 'theme') setTheme(newValue);
+        if (field.key === 'theme') setTheme(newValue as Parameters<typeof setTheme>[0]);
         window.dispatchEvent(new Event('client-config-changed'));
       } else {
         await onSaveServer(field.key, newValue);
@@ -53,7 +53,7 @@ const SectionField = ({
     disabled: saving,
   };
   const text = {
-    value: value ?? field.default ?? '',
+    value: (value ?? field.default ?? '') as string,
     onChange: (event: { target: { value: string } }) =>
       setValue(event.target.value),
     onBlur: (event: { target: { value: string } }) => save(event.target.value),
@@ -64,7 +64,7 @@ const SectionField = ({
       return (
         <Select
           {...shared}
-          value={value}
+          value={value as string}
           onChange={(event) => save(event.target.value)}
           options={field.options.map((option) => ({
             value: option.value,
@@ -125,12 +125,12 @@ export const SectionFields = ({
   dataAdd,
 }: {
   fields: UIConfigField[];
-  values: Record<string, any>;
+  values: Record<string, unknown>;
   dataAdd: string;
 }) => {
-  const sectionValues = useRef<Record<string, any>>({ ...values });
+  const sectionValues = useRef<Record<string, unknown>>({ ...values });
 
-  const saveServerField = async (key: string, newValue: any) => {
+  const saveServerField = async (key: string, newValue: unknown) => {
     const nextValues = { ...sectionValues.current, [key]: newValue };
     const res = await fetch('/api/settings', {
       method: 'PATCH',
@@ -168,7 +168,7 @@ export const SectionFields = ({
 
 const Preferences = (props: {
   fields: UIConfigField[];
-  values: Record<string, any>;
+  values: Record<string, unknown>;
 }) => <SectionFields {...props} dataAdd="preferences" />;
 
 export default Preferences;

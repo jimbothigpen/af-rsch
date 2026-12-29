@@ -30,7 +30,7 @@ export async function POST(req: Request) {
   const auth = await requireAuth(req);
   if (!auth.ok) return auth.response;
 
-  const parsed = await parseJsonBody<any>(req);
+  const parsed = await parseJsonBody<Parameters<typeof createApiKey>[0]>(req);
   if (!parsed.ok) return parsed.response;
 
   try {
@@ -55,8 +55,8 @@ export async function POST(req: Request) {
       tenantId: normalizeTenantId(auth.user?.tenantId),
     });
     return NextResponse.json(result, { status: 201 });
-  } catch (err: any) {
-    const msg = err?.message || 'Failed to create API key';
+  } catch (err) {
+    const msg = (err as Error)?.message || 'Failed to create API key';
     logAuditEvent({
       actor: auth.user,
       authMethod: auth.oidcEnabled ? 'oidc_session' : 'local',
