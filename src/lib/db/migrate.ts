@@ -763,7 +763,7 @@ function sqliteSteps(): Migration[] {
  * An optional step that could not run. It is not recorded, so a later start
  * tries it again (the extension may have been installed by then).
  */
-class StepUnavailable extends Error {
+export class StepUnavailable extends Error {
   constructor(
     readonly stepId: string,
     readonly warning?: string,
@@ -4373,7 +4373,7 @@ function migrateApiKeyRights(tx: TransactionClient): void | Promise<void> {
 }
 
 /** Runs `steps` under one lock; an unavailable optional step is left out and stays open. */
-async function runSteps(client: DbClient, steps: Migration[]): Promise<void> {
+export async function runSteps(client: DbClient, steps: Migration[]): Promise<void> {
   let migrations = steps;
   for (;;) {
     try {

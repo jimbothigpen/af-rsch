@@ -31,7 +31,7 @@ import net from 'node:net';
 import { createDbClient } from '@agent-fabric/core/db';
 import * as dbClient from '../src/lib/db/client';
 import { closeDbConnections } from '../src/lib/db/client';
-import { resetMigrationsState, runMigrations } from '../src/lib/db/migrate';
+import { resetMigrationsState, runMigrations, runSteps, StepUnavailable } from '../src/lib/db/migrate';
 import { dbRepo } from '../src/lib/db/repository';
 
 const BOOTSTRAP_TEST_KEY = 'phase1-bootstrap-test-key-0123456789abcdef';
@@ -1167,5 +1167,53 @@ test('SQLite: an old MCP server table without an auth header column still migrat
     assert.deepEqual(await db.query('SELECT name, encrypted_auth_header_value AS auth FROM mcp_client_servers'), [{ name: 'kept', auth: null }]);
   } finally {
     await db.close();
+  }
+});
+
+test('SQLite: runSteps unwraps StepUnavailable from MigrationError.cause and leaves the step open', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-runsteps-'));
+  const client = await createDbClient({
+    backend: 'sqlite',
+    sqlitePath: path.join(dir, 'test.db'),
+  });
+  let available = false;
+  let ranOptional = false;
+  let ranFollowUp = false;
+  const steps = [
+    {
+      id: 'test_optional_step',
+      pg: [],
+      sqlite: [],
+      run: () => {
+        if (!available) {
+          throw new StepUnavailable('test_optional_step', 'optional step unavailable', new Error('missing capability'));
+        }
+        ranOptional = true;
+      },
+    },
+    {
+      id: 'test_follow_up_step',
+      pg: [],
+      sqlite: [],
+      run: () => {
+        ranFollowUp = true;
+      },
+    },
+  ];
+  try {
+    await runSteps(client, steps);
+    assert.equal(ranOptional, false);
+    assert.equal(ranFollowUp, true);
+    let applied = client.sqlite.prepare('SELECT id FROM ran_migrations').all() as Array<{ id: string }>;
+    assert.deepEqual(applied.map((r) => r.id), ['test_follow_up_step']);
+
+    available = true;
+    await runSteps(client, steps);
+    assert.equal(ranOptional, true);
+    applied = client.sqlite.prepare('SELECT id FROM ran_migrations ORDER BY id').all() as Array<{ id: string }>;
+    assert.deepEqual(applied.map((r) => r.id), ['test_follow_up_step', 'test_optional_step']);
+  } finally {
+    await client.close();
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
