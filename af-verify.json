@@ -1,1 +1,12 @@
-{}
+{
+  "alignment": {
+    "noPlace": {
+      "db-text-filter": "The service does not filter SQL rows by a user-typed search string.",
+      "mcp-events-emit": "The service does not emit MCP events or deliver event webhooks.",
+      "mcp-events-subscribe": "The service does not subscribe to MCP events from another service.",
+      "webhook-delivery": "The service does not deliver outbound signed webhooks.",
+      "agent-run-files": "The service does not read or write agent run-folder brief, proxy or token files.",
+      "ui-activity-list": "The service UI has no chronological activity feed."
+    }
+  }
+}
