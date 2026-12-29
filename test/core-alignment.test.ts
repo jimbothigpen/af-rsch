@@ -88,3 +88,30 @@ test("ChartBlock's title icon is rendered by core suite-icons", async () => {
   assert.equal(icon.innerHTML, expected.innerHTML);
   await unmount();
 });
+
+test('instrumentation register() installs core sigterm-drain in nodejs runtime', async () => {
+  const prevRuntime = process.env.NEXT_RUNTIME;
+  process.env.NEXT_RUNTIME = 'nodejs';
+  vi.resetModules();
+  const installDrain = vi.fn();
+  vi.doMock('@agent-fabric/core/ops', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('@agent-fabric/core/ops')>();
+    return { ...actual, installDrain };
+  });
+  vi.doMock('../src/lib/db/client', () => ({
+    assertRschHaTopology: () => {
+      throw new Error('stop_after_drain');
+    },
+  }));
+  try {
+    const { register } = await import('../src/instrumentation');
+    await assert.rejects(register(), /stop_after_drain/);
+    assert.equal(installDrain.mock.calls.length, 1);
+  } finally {
+    vi.doUnmock('@agent-fabric/core/ops');
+    vi.doUnmock('../src/lib/db/client');
+    vi.resetModules();
+    if (prevRuntime === undefined) delete process.env.NEXT_RUNTIME;
+    else process.env.NEXT_RUNTIME = prevRuntime;
+  }
+});
