@@ -3,6 +3,8 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- `d5f03e70`: Align MCP and API tests with canonical `rsch:*` scopes, structured MCP error assertions, and non-`.internal` test domains.
+- `8a51ba32`: Align auth, admin, settings, and migration tests with canonical `rsch:*` API key scopes.
 - `71dc69ab`: Pages are gated by core AuthGate (open-dev unaffected); /share redirects client-side after the gate; chart title icon changed.
 - `bac5ea4e`: Use @agent-fabric/core withTransaction for DB, migration, and RAG chunk transactions across SQLite and PostgreSQL.
 - `08dbe5de`: Align MCP tool annotations, refusal error format ({ error, message }), and service-scoped matching with core mcp-contract.
@@ -11,7 +13,6 @@ All notable changes to `af-rsch` are documented in this file.
 - `rsch-945`: Sign-in addresses -> core's. Single sign-on `GET /api/auth/login` -> `GET /api/auth/oidc/login`; `GET /api/auth/callback` (now 404) -> `GET /api/auth/oidc/callback`; new `POST /api/auth/oidc/logout` (`/api/auth/logout` stays). Local sign-in `POST /api/auth/local` and `POST /api/auth/session` -> `POST /api/auth/login` with core's reply (`{ ok, authenticated, user, actor }` -> `{ authenticated, user: { id, label, role, authMethod, tenantId } }`); an empty username or password: `400 missing_credentials` -> `401 invalid_credentials`.
 - `8534add2`: Align setup files with the template (.mjs configs, docs/CHARTER.md, remove Prettier/.assets/.claude-plugin).
 - `rsch-942`: Align setup files with the template: rename `postcss.config.js`, `tailwind.config.ts`, `drizzle.config.ts`, and `vitest.config.ts` to `.mjs` (and update `Dockerfile*` and `test/app-shell.test.ts`); add `docs/CHARTER.md`; remove `.prettierrc.js`, `.prettierignore`, `prettier`/`format:write`, `.assets/`, `.claude-plugin/`, and the `.claude-plugin/plugin.json` test in `test/mcp-refinements.test.ts`.
-- `99979243`: Breaking: API key rights (search, scrape, rag:read, rag:write, openai, a2a, agui, admin) -> rsch:search:read, rsch:research:run, rsch:rag:read, rsch:rag:write, rsch:config:write, rsch:admin; stored keys migrate on startup (exact-fit or admin -> rsch:admin; active unmappable keys stop startup before
 - `rsch-944`: Breaking: API key rights (`search`, `scrape`, `rag:read`, `rag:write`, `openai`, `a2a`, `agui`, `admin`) -> `rsch:search:read`, `rsch:research:run`, `rsch:rag:read`, `rsch:rag:write`, `rsch:config:write`, `rsch:admin`; stored keys migrate on startup (exact-fit or `admin` -> `rsch:admin`; active unmappable keys stop startup before writing, revoked/expired keys drop unmappable remainders).
 - `086996d5`: Chat textarea now shrinks back after sending and grows when voice dictation adds text.
 - `rsch-961`: test folder `tests/` -> `test/` (`vitest.config.ts` runs `test/**/*.test.ts`), as in all services.

@@ -2,7 +2,7 @@
 
 Authenticate with a session, `af_rsch_live_*` key, or configured `af_live_*` key.
 
-Call `POST /api/search` with `search` scope.
+Call `POST /api/search` with `rsch:search:read` scope.
 
 Send `query` in every search request.
 
