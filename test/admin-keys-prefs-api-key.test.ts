@@ -4,7 +4,19 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { NextRequest } from 'next/server';
-import { afterAll, beforeAll, test } from 'vitest';
+import { afterAll, beforeAll, test, vi } from 'vitest';
+
+const safeFetchCalls: Array<{ url: string; options: Record<string, unknown> }> = [];
+vi.mock('@agent-fabric/core/net', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@agent-fabric/core/net')>();
+  return {
+    ...actual,
+    safeFetch: vi.fn((url: string, options?: Record<string, unknown>) => {
+      safeFetchCalls.push({ url, options: options ?? {} });
+      return actual.safeFetch(url, options as never);
+    }),
+  };
+});
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-admin-keys-apikey-'));
 process.env.DATA_DIR = tmpDir;
@@ -23,6 +35,7 @@ import { writeAuditLog } from '../src/lib/audit/logger';
 import { generateApiKeyToken, hashApiKey } from '../src/lib/auth/apiKeys';
 import { getLocalUserStore } from '../src/lib/auth/local';
 import { getSessionManager } from '../src/lib/auth/session';
+import configManager from '../src/lib/config';
 import { getBootstrapConfig } from '../src/lib/config/bootstrap';
 import { closeDbConnections, getSqliteDb } from '../src/lib/db/client';
 import { dbRepo } from '../src/lib/db/repository';
@@ -380,4 +393,38 @@ test('browser session behaviour is unchanged', async () => {
   }
   const prefs = await r.prefs.GET(request('/api/user/preferences', { headers: user }));
   assert.equal(prefs.status, 200);
+});
+
+test('POST /api/admin/auth/test uses egress public and refuses private/loopback issuer URLs even when outbound.allowPrivate is true', async () => {
+  const r = await routes();
+
+  await configManager.hydrateFromDatabase();
+  const prevAllowPrivate = configManager.providerSettings?.get('outbound.allowPrivate');
+  await configManager.providerSettings?.set('outbound.allowPrivate', 'true');
+  safeFetchCalls.length = 0;
+
+  try {
+    const res = await r.authTest.POST(
+      request('/api/admin/auth/test', {
+        method: 'POST',
+        headers: bearer(adminKeyToken),
+        body: { issuer: 'https://127.0.0.1/' },
+      }),
+    );
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as { ok: boolean; error?: string };
+    assert.equal(body.ok, false);
+    assert.match(body.error ?? '', /private or reserved address/i);
+    assert.ok(safeFetchCalls.length >= 1);
+    for (const call of safeFetchCalls) {
+      assert.equal(call.options.egress, 'public');
+      assert.equal('allowPrivate' in call.options, false);
+    }
+  } finally {
+    if (prevAllowPrivate === undefined) {
+      await configManager.providerSettings?.delete('outbound.allowPrivate');
+    } else {
+      await configManager.providerSettings?.set('outbound.allowPrivate', prevAllowPrivate);
+    }
+  }
 });

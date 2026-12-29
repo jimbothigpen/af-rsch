@@ -6,6 +6,18 @@ import path from 'node:path';
 import { SafeFetchError } from '@agent-fabric/core/net';
 import { mockSafeFetchTransport } from './mockSafeFetch';
 
+const safeFetchCalls: Array<{ url: string; options: Record<string, unknown> }> = [];
+vi.mock('@agent-fabric/core/net', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@agent-fabric/core/net')>();
+  return {
+    ...actual,
+    safeFetch: vi.fn((url: string, options?: Record<string, unknown>) => {
+      safeFetchCalls.push({ url, options: options ?? {} });
+      return actual.safeFetch(url, options as never);
+    }),
+  };
+});
+
 afterEach(() => {
   vi.restoreAllMocks();
 });
@@ -314,4 +326,38 @@ test('web lookup: a failing summarizer does not fail the search', async () => {
   assert.equal(out.results.length, 1);
   assert.equal(out.overview, null);
   assert.equal(out.summarized, false);
+});
+
+test('brave provider: uses egress public and refuses private/loopback URLs even when outbound.allowPrivate is true', async () => {
+  const saved = saveEnv();
+  clearEnv();
+  process.env.AF_RSCH_BRAVE_SEARCH_API_KEY = 'brave-key';
+  process.env.AF_RSCH_BRAVE_SEARCH_API_URL = 'https://127.0.0.1/res/v1/web/search';
+
+  const { default: configManager } = await import('../src/lib/config');
+  await configManager.hydrateFromDatabase();
+  const prevAllowPrivate = configManager.providerSettings?.get('outbound.allowPrivate');
+  await configManager.providerSettings?.set('outbound.allowPrivate', 'true');
+
+  const transportCalls = mockSafeFetchTransport(() => Response.json({ web: { results: [] } }));
+  safeFetchCalls.length = 0;
+
+  try {
+    const { createBraveProvider } = await import('../src/lib/search/providers/brave');
+    await assert.rejects(
+      () => createBraveProvider().search('q'),
+      (err: unknown) => err instanceof SafeFetchError && err.code === 'blocked_address',
+    );
+    assert.equal(transportCalls.length, 0);
+    assert.equal(safeFetchCalls.length, 1);
+    assert.equal(safeFetchCalls[0]?.options.egress, 'public');
+    assert.equal('allowPrivate' in (safeFetchCalls[0]?.options ?? {}), false);
+  } finally {
+    if (prevAllowPrivate === undefined) {
+      await configManager.providerSettings?.delete('outbound.allowPrivate');
+    } else {
+      await configManager.providerSettings?.set('outbound.allowPrivate', prevAllowPrivate);
+    }
+    restoreEnv(saved);
+  }
 });
