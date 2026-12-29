@@ -3,6 +3,7 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- `rsch-946`: `package.json` versions `next` `^16.5.1` -> `^16.5.0`, `eslint` `^9` -> `^9.39.5`, and `zod` `^4.1.12` -> `^4.6.7`, as in the core template; no change for users or operators.
 - `19530c20`: `npm run lint` now applies the af-core v0.4.9 template ESLint rules (including the TypeScript preset) with 0 errors and 0 warnings; no change for users or operators.
 - `18887044`: API keys with rsch:admin can now manage sign-in settings, audit logs, API keys and user preferences; other keys are rejected with 403.
 - `88fd89a5`: GET /api/keys returns {items,nextCursor}; POST answers 400 to wrong types; new /api/audit; unknown /api/* answers JSON 404.
