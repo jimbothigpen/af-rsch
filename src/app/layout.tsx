@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic';
 
 import type { Metadata, Viewport } from 'next';
+import { Montserrat } from 'next/font/google';
 import { serviceMetadata, serviceViewport } from '@agent-fabric/core/icons';
 import type { ServiceShellNavItem } from '@agent-fabric/core/next';
 import { ServiceDocument } from '@agent-fabric/core/next/document';
@@ -15,6 +16,14 @@ import { ChatProvider } from '@/lib/hooks/useChat';
 import { getAuthContext } from '@/lib/auth/session';
 import LoginScreen from '@/components/Auth/LoginScreen';
 import { OpenDevProvider } from '@/components/Auth/PageGate';
+
+const montserrat = Montserrat({
+  weight: ['300', '400', '500', '600', '700'],
+  subsets: ['latin'],
+  display: 'swap',
+  variable: '--font-montserrat',
+  fallback: ['Arial', 'sans-serif'],
+});
 
 const NAV: readonly ServiceShellNavItem[] = [
   { id: 'home', label: 'Home', href: '/', icon: 'home' },
@@ -53,7 +62,7 @@ export default async function RootLayout({
       : null;
 
   return (
-    <ServiceDocument>
+    <ServiceDocument fontClassName={montserrat.variable}>
       <script
         id="af-theme-migration"
         dangerouslySetInnerHTML={{
