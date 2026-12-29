@@ -7,6 +7,8 @@ import { recrawlDocument, SYSTEM_ADMIN_ACTOR } from './service';
 let schedulerTimer: NodeJS.Timeout | null = null;
 let isRunningCycle = false;
 
+const LOCK_TTL_MS = 240_000;
+
 export async function runDueRecrawlsOnce(batchSize?: number): Promise<{
   skipped?: string;
   processed: number;
@@ -22,7 +24,7 @@ export async function runDueRecrawlsOnce(batchSize?: number): Promise<{
     1,
     Math.min(50, batchSize ?? getEnvInt('AF_RSCH_RAG_REFRESH_BATCH_SIZE', 5) ?? 5),
   );
-  const lock = await acquireLockHandle('rag:refresh:leader', 240_000);
+  const lock = await acquireLockHandle('rag:refresh:leader', LOCK_TTL_MS);
   if (!lock) {
     return { skipped: 'lock-held', processed: 0, updated: 0, unchanged: 0, errors: 0 };
   }
@@ -33,11 +35,24 @@ export async function runDueRecrawlsOnce(batchSize?: number): Promise<{
   let unchanged = 0;
   let errors = 0;
 
+  // A cycle can outlast the lock, and an update runs two containers side by
+  // side: renew while working, and start nothing more once the lock is lost.
+  let lockLost = false;
+  const renewLock = async () => {
+    const held = await lock.renew(LOCK_TTL_MS).catch(() => false);
+    if (!held) lockLost = true;
+  };
+  const renewTimer = setInterval(() => void renewLock(), LOCK_TTL_MS / 3);
+
   try {
     const nowIso = new Date().toISOString();
     const dueDocs = await ragRepo.listDueDocumentsForRecrawl(nowIso, limit);
 
     for (const doc of dueDocs) {
+      if (lockLost) {
+        logger.warn('RAG refresh lock lost, leaving the rest to its holder');
+        break;
+      }
       processed++;
       try {
         const res = await recrawlDocument(doc.id, {
@@ -58,6 +73,7 @@ export async function runDueRecrawlsOnce(batchSize?: number): Promise<{
       }
     }
   } finally {
+    clearInterval(renewTimer);
     isRunningCycle = false;
     await lock.release().catch(() => undefined);
   }
