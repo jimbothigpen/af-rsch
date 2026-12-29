@@ -70,6 +70,8 @@ for (const configuredPrefix of [undefined, 'prefix_probe:']) {
       const prefix = configuredPrefix ?? 'af_rsch:';
       assert.equal(cache.getRedisKeyPrefix(), prefix);
       observer = new Redis(url);
+      // Its ready check (INFO) must not reach the monitor while that connects.
+      await observer.ping();
       monitor = await observer.monitor();
       const channels = new Set<string>();
       const subscriptions = new Set<string>();

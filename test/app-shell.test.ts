@@ -132,7 +132,6 @@ test('page metadata links its icon and npm run icons generates icon assets', () 
   execFileSync('npm', ['run', 'icons'], { cwd: REPO_ROOT, stdio: 'pipe' });
 
   const meta = serviceMetadata('af-rsch', {
-    title: 'af-rsch - Agent Fabric Research',
     description: 'af-rsch is an AI-powered research and answering engine.',
   });
   const iconUrls = meta.icons.icon.map((i) => i.url);

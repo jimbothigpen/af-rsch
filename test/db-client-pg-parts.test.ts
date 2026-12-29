@@ -56,7 +56,8 @@ beforeAll(async () => {
     await admin.query(`CREATE DATABASE ${name}`);
   }
   await admin.end();
-});
+// initdb and a server start take more than the 60 s default on a loaded host.
+}, 180_000);
 
 afterAll(async () => {
   await closeDbConnections();

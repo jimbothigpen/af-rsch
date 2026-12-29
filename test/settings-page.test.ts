@@ -282,6 +282,7 @@ const VIEWER_PARTS = [
 test('an admin sees every part', async () => {
   await onSettingsPage('admin', 'auth', async (document) => {
     assert.deepEqual(parts(document), [
+      'General',
       'Sign-in',
       'API keys',
       'Providers',

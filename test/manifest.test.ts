@@ -27,13 +27,11 @@ test('src/app/manifest.ts derives manifest from core createManifest and keeps na
   assert.match(source, /createManifest/);
 
   const coreBase = createManifest('af-rsch', {
-    name: 'af-rsch - Agent Fabric Research',
-    shortName: 'af-rsch',
     startUrl: '/',
   });
   const result = manifest();
 
-  assert.equal(result.name, 'af-rsch - Agent Fabric Research');
+  assert.equal(result.name, 'af-rsch');
   assert.equal(result.short_name, 'af-rsch');
   assert.equal(result.start_url, '/');
   assert.equal(result.display, coreBase.display);
