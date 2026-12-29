@@ -87,8 +87,9 @@ test("core's routes come from core, and replies that differ are the service's ow
   assert.equal(byKey.get('GET /api/health')?.operationId, 'getHealth');
   assert.equal(byKey.get('GET /api/auth/capabilities')?.operationId, 'getAuthCapabilities');
   assert.equal(byKey.get('PATCH /api/auth/local-users/{id}')?.operationId, 'updateLocalUser');
-  // Core's login and API key replies are not what this service answers.
-  assert.equal(byKey.get('POST /api/auth/local')?.operationId, undefined);
+  assert.equal(byKey.get('POST /api/auth/login')?.operationId, 'loginLocal');
+  assert.equal(byKey.get('GET /api/auth/oidc/callback')?.operationId, 'oidcCallback');
+  // Core's API key replies are not what this service answers.
   assert.equal(byKey.get('GET /api/keys')?.operationId, undefined);
 });
 

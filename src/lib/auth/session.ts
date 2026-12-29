@@ -238,7 +238,7 @@ export function getOidcHandlers(req: Request): OidcHandlers {
   const cfg = getOidcConfig();
   const publicBase = resolvePublicBaseUrl(req);
   const client = createOidcClient(
-    getOidcClientOptions(cfg, `${publicBase}/api/auth/callback`),
+    getOidcClientOptions(cfg, `${publicBase}/api/auth/oidc/callback`),
   );
   const firstUserAdmin = getEnvBool('OIDC_FIRST_USER_ADMIN', false);
 

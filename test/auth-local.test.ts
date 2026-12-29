@@ -36,8 +36,8 @@ async function setAdminEnv(username = 'admin', password = 's3cret-pass') {
 }
 
 async function postLocal(body: unknown, ip = '192.0.2.1') {
-  const { POST } = await import('../src/app/api/auth/local/route');
-  const req = new Request('http://localhost/api/auth/local', {
+  const { POST } = await import('../src/app/api/auth/login/route');
+  const req = new Request('http://localhost/api/auth/login', {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
@@ -332,7 +332,7 @@ test('local route: sets af_rsch_session cookie with admin role on success', asyn
   const res = await postLocal({ username: 'admin', password: 's3cret-pass' }, '192.0.2.4');
   assert.equal(res.status, 200);
   const body = await res.json();
-  assert.equal(body.ok, true);
+  assert.equal(body.authenticated, true);
   assert.equal(body.user.role, 'admin');
 
   const cookie = res.headers.get('set-cookie') || '';
@@ -371,12 +371,6 @@ test('local route: rate limits repeated attempts', async () => {
   assert.equal(last?.status, 429);
   assert.equal((await last!.json()).error, 'rate_limited');
   clearLocalEnv();
-});
-
-test('local route: GET is method not allowed', async () => {
-  const { GET } = await import('../src/app/api/auth/local/route');
-  const res = await GET();
-  assert.equal(res.status, 405);
 });
 
 test('auth guards: OIDC-off anonymous callers are rejected while a local admin session works', async () => {
@@ -445,12 +439,12 @@ test('auth mode: ordinary actor helpers never become admin only because OIDC is 
 });
 
 test('local route: guardLoginRequest rejects cross-site Origin with 403 and non-JSON with 415', async () => {
-  const { POST } = await import('../src/app/api/auth/session/route');
+  const { POST } = await import('../src/app/api/auth/login/route');
   clearLocalEnv();
   await setAdminEnv();
 
   const crossSite = await POST(
-    new Request('http://localhost/api/auth/local', {
+    new Request('http://localhost/api/auth/login', {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
@@ -465,7 +459,7 @@ test('local route: guardLoginRequest rejects cross-site Origin with 403 and non-
   assert.equal(crossSite.headers.get('cache-control'), 'no-store');
 
   const wrongMedia = await POST(
-    new Request('http://localhost/api/auth/local', {
+    new Request('http://localhost/api/auth/login', {
       method: 'POST',
       headers: {
         'content-type': 'text/plain',

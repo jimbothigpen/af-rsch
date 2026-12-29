@@ -168,12 +168,6 @@ const jobControlRequestSchema = z.discriminatedUnion('action', [
   }),
 ]);
 
-const loginRequestSchema = z.object({
-  username: z.string().min(1),
-  password: z.string().min(1),
-  tenantId: z.string().optional(),
-});
-
 const createApiKeySchema = z.object({
   name: z.string().min(1),
   scopes: z.array(z.string()).optional(),
@@ -617,28 +611,11 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
     returns: 'Session state.',
     errors: [401],
   }),
-  route('post', '/api/auth/session', 'auth', {
-    summary: 'Authenticate with local username and password',
-    body: loginRequestSchema,
-    returns: 'Authenticated session.',
-    errors: [400, 401, 403],
-  }),
   route('delete', '/api/auth/session', 'auth', {
     summary: 'End current auth session',
     status: 204,
     returns: 'Logged out.',
     errors: [403],
-  }),
-  route('post', '/api/auth/local', 'auth', {
-    summary: 'Authenticate with local username and password',
-    body: loginRequestSchema,
-    returns: 'Authenticated session.',
-    errors: [400, 401, 403],
-  }),
-  route('get', '/api/auth/local', 'auth', {
-    summary: 'Not offered; sign in with POST',
-    status: 405,
-    returns: 'Method not allowed.',
   }),
   route('get', '/api/auth/logout', 'auth', {
     summary: 'Not offered; sign out with POST',
@@ -650,16 +627,18 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
     status: 405,
     returns: 'Method not allowed.',
   }),
-  route('get', '/api/auth/login', 'auth', {
+  route('get', '/api/auth/oidc/login', 'auth', {
     summary: 'Start OIDC sign-in',
     status: 302,
     returns: 'Redirect to the identity provider.',
     errors: [400, 500],
   }),
-  route('get', '/api/auth/callback', 'auth', {
-    summary: 'Finish OIDC sign-in',
-    status: 302,
-    returns: 'Redirect into the application.',
+  route('post', '/api/auth/oidc/logout', 'auth', {
+    summary: 'End the current session',
+    security: SESSION,
+    status: 204,
+    returns: 'Session cleared.',
+    errors: [400, 403, 503],
   }),
   route('get', '/api/auth/me', 'auth', {
     summary: 'Get current authenticated principal',
@@ -791,8 +770,8 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
 /**
  * Which of core's routes exist here. Core adds every group it has unless told
  * otherwise. Left out: `session`, `apiKeys` (this service answers with other
- * fields), `oidc` and `audit` (other addresses or replies). An entry above wins
- * over core's for the same method and path, as for the local login.
+ * fields) and `audit` (other addresses or replies). An entry above wins over
+ * core's for the same method and path, as for the OIDC sign-in.
  */
 const CORE_ROUTE_OPTIONS: NonNullable<OpenApiDocumentOptions['coreRouteOptions']> = {
   include: {
@@ -804,11 +783,10 @@ const CORE_ROUTE_OPTIONS: NonNullable<OpenApiDocumentOptions['coreRouteOptions']
     logout: true,
     localUsers: true,
     session: false,
-    oidc: false,
+    oidc: true,
     apiKeys: false,
     audit: false,
   },
-  loginPath: '/api/auth/local',
 };
 
 function getOpenApiOptions(): OpenApiDocumentOptions {

@@ -1,38 +1,35 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { apiError } from '@agent-fabric/core/ops';
+import {
+  authenticateLocalUser,
+  createLocalLoginHandler,
+  createLocalLoginThrottler,
+} from '@agent-fabric/core/auth';
 import { getOidcConfig } from '@/lib/auth/config';
-import { getOidcHandlers } from '@/lib/auth/session';
+import { dummyVerifyParams, getLocalUserStore } from '@/lib/auth/local';
+import { getSessionManager } from '@/lib/auth/session';
 import { errorFields, logger } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
 
-const toNextResponse = (res: Response): NextResponse =>
-  new NextResponse(res.body, {
-    status: res.status,
-    statusText: res.statusText,
-    headers: res.headers,
-  });
+/**
+ * Shared brute-force guard. Without a trusted client IP, attempts are counted
+ * per username.
+ */
+const localLoginThrottler = createLocalLoginThrottler();
 
-const loginFailed = (): NextResponse =>
-  toNextResponse(
-    apiError(500, 'oidc_login_failed', 'OIDC login initiation failed'),
-  );
-
-export const GET = async (req: NextRequest): Promise<NextResponse> => {
-  try {
-    const cfg = getOidcConfig();
-    if (!cfg.enabled || !cfg.issuer || !cfg.clientId) {
-      return toNextResponse(
-        apiError(400, 'oidc_not_configured', 'OIDC is not configured'),
+export async function POST(req: Request): Promise<Response> {
+  return createLocalLoginHandler({
+    sessions: getSessionManager(),
+    throttle: localLoginThrottler,
+    publicUrl: getOidcConfig().publicUrl || process.env.PUBLIC_URL || null,
+    verify: async ({ username, password, tenantId }) => {
+      const store = await getLocalUserStore();
+      if (!store) return null;
+      return authenticateLocalUser(
+        store,
+        { username: username.trim(), password, tenantId },
+        { tenantId, dummyParams: dummyVerifyParams() },
       );
-    }
-
-    const res = await getOidcHandlers(req).login(req);
-    // Core's failure reply becomes the one this address already answers with.
-    if (res.status >= 400) return loginFailed();
-    return new NextResponse(res.body, res);
-  } catch (err) {
-    logger.error('OIDC login initiation failed', errorFields(err));
-    return loginFailed();
-  }
-};
+    },
+    onError: (err) => logger.error('Local sign-in failed', errorFields(err)),
+  })(req);
+}

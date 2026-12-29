@@ -459,11 +459,11 @@ test('F10 & F11: OIDC login sets httpOnly SameSite=Lax state cookie, callback en
     return new Response('not found', { status: 404 });
   });
 
-  const loginRoute = await import('../src/app/api/auth/login/route');
-  const callbackRoute = await import('../src/app/api/auth/callback/route');
+  const loginRoute = await import('../src/app/api/auth/oidc/login/route');
+  const callbackRoute = await import('../src/app/api/auth/oidc/callback/route');
 
   const loginRes = await loginRoute.GET(
-    new NextRequest('https://af-rsch.example.com/api/auth/login?returnTo=/chat'),
+    new NextRequest('https://af-rsch.example.com/api/auth/oidc/login?returnTo=/chat'),
   );
   assert.equal(loginRes.status, 302);
   const location = new URL(loginRes.headers.get('location')!);
@@ -479,7 +479,7 @@ test('F10 & F11: OIDC login sets httpOnly SameSite=Lax state cookie, callback en
   // Callback WITHOUT state cookie must fail with invalid_state and NOT consume tx
   const noCookieRes = await callbackRoute.GET(
     new NextRequest(
-      `https://af-rsch.example.com/api/auth/callback?code=abc&state=${encodeURIComponent(state)}`,
+      `https://af-rsch.example.com/api/auth/oidc/callback?code=abc&state=${encodeURIComponent(state)}`,
     ),
   );
   assert.equal(noCookieRes.status, 307);
@@ -488,7 +488,7 @@ test('F10 & F11: OIDC login sets httpOnly SameSite=Lax state cookie, callback en
   // Callback WITH valid state cookie succeeds, clears tx cookie, and provisions first user as 'user' (not admin)
   const validCallbackRes = await callbackRoute.GET(
     new NextRequest(
-      `https://af-rsch.example.com/api/auth/callback?code=abc&state=${encodeURIComponent(state)}`,
+      `https://af-rsch.example.com/api/auth/oidc/callback?code=abc&state=${encodeURIComponent(state)}`,
       {
         headers: {
           cookie: `${OIDC_STATE_COOKIE}=${encodeURIComponent(txCookie!.value)}`,

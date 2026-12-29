@@ -59,20 +59,13 @@ test('oauth-protected-resource: invalid slug returns apiError 404 not_found', as
   await assertApiError(res, 404, 'not_found');
 });
 
-test('api/auth/local: GET returns apiError 405 method_not_allowed with Allow: POST', async () => {
-  const { GET } = await import('../src/app/api/auth/local/route');
-  const res = await GET();
-  assert.equal(res.headers.get('allow'), 'POST');
-  await assertApiError(res, 405, 'method_not_allowed');
-});
-
 test(
-  'api/auth/login: unconfigured OIDC returns apiError 400 oidc_not_configured',
+  'api/auth/oidc/login: unconfigured OIDC returns apiError 400 oidc_not_configured',
   withEnv(
     { OIDC_ENABLED: 'false', OIDC_ISSUER: undefined, OIDC_CLIENT_ID: undefined },
     async () => {
-      const { GET } = await import('../src/app/api/auth/login/route');
-      const res = await GET(new NextRequest('http://localhost:3000/api/auth/login'));
+      const { GET } = await import('../src/app/api/auth/oidc/login/route');
+      const res = await GET(new NextRequest('http://localhost:3000/api/auth/oidc/login'));
       await assertApiError(res, 400, 'oidc_not_configured');
     },
   ),
@@ -141,16 +134,16 @@ test(
 );
 
 test(
-  'api/auth/session: invalid credentials returns apiError 401 invalid_credentials',
+  'api/auth/login: invalid credentials returns apiError 401 invalid_credentials',
   withEnv(
     {
       AUTH_MODE: undefined,
       LOCAL_ADMIN_ENABLED: 'false',
     },
     async () => {
-      const { POST } = await import('../src/app/api/auth/session/route');
+      const { POST } = await import('../src/app/api/auth/login/route');
       const res = await POST(
-        new Request('http://localhost:3000/api/auth/session', {
+        new Request('http://localhost:3000/api/auth/login', {
           method: 'POST',
           headers: {
             origin: 'http://localhost:3000',

@@ -101,9 +101,9 @@ function mockProvider(
 }
 
 async function startLogin(returnTo?: string) {
-  const { GET } = await import('../src/app/api/auth/login/route');
+  const { GET } = await import('../src/app/api/auth/oidc/login/route');
   const query = returnTo === undefined ? '' : `?returnTo=${encodeURIComponent(returnTo)}`;
-  const res = await GET(new NextRequest(`${ORIGIN}/api/auth/login${query}`));
+  const res = await GET(new NextRequest(`${ORIGIN}/api/auth/oidc/login${query}`));
   const authorize = new URL(res.headers.get('location')!);
   const txCookie = res.headers.getSetCookie()[0]!.split(';')[0]!;
   return { authorize, txCookie };
@@ -118,10 +118,10 @@ async function signIn(
   mockProvider(() => ({ nonce, ...claims }));
   const { authorize, txCookie } = await startLogin(returnTo);
   nonce = authorize.searchParams.get('nonce')!;
-  const { GET } = await import('../src/app/api/auth/callback/route');
+  const { GET } = await import('../src/app/api/auth/oidc/callback/route');
   const state = authorize.searchParams.get('state')!;
   return GET(
-    new NextRequest(`${ORIGIN}/api/auth/callback?code=c&state=${encodeURIComponent(state)}`, {
+    new NextRequest(`${ORIGIN}/api/auth/oidc/callback?code=c&state=${encodeURIComponent(state)}`, {
       headers: { cookie: txCookie },
     }),
   );
@@ -195,7 +195,7 @@ test('a saved setting that changes is used by the next sign-in', async () => {
   await configManager.updateConfig('auth.oidc', { clientId: 'from-the-interface' });
   const { authorize } = await startLogin();
   assert.equal(authorize.searchParams.get('client_id'), 'from-the-interface');
-  assert.equal(authorize.searchParams.get('redirect_uri'), `${ORIGIN}/api/auth/callback`);
+  assert.equal(authorize.searchParams.get('redirect_uri'), `${ORIGIN}/api/auth/oidc/callback`);
 });
 
 test('offline_access is not requested, also when it is configured', async () => {
@@ -255,10 +255,10 @@ test('a username claim that only UserInfo sends is used', async () => {
   });
   const { authorize, txCookie } = await startLogin();
   nonce = authorize.searchParams.get('nonce')!;
-  const { GET } = await import('../src/app/api/auth/callback/route');
+  const { GET } = await import('../src/app/api/auth/oidc/callback/route');
   const res = await GET(
     new NextRequest(
-      `${ORIGIN}/api/auth/callback?code=c&state=${authorize.searchParams.get('state')}`,
+      `${ORIGIN}/api/auth/oidc/callback?code=c&state=${authorize.searchParams.get('state')}`,
       { headers: { cookie: txCookie } },
     ),
   );
@@ -366,6 +366,42 @@ test('dbRepo isolates chats and sessions per OIDC user', async () => {
   assert.equal(updatedAlice?.preferences.theme, 'dark');
   assert.equal(updatedAlice?.personalization.systemInstructions, 'Be concise.');
 
+});
+
+/** POST /api/auth/oidc/logout with the session cookie of `signedIn`. */
+async function signOut(signedIn: Response, origin: string) {
+  const cookie = signedIn.headers
+    .getSetCookie()
+    .find((c) => c.startsWith(`${SESSION_COOKIE_NAME}=`))!
+    .split(';')[0]!;
+  const { POST } = await import('../src/app/api/auth/oidc/logout/route');
+  const res = await POST(
+    new NextRequest(`${ORIGIN}/api/auth/oidc/logout`, {
+      method: 'POST',
+      headers: { cookie, origin },
+    }),
+  );
+  const ctx = await getAuthContext(new Request(`${ORIGIN}/`, { headers: { cookie } }));
+  return { res, authenticated: ctx.authenticated };
+}
+
+test('signing out ends the session', async () => {
+  const signedIn = await signIn({ sub: 's-out', groups: ['admins'] });
+  const { res, authenticated } = await signOut(signedIn, ORIGIN);
+  assert.equal(res.status, 204);
+  assert.ok(
+    res.headers
+      .getSetCookie()
+      .some((c) => c.startsWith(`${SESSION_COOKIE_NAME}=;`) && c.includes('Max-Age=0')),
+  );
+  assert.equal(authenticated, false);
+});
+
+test('another site cannot sign a user out', async () => {
+  const signedIn = await signIn({ sub: 's-csrf', groups: ['admins'] });
+  const { res, authenticated } = await signOut(signedIn, 'https://evil.example');
+  assert.equal(res.status, 403);
+  assert.equal(authenticated, true);
 });
 
 test('a session store that is away gives an error reply', async () => {
