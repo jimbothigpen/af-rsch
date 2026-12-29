@@ -26,7 +26,7 @@ RUN --mount=type=secret,id=npmrc,target=/root/.npmrc npm ci --include=dev --no-a
 
 # --- build ---------------------------------------------------------------
 FROM deps AS build
-COPY tsconfig.json next.config.mjs next-env.d.ts postcss.config.js drizzle.config.ts tailwind.config.ts ./
+COPY tsconfig.json next.config.mjs next-env.d.ts postcss.config.mjs drizzle.config.mjs tailwind.config.mjs ./
 COPY src ./src
 COPY public ./public
 COPY drizzle ./drizzle

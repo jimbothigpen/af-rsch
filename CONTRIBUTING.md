@@ -77,7 +77,6 @@ For deployment with Docker, see `docs/DEPLOYMENT.md`.
 Before committing changes:
 
 1. Ensure that your code functions correctly by thorough testing.
-2. Always run `npm run format:write` to format your code according to the project's coding standards. This helps maintain consistency and code quality.
-3. We currently do not have a code of conduct, but it is in the works. In the meantime, please be mindful of how you engage with the project and its community.
+2. We currently do not have a code of conduct, but it is in the works. In the meantime, please be mindful of how you engage with the project and its community.
 
 Following these steps will help maintain the integrity of af-rsch's codebase and facilitate a smoother integration of your valuable contributions. Thank you for your support and commitment to improving af-rsch.
