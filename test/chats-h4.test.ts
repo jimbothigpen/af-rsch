@@ -1,6 +1,8 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 import { getBootstrapConfig } from '../src/lib/config/bootstrap';
 import { closeDbConnections, getSqliteDb } from '../src/lib/db/client';
@@ -21,7 +23,7 @@ async function seedUser(id: string) {
 }
 
 test('H4: listChats with null userId returns empty array', async () => {
-  const tmpDir = fs.mkdtempSync('/var/tmp/af-rsch-h4-test-');
+  const tmpDir = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'af-rsch-h4-test-'));
   const prevDataDir = process.env.DATA_DIR;
   process.env.DATA_DIR = tmpDir;
   process.env.DB_BACKEND = 'sqlite';
@@ -77,7 +79,7 @@ test('H4: listChats with null userId returns empty array', async () => {
 });
 
 test('H4: findChatById with null/undefined userId returns null', async () => {
-  const tmpDir = fs.mkdtempSync('/var/tmp/af-rsch-h4-test-');
+  const tmpDir = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'af-rsch-h4-test-'));
   const prevDataDir = process.env.DATA_DIR;
   process.env.DATA_DIR = tmpDir;
   process.env.DB_BACKEND = 'sqlite';
@@ -125,7 +127,7 @@ test('H4: findChatById with null/undefined userId returns null', async () => {
 });
 
 test('H4: deleteChatWithMessages with null userId returns false', async () => {
-  const tmpDir = fs.mkdtempSync('/var/tmp/af-rsch-h4-test-');
+  const tmpDir = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'af-rsch-h4-test-'));
   const prevDataDir = process.env.DATA_DIR;
   process.env.DATA_DIR = tmpDir;
   process.env.DB_BACKEND = 'sqlite';
@@ -167,7 +169,7 @@ test('H4: deleteChatWithMessages with null userId returns false', async () => {
 });
 
 test('H4: listChats filters by tenantId when provided', async () => {
-  const tmpDir = fs.mkdtempSync('/var/tmp/af-rsch-h4-test-');
+  const tmpDir = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'af-rsch-h4-test-'));
   const prevDataDir = process.env.DATA_DIR;
   process.env.DATA_DIR = tmpDir;
   process.env.DB_BACKEND = 'sqlite';
