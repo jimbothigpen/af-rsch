@@ -16,6 +16,7 @@ import {
 authenticateApiKey,
 type ApiKeyAuthResult,
 } from '@/lib/auth/apiKeys';
+import { getEnvOrFile } from '@/lib/config/env';
 import type { RagActor } from '@/lib/rag/types';
 import {
 createAfRschMcpTools,
@@ -146,7 +147,7 @@ function resolveProtectedResourceMetadata(): ProtectedResourceMetadataOptions | 
 const authorizationServer = resolveOAuthAuthorizationServer();
 if (!authorizationServer) return undefined;
 const publicBase = (
-process.env.PUBLIC_URL?.trim() ||
+getEnvOrFile('PUBLIC_URL', '')?.trim() ||
 ''
 ).replace(/\/+$/, '');
 return {

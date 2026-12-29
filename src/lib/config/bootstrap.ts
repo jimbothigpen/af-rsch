@@ -60,7 +60,7 @@ export interface BootstrapConfig {
 
 export function getBootstrapConfigPath(): string {
   return path.join(
-    process.env.DATA_DIR || process.cwd(),
+    getEnvOrFile('DATA_DIR') || process.cwd(),
     'data',
     'bootstrap.json',
   );

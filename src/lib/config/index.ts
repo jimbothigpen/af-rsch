@@ -141,7 +141,7 @@ function openStore() {
 
 class ConfigManager {
   configPath: string = path.join(
-    process.env.DATA_DIR || process.cwd(),
+    getEnvOrFile('DATA_DIR') || process.cwd(),
     '/data/config.json',
   );
   configVersion = 1;
