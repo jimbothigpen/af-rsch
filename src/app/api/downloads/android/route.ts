@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import { NextResponse } from 'next/server';
 import { apiError } from '@agent-fabric/core/ops';
 import { requireAuth } from '@/lib/auth/session';
+import { getEnvOrFile } from '@/lib/config/env';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,12 +13,14 @@ function resolveApkSource():
   | { kind: 'file'; path: string }
   | { kind: 'redirect'; url: string }
   | { kind: 'disabled' } {
-  const localPath = (process.env.AF_RSCH_ANDROID_APK_PATH || '').trim();
+  const localPath = (getEnvOrFile('AF_RSCH_ANDROID_APK_PATH', '') ?? '').trim();
   if (localPath && fs.existsSync(localPath)) {
     return { kind: 'file', path: localPath };
   }
 
-  const configuredUrl = (process.env.AF_RSCH_ANDROID_APK_URL ?? DEFAULT_APK_URL).trim();
+  const configuredUrl = (
+    getEnvOrFile('AF_RSCH_ANDROID_APK_URL', DEFAULT_APK_URL) ?? DEFAULT_APK_URL
+  ).trim();
   if (
     !configuredUrl ||
     configuredUrl.toLowerCase() === 'none' ||

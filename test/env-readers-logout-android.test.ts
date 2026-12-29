@@ -50,7 +50,7 @@ test('logout and android download routes use getEnvOrFile instead of direct proc
     { file: 'src/lib/auth/logout.ts', forbidden: /process\.env\.PUBLIC_URL/ },
     {
       file: 'src/app/api/downloads/android/route.ts',
-      forbidden: /process\.env\.AF_RSCH_ANDROID_APK_PATH/,
+      forbidden: /process\.env\.AF_RSCH_ANDROID_APK_(PATH|URL)/,
     },
   ];
 

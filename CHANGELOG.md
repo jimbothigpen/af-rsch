@@ -3,6 +3,7 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- Auth logout (`PUBLIC_URL`) and Android APK download (`AF_RSCH_ANDROID_APK_PATH`) routes now use `getEnvOrFile` (supporting `*_FILE` overrides) instead of direct `process.env` reads.
 - `1abc08b6`: `GET /api/capabilities` adds `coreCapabilities` (id, area and title of every capability in the installed `@agent-fabric/core` catalogue, used by af-rsch or not). The server logs a warning at start for an MCP tool that breaks core's tool contract.
 - `bf1ba02f`: Adopt `@agent-fabric/core/ops` `installDrain()` in `src/instrumentation.ts` for SIGTERM HTTP keep-alive connection draining.
 - `72f4f16d`: `extractApiKeyFromRequest` now delegates `Authorization: Bearer` parsing to `@agent-fabric/core/auth` `parseBearer` (rejecting multi-token Bearer headers while accepting tab/whitespace variations).

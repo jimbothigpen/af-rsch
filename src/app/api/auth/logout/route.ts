@@ -1,12 +1,14 @@
 import { createLogoutHandler } from '@agent-fabric/core/auth';
 import { getOidcConfig } from '@/lib/auth/config';
+import { getEnvOrFile } from '@/lib/config/env';
 
 export const dynamic = 'force-dynamic';
 
 export { handleLogoutRequest as POST } from '@/lib/auth/logout';
 
 function methodNotAllowedHandler(req: Request): Response {
-  const publicUrl = getOidcConfig().publicUrl || process.env.PUBLIC_URL || undefined;
+  const publicUrl =
+    getOidcConfig().publicUrl || getEnvOrFile('PUBLIC_URL') || undefined;
   return createLogoutHandler({
     service: 'af-rsch',
     publicUrl,

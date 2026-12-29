@@ -5,13 +5,14 @@ import {
   enforceCsrf,
   getSessionManager,
 } from '@/lib/auth/session';
+import { getEnvOrFile } from '@/lib/config/env';
 
 export async function handleLogoutRequest(req: Request): Promise<Response> {
   const csrf = enforceCsrf(req);
   if (csrf) return csrf;
 
   const publicUrl =
-    getOidcConfig().publicUrl || process.env.PUBLIC_URL || undefined;
+    getOidcConfig().publicUrl || getEnvOrFile('PUBLIC_URL') || undefined;
   const manager = getSessionManager();
   let store = null;
   try {
