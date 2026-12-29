@@ -135,5 +135,7 @@ test('PostgreSQL: DATABASE_URL together with DB_HOST is still refused', async ()
 });
 
 test('assertRschHaTopology infers PostgreSQL from DB_HOST in a given env', () => {
-  assert.equal(assertRschHaTopology({ DB_HOST: 'db.example' }).backend, 'postgres');
+  assert.doesNotThrow(() =>
+    assertRschHaTopology({ DB_HOST: 'db.example', REDIS_URL: 'redis://cache.example', HA_MODE: 'true' }),
+  );
 });

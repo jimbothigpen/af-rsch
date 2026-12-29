@@ -85,6 +85,26 @@ export function createPgPoolConfig(
   };
 }
 
+/**
+ * Where the primary pool connects. Core reads the `DB_*` parts itself and
+ * refuses an address beside them, so none is passed when the parts are in use:
+ * `DB_HOST` is set, or a part is set and no address is configured.
+ */
+function resolvePgTarget(
+  cfg: BootstrapPostgresConfig,
+): { databaseUrl: string } | { database?: string; user?: string } {
+  const isSet = (name: string) => Boolean(getEnvOrFile(name)?.trim());
+  const useParts =
+    isSet('DB_HOST') ||
+    (!cfg.url && !cfg.host && ['DB_PORT', 'DB_NAME', 'DB_USER', 'DB_PASSWORD'].some(isSet));
+  if (!useParts) return { databaseUrl: buildPostgresConnectionString(cfg, false) };
+  // The service's own defaults for the parts that the environment leaves out.
+  return {
+    ...(isSet('DB_NAME') ? {} : { database: 'af_rsch' }),
+    ...(isSet('DB_USER') ? {} : { user: 'af_rsch' }),
+  };
+}
+
 async function openDbClient(): Promise<DbClient> {
   if (getDbBackend() !== 'postgres') {
     // Core turns foreign keys on and sets a 5 s busy timeout.
@@ -96,7 +116,8 @@ async function openDbClient(): Promise<DbClient> {
   }
 
   const cfg = getBootstrapConfig().postgres;
-  const databaseUrl = buildPostgresConnectionString(cfg, false);
+  const target = resolvePgTarget(cfg);
+  const databaseUrl = 'databaseUrl' in target ? target.databaseUrl : '';
   // An address carrying its own SSL parameters decides for itself, unless
   // DB_SSL is set too: core refuses that combination.
   const addressDecides =
@@ -106,7 +127,7 @@ async function openDbClient(): Promise<DbClient> {
   const client = await createDbClient<typeof pgSchema, typeof sqliteSchema>({
     backend: 'postgres',
     pgSchema,
-    databaseUrl,
+    ...target,
     readUrl: cfg.readUrl,
     pool: {
       max: cfg.poolMax || 15,
@@ -227,10 +248,11 @@ export function assertRschHaTopology(
   const dbBackendRaw = (coreGetEnvOrFile('DB_BACKEND', nodeEnv) || '').toLowerCase();
   const databaseUrl = coreGetEnvOrFile('DATABASE_URL', nodeEnv);
   const pghost = coreGetEnvOrFile('PGHOST', nodeEnv);
+  const dbHost = coreGetEnvOrFile('DB_HOST', nodeEnv);
   const backend: 'postgres' | 'sqlite' =
     dbBackendRaw === 'postgres' ||
     dbBackendRaw === 'postgresql' ||
-    (!dbBackendRaw && Boolean(databaseUrl || pghost))
+    (!dbBackendRaw && Boolean(databaseUrl || pghost || dbHost))
       ? 'postgres'
       : 'sqlite';
   const redisSentinels = coreGetEnvOrFile('REDIS_SENTINELS', nodeEnv);
