@@ -3,6 +3,8 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## Unreleased
+- `8534add2`: Align setup files with the template (.mjs configs, docs/CHARTER.md, remove Prettier/.assets/.claude-plugin).
+- `rsch-942`: Align setup files with the template: rename `postcss.config.js`, `tailwind.config.ts`, `drizzle.config.ts`, and `vitest.config.ts` to `.mjs` (and update `Dockerfile*` and `test/app-shell.test.ts`); add `docs/CHARTER.md`; remove `.prettierrc.js`, `.prettierignore`, `prettier`/`format:write`, `.assets/`, `.claude-plugin/`, and the `.claude-plugin/plugin.json` test in `test/mcp-refinements.test.ts`.
 - `99979243`: Breaking: API key rights (search, scrape, rag:read, rag:write, openai, a2a, agui, admin) -> rsch:search:read, rsch:research:run, rsch:rag:read, rsch:rag:write, rsch:config:write, rsch:admin; stored keys migrate on startup (exact-fit or admin -> rsch:admin; active unmappable keys stop startup before
 - `rsch-944`: Breaking: API key rights (`search`, `scrape`, `rag:read`, `rag:write`, `openai`, `a2a`, `agui`, `admin`) -> `rsch:search:read`, `rsch:research:run`, `rsch:rag:read`, `rsch:rag:write`, `rsch:config:write`, `rsch:admin`; stored keys migrate on startup (exact-fit or `admin` -> `rsch:admin`; active unmappable keys stop startup before writing, revoked/expired keys drop unmappable remainders).
 - `086996d5`: Chat textarea now shrinks back after sending and grows when voice dictation adds text.

@@ -11,8 +11,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "verify": "af-verify --strict-adapters --strict-ui",
-    "icons": "node scripts/generate-icons.mjs",
-    "format:write": "prettier . --write"
+    "icons": "node scripts/generate-icons.mjs"
   },
   "dependencies": {
     "@ag-ui/core": "^1.0.5",
@@ -82,7 +81,6 @@
     "eslint": "^9",
     "eslint-config-next": "^16.2.2",
     "postcss": "^8",
-    "prettier": "^3.2.5",
     "tailwindcss": "^3.3.0",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
