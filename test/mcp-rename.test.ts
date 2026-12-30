@@ -514,5 +514,18 @@ describe('MCP rename: rsch_ names are listed and work', () => {
         ),
       ]);
       assert.notEqual(first.id, second.id);
+
+      // A later repeat runs after both writes have committed.
+      const third = await call(
+        'rsch_rag_store',
+        {
+          title: 'Concurrent Note',
+          markdown: 'Concurrent note without idempotencyKey.',
+          collection: col.id,
+        },
+        ragWriteOnly.token,
+      );
+      assert.equal(new Set([first.id, second.id, third.id]).size, 3);
+      assert.equal(third.deduplicated, false);
     });
 });
