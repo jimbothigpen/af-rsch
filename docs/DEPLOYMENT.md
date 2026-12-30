@@ -6,7 +6,7 @@ Run the primary image as user `node` on port `3000`.
 
 Pass `--build-arg GIT_COMMIT=<full sha>` to the image build so `/api/health` reports it as `revision`; without it `revision` is empty.
 
-Set `AUTH_SESSION_SECRET` or `AUTH_SESSION_SECRET_FILE`. Local and OIDC users share one server-side session system; set `AUTH_SESSION_MAX_AGE_SECONDS` (default `3600`) for the session lifetime. The old `AUTH_SESSION_TTL_SECONDS` is no longer read.
+Set `AUTH_SESSION_SECRET` or `AUTH_SESSION_SECRET_FILE`. Local and OIDC users share one server-side session system; set `AUTH_SESSION_MAX_AGE_SECONDS` (default `3600`) for the session lifetime.
 
 The image keeps the program in `/app` and data in `/data` (`DATA_DIR=/data`, so files live in `/data/data`). `compose.yaml` mounts `af_rsch_data` at `/data/data` and `af_rsch_uploads` at `/data/data/uploads`; point custom bind mounts there. `DATA_DIR` also locates the `drizzle` migration files and defaults to the working directory outside the image.
 
@@ -18,13 +18,13 @@ OIDC sign-in and token checks run through core. Group names match exactly; a use
 
 Local administration needs `LOCAL_ADMIN_USERNAME` and `LOCAL_ADMIN_PASSWORD_HASH` (or `_FILE`). **Breaking:** a set `LOCAL_ADMIN_PASSWORD` stops the start; replace it with the hash. Users in the database also count as a local user source, and API keys with `rsch:admin` can manage them via `/api/auth/local-users*`.
 
-API keys (local and `af_live_*`) are checked by core's `authenticateApiKey`. `GET /api/keys` returns `{ items, nextCursor }` with optional `limit` and `cursor` query parameters; `POST /api/keys` returns `400` on wrongly typed fields. Set `AF_KEYS_URL` and `AF_KEYS_INTROSPECT_TOKEN` to check central keys at an af-keys service. Set `MCP_ENABLED=false` to refuse all `POST /api/mcp` calls.
+API keys (local and `af_live_*`) are checked by core's `authenticateApiKey`. `GET /api/keys` returns `{ items, nextCursor }` with optional `limit` and `cursor` query parameters; `POST /api/keys` returns `400` on wrongly typed fields. Set `AF_KEYS_URL` and `AF_KEYS_INTROSPECT_TOKEN` to check central keys at an af-keys service. Since core 0.4.22 the token must be the introspection credential af-keys has bound to `af-rsch` (`AF_KEYS_INTROSPECT_CREDENTIALS`), not the shared token; with the shared token, rights held only through a `*` service grant are lost. Set `MCP_ENABLED=false` to refuse all `POST /api/mcp` calls.
 
 Set `DB_BACKEND=postgres` for PostgreSQL.
 
 Set `DB_SSL` to `disable`, `require` or `verify-full` for PostgreSQL TLS; it wins over the stored `sslMode` and cannot be combined with `sslmode` parameters in the URLs. Set `DB_SSL_CA_FILE` to the CA file to verify against. An invalid value or unreadable CA file stops the start.
 
-Database settings use core names: `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_POOL_MAX` and `DB_SSL` (the `DATABASE_*` names are no longer read). Set `S3_ENABLED` and the `S3_*` settings the same way. `GIT_COMMIT` and `BUILD_VERSION` replace `APP_REVISION`/`GIT_SHA`/`COMMIT_SHA` and `NEXT_PUBLIC_VERSION`.
+Database settings use core names: `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_POOL_MAX` and `DB_SSL` (the `DATABASE_*` names are no longer read). Set `S3_ENABLED` and the `S3_*` settings the same way. Set `GIT_COMMIT` and `BUILD_VERSION` for the revision and version.
 
 Set `DATABASE_READ_URL` for a read replica; it serves reads only, writes always use the primary.
 
@@ -74,7 +74,7 @@ The default limits come from these timings: `20000` ms is above the slowest requ
 
 Read `reranked: false` with `reason` `timeout`, `failed`, `busy` (the total ran out, mostly waiting behind other calls), `circuit_open` or `no_targets` in a search answer as an unranked order.
 
-Probe `GET /api/health` for liveness. It answers core's health shape with `service`, `version` (from `APP_VERSION` or the package, via `resolveVersion`), `build` and `commit` (the revision).
+Probe `GET /api/health` for liveness. It answers core's health shape with `service`, `version` (from `BUILD_VERSION` or the package, via `resolveVersion`), `build` and `commit` (the revision).
 
 Probe `GET /api/ready` for readiness. It answers core's ready shape. Critical checks `secrets`, `ha`, `database` and `migrations` answer 503 on failure; `redis`, `storage` and `searxng` are optional and only degrade the answer.
 

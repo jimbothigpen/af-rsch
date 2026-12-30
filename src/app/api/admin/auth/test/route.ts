@@ -14,7 +14,7 @@ const publicFetch = (async (input: string | URL | Request, init?: RequestInit) =
     headers: Object.fromEntries(new Headers(init?.headers)),
     signal: init?.signal ?? undefined,
     timeoutMs: 8000,
-    allowPrivate: false,
+    egress: 'public',
   })) as typeof fetch;
 
 export const POST = async (req: NextRequest) => {

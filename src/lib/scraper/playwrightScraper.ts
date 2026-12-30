@@ -173,7 +173,7 @@ export function isPlaywrightAvailable(): boolean {
         chromiumAvailable = fs.existsSync(configured);
       } else {
         const req = createRequire(import.meta.url);
-        const { registry } = req('playwright-core/lib/server/registry/index');
+        const { registry } = req('playwright-core/lib/coreBundle').registry;
         const executable = registry.findExecutable(CHROMIUM_CHANNEL)?.executablePath();
         chromiumAvailable = Boolean(executable && fs.existsSync(executable));
       }

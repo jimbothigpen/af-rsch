@@ -1,11 +1,28 @@
 # Changelog
-- `88d413e8`: Local-user PATCH protects last active administrator with core refusal codes.
 
 All notable changes to `af-rsch` are documented in this file.
 
-## [0.4.13] — 2026-12-29
+## [0.4.23] — 2026-12-30
+- `a3c54f55`: On PostgreSQL, `rsch_rag_store` with an `idempotencyKey` no longer returns `internal_error` after the legacy `rag_idempotency_keys` table has been dropped.
+- `e202315e`: Upgrade `@agent-fabric/core`, `models` and `verify` to 0.4.23; no source or `af-verify.json` changes, and no new settings or deployment steps.
+- `074e7acc`: Remove `/api/admin/audit-logs`, switch Settings audit log UI to `/api/audit`, and add coordinator-approved `rule-9` exceptions to `af-verify.json`.
+
+## [0.4.22] — 2026-12-30
+- The sign-in page is now core's `<LoginPage>`. Error texts are core's: a refused group or missing role has its own `authError` code (`group_not_allowed`, `no_role`, formerly `access_denied`); `not_configured`, `missing_params` and `callback_failed` show "Sign-in failed. Please try again."; a failed local sign-in shows the message the server sends.
+- `d7dc3862`: **Deployment change:** core 0.4.22 no longer sends `service` when it introspects a key, so `AF_KEYS_INTROSPECT_TOKEN` (or `_FILE`) must hold the credential af-keys has bound to `af-rsch` (`AF_KEYS_INTROSPECT_CREDENTIALS`; on Swarm, mount `rsch_introspect_credential` at target `af_keys_introspect_token`). With the shared token, rights a key holds only through a `*` service grant are no longer honoured.
+- `d7dc3862`: Upgrade `@agent-fabric/core`, `models` and `verify` to 0.4.22; `POST /api/a2a` reads core's event stream with `parseSse`. No new permission names, environment variable names or image defaults; `rsch:*` scopes are unchanged.
+- `d7dc3862`: Core now supplies the version to `/api/health` and the service shell; `package.json` declares `private` and `engines.node >=22.18.0`.
+
+## [0.4.17] — 2026-12-29
+- `6a7c605c`: MCP `rsch_rag_store` without `idempotencyKey` now creates a new document for repeated Markdown instead of returning an existing one with the same content; pass `idempotencyKey` to make retries safe. Calls with `id` or `sourceUrl` still update the matching document.
+- `1d803891`: Make rerank-queue total-timeout test deterministic under heavy CPU load
+- `fcf51d0f`: Upgrade Playwright to 1.66.1, whose browser install completes under Node 26; `npm test` installs headless Chromium when none is present and the live WebSocket SSRF test no longer skips.
+- `33fc7a68`: Explicitly enforce egress: 'public' on Brave search and OIDC auth test safeFetch calls regardless of outbound.allowPrivate settings.
+- `88d413e8`: Local-user PATCH protects last active administrator with core refusal codes.
 - `80012112`: Security: cloud metadata and link-local destinations are refused even with `SCRAPER_ALLOW_INTERNAL_URLS` or `SCRAPER_ALLOWED_INTERNAL_HOSTS` (allowed hostnames must now resolve); API keys are listed, revoked, deleted and authenticated only within their tenant.
 - `6226c5c7`: Upgrade `@agent-fabric/core` to 0.4.17: Montserrat is served by the service, page titles read `<Page> - af-rsch`, and admins get the outbound address settings under Settings. The installed app is now named `af-rsch`.
+
+## [0.4.13] — 2026-12-29
 - `07b569be`: PostgreSQL configured with `DB_HOST`/`DB_PORT`/`DB_NAME`/`DB_USER`/`DB_PASSWORD_FILE` starts again instead of failing with "Cannot set both DATABASE_URL/databaseUrl and connection parts"; `DB_HOST` takes precedence over an address saved in `bootstrap.json`.
 - `7e7069bb`: `POST /api/a2a` supports A2A `SubscribeToTask`: callers can reattach to a research job's event stream; a completed job returns its snapshot and closes.
 - `24c591a6`: Upgrade `@agent-fabric/core`, `models` and `verify` to 0.4.13 and record the coordinator-approved `ai-client` noPlace answer in `af-verify.json`; no change for users or operators.
@@ -137,7 +154,7 @@ All notable changes to `af-rsch` are documented in this file.
 The version number is still 1.12.2; everything in this section is in image `0.3.2-ee6d744`.
 
 ### Fixed
-- **Health revision:** all three Dockerfiles pass the build argument `GIT_COMMIT` into `APP_REVISION`, so `/api/health` `revision` reports the git SHA of the built source.
+- **Health revision:** all three Dockerfiles pass `GIT_COMMIT` as a build argument so `/api/health` `revision` reports the git SHA of the built source.
 - **Rerank under load:** each reranker target takes one request at a time per process and further calls wait in line; a call asks every free target at once and takes the first answer. A timeout now cools a target for 5 s, doubling per timeout in a row up to 180 s, instead of 180 s at once. `RERANK_BUDGET_MS` (default 20000) is now the limit for one request to one target, not the total; the new `RERANK_TOTAL_MS` (default 45000) bounds the caller including the wait, and running out reports `reason: "busy"` with no cooldown. The HTTP transport's own 15000 ms default no longer cuts a rerank request short.
 - **Rerank time:** rerank requests are time-limited, targets with an open circuit breaker are skipped, and web and research search answers carry `reranked: false` with a `reason` when no rerank happened. New `RERANK_MAX_DOCS` (default 16) and `RERANK_MAX_DOC_CHARS` (default 450) settings size the request; the document limit decides what is scored, not what is returned. A failure that is not a timeout reports `failed`; `circuit_open` means every breaker was open and nothing was tried.
 - **Duplicate web text:** `rsch_web_search` and REST `/api/web-search` omit `summary` unless the summarizer returned one (`snippet` is always kept). `rsch_web_fetch` with a `query` returns `excerpts` and an empty `markdown`; without a `query`, `markdown` is unchanged.
@@ -167,7 +184,7 @@ The version number is still 1.12.2; everything in this section is in image `0.3.
 - **Database rules (`upload_files`, `research_collections`, `research_documents`, `rag_idempotency_keys`):** converted `upload_files`, `research_collections`, `research_documents`, and `rag_idempotency_keys` to core's database rules via `normalizeColumns` (one migration per table): UUID primary keys (`external_id` on `upload_files`, `research_collections`, `research_documents`), `timestamptz` / integer-ms dates, `tenant_id`, `visibility` / `kind` / `crawl_status` `CHECK` constraints, `collection_id` and `document_id` foreign keys, snake_case columns on SQLite, and standard `<table>_<cols>_idx` / `_key` indexes, while keeping API and MCP responses unchanged.
 - **Research jobs Option 2 (`research_jobs`):** `chat_id`, `message_id`, and `user_id` are now nullable foreign keys (`ON DELETE SET NULL`) to `chats(id)`, `messages(id)`, and `users(id)`, paired with a `created_by` owner subject column used for all owner access checks; async jobs without a chat store `NULL` instead of synthetic `async_<jobId>` / `msg_<jobId>` IDs.
 - **Container paths:** Docker images now use `/app` (`WORKDIR /app`) for the program and `/data` (`DATA_DIR=/data`) for data instead of the previous `af-rsch` home directory, and `compose.yaml` mounts `af_rsch_data` at `/data/data` and `af_rsch_uploads` at `/data/data/uploads` instead of the `data` and `uploads` subdirectories there. Existing named volumes in `compose.yaml` keep their contents when remounted at the new paths, and anyone using custom bind mounts should update the container target paths to `/data/data` and `/data/data/uploads`.
-- **Core env names (BREAKING):** `DATABASE_HOST` -> `DB_HOST`, `DATABASE_PORT` -> `DB_PORT`, `DATABASE_NAME` -> `DB_NAME`, `DATABASE_USER` -> `DB_USER`, `DATABASE_PASSWORD` -> `DB_PASSWORD`, `DATABASE_POOL_MAX` -> `DB_POOL_MAX`, `DATABASE_SSL_MODE` -> `DB_SSL`, `REDIS_SENTINEL_HOSTS`/`REDIS_SENTINEL_NODES` -> `REDIS_SENTINELS`, `APP_REVISION`/`GIT_SHA`/`COMMIT_SHA` -> `GIT_COMMIT`, `NEXT_PUBLIC_VERSION` -> `BUILD_VERSION`, `AUTH_SESSION_TTL_SECONDS` -> `AUTH_SESSION_MAX_AGE_SECONDS`.
+- **Core env names (BREAKING):** switched database, Redis Sentinel, build metadata, and session lifetime environment variables to core names (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_POOL_MAX`, `DB_SSL`, `REDIS_SENTINELS`, `GIT_COMMIT`, `BUILD_VERSION`, `AUTH_SESSION_MAX_AGE_SECONDS`).
 - **Error replies:** API errors use one `{ error, message }` shape with `Cache-Control: no-store`, and request bodies are read with core's `readBodyWithLimit` (rsch-301).
 - **Sessions (BREAKING):** local and OIDC users share one server-side session system (core's session manager on the SQL store) replacing the signed local cookie and the own OIDC session table; the old `user_sessions` becomes `user_sessions_before_core`, so everyone signs in once more. Session lifetime is `AUTH_SESSION_MAX_AGE_SECONDS` (default 3600) and the secret is checked by core's `assertSecrets` (rsch-201).
 - **MCP scopes:** `POST /api/mcp` runs through core's MCP handler, which enforces tool scopes and answers a refusal when `MCP_ENABLED=false` (rsch-302).

@@ -4,7 +4,19 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { NextRequest } from 'next/server';
-import { afterAll, beforeAll, test } from 'vitest';
+import { afterAll, beforeAll, test, vi } from 'vitest';
+
+const safeFetchCalls: Array<{ url: string; options: Record<string, unknown> }> = [];
+vi.mock('@agent-fabric/core/net', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@agent-fabric/core/net')>();
+  return {
+    ...actual,
+    safeFetch: vi.fn((url: string, options?: Record<string, unknown>) => {
+      safeFetchCalls.push({ url, options: options ?? {} });
+      return actual.safeFetch(url, options as never);
+    }),
+  };
+});
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-admin-keys-apikey-'));
 process.env.DATA_DIR = tmpDir;
@@ -23,6 +35,7 @@ import { writeAuditLog } from '../src/lib/audit/logger';
 import { generateApiKeyToken, hashApiKey } from '../src/lib/auth/apiKeys';
 import { getLocalUserStore } from '../src/lib/auth/local';
 import { getSessionManager } from '../src/lib/auth/session';
+import configManager from '../src/lib/config';
 import { getBootstrapConfig } from '../src/lib/config/bootstrap';
 import { closeDbConnections, getSqliteDb } from '../src/lib/db/client';
 import { dbRepo } from '../src/lib/db/repository';
@@ -148,7 +161,6 @@ async function routes() {
   return {
     auth: await import('../src/app/api/admin/auth/route'),
     authTest: await import('../src/app/api/admin/auth/test/route'),
-    audit: await import('../src/app/api/admin/audit-logs/route'),
     coreAudit: await import('../src/app/api/audit/route'),
     keys: await import('../src/app/api/keys/route'),
     keyId: await import('../src/app/api/keys/[id]/route'),
@@ -172,7 +184,6 @@ async function adminCalls(headers: Record<string, string>) {
           request('/api/admin/auth/test', { method: 'POST', headers, body: {} }),
         ),
     ],
-    ['GET /admin/audit-logs', () => r.audit.GET(request('/api/admin/audit-logs', { headers }))],
     ['GET /audit', () => r.coreAudit.GET(request('/api/audit', { headers }))],
     ['GET /keys', () => r.keys.GET(request('/api/keys?all=true', { headers }))],
     [
@@ -211,9 +222,6 @@ test('rsch:admin API key manages sign-in settings and reads audit logs', async (
     );
     assert.equal(probe.status, 400);
 
-    const audit = await r.audit.GET(request('/api/admin/audit-logs', { headers }));
-    assert.equal(audit.status, 200);
-
     const coreAudit = await r.coreAudit.GET(request('/api/audit', { headers }));
     assert.equal(coreAudit.status, 200);
   }
@@ -229,14 +237,6 @@ test('audit logs of an API key are those of its own tenant', async () => {
     summary: 'row of tenant other',
     tenantId: 'other',
   });
-  const read = async (token: string) => {
-    const res = await r.audit.GET(
-      request('/api/admin/audit-logs', { headers: bearer(token) }),
-    );
-    assert.equal(res.status, 200);
-    const { logs } = (await res.json()) as { logs: Array<{ tenantId: string }> };
-    return logs.map((row) => row.tenantId);
-  };
   const readCore = async (token: string) => {
     const res = await r.coreAudit.GET(
       request('/api/audit', { headers: bearer(token) }),
@@ -246,8 +246,6 @@ test('audit logs of an API key are those of its own tenant', async () => {
     return items.map((row) => row.tenantId);
   };
   const otherKey = await insertKey('other-admin-key', ['rsch:admin'], { tenantId: 'other' });
-  assert.deepEqual([...new Set(await read(otherKey))], ['other']);
-  assert.ok(!(await read(adminKeyToken)).includes('other'));
   assert.deepEqual([...new Set(await readCore(otherKey))], ['other']);
   assert.ok(!(await readCore(adminKeyToken)).includes('other'));
 });
@@ -380,4 +378,38 @@ test('browser session behaviour is unchanged', async () => {
   }
   const prefs = await r.prefs.GET(request('/api/user/preferences', { headers: user }));
   assert.equal(prefs.status, 200);
+});
+
+test('POST /api/admin/auth/test uses egress public and refuses private/loopback issuer URLs even when outbound.allowPrivate is true', async () => {
+  const r = await routes();
+
+  await configManager.hydrateFromDatabase();
+  const prevAllowPrivate = configManager.providerSettings?.get('outbound.allowPrivate');
+  await configManager.providerSettings?.set('outbound.allowPrivate', 'true');
+  safeFetchCalls.length = 0;
+
+  try {
+    const res = await r.authTest.POST(
+      request('/api/admin/auth/test', {
+        method: 'POST',
+        headers: bearer(adminKeyToken),
+        body: { issuer: 'https://127.0.0.1/' },
+      }),
+    );
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as { ok: boolean; error?: string };
+    assert.equal(body.ok, false);
+    assert.match(body.error ?? '', /private or reserved address/i);
+    assert.ok(safeFetchCalls.length >= 1);
+    for (const call of safeFetchCalls) {
+      assert.equal(call.options.egress, 'public');
+      assert.equal('allowPrivate' in call.options, false);
+    }
+  } finally {
+    if (prevAllowPrivate === undefined) {
+      await configManager.providerSettings?.delete('outbound.allowPrivate');
+    } else {
+      await configManager.providerSettings?.set('outbound.allowPrivate', prevAllowPrivate);
+    }
+  }
 });

@@ -277,6 +277,36 @@ export type DenseOrLexicalChunkHit = {
   score: number;
 };
 
+/**
+ * True when `err` or one of its causes reports a missing table. Drizzle wraps
+ * the driver error, so the PostgreSQL `42P01` code is on `cause`.
+ */
+function isMissingTableError(err: unknown): boolean {
+  const seen = new Set<unknown>();
+  let current = err;
+  while (current && typeof current === 'object' && !seen.has(current)) {
+    seen.add(current);
+    const { code, message, query, cause } = current as {
+      code?: unknown;
+      message?: unknown;
+      query?: unknown;
+      cause?: unknown;
+    };
+    if (code === '42P01') return true;
+    // A Drizzle wrapper's message repeats the query parameters, which the
+    // caller chooses, so only the driver's own message is read.
+    if (
+      query === undefined &&
+      typeof message === 'string' &&
+      (message.includes('no such table') || message.includes('does not exist'))
+    ) {
+      return true;
+    }
+    current = cause;
+  }
+  return false;
+}
+
 export const ragRepo = {
   async listCollections(tenantId?: string): Promise<ResearchCollectionRecord[]> {
     await connectDb();
@@ -769,18 +799,7 @@ export const ragRepo = {
       if (!docId) return null;
       return this.getDocumentById(docId, resolvedTenant);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err || '');
-      const code =
-        err && typeof err === 'object' && 'code' in err
-          ? (err as { code?: unknown }).code
-          : undefined;
-      if (
-        code === '42P01' ||
-        msg.includes('no such table') ||
-        msg.includes('does not exist')
-      ) {
-        return null;
-      }
+      if (isMissingTableError(err)) return null;
       throw err;
     }
   },

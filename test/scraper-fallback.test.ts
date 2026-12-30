@@ -24,7 +24,7 @@ const configManager: typeof import('../src/lib/config').default = require('../sr
 const { Crawl4AIScraper }: typeof import('../src/lib/scraper/crawl4ai') = require('../src/lib/scraper/crawl4ai');
 const { FetchScraper }: typeof import('../src/lib/scraper/fetchScraper') = require('../src/lib/scraper/fetchScraper');
 
-const { registry } = require('playwright-core/lib/server/registry/index');
+const { registry } = require('playwright-core/lib/coreBundle').registry;
 const executable = '/nonexistent-test-browser/chromium-headless-shell';
 const url = 'https://example.com/article';
 

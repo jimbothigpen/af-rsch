@@ -26,7 +26,7 @@ Set `DB_SSL` and `DB_SSL_CA_FILE` if the database needs TLS settings, and replac
 
 `GET /api/ready` now includes a `migrations` check.
 
-Rename `DATABASE_*` variables to `DB_*`, `AUTH_SESSION_TTL_SECONDS` to `AUTH_SESSION_MAX_AGE_SECONDS`, and the other legacy names listed in the changelog. Replace `LOCAL_ADMIN_PASSWORD` with `LOCAL_ADMIN_PASSWORD_HASH`; the start refuses the clear password.
+Use the core `DB_*` database variables, `AUTH_SESSION_MAX_AGE_SECONDS` for session lifetime, and `GIT_COMMIT`, `BUILD_VERSION`, and `REDIS_SENTINELS` as listed in [deployment](../DEPLOYMENT.md). Replace `LOCAL_ADMIN_PASSWORD` with `LOCAL_ADMIN_PASSWORD_HASH`; the start refuses the clear password.
 
 Everyone signs in again: sessions are converted to core's form and the old table is kept as `user_sessions_before_core`. `users`, `api_keys` and `audit_logs` are converted the same way with `*_before_core` backups.
 

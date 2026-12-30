@@ -33,9 +33,12 @@ test('rsch-992: only the standard ci.yml workflow is present', () => {
   assert.deepEqual(fs.readdirSync(workflowDir).sort(), ['ci.yml']);
 });
 
-test('rsch-992: af-verify.json declares no exceptions', () => {
+test('rsch-992: the only af-verify.json exception is the coordinator-approved rule-9', () => {
   const parsed = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'af-verify.json'), 'utf8'));
   assert.equal(parsed.ui, undefined);
   assert.equal(parsed.adapters, undefined);
-  assert.equal(parsed.repo, undefined);
+  assert.deepEqual(
+    parsed.repo?.exceptions?.map((e: { id: string; approvedBy: string }) => [e.id, e.approvedBy]),
+    [['rule-9', 'af-coordinator']],
+  );
 });
