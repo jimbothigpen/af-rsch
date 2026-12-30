@@ -949,6 +949,8 @@ export async function upsertNote(
     summary?: string | null;
     idempotencyKey?: string | null;
     boundedIndexing?: boolean;
+    /** Skip the content-hash match, so that a note without `id` or `sourceUrl` is new. */
+    alwaysCreate?: boolean;
   },
   actor: RagActor,
 ): Promise<{
@@ -992,7 +994,7 @@ export async function upsertNote(
       existing = await ragRepo.findDocumentByCanonicalUrl(col.id, canonicalUrl);
     }
 
-    if (!existing) {
+    if (!existing && !input.alwaysCreate) {
       const dup = await ragRepo.findDocumentByContentHash(col.id, contentHash);
       if (dup) {
         return { result: { document: dup, deduplicated: true, indexing: 'complete' } };
