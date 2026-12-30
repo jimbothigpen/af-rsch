@@ -18,7 +18,7 @@ OIDC sign-in and token checks run through core. Group names match exactly; a use
 
 Local administration needs `LOCAL_ADMIN_USERNAME` and `LOCAL_ADMIN_PASSWORD_HASH` (or `_FILE`). **Breaking:** a set `LOCAL_ADMIN_PASSWORD` stops the start; replace it with the hash. Users in the database also count as a local user source, and API keys with `rsch:admin` can manage them via `/api/auth/local-users*`.
 
-API keys (local and `af_live_*`) are checked by core's `authenticateApiKey`. `GET /api/keys` returns `{ items, nextCursor }` with optional `limit` and `cursor` query parameters; `POST /api/keys` returns `400` on wrongly typed fields. Set `AF_KEYS_URL` and `AF_KEYS_INTROSPECT_TOKEN` to check central keys at an af-keys service. Set `MCP_ENABLED=false` to refuse all `POST /api/mcp` calls.
+API keys (local and `af_live_*`) are checked by core's `authenticateApiKey`. `GET /api/keys` returns `{ items, nextCursor }` with optional `limit` and `cursor` query parameters; `POST /api/keys` returns `400` on wrongly typed fields. Set `AF_KEYS_URL` and `AF_KEYS_INTROSPECT_TOKEN` to check central keys at an af-keys service. Since core 0.4.22 the token must be the introspection credential af-keys has bound to `af-rsch` (`AF_KEYS_INTROSPECT_CREDENTIALS`), not the shared token; with the shared token, rights held only through a `*` service grant are lost. Set `MCP_ENABLED=false` to refuse all `POST /api/mcp` calls.
 
 Set `DB_BACKEND=postgres` for PostgreSQL.
 

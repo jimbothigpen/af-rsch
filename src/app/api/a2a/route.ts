@@ -5,6 +5,7 @@ import {
   createA2aHandler,
   type A2aSkillInput,
 } from '@agent-fabric/core/a2a';
+import { parseSse } from '@agent-fabric/core/agent';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
 import { apiError } from '@agent-fabric/core/ops';
 import {
@@ -182,20 +183,10 @@ function withSseLifecycle(
 ): Response {
   return createSseStreamResponse(
     (stream) => {
-      const reader = events
-        .pipeThrough(new TextDecoderStream() as ReadableWritablePair<string, Uint8Array>)
-        .getReader();
       void (async () => {
-        let buffer = '';
         try {
-          for (;;) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            const frames = (buffer + value).split('\n\n');
-            buffer = frames.pop() ?? '';
-            for (const frame of frames) {
-              stream.send({ data: frame.replace(/^data: /, '') });
-            }
+          for await (const frame of parseSse(events)) {
+            stream.send({ data: JSON.stringify(frame) });
           }
         } finally {
           stream.close();

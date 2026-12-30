@@ -3,11 +3,10 @@ import { createHealthHandler, json, resolveVersion } from '@agent-fabric/core/op
 export const dynamic = 'force-dynamic';
 
 export const GET = async (): Promise<Response> => {
-  const { version, build, commit } = resolveVersion();
+  const { build, commit } = resolveVersion();
   const revision = commit === 'unknown' ? '' : commit;
   const res = createHealthHandler({
     service: 'af-rsch',
-    version,
     build,
     commit: revision || undefined,
   })();

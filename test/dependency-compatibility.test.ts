@@ -64,7 +64,7 @@ test('transformers 4 feature extraction invocation remains compatible offline', 
   });
 });
 
-test('af-core is pinned to 0.4.17, models and verify to 0.4.16, and the release is 0.4.17', () => {
+test('af-core, models and verify are pinned to 0.4.22, and the release is 0.4.22', () => {
   const pkg = JSON.parse(
     fs.readFileSync(path.join(process.cwd(), 'package.json'), 'utf8'),
   );
@@ -72,13 +72,13 @@ test('af-core is pinned to 0.4.17, models and verify to 0.4.16, and the release 
     fs.readFileSync(path.join(process.cwd(), 'package-lock.json'), 'utf8'),
   );
   const changelog = fs.readFileSync(path.join(process.cwd(), 'CHANGELOG.md'), 'utf8');
-  assert.equal(pkg.version, '0.4.17');
-  assert.equal(lock.version, '0.4.17');
-  assert.equal(lock.packages[''].version, '0.4.17');
-  assert.match(changelog, /^## \[0\.4\.17\] — 2026-12-29$/m);
-  assert.equal(pkg.dependencies['@agent-fabric/core'], '0.4.17');
-  assert.equal(pkg.dependencies['@agent-fabric/models'], '0.4.16');
-  assert.equal(pkg.devDependencies['@agent-fabric/verify'], '0.4.16');
+  assert.equal(pkg.version, '0.4.22');
+  assert.equal(lock.version, '0.4.22');
+  assert.equal(lock.packages[''].version, '0.4.22');
+  assert.match(changelog, /^## \[0\.4\.22\] — 2026-12-30$/m);
+  assert.equal(pkg.dependencies['@agent-fabric/core'], '0.4.22');
+  assert.equal(pkg.dependencies['@agent-fabric/models'], '0.4.22');
+  assert.equal(pkg.devDependencies['@agent-fabric/verify'], '0.4.22');
   assert.equal(pkg.dependencies['@modelcontextprotocol/sdk'], undefined);
   assert.doesNotMatch(pkg.scripts.test, /core-esm/);
 });

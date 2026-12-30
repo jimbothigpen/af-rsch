@@ -4,7 +4,6 @@ import type { Metadata, Viewport } from 'next';
 import { serviceMetadata, serviceViewport } from '@agent-fabric/core/icons';
 import type { ServiceShellNavItem } from '@agent-fabric/core/next';
 import { ServiceDocument } from '@agent-fabric/core/next/document';
-import { resolveVersion } from '@agent-fabric/core/ops';
 import RschShell from '@/components/RschShell';
 import './globals.css';
 import { Toaster } from 'sonner';
@@ -68,7 +67,6 @@ export default async function RootLayout({
             service={{
               slug: 'af-rsch',
               name: 'af-rsch',
-              version: resolveVersion().version,
             }}
             nav={NAV}
             session={suiteUser}
