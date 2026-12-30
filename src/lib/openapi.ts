@@ -722,12 +722,6 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
     status: 405,
     returns: 'Method not allowed.',
   }),
-  route('get', '/api/admin/audit-logs', 'admin', {
-    summary: 'Query tenant-scoped audit logs',
-    security: SESSION,
-    returns: 'Audit log entries.',
-    errors: [500],
-  }),
   route('get', '/api/admin/auth', 'admin', {
     summary: 'Get sign-in settings',
     security: SESSION,

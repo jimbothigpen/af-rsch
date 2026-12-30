@@ -1,4 +1,5 @@
 # Changelog
+- `074e7acc`: Removed /api/admin/audit-logs, switched Settings audit log UI to /api/audit, and added coordinator-approved rule-9 exceptions to af-verify.json.
 - `955895f2`: Removed retired environment variable names from deployment/updating docs and CHANGELOG.md to satisfy af-verify env-docs.
 
 All notable changes to `af-rsch` are documented in this file.
