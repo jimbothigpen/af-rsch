@@ -161,7 +161,6 @@ async function routes() {
   return {
     auth: await import('../src/app/api/admin/auth/route'),
     authTest: await import('../src/app/api/admin/auth/test/route'),
-    audit: await import('../src/app/api/admin/audit-logs/route'),
     coreAudit: await import('../src/app/api/audit/route'),
     keys: await import('../src/app/api/keys/route'),
     keyId: await import('../src/app/api/keys/[id]/route'),
@@ -185,7 +184,6 @@ async function adminCalls(headers: Record<string, string>) {
           request('/api/admin/auth/test', { method: 'POST', headers, body: {} }),
         ),
     ],
-    ['GET /admin/audit-logs', () => r.audit.GET(request('/api/admin/audit-logs', { headers }))],
     ['GET /audit', () => r.coreAudit.GET(request('/api/audit', { headers }))],
     ['GET /keys', () => r.keys.GET(request('/api/keys?all=true', { headers }))],
     [
@@ -224,9 +222,6 @@ test('rsch:admin API key manages sign-in settings and reads audit logs', async (
     );
     assert.equal(probe.status, 400);
 
-    const audit = await r.audit.GET(request('/api/admin/audit-logs', { headers }));
-    assert.equal(audit.status, 200);
-
     const coreAudit = await r.coreAudit.GET(request('/api/audit', { headers }));
     assert.equal(coreAudit.status, 200);
   }
@@ -242,14 +237,6 @@ test('audit logs of an API key are those of its own tenant', async () => {
     summary: 'row of tenant other',
     tenantId: 'other',
   });
-  const read = async (token: string) => {
-    const res = await r.audit.GET(
-      request('/api/admin/audit-logs', { headers: bearer(token) }),
-    );
-    assert.equal(res.status, 200);
-    const { logs } = (await res.json()) as { logs: Array<{ tenantId: string }> };
-    return logs.map((row) => row.tenantId);
-  };
   const readCore = async (token: string) => {
     const res = await r.coreAudit.GET(
       request('/api/audit', { headers: bearer(token) }),
@@ -259,8 +246,6 @@ test('audit logs of an API key are those of its own tenant', async () => {
     return items.map((row) => row.tenantId);
   };
   const otherKey = await insertKey('other-admin-key', ['rsch:admin'], { tenantId: 'other' });
-  assert.deepEqual([...new Set(await read(otherKey))], ['other']);
-  assert.ok(!(await read(adminKeyToken)).includes('other'));
   assert.deepEqual([...new Set(await readCore(otherKey))], ['other']);
   assert.ok(!(await readCore(adminKeyToken)).includes('other'));
 });

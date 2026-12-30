@@ -28,7 +28,6 @@ import configManager from '../src/lib/config';
 import {
   closeDbConnections,
   getCoreDbClient,
-  getSqliteDb,
 } from '../src/lib/db/client';
 import { resetMigrationsState, runMigrations } from '../src/lib/db/migrate';
 import { createApiKey } from '../src/lib/auth/apiKeys';
@@ -383,23 +382,6 @@ test('api/mcp-servers/test: POST invalid URL returns apiError 400 validation_err
   const { POST } = await import('../src/app/api/mcp-servers/test/route');
   const res = await POST(jsonReq('http://localhost:3000/api/mcp-servers/test', { url: 'ftp://example.com' }));
   await assertApiError(res, 400, 'validation_error');
-});
-
-test('api/admin/audit-logs: GET db failure returns apiError 500 audit_logs_unavailable', async () => {
-  const db = getSqliteDb() as unknown as {
-    $client: { exec: (sql: string) => void };
-  };
-  db.$client.exec('ALTER TABLE audit_logs RENAME TO audit_logs_bak');
-  try {
-    const { GET } = await import('../src/app/api/admin/audit-logs/route');
-    const res = await GET(
-      new NextRequest('http://localhost:3000/api/admin/audit-logs'),
-    );
-    const body = await assertApiError(res, 500, 'audit_logs_unavailable');
-    assert.equal(String(body.message).includes('no such table'), false);
-  } finally {
-    db.$client.exec('ALTER TABLE audit_logs_bak RENAME TO audit_logs');
-  }
 });
 
 test('api/admin/auth: POST save failure returns apiError 500 failed_to_save_oidc_config', async () => {

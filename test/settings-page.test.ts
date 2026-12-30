@@ -186,7 +186,7 @@ async function onRendered(
         },
         '/api/auth/local-users': { users: [] },
         '/api/keys': { items: [KEY], nextCursor: null },
-        '/api/admin/audit-logs': { logs: [LOG] },
+        '/api/audit': { items: [LOG], nextCursor: null },
       };
       return Response.json(replies[pathname] ?? {}, {
         status: pathname in replies ? 200 : 404,
