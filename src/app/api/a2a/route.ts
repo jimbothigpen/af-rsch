@@ -188,6 +188,8 @@ function withSseLifecycle(
           for await (const frame of parseSse(events)) {
             stream.send({ data: JSON.stringify(frame) });
           }
+        } catch {
+          abort();
         } finally {
           stream.close();
         }
