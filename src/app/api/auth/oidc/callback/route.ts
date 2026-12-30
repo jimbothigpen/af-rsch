@@ -10,8 +10,8 @@ const AUTH_ERRORS: Record<string, string> = {
   invalid_state: 'invalid_state',
   invalid_request: 'missing_params',
   access_denied: 'access_denied',
-  group_not_allowed: 'access_denied',
-  no_role: 'access_denied',
+  group_not_allowed: 'group_not_allowed',
+  no_role: 'no_role',
 };
 
 export const GET = async (req: NextRequest) => {

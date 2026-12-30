@@ -35,7 +35,7 @@ async function renderLogin(search = '') {
     search: dom.window.location.search,
     assign: (url: string) => void assigned.push(url),
   };
-  const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => Response.json({ ok: true }));
+  const fetchMock = vi.fn<typeof fetch>(async () => Response.json({ ok: true }));
   vi.stubGlobal(
     'window',
     new Proxy(dom.window, {

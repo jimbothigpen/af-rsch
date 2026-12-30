@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic';
 
 import type { Metadata, Viewport } from 'next';
+import { getLoginCapabilities } from '@agent-fabric/core/auth';
 import { serviceMetadata, serviceViewport } from '@agent-fabric/core/icons';
 import type { ServiceShellNavItem } from '@agent-fabric/core/next';
 import { ServiceDocument } from '@agent-fabric/core/next/document';
@@ -12,6 +13,7 @@ import configManager from '@/lib/config';
 import SetupWizard from '@/components/Setup/SetupWizard';
 import { ChatProvider } from '@/lib/hooks/useChat';
 import { getAuthContext } from '@/lib/auth/session';
+import { getOidcConfig } from '@/lib/auth/config';
 import LoginScreen from '@/components/Auth/LoginScreen';
 import { OpenDevProvider } from '@/components/Auth/PageGate';
 
@@ -60,7 +62,7 @@ export default async function RootLayout({
       />
       <PwaRegistrar />
       {needsLogin ? (
-        <LoginScreen />
+        <LoginScreen {...getLoginCapabilities(getOidcConfig().enabled)} />
       ) : setupComplete ? (
         <ChatProvider>
           <RschShell
