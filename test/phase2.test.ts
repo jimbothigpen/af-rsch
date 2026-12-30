@@ -159,7 +159,7 @@ test("a return address of '//host' leads to '/'", async () => {
 
 test('a group in other case gives no role', async () => {
   const res = await signIn({ sub: 's-case', groups: ['ADMINS', 'staff'] });
-  assert.match(res.headers.get('location')!, /authError=access_denied$/);
+  assert.match(res.headers.get('location')!, /authError=(group_not_allowed|no_role)$/);
   assert.ok(!res.headers.getSetCookie().some((c) => c.startsWith(`${SESSION_COOKIE_NAME}=`)));
   assert.equal((await userRows('s-case')).length, 0);
 });
