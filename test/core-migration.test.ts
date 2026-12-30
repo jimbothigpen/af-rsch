@@ -89,7 +89,8 @@ test('af_live_* keys introspect centrally, merge additive local grants, and inhe
     return new Response(
       JSON.stringify({
         active: true,
-        grants: ['rsch:search:read'],
+        // The shape af-keys answers to a credential bound to af-rsch.
+        serviceGrants: { 'af-rsch': ['rsch:search:read'] },
         subject: 'central-subject',
         tenant_id: 'acme',
       }),
@@ -113,7 +114,8 @@ test('af_live_* keys introspect centrally, merge additive local grants, and inhe
     assert.ok(calls[0]);
     assert.equal(calls[0].url, 'https://af-keys.example/api/keys/introspect');
     assert.equal(calls[0].authorization, 'Bearer introspect-secret');
-    assert.deepEqual(calls[0].body, { token, service: 'af-rsch' });
+    // af-keys takes the service from the introspection credential, not the body.
+    assert.deepEqual(calls[0].body, { token });
   } finally {
     globalThis.fetch = originalFetch;
     delete process.env.AF_KEYS_URL;

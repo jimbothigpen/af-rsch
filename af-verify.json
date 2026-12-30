@@ -9,7 +9,8 @@
       "ui-activity-list": "The service UI has no chronological activity feed.",
       "in-memory-rate-limiter": "Rate limiting already delegates to @agent-fabric/core/cache createRateLimiter (Redis or in-memory fallback); no separate local implementation.",
       "reranking": "Document reranking delegates to @agent-fabric/models RerankerClient; af-core has no separate reranking module.",
-      "ai-client": "Chat and embeddings go through @agent-fabric/models and @agent-fabric/core/ai createEmbedder; no separate openai or ai-client."
+      "ai-client": "Chat and embeddings go through @agent-fabric/models and @agent-fabric/core/ai createEmbedder; no separate openai or ai-client.",
+      "secret-token": "The service neither signs nor verifies HMAC tokens or payloads; session and API key checks are @agent-fabric/core/auth."
     }
   }
 }
