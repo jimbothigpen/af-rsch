@@ -6,6 +6,7 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## [0.4.23] — 2026-12-30
+- `a3c54f55`: On PostgreSQL, `rsch_rag_store` with an `idempotencyKey` no longer returns `internal_error` after the legacy `rag_idempotency_keys` table has been dropped.
 - `e202315e`: Upgrade `@agent-fabric/core`, `models` and `verify` to 0.4.23; no source or `af-verify.json` changes, and no new settings or deployment steps.
 
 ## [0.4.22] — 2026-12-30
