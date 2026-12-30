@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   ApiKeysApiError,
   ApiKeysPanel,
+  auditApi,
   AuthenticationSection,
   Button,
   Input,
@@ -14,7 +15,6 @@ import {
   Switch,
   type ApiKeyItem,
   type ApiKeysApi,
-  type AuditApi,
   type SettingsSection,
 } from '@agent-fabric/core/ui';
 import {
@@ -322,28 +322,6 @@ function rschKeysApi(all: boolean): ApiKeysApi {
   };
 }
 
-/**
- * Core's audit client on `/api/admin/audit-logs`. That address has no filters
- * or cursor, so the filters apply to the newest 500 entries.
- */
-const rschAuditApi: AuditApi = {
-  async list({ actor, action, from, to } = {}) {
-    const res = await fetch('/api/admin/audit-logs?limit=500');
-    const body = await res.json().catch(() => null);
-    if (!res.ok) throw new Error(body?.message || 'Failed to read audit logs');
-    const items = (
-      body.logs as Awaited<ReturnType<AuditApi['list']>>['items']
-    ).filter(
-      (item) =>
-        (!actor || item.actor === actor) &&
-        (!action || item.action === action) &&
-        (!from || Date.parse(item.createdAt) >= Date.parse(from)) &&
-        (!to || Date.parse(item.createdAt) <= Date.parse(to)),
-    );
-    return { items, nextCursor: null };
-  },
-};
-
 const McpClientExtras = () => {
   const [copiedSnippet, setCopiedSnippet] = useState(false);
   const origin = window.location.origin;
@@ -537,7 +515,7 @@ function buildSections({
           window.dispatchEvent(new Event('af-rsch:mcp-servers-changed'));
         },
       },
-      audit: { api: rschAuditApi },
+      audit: { api: auditApi() },
       own: ownSections,
     })
       // rsch has no /api/agents.

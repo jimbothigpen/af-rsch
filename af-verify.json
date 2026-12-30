@@ -12,5 +12,37 @@
       "ai-client": "Chat and embeddings go through @agent-fabric/models and @agent-fabric/core/ai createEmbedder; no separate openai or ai-client.",
       "secret-token": "The service neither signs nor verifies HMAC tokens or payloads; session and API key checks are @agent-fabric/core/auth."
     }
+  },
+  "repo": {
+    "exceptions": [
+      {
+        "id": "rule-9",
+        "approvedBy": "af-coordinator",
+        "coreLacks": "1bfd20ea-5a3a-43b8-a7be-fdef6ae7d451",
+        "reason": "Permanent: outside protocols (/api/v1/*, /api/ag-ui*) and af-rsch research/scraping API (rag/*, chat, search, web-search, stt, reconnect, admin/scraping). Temporary (1bfd20ea-5a3a-43b8-a7be-fdef6ae7d451): shared runtime config/setup routes (admin/auth, admin/infra, config/setup-complete).",
+        "files": [
+          "src/app/api/admin/auth/route.ts",
+          "src/app/api/admin/infra/route.ts",
+          "src/app/api/admin/scraping/route.ts",
+          "src/app/api/ag-ui/[mode]/route.ts",
+          "src/app/api/ag-ui/route.ts",
+          "src/app/api/chat/route.ts",
+          "src/app/api/config/setup-complete/route.ts",
+          "src/app/api/rag/collections/[id]/route.ts",
+          "src/app/api/rag/collections/route.ts",
+          "src/app/api/rag/crawl/route.ts",
+          "src/app/api/rag/documents/[id]/recrawl/route.ts",
+          "src/app/api/rag/documents/[id]/route.ts",
+          "src/app/api/rag/documents/route.ts",
+          "src/app/api/rag/search/route.ts",
+          "src/app/api/reconnect/[id]/route.ts",
+          "src/app/api/search/route.ts",
+          "src/app/api/stt/route.ts",
+          "src/app/api/v1/chat/completions/route.ts",
+          "src/app/api/v1/models/route.ts",
+          "src/app/api/web-search/route.ts"
+        ]
+      }
+    ]
   }
 }
