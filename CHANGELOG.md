@@ -2,6 +2,10 @@
 
 All notable changes to `af-rsch` are documented in this file.
 
+## [0.4.22] — 2026-12-30
+- `d7dc3862`: **Deployment change:** core 0.4.22 no longer sends `service` when it introspects a key, so `AF_KEYS_INTROSPECT_TOKEN` (or `_FILE`) must hold the credential af-keys has bound to `af-rsch` (`AF_KEYS_INTROSPECT_CREDENTIALS`; on Swarm, mount `rsch_introspect_credential` at target `af_keys_introspect_token`). With the shared token, rights a key holds only through a `*` service grant are no longer honoured.
+- `d7dc3862`: Upgrade `@agent-fabric/core`, `models` and `verify` to 0.4.22; `POST /api/a2a` reads core's event stream with `parseSse`. No new permission names, environment variable names or image defaults; `rsch:*` scopes are unchanged.
+
 ## [0.4.17] — 2026-12-29
 - `6a7c605c`: MCP `rsch_rag_store` without `idempotencyKey` now creates a new document for repeated Markdown instead of returning an existing one with the same content; pass `idempotencyKey` to make retries safe. Calls with `id` or `sourceUrl` still update the matching document.
 - `1d803891`: Make rerank-queue total-timeout test deterministic under heavy CPU load
