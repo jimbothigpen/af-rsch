@@ -5,6 +5,9 @@
 
 All notable changes to `af-rsch` are documented in this file.
 
+## [0.4.23] — 2026-12-30
+- `e202315e`: Upgrade `@agent-fabric/core`, `models` and `verify` to 0.4.23; no source or `af-verify.json` changes, and no new settings or deployment steps.
+
 ## [0.4.22] — 2026-12-30
 - The sign-in page is now core's `<LoginPage>`. Error texts are core's: a refused group or missing role has its own `authError` code (`group_not_allowed`, `no_role`, formerly `access_denied`); `not_configured`, `missing_params` and `callback_failed` show "Sign-in failed. Please try again."; a failed local sign-in shows the message the server sends.
 - `d7dc3862`: **Deployment change:** core 0.4.22 no longer sends `service` when it introspects a key, so `AF_KEYS_INTROSPECT_TOKEN` (or `_FILE`) must hold the credential af-keys has bound to `af-rsch` (`AF_KEYS_INTROSPECT_CREDENTIALS`; on Swarm, mount `rsch_introspect_credential` at target `af_keys_introspect_token`). With the shared token, rights a key holds only through a `*` service grant are no longer honoured.
