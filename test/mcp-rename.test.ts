@@ -61,7 +61,7 @@ describe('MCP rename: rsch_ names are listed and work', () => {
   let DELETE: Route['DELETE'];
   let full: Key, none: Key, searchOnly: Key, scrapeOnly: Key;
   let ragReadOnly: Key, ragWriteOnly: Key, ragWriteAndScrape: Key, searchAndRagWrite: Key;
-  let call: (name: string, args: Record<string, unknown>, token?: string) => Promise<{ id: string; jobId: string; results: { markdown: string }[]; report: string }>;
+  let call: (name: string, args: Record<string, unknown>, token?: string) => Promise<{ id: string; jobId: string; results: { markdown: string }[]; report: string; deduplicated?: boolean }>;
   let callDenied: (
     name: string,
     args: Record<string, unknown>,
@@ -514,5 +514,18 @@ describe('MCP rename: rsch_ names are listed and work', () => {
         ),
       ]);
       assert.notEqual(first.id, second.id);
+
+      // A later repeat runs after both writes have committed.
+      const third = await call(
+        'rsch_rag_store',
+        {
+          title: 'Concurrent Note',
+          markdown: 'Concurrent note without idempotencyKey.',
+          collection: col.id,
+        },
+        ragWriteOnly.token,
+      );
+      assert.equal(new Set([first.id, second.id, third.id]).size, 3);
+      assert.equal(third.deduplicated, false);
     });
 });
