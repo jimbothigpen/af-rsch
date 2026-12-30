@@ -61,7 +61,7 @@ describe('MCP rename: rsch_ names are listed and work', () => {
   let DELETE: Route['DELETE'];
   let full: Key, none: Key, searchOnly: Key, scrapeOnly: Key;
   let ragReadOnly: Key, ragWriteOnly: Key, ragWriteAndScrape: Key, searchAndRagWrite: Key;
-  let call: (name: string, args: Record<string, unknown>, token?: string) => Promise<{ id: string; jobId: string; results: { markdown: string }[]; report: string }>;
+  let call: (name: string, args: Record<string, unknown>, token?: string) => Promise<{ id: string; jobId: string; results: { markdown: string }[]; report: string; deduplicated?: boolean }>;
   let callDenied: (
     name: string,
     args: Record<string, unknown>,

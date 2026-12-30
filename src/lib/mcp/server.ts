@@ -493,6 +493,7 @@ sourceUrl: args.sourceUrl,
 tags: args.tags,
 idempotencyKey: args.idempotencyKey,
 boundedIndexing: true,
+alwaysCreate: !args.idempotencyKey?.trim(),
 },
 actor,
 );

@@ -3,6 +3,7 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## [0.4.17] — 2026-12-29
+- `6a7c605c`: MCP `rsch_rag_store` without `idempotencyKey` now creates a new document for repeated Markdown instead of returning an existing one with the same content; pass `idempotencyKey` to make retries safe. Calls with `id` or `sourceUrl` still update the matching document.
 - `1d803891`: Make rerank-queue total-timeout test deterministic under heavy CPU load
 - `fcf51d0f`: Upgrade Playwright to 1.66.1, whose browser install completes under Node 26; `npm test` installs headless Chromium when none is present and the live WebSocket SSRF test no longer skips.
 - `33fc7a68`: Explicitly enforce egress: 'public' on Brave search and OIDC auth test safeFetch calls regardless of outbound.allowPrivate settings.
