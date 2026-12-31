@@ -1,4 +1,5 @@
 # Changelog
+- `0b1ef2d4-38c1-45b2-bb0a-db5d5a70fcc0`: Adopt core, models and verify 0.4.26; retain playwright-core 1.60.0 and document settings, OIDC test and infrastructure addresses.
 - `22e25b93`: **Breaking:** `/api/admin/auth`, `/api/admin/auth/test`, `/api/admin/infra*` and `/api/config/setup-complete` are removed. Use `GET`/`PATCH /api/settings` (key `auth` for OIDC, `{"setupComplete":{"value":true}}` to finish setup), `POST /api/oidc-tests`, `/api/infra-settings` and `POST /api/infra-settings/test`. The sign-in form now shows only saved values, stored addresses that carry a password are masked, and some error codes and audit entries change to core's.
 - `22e25b93`: Records in `af-verify.json` that the service has no route table and no OAuth consent screen; no behaviour or deployment change.
 - `6630eb3b`: Settings: the MCP client configuration and Android APK download moved from API keys to a new "Client setup" section; admins now see a locked "Agents" section.
