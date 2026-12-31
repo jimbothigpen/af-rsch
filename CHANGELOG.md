@@ -1,4 +1,5 @@
 # Changelog
+- `9bf2f782`: Audit entries for settings and provider changes made from a signed-in browser session now record the user's id instead of `anonymous`; existing rows are unchanged.
 - `f5961602`: `GET /api/auth/capabilities` adds `local`, `oidc` and `bootstrap` (the old names and `openDev` stay); a signed-out `GET /api/auth/session` includes `user: null`; OIDC callback error redirects answer 302 instead of 307; an unsupported method on `/api/audit` answers 405 without asking for sign-in.
 - `78d06fa4`: Test-only: dependency and `af-verify.json` exception assertions match 0.4.26 and the approved exceptions, and synthetic database URLs pass scrub; no user-facing or deployment change.
 - `0b1ef2d4-38c1-45b2-bb0a-db5d5a70fcc0`: Adopt core, models and verify 0.4.26; retain playwright-core 1.60.0 and document settings, OIDC test and infrastructure addresses.

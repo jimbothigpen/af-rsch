@@ -31,6 +31,7 @@ import {
   redactFullConfig,
 } from './secrets';
 import { getBootstrapConfig } from './bootstrap';
+import type { RagActor } from '../rag/types';
 import { getCoreDbClient } from '../db/client';
 import { runMigrations } from '../db/migrate';
 import { publishChannel, subscribeChannel } from '../cache';
@@ -626,7 +627,11 @@ setOutboundSettingsProvider(() => {
  * sign-in by API key or session, the audit log and CSRF. `null` when the
  * settings could not be read.
  */
-async function openSettingsRoutes(resource: string) {
+async function openSettingsRoutes(
+  resource: string,
+  subjectOf: (actor: RagActor) => string | null | undefined = (actor) =>
+    actor.subject,
+) {
   await configManager.hydrateFromDatabase(true);
   const manager = configManager.providerSettings;
   if (!manager) return null;
@@ -648,7 +653,7 @@ async function openSettingsRoutes(resource: string) {
       const auth = await requireApiKeyOrSession(req);
       if (!auth.ok) return auth.response;
       return createActor({
-        subject: auth.actor.subject ?? undefined,
+        subject: subjectOf(auth.actor) ?? undefined,
         tenantId: auth.actor.tenantId,
         roles: [auth.actor.role],
         scopes: auth.actor.scopes ? [...auth.actor.scopes] : undefined,
@@ -685,7 +690,11 @@ function settingsUnavailable(): Response {
 export async function handleSettingsRequest(
   request: Request,
 ): Promise<Response> {
-  const options = await openSettingsRoutes('/api/settings');
+  // Sessions carry `userId` only; API keys also carry `subject`.
+  const options = await openSettingsRoutes(
+    '/api/settings',
+    (actor) => actor.userId ?? actor.subject,
+  );
   if (!options) return settingsUnavailable();
   return createSettingsRoutes({ ...options, service: 'rsch' })(request);
 }

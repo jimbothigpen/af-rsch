@@ -41,7 +41,8 @@ export async function handleProviderRequest(
       const auth = await requireApiKeyOrSession(req);
       if (!auth.ok) return auth.response;
       return createActor({
-        subject: auth.actor.subject ?? undefined,
+        // Sessions carry `userId` only; API keys also carry `subject`.
+        subject: auth.actor.userId ?? auth.actor.subject ?? undefined,
         tenantId: auth.actor.tenantId,
         roles: [auth.actor.role],
         scopes: auth.actor.scopes ? [...auth.actor.scopes] : undefined,
