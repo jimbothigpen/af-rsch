@@ -17,6 +17,7 @@ import { SubagentCoordinator, type SubagentCoordinatorOptions } from '../src/lib
 import { SourceRegistry } from '../src/lib/agents/deep/sourceRegistry';
 import { JobScratchpad } from '../src/lib/agents/deep/scratchpad';
 import { DeepResearchOrchestrator } from '../src/lib/agents/deep/orchestrator';
+import { streamResearchJob } from '../src/lib/a2a';
 import * as coreChatModel from '../src/lib/models/coreChatModel';
 import type { DeepResearchOrchestratorInput } from '../src/lib/agents/deep/types';
 
@@ -208,4 +209,81 @@ expect(JSON.stringify(envelope)).toContain(secret);
 await reader.cancel();
 }
 });
+}
+
+test('chat GET masks legacy stored subagent_board errors without mutating stored blocks', async () => {
+  const { GET } = await import('../src/app/api/chats/[id]/route');
+  vi.spyOn(apiKeyAuth, 'requireApiKeyOrSession').mockResolvedValue({ ok: true, actor: SYSTEM_ADMIN_ACTOR });
+  const subagents = [
+    { id: 'sub', status: 'failed', error: secret },
+    { id: 'healthy', status: 'completed', error: null },
+    { id: 'cancelled', status: 'cancelled', error: 'Cancelled' },
+  ];
+  const blocks = [
+    { id: 'txt', type: 'text', data: 'hello' },
+    { id: 'board', type: 'ui', data: { kind: 'subagent_board', jobId: 'chat-job', maxConcurrency: 2, subagents } },
+  ];
+  vi.spyOn(dbRepo, 'findChatById').mockResolvedValue({ id: 'chat-legacy' } as NonNullable<Awaited<ReturnType<typeof dbRepo.findChatById>>>);
+  vi.spyOn(dbRepo, 'listMessagesByChatId').mockResolvedValue([
+    { id: 'm1', responseBlocks: blocks },
+  ] as unknown as Awaited<ReturnType<typeof dbRepo.listMessagesByChatId>>);
+  try {
+    const response = await GET(new Request('http://localhost/api/chats/chat-legacy'), { params: Promise.resolve({ id: 'chat-legacy' }) });
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    const returned = body.messages[0].responseBlocks;
+    expect(returned[0]).toEqual(blocks[0]);
+    expect(returned[1].data.jobId).toBe('chat-job');
+    expect(returned[1].data.subagents.map((s: { error?: string | null }) => s.error)).toEqual(['Subagent failed', null, 'Cancelled']);
+    expect(JSON.stringify(body)).not.toContain(secret);
+    expect(JSON.stringify(blocks)).toContain(secret);
+  } finally {
+    vi.restoreAllMocks();
+  }
+});
+
+for (const type of ['subagent', 'ui_block'] as const) {
+  test(`a2a stream masks legacy ${type} event errors without mutating envelopes`, async () => {
+    const jobId = `a2a-legacy-${type}`;
+    vi.spyOn(dbRepo, 'getResearchJob').mockResolvedValue({
+      id: jobId, tenantId: 'default', status: 'running', error: null,
+    } as NonNullable<Awaited<ReturnType<typeof dbRepo.getResearchJob>>>);
+    vi.spyOn(dbRepo, 'listResearchJobSubagents').mockResolvedValue([]);
+    vi.spyOn(dbRepo, 'listResearchJobArtifacts').mockResolvedValue([]);
+    const abort = new AbortController();
+    const stream = streamResearchJob(jobId, abort.signal, false);
+    try {
+      const first = await stream.next();
+      expect(first.value?.kind).toBe('task');
+      const subagents = [
+        { id: 'sub', status: 'failed', error: secret },
+        { id: 'healthy', error: null },
+        { id: 'cancelled', status: 'cancelled', error: 'Cancelled' },
+      ];
+      const data = type === 'subagent'
+        ? { subagents }
+        : { block: { id: 'board', data: { kind: 'subagent_board', subagents } } };
+      const envelope = publishJobEvent(jobId, type, data);
+      const next = await stream.next();
+      const text = JSON.stringify(next.value);
+      expect(text).not.toContain(secret);
+      if (type === 'subagent') {
+        expect(next.value?.kind).toBe('status');
+        expect(text).toContain('"event":"subagent"');
+        expect(text).toContain('"error":"Subagent failed"');
+        expect(text).toContain('"error":null');
+        expect(text).toContain('"error":"Cancelled"');
+      } else {
+        expect(next.value?.kind).toBe('artifact');
+        expect(text).toContain('"error":"Subagent failed"');
+        expect(text).toContain('"error":null');
+        expect(text).toContain('"error":"Cancelled"');
+      }
+      expect(JSON.stringify(envelope)).toContain(secret);
+    } finally {
+      abort.abort();
+      await stream.return(undefined);
+      vi.restoreAllMocks();
+    }
+  });
 }
