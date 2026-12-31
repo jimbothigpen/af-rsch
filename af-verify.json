@@ -10,7 +10,9 @@
       "in-memory-rate-limiter": "Rate limiting already delegates to @agent-fabric/core/cache createRateLimiter (Redis or in-memory fallback); no separate local implementation.",
       "reranking": "Document reranking delegates to @agent-fabric/models RerankerClient; af-core has no separate reranking module.",
       "ai-client": "Chat and embeddings go through @agent-fabric/models and @agent-fabric/core/ai createEmbedder; no separate openai or ai-client.",
-      "secret-token": "The service neither signs nor verifies HMAC tokens or payloads; session and API key checks are @agent-fabric/core/auth."
+      "secret-token": "The service neither signs nor verifies HMAC tokens or payloads; session and API key checks are @agent-fabric/core/auth.",
+      "route-table": "The service registers its routes with Next.js file routing only; it has no separate route table registry.",
+      "ui-oauth-consent": "The service is an OAuth client only; the identity provider renders the consent screen."
     }
   },
   "repo": {
@@ -19,15 +21,12 @@
         "id": "rule-9",
         "approvedBy": "af-coordinator",
         "coreLacks": "1bfd20ea-5a3a-43b8-a7be-fdef6ae7d451",
-        "reason": "Permanent: outside protocols (/api/v1/*, /api/ag-ui*) and af-rsch research/scraping API (rag/*, chat, search, web-search, stt, reconnect, admin/scraping). Temporary (1bfd20ea-5a3a-43b8-a7be-fdef6ae7d451): shared runtime config/setup routes (admin/auth, admin/infra, config/setup-complete).",
+        "reason": "Permanent: outside protocols (/api/v1/*, /api/ag-ui*) and af-rsch research/scraping API (rag/*, chat, search, web-search, stt, reconnect, admin/scraping).",
         "files": [
-          "src/app/api/admin/auth/route.ts",
-          "src/app/api/admin/infra/route.ts",
           "src/app/api/admin/scraping/route.ts",
           "src/app/api/ag-ui/[mode]/route.ts",
           "src/app/api/ag-ui/route.ts",
           "src/app/api/chat/route.ts",
-          "src/app/api/config/setup-complete/route.ts",
           "src/app/api/rag/collections/[id]/route.ts",
           "src/app/api/rag/collections/route.ts",
           "src/app/api/rag/crawl/route.ts",

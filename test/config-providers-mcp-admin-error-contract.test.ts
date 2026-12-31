@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, test, vi } from 'vitest';
 import { NextRequest } from 'next/server';
+import { ConfigManager as CoreConfigManager } from '@agent-fabric/core/config';
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-311-'));
 process.env.DATA_DIR = tmpDir;
@@ -195,20 +196,6 @@ test('api/settings: API key with UI_ENABLED=false reads all, changes one, refuse
   }
 });
 
-test('api/config/setup-complete: POST failure returns apiError 500 internal_error', async () => {
-  vi.spyOn(configManager, 'markSetupComplete').mockImplementation(async () => {
-    throw new Error('DISK_FULL: driver detail');
-  });
-  const { POST } = await import('../src/app/api/config/setup-complete/route');
-  const res = await POST(
-    new NextRequest('http://localhost:3000/api/config/setup-complete', {
-      method: 'POST',
-    }),
-  );
-  const body = await assertApiError(res, 500, 'internal_error');
-  assert.equal(String(body.message).includes('DISK_FULL'), false);
-});
-
 test('api/providers: POST missing fields returns apiError 400 validation_error', async () => {
   const { POST } = await import('../src/app/api/providers/route');
   const res = await POST(
@@ -384,33 +371,36 @@ test('api/mcp-servers/test: POST invalid URL returns apiError 400 validation_err
   await assertApiError(res, 400, 'validation_error');
 });
 
-test('api/admin/auth: POST save failure returns apiError 500 failed_to_save_oidc_config', async () => {
-  vi.spyOn(configManager, 'updateConfig').mockImplementation(async () => {
-    throw new Error('SQLITE_BUSY: driver text');
-  });
-  const { POST } = await import('../src/app/api/admin/auth/route');
-  const res = await POST(
-    jsonReq('http://localhost:3000/api/admin/auth', { enabled: false }),
+test('api/settings: PATCH save failure hides the driver text', async () => {
+  const save = vi
+    .spyOn(CoreConfigManager.prototype, 'setDocument')
+    .mockImplementation(async () => {
+      throw new Error('SQLITE_BUSY: driver text');
+    });
+  const { PATCH } = await import('../src/app/api/settings/route');
+  const res = await PATCH(
+    jsonReq('http://localhost:3000/api/settings', { setupComplete: { value: true } }, 'PATCH'),
   );
-  const body = await assertApiError(res, 500, 'failed_to_save_oidc_config');
-  assert.equal(String(body.message).includes('SQLITE_BUSY'), false);
+  assert.ok(save.mock.calls.length > 0);
+  assert.ok(res.status >= 500, `status ${res.status}`);
+  assert.equal((await res.text()).includes('SQLITE_BUSY'), false);
 });
 
-test('api/admin/auth/test: POST missing issuer returns apiError 400 invalid_request', async () => {
-  const { POST } = await import('../src/app/api/admin/auth/test/route');
+test('api/oidc-tests: POST missing issuer returns apiError 400 invalid_request', async () => {
+  const { POST } = await import('../src/app/api/oidc-tests/route');
   const res = await POST(
-    jsonReq('http://localhost:3000/api/admin/auth/test', {}),
+    jsonReq('http://localhost:3000/api/oidc-tests', {}),
   );
   await assertApiError(res, 400, 'invalid_request');
 });
 
-test('api/admin/infra: POST when locked returns apiError 403 infra_config_locked', async () => {
+test('api/infra-settings: POST when locked returns apiError 403 infra_config_locked', async () => {
   const prev = process.env.INFRA_CONFIG_LOCKED;
   process.env.INFRA_CONFIG_LOCKED = 'true';
   try {
-    const { POST } = await import('../src/app/api/admin/infra/route');
+    const { POST } = await import('../src/app/api/infra-settings/route');
     const res = await POST(
-      jsonReq('http://localhost:3000/api/admin/infra', {}),
+      jsonReq('http://localhost:3000/api/infra-settings', {}),
     );
     await assertApiError(res, 403, 'infra_config_locked');
   } finally {
@@ -419,14 +409,14 @@ test('api/admin/infra: POST when locked returns apiError 403 infra_config_locked
   }
 });
 
-test('api/admin/infra/test: POST invalid target returns apiError 400 invalid_target', async () => {
-  const { POST } = await import('../src/app/api/admin/infra/test/route');
+test('api/infra-settings/test: POST invalid target returns apiError 400 invalid_request', async () => {
+  const { POST } = await import('../src/app/api/infra-settings/test/route');
   const res = await POST(
-    jsonReq('http://localhost:3000/api/admin/infra/test', {
+    jsonReq('http://localhost:3000/api/infra-settings/test', {
       target: 'unknown',
     }),
   );
-  await assertApiError(res, 400, 'invalid_target');
+  await assertApiError(res, 400, 'invalid_request');
 });
 
 test('api/model-roles: PUT save failure returns apiError 503 service_unavailable', async () => {

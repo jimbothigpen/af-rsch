@@ -328,7 +328,7 @@ test('uploadLimits: 413 replies have { error, message } + no-store and caps beha
   await assertErrorReply(sumRejected, 413, 'payload_too_large');
 });
 
-test('routes: refusals across search, admin/infra, uploads, and rag use { error, message } + no-store', async () => {
+test('routes: refusals across search, infra-settings, uploads, and rag use { error, message } + no-store', async () => {
   await ensureTestDb();
 
   const { POST: searchPost } = await import('../src/app/api/search/route');
@@ -347,9 +347,9 @@ test('routes: refusals across search, admin/infra, uploads, and rag use { error,
   const prevLocked = process.env.INFRA_CONFIG_LOCKED;
   process.env.INFRA_CONFIG_LOCKED = 'true';
   try {
-    const { POST: infraPost } = await import('../src/app/api/admin/infra/route');
+    const { POST: infraPost } = await import('../src/app/api/infra-settings/route');
     const infra403 = await infraPost(
-      new Request('http://localhost:3000/api/admin/infra', {
+      new Request('http://localhost:3000/api/infra-settings', {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -364,9 +364,9 @@ test('routes: refusals across search, admin/infra, uploads, and rag use { error,
     else process.env.INFRA_CONFIG_LOCKED = prevLocked;
   }
 
-  const { POST: infraTestPost } = await import('../src/app/api/admin/infra/test/route');
+  const { POST: infraTestPost } = await import('../src/app/api/infra-settings/test/route');
   const infraTest400 = await infraTestPost(
-    new Request('http://localhost:3000/api/admin/infra/test', {
+    new Request('http://localhost:3000/api/infra-settings/test', {
       method: 'POST',
       headers: {
         'content-type': 'application/json',

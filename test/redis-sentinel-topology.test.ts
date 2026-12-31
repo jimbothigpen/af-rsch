@@ -78,10 +78,10 @@ test('loading, reloading, saving and redacting a sentinel config without hosts d
     assert.equal(getRedactedBootstrapConfig().redis.backend, 'sentinel');
   }));
 
-test('POST /api/admin/infra persists a partial sentinel save and answers 200', () =>
+test('POST /api/infra-settings persists a partial sentinel save and answers 200', () =>
   withEnvAsync({ AUTH_MODE: 'open-dev', HOSTNAME: '127.0.0.1' }, async () => {
-    const { POST } = await import('../src/app/api/admin/infra/route');
-    const req = new Request('http://localhost/api/admin/infra', {
+    const { POST } = await import('../src/app/api/infra-settings/route');
+    const req = new Request('http://localhost/api/infra-settings', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ redis: { backend: 'sentinel', sentinelHosts: '' } }),

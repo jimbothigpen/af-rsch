@@ -25,7 +25,7 @@ import configManager from '../src/lib/config';
 import { getOidcConfig } from '../src/lib/auth/config';
 import { closeDbConnections } from '../src/lib/db/client';
 import { resetMigrationsState, runMigrations } from '../src/lib/db/migrate';
-import * as adminAuth from '../src/app/api/admin/auth/route';
+import * as settingsRoute from '../src/app/api/settings/route';
 import * as mcpList from '../src/app/api/mcp-servers/route';
 import * as mcpOne from '../src/app/api/mcp-servers/[id]/route';
 import * as modelRoles from '../src/app/api/model-roles/route';
@@ -153,13 +153,16 @@ async function onRendered(
       if (pathname.startsWith('/api/mcp-servers')) {
         return mcpRequest(mcpTokens[role], input, init);
       }
-      if (pathname === '/api/admin/auth') {
-        const req = new NextRequest(`http://localhost${input}`, {
+      if (pathname === '/api/settings' && url.includes('section=auth')) {
+        const req = new NextRequest(`http://localhost:3000${pathname}`, {
           method,
-          headers: init.headers,
+          headers: {
+            authorization: `Bearer ${mcpTokens[role]}`,
+            'content-type': 'application/json',
+          },
           body: init.body as string | undefined,
         });
-        return method === 'POST' ? adminAuth.POST(req) : adminAuth.GET(req);
+        return method === 'PATCH' ? settingsRoute.PATCH(req) : settingsRoute.GET(req);
       }
       const user = { id: 'u1', username: 'u', role };
       const replies: Record<string, unknown> = {
@@ -397,7 +400,6 @@ test('the audit log reads the present address', async () => {
 
 test('a saved hidden value stays when the sign-in form is saved', async () => {
   await configManager.updateConfig('auth.oidc', {
-    ...getOidcConfig(),
     clientSecret: STORED_SECRET,
   });
   await onSettingsPage('admin', 'auth', async (document, calls) => {
@@ -409,9 +411,13 @@ test('a saved hidden value stays when the sign-in form is saved', async () => {
     await act(async () => save.click());
     await settle();
     const posted = calls.find(
-      (call) => call.method === 'POST' && call.url === '/api/admin/auth',
+      (call) => call.method === 'PATCH' && call.url === '/api/settings',
     );
     assert.ok(posted, 'form was not saved');
+    // Only what was saved is sent: no environment value or default is stored.
+    assert.deepEqual(JSON.parse(posted.body!), {
+      auth: { oidc: { clientSecret: '********' } },
+    });
     assert.equal(getOidcConfig().clientSecret, STORED_SECRET);
   });
 });

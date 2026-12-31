@@ -275,10 +275,10 @@ test('the issuer test reads discovery and refuses a loopback address', async () 
     role: 'admin',
   });
   const { rawToken } = await createAuthSession(admin);
-  const { POST } = await import('../src/app/api/admin/auth/test/route');
+  const { POST } = await import('../src/app/api/oidc-tests/route');
   const run = async () => {
     const res = await POST(
-      new NextRequest(`${ORIGIN}/api/admin/auth/test`, {
+      new NextRequest(`${ORIGIN}/api/oidc-tests`, {
         method: 'POST',
         headers: {
           cookie: `${SESSION_COOKIE_NAME}=${encodeURIComponent(rawToken)}`,
