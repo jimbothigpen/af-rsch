@@ -277,6 +277,7 @@ const VIEWER_PARTS = [
   'MCP servers',
   'Preferences',
   'Personalization',
+  'Client setup',
 ];
 
 test('an admin sees every part', async () => {
@@ -287,12 +288,14 @@ test('an admin sees every part', async () => {
       'API keys',
       'Providers',
       'Models',
+      'AgentsLocked',
       'MCP servers',
       'Preferences',
       'Personalization',
       'Search',
       'Scraping / Crawl4AI',
       'Infrastructure',
+      'Client setup',
       'Audit log',
     ]);
     assert.match(document.body.textContent!, /Save Authentication Settings/);

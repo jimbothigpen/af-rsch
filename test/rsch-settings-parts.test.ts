@@ -1,0 +1,194 @@
+import assert from "node:assert/strict";
+import { beforeEach, test, vi } from "vitest";
+import React, { act } from "react";
+import { JSDOM } from "jsdom";
+import type {
+  SettingsSection,
+  StandardSettingsSectionsInput,
+} from "@agent-fabric/core/ui";
+
+const seen = vi.hoisted(() => ({
+  input: undefined as unknown,
+  built: undefined as unknown,
+  shown: undefined as unknown,
+}));
+
+/** Records what the page gives core and what it gives the settings page. */
+vi.mock("@agent-fabric/core/ui", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@agent-fabric/core/ui")>();
+  return {
+    ...actual,
+    standardSettingsSections: (input: StandardSettingsSectionsInput) => {
+      seen.input = input;
+      seen.built = actual.standardSettingsSections(input);
+      return seen.built;
+    },
+    SettingsPage: ({ sections }: { sections: SettingsSection[] }) => {
+      seen.shown = sections;
+      return null;
+    },
+  };
+});
+
+beforeEach(() => {
+  seen.input = seen.built = seen.shown = undefined;
+});
+
+type Who = {
+  role: "admin" | "user";
+  authMethod: "local" | "oidc" | "unreadable";
+};
+
+async function settle() {
+  for (let i = 0; i < 5; i++) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+  }
+}
+
+/** Loads the settings page as `who` and runs `check` on what core was given. */
+async function onLoaded(
+  who: Who,
+  check: (
+    input: StandardSettingsSectionsInput,
+    draw: (id: string) => Promise<Document>,
+  ) => Promise<void>,
+) {
+  const dom = new JSDOM('<!doctype html><div id="root"></div>', {
+    url: "http://rsch.test/settings",
+  });
+  Object.assign(globalThis, {
+    window: dom.window,
+    document: dom.window.document,
+    IS_REACT_ACT_ENVIRONMENT: true,
+  });
+  const user = { id: "u1", username: "u", role: who.role };
+  const replies: Record<string, unknown> = {
+    "/api/auth/capabilities": { localEnabled: true },
+    "/api/auth/me": { openDev: false, oidcEnabled: true, user },
+    "/api/auth/session": { user, actor: { authMethod: who.authMethod } },
+    "/api/settings": { values: {} },
+    "/api/providers": { providers: [], types: [] },
+  };
+  const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation((async (
+    url: string,
+  ) => {
+    if (who.authMethod === "unreadable" && url === "/api/auth/session") {
+      throw new TypeError("offline");
+    }
+    return Response.json(replies[url] ?? {}, {
+      status: url in replies ? 200 : 404,
+    });
+  }) as never);
+  const { createRoot } = await import("react-dom/client");
+  const { default: RschSettings } =
+    await import("../src/components/Settings/RschSettings");
+  const container = dom.window.document.getElementById("root")!;
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(React.createElement(RschSettings)));
+    await settle();
+    assert.ok(seen.input, "the settings sections were not built");
+    await check(seen.input as StandardSettingsSectionsInput, async (id) => {
+      const section = (seen.shown as SettingsSection[]).find(
+        (item) => item.id === id,
+      );
+      assert.ok(section, `missing section ${id}`);
+      const host = dom.window.document.createElement("div");
+      dom.window.document.body.appendChild(host);
+      const view = createRoot(host);
+      await act(async () =>
+        view.render(
+          section.render({ canEdit: true, lockedReason: undefined }) as never,
+        ),
+      );
+      return dom.window.document;
+    });
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    fetchMock.mockRestore();
+    dom.window.close();
+  }
+}
+
+test("a local admin: sign-in data goes through the authentication option", async () => {
+  await onLoaded({ role: "admin", authMethod: "local" }, async (input) => {
+    const { oidcSettings, ...signIn } =
+      input.authentication as unknown as Record<string, unknown>;
+    assert.ok(React.isValidElement(oidcSettings));
+    assert.deepEqual(signIn, {
+      oidcEnabled: true,
+      authMethod: "local",
+      canChangeOwnPassword: true,
+      localEnabled: true,
+      isAdmin: true,
+      currentUserId: "u1",
+      baseUrl: "/api/auth/local-users",
+    });
+  });
+});
+
+test("an OIDC viewer gets no OIDC settings and no password form", async () => {
+  await onLoaded({ role: "user", authMethod: "oidc" }, async (input) => {
+    const signIn = input.authentication as unknown as Record<string, unknown>;
+    assert.equal(signIn.oidcSettings, undefined);
+    assert.equal(signIn.authMethod, "oidc");
+    assert.equal(signIn.canChangeOwnPassword, false);
+    assert.equal(signIn.isAdmin, false);
+  });
+});
+
+test("an unreadable sign-in method keeps the page and hides the password form", async () => {
+  await onLoaded({ role: "user", authMethod: "unreadable" }, async (input) => {
+    const signIn = input.authentication as unknown as Record<string, unknown>;
+    assert.equal(signIn.authMethod, undefined);
+    assert.equal(signIn.canChangeOwnPassword, false);
+  });
+});
+
+test("the API key panel is set up through the apiKeys option", async () => {
+  await onLoaded({ role: "admin", authMethod: "local" }, async (input) => {
+    const keys = input.apiKeys as unknown as {
+      api?: { list: unknown };
+      scopes?: { id: string }[];
+      defaultScopes?: string[];
+      canManageAll?: boolean;
+    };
+    assert.equal(typeof keys.api?.list, "function");
+    assert.ok(keys.scopes?.some((scope) => scope.id === "rsch:admin"));
+    assert.ok(keys.defaultScopes?.includes("rsch:search:read"));
+    assert.equal(keys.canManageAll, true);
+  });
+});
+
+test("agents is passed as unavailable", async () => {
+  await onLoaded({ role: "admin", authMethod: "local" }, async (input) => {
+    assert.deepEqual(input.agents, {
+      unavailable: "af-rsch has no agents.",
+    });
+  });
+});
+
+for (const role of ["admin", "user"] as const) {
+  test(`${role}: the MCP snippet and APK link are an own section`, async () => {
+    await onLoaded({ role, authMethod: "local" }, async (input, draw) => {
+      assert.ok(input.own?.some((section) => section.id === "clients"));
+      const document = await draw("clients");
+      assert.match(document.body.textContent!, /MCP Client Configuration/);
+      assert.match(document.body.textContent!, /http:\/\/rsch\.test\/api\/mcp/);
+      assert.ok(
+        document.querySelector('a[href="/api/downloads/android"][download]'),
+      );
+    });
+  });
+}
+
+test("core's sections reach the settings page as built", async () => {
+  await onLoaded({ role: "admin", authMethod: "local" }, async () => {
+    // A .map() or .filter() on the result would give another array.
+    assert.equal(seen.shown, seen.built);
+  });
+});

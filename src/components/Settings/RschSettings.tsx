@@ -3,9 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   ApiKeysApiError,
-  ApiKeysPanel,
   auditApi,
-  AuthenticationSection,
   Button,
   Input,
   mcpServersApi,
@@ -230,49 +228,6 @@ const OidcSettings = () => {
   );
 };
 
-/**
- * Sign-in part: OIDC settings, local users and the own password. Also rendered
- * by the settings dialog.
- */
-export const SignInPart = ({
-  oidcEnabled,
-  isAdmin,
-  localEnabled,
-  currentUserId,
-}: {
-  oidcEnabled: boolean;
-  isAdmin: boolean;
-  localEnabled: boolean;
-  currentUserId?: string;
-}) => {
-  // Unknown until loaded, so an OIDC user never sees the password form.
-  const [authMethod, setAuthMethod] = useState<string | undefined>(undefined);
-  const [loaded, setLoaded] = useState(false);
-
-  useEffect(() => {
-    fetch('/api/auth/session', { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((session) => setAuthMethod(session?.actor?.authMethod))
-      .catch(() => toast.error('Failed to load your sign-in method.'))
-      .finally(() => setLoaded(true));
-  }, []);
-
-  return (
-    <AuthenticationSection
-      oidcEnabled={oidcEnabled}
-      oidcSettings={isAdmin ? <OidcSettings /> : undefined}
-      authMethod={authMethod}
-      canChangeOwnPassword={
-        loaded && authMethod === 'local' && Boolean(currentUserId)
-      }
-      localEnabled={localEnabled}
-      isAdmin={isAdmin}
-      currentUserId={currentUserId}
-      baseUrl="/api/auth/local-users"
-    />
-  );
-};
-
 const KEY_SCOPES = [
   'rsch:search:read',
   'rsch:research:run',
@@ -420,22 +375,6 @@ const keyScopes = (isAdmin: boolean) =>
     }),
   );
 
-/** API keys part with the MCP client setup. Also rendered by the dialog. */
-export const ApiKeysPart = ({ isAdmin }: { isAdmin: boolean }) => {
-  const api = useMemo(() => rschKeysApi(isAdmin), [isAdmin]);
-  return (
-    <div className="space-y-6">
-      <ApiKeysPanel
-        api={api}
-        scopes={keyScopes(isAdmin)}
-        defaultScopes={KEY_SCOPES}
-        canManageAll={isAdmin}
-      />
-      <McpClientExtras />
-    </div>
-  );
-};
-
 type Access = {
   config: {
     oidcEnabled: boolean;
@@ -445,6 +384,8 @@ type Access = {
   isAdmin: boolean;
   localEnabled: boolean;
   currentUserId?: string;
+  /** Unknown if it could not be read, so no password form is offered. */
+  authMethod?: string;
 };
 
 const OUTBOUND_SCHEMA = defineSettings(outboundSettingsDefinition);
@@ -454,6 +395,7 @@ function buildSections({
   isAdmin,
   localEnabled,
   currentUserId,
+  authMethod,
 }: Access): SettingsSection[] {
   const own = (
     id: string,
@@ -492,47 +434,47 @@ function buildSections({
       'infrastructure',
       true,
     ),
+    // For every user, so not admin-only.
+    {
+      id: 'clients',
+      title: 'Client setup',
+      adminOnly: false,
+      render: () => <McpClientExtras />,
+    },
   ].filter((section) => isAdmin || !section.adminOnly);
 
-  const signIn = {
-    oidcEnabled: Boolean(config.oidcEnabled),
-    isAdmin,
-    localEnabled,
-    currentUserId,
-  };
-  return (
-    standardSettingsSections({
-      authentication: signIn,
-      apiKeys: { canManageAll: isAdmin },
-      general: { schema: OUTBOUND_SCHEMA },
-      providers: true,
-      modelRoles: true,
-      mcpServers: {
-        api: mcpServersApi(),
-        isAdmin,
-        // The chat's server list listens for this.
-        onChanged: () => {
-          window.dispatchEvent(new Event('af-rsch:mcp-servers-changed'));
-        },
+  return standardSettingsSections({
+    authentication: {
+      oidcEnabled: Boolean(config.oidcEnabled),
+      oidcSettings: isAdmin ? <OidcSettings /> : undefined,
+      authMethod,
+      canChangeOwnPassword: authMethod === 'local' && Boolean(currentUserId),
+      localEnabled,
+      isAdmin,
+      currentUserId,
+      baseUrl: '/api/auth/local-users',
+    },
+    apiKeys: {
+      api: rschKeysApi(isAdmin),
+      scopes: keyScopes(isAdmin),
+      defaultScopes: KEY_SCOPES,
+      canManageAll: isAdmin,
+    },
+    general: { schema: OUTBOUND_SCHEMA },
+    providers: true,
+    modelRoles: true,
+    agents: { unavailable: 'af-rsch has no agents.' },
+    mcpServers: {
+      api: mcpServersApi(),
+      isAdmin,
+      // The chat's server list listens for this.
+      onChanged: () => {
+        window.dispatchEvent(new Event('af-rsch:mcp-servers-changed'));
       },
-      audit: { api: auditApi() },
-      own: ownSections,
-    })
-      // rsch has no /api/agents.
-      .filter((section) => section.id !== 'agents')
-      .map((section) => {
-        if (section.id === 'auth') {
-          return { ...section, render: () => <SignInPart {...signIn} /> };
-        }
-        if (section.id === 'api-keys') {
-          return {
-            ...section,
-            render: () => <ApiKeysPart isAdmin={isAdmin} />,
-          };
-        }
-        return section;
-      })
-  );
+    },
+    audit: { api: auditApi() },
+    own: ownSections,
+  });
 }
 
 const UI_CONFIG_SECTIONS: Record<
@@ -605,15 +547,27 @@ const UI_CONFIG_SECTIONS: Record<
   ],
 };
 
+/** How the user signed in. A failure is reported and leaves the page usable. */
+async function loadAuthMethod(): Promise<string | undefined> {
+  try {
+    const res = await fetch('/api/auth/session', { cache: 'no-store' });
+    return res.ok ? (await res.json())?.actor?.authMethod : undefined;
+  } catch {
+    toast.error('Failed to load your sign-in method.');
+    return undefined;
+  }
+}
+
 const RschSettings = () => {
   const [access, setAccess] = useState<Access | null>(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     const load = async () => {
-      const [capRes, meRes] = await Promise.all([
+      const [capRes, meRes, authMethod] = await Promise.all([
         fetch('/api/auth/capabilities', { cache: 'no-store' }),
         fetch('/api/auth/me', { cache: 'no-store' }),
+        loadAuthMethod(),
       ]);
       if (!meRes.ok) throw new Error('Failed to load settings');
       const capabilities = capRes.ok ? await capRes.json() : null;
@@ -649,6 +603,7 @@ const RschSettings = () => {
         isAdmin,
         localEnabled: Boolean(capabilities?.localEnabled),
         currentUserId: me.user?.id || me.user?.username,
+        authMethod,
       });
     };
     load().catch((error) => {
