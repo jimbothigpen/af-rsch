@@ -43,8 +43,9 @@ test('API search emits fixed text and logs error metadata without adding a code'
   });
   try {
     await new APISearchAgent().searchAsync(session, {
+      chatId: 'chat', messageId: 'message',
       chatHistory: [], followUp: 'query', config: { mode: 'speed', sources: ['web'] },
-    } as SearchAgentInput);
+    } as unknown as SearchAgentInput);
     expect(events).toEqual([{ data: 'Search failed' }]);
     expect(log).toHaveBeenCalledWith('APISearchAgent failed', { errorKind: 'Error', errorCode: 'EPROVIDER' });
   } finally {

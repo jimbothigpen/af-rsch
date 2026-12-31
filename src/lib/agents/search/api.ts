@@ -349,7 +349,7 @@ class APISearchAgent {
       } catch (err: unknown) {
         logger.error('APISearchAgent failed', errorFields(err));
         session.emit('error', {
-          data: err instanceof Error ? err.message : 'Search failed',
+          data: 'Search failed',
         });
       }
     });

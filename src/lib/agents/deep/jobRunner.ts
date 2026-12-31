@@ -474,7 +474,7 @@ async function runAsyncJobInBackground(
         jobId,
       });
     } catch (err) {
-      const errMsg = err instanceof Error ? err.message : String(err);
+      const errMsg = 'Research job failed';
       logger.error('research job failed', { jobId, ...errorFields(err) });
       await dbRepo
         .updateResearchJob(jobId, {
@@ -539,7 +539,7 @@ export async function getResearchJobSnapshot(
       stepsUsed: s.stepsUsed,
       maxSteps: s.maxSteps,
       summary: s.summary,
-      error: s.error,
+      error: s.error ? 'Subagent failed' : s.error,
       startedAt: s.startedAt,
       finishedAt: s.finishedAt,
     })),
@@ -556,7 +556,7 @@ export async function getResearchJobSnapshot(
     })),
     report,
     uiBlocks,
-    error: job.error ?? null,
+    error: job.error ? 'Research job failed' : null,
     createdAt: job.createdAt,
     updatedAt: job.updatedAt,
     completedAt: job.completedAt ?? null,
