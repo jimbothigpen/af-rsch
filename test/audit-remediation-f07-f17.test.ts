@@ -496,7 +496,7 @@ test('F10 & F11: OIDC login sets httpOnly SameSite=Lax state cookie, callback en
       `https://af-rsch.example.com/api/auth/oidc/callback?code=abc&state=${encodeURIComponent(state)}`,
     ),
   );
-  assert.equal(noCookieRes.status, 307);
+  assert.equal(noCookieRes.status, 302);
   assert.match(noCookieRes.headers.get('location') || '', /authError=invalid_state/);
 
   // Callback WITH valid state cookie succeeds, clears tx cookie, and provisions first user as 'user' (not admin)
