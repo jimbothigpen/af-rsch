@@ -1,4 +1,5 @@
 # Changelog
+- `6630eb3b`: Settings: the MCP client configuration and Android APK download moved from API keys to a new "Client setup" section; admins now see a locked "Agents" section.
 - `f4c4a7f6`: A failed database health check (`/api/admin/infra`, `/api/ready`) now reports core's fixed error text and code instead of the driver message.
 - `36aebc2f`: All Next.js pages export metadata from core pageMetadata; no behaviour change.
 - `e5ce6aec`: Upgrades @agent-fabric core, models and verify to 0.4.25 and adds playwright-core 1.60.0 as a devDependency; no user-facing or deployment change.
