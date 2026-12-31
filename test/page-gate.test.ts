@@ -168,12 +168,6 @@ test('the share target keeps its destination inside the gate', async () => {
   );
 });
 
-test('Preferences takes its theme from core ui-theme', () => {
-  const source = read('src/components/Settings/Sections/Preferences.tsx');
-  assert.match(source, /useTheme,?\s*\n?\} from '@agent-fabric\/core\/ui';/);
-  assert.doesNotMatch(source, /next-themes/);
-});
-
 test("ChartBlock's title icon is core's graph nav icon", async () => {
   const { getNavIconBody } = await import('@agent-fabric/core/icons');
   const { default: ChartBlock } = await import('../src/components/GenerativeUI/ChartBlock');

@@ -29,8 +29,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { UIConfigField } from '@/lib/config/types';
-import Infrastructure from './Sections/Infrastructure';
-import Personalization from './Sections/Personalization';
+import { chatPreferencesApi } from './chatPreferences';
 import Preferences from './Sections/Preferences';
 import Scraping from './Sections/Scraping';
 import Search from './Sections/Search';
@@ -434,22 +433,9 @@ function buildSections({
     ),
   });
   const ownSections = [
-    own('preferences', 'Preferences', Preferences, 'preferences'),
-    own(
-      'personalization',
-      'Personalization',
-      Personalization,
-      'personalization',
-    ),
+    own('chat', 'Chat', Preferences, 'preferences'),
     own('search', 'Search', Search, 'search', true),
     own('scraping', 'Scraping / Crawl4AI', Scraping, 'scraping', true),
-    own(
-      'infrastructure',
-      'Infrastructure',
-      Infrastructure,
-      'infrastructure',
-      true,
-    ),
     // For every user, so not admin-only.
     {
       id: 'clients',
@@ -477,6 +463,8 @@ function buildSections({
       canManageAll: isAdmin,
     },
     general: { schema: OUTBOUND_SCHEMA },
+    preferences: { api: chatPreferencesApi() },
+    infrastructure: true,
     providers: true,
     modelRoles: true,
     agents: { unavailable: 'af-rsch has no agents.' },
@@ -493,24 +481,8 @@ function buildSections({
   });
 }
 
-const UI_CONFIG_SECTIONS: Record<
-  'preferences' | 'personalization' | 'search',
-  UIConfigField[]
-> = {
+const UI_CONFIG_SECTIONS: Record<'preferences' | 'search', UIConfigField[]> = {
   preferences: [
-    {
-      name: 'Theme',
-      key: 'theme',
-      type: 'select',
-      options: [
-        { name: 'Light', value: 'light' },
-        { name: 'Dark', value: 'dark' },
-      ],
-      required: false,
-      description: 'Choose between light and dark layouts for the app.',
-      default: 'dark',
-      scope: 'client',
-    },
     {
       name: 'Auto video & image search',
       key: 'autoMediaSearch',
@@ -518,33 +490,6 @@ const UI_CONFIG_SECTIONS: Record<
       required: false,
       description: 'Automatically search for relevant images and videos.',
       default: true,
-      scope: 'client',
-    },
-  ],
-  personalization: [
-    {
-      name: 'Measurement Units',
-      key: 'measurementUnits',
-      type: 'select',
-      required: false,
-      description:
-        'Choose consistent measurement units for answers and tool results.',
-      default: 'auto',
-      scope: 'client',
-      options: [
-        { name: 'Auto (match query)', value: 'auto' },
-        { name: 'Imperial (lb, mi, °F)', value: 'imperial' },
-        { name: 'Metric (kg, km, °C)', value: 'metric' },
-      ],
-    },
-    {
-      name: 'System Instructions',
-      key: 'systemInstructions',
-      type: 'textarea',
-      required: false,
-      description: 'Add custom behavior or tone for the model.',
-      placeholder:
-        'e.g., "Respond in a friendly and concise tone" or "Use British English and format answers as bullet points."',
       scope: 'client',
     },
   ],
@@ -611,7 +556,6 @@ const RschSettings = () => {
           },
           values: {
             preferences: settings?.values?.preferences ?? {},
-            personalization: settings?.values?.personalization ?? {},
             search: settings?.values?.search ?? {},
             modelProviders: providersData?.providers ?? [],
           },

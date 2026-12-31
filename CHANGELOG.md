@@ -1,4 +1,5 @@
 # Changelog
+- `81bba6d4`: Settings use core's Preferences and Infrastructure panels (the database backend selector is gone; set `DB_BACKEND`), with media search under "Chat"; agents, assistant and model-role changes by a signed-in user record that user, and such a user can now apply or reject their assistant proposals. Without a signed-in user (open-dev) the Preferences panel cannot load.
 - `9bf2f782`: Audit entries for settings and provider changes made from a signed-in browser session now record the user's id instead of `anonymous`; existing rows are unchanged.
 - `f5961602`: `GET /api/auth/capabilities` adds `local`, `oidc` and `bootstrap` (the old names and `openDev` stay); a signed-out `GET /api/auth/session` includes `user: null`; OIDC callback error redirects answer 302 instead of 307; an unsupported method on `/api/audit` answers 405 without asking for sign-in.
 - `78d06fa4`: Test-only: dependency and `af-verify.json` exception assertions match 0.4.26 and the approved exceptions, and synthetic database URLs pass scrub; no user-facing or deployment change.
@@ -24,6 +25,7 @@ All notable changes to `af-rsch` are documented in this file.
 ## [0.4.23] — 2026-12-30
 - `a3c54f55`: On PostgreSQL, `rsch_rag_store` with an `idempotencyKey` no longer returns `internal_error` after the legacy `rag_idempotency_keys` table has been dropped.
 - `e202315e`: Upgrade `@agent-fabric/core`, `models` and `verify` to 0.4.23; no source or `af-verify.json` changes, and no new settings or deployment steps.
+- `074e7acc`: Remove `/api/admin/audit-logs`, switch Settings audit log UI to `/api/audit`, and add coordinator-approved `rule-9` exceptions to `af-verify.json`.
 
 ## [0.4.22] — 2026-12-30
 - The sign-in page is now core's `<LoginPage>`. Error texts are core's: a refused group or missing role has its own `authError` code (`group_not_allowed`, `no_role`, formerly `access_denied`); `not_configured`, `missing_params` and `callback_failed` show "Sign-in failed. Please try again."; a failed local sign-in shows the message the server sends.

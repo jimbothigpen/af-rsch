@@ -188,6 +188,11 @@ async function onRendered(
           actor: { authMethod: 'local' },
         },
         '/api/auth/local-users': { users: [] },
+        '/api/user/preferences': { preferences: {} },
+        '/api/infra-settings': {
+          config: { redis: { keyPrefix: 'rsch:' } },
+          locked: false,
+        },
         '/api/keys': { items: [KEY], nextCursor: null },
         '/api/audit': { items: [LOG], nextCursor: null },
       };
@@ -276,10 +281,10 @@ const parts = (document: Document) =>
 
 const VIEWER_PARTS = [
   'Sign-in',
+  'Preferences',
   'API keys',
   'MCP servers',
-  'Preferences',
-  'Personalization',
+  'Chat',
   'Client setup',
 ];
 
@@ -288,16 +293,16 @@ test('an admin sees every part', async () => {
     assert.deepEqual(parts(document), [
       'General',
       'Sign-in',
+      'Preferences',
       'API keys',
       'Providers',
       'Models',
       'AgentsLocked',
       'MCP servers',
-      'Preferences',
-      'Personalization',
+      'Infrastructure',
+      'Chat',
       'Search',
       'Scraping / Crawl4AI',
-      'Infrastructure',
       'Client setup',
       'Audit log',
     ]);
@@ -464,4 +469,40 @@ test('a saved MCP change tells the chat to reload its servers', async () => {
     await settle();
     assert.equal(told, 1);
   });
+});
+
+test("preferences and infrastructure are core's panels", async () => {
+  await onSettingsPage('admin', 'preferences', async (document, calls) => {
+    assert.ok(button(document, 'Save preferences'));
+    assert.ok(calls.some((call) => call.url === '/api/user/preferences'));
+  });
+  await onSettingsPage('admin', 'infrastructure', async (document, calls) => {
+    assert.ok(document.querySelector('[name="redis.keyPrefix"]'));
+    assert.ok(calls.some((call) => call.url === '/api/infra-settings'));
+  });
+});
+
+test('the chat section keeps only the media search switch', async () => {
+  await onSettingsPage('user', 'chat', async (document) => {
+    const text = document.body.textContent!;
+    assert.match(text, /Auto video & image search/);
+    assert.doesNotMatch(text, /Theme|Measurement Units|System Instructions/);
+  });
+});
+
+test('saved preferences reach the values the chat reads', async () => {
+  const saved = { instructions: 'be brief', measurementUnits: 'metric' };
+  await onRendered(
+    'user',
+    'http://localhost/settings?section=preferences',
+    async () => {
+      const { default: Page } = await import('../src/app/settings/page');
+      return React.createElement(Page);
+    },
+    async () => {
+      assert.equal(localStorage.getItem('systemInstructions'), 'be brief');
+      assert.equal(localStorage.getItem('measurementUnits'), 'metric');
+    },
+    { '/api/user/preferences': { preferences: saved } },
+  );
 });
