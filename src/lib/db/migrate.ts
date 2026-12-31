@@ -1177,9 +1177,6 @@ export async function migrateLegacyLocalAdminOwnership(
   const legacyOidcSub = `local:${username}`;
 
   await withTransaction(getCoreDbClient(), async (tx) => {
-    const fkUserTargets: ReadonlyArray<[string, string]> = [
-      ['chats', 'user_id'],
-    ];
     const updates: ReadonlyArray<[string, string]> = [
       ['research_collections', 'owner_user_id'],
       ['research_documents', 'owner_user_id'],
@@ -1200,12 +1197,11 @@ export async function migrateLegacyLocalAdminOwnership(
         [targetOwnerId],
       );
       const nextFkUserId = targetUserRows.length > 0 ? targetOwnerId : null;
-      for (const [table, col] of fkUserTargets) {
-        await tx.client.query(
-          `UPDATE ${table} SET ${col} = $1 WHERE ${col}::text = $2`,
-          [nextFkUserId, legacyId],
-        );
-      }
+      await tx.client.query(
+        `UPDATE chats SET owner_subject = $1, user_id = $2
+         WHERE COALESCE(owner_subject, user_id::text) = $3`,
+        [targetOwnerId, nextFkUserId, legacyId],
+      );
       for (const [table, col] of updates) {
         await tx.client.query(
           `UPDATE ${table} SET ${col} = $1 WHERE ${col} = $2`,
@@ -1243,11 +1239,12 @@ export async function migrateLegacyLocalAdminOwnership(
       tx.sqlite.prepare('SELECT 1 FROM users WHERE id = ? LIMIT 1').get(targetOwnerId),
     );
     const nextFkUserId = targetUserExists ? targetOwnerId : null;
-    for (const [table, col] of fkUserTargets) {
-      tx.sqlite
-        .prepare(`UPDATE ${table} SET ${col} = ? WHERE ${col} = ?`)
-        .run(nextFkUserId, legacyId);
-    }
+    tx.sqlite
+      .prepare(
+        `UPDATE chats SET owner_subject = ?, user_id = ?
+         WHERE COALESCE(owner_subject, user_id) = ?`,
+      )
+      .run(targetOwnerId, nextFkUserId, legacyId);
     for (const [table, col] of updates) {
       tx.sqlite
         .prepare(`UPDATE ${table} SET ${col} = ? WHERE ${col} = ?`)
@@ -1957,7 +1954,7 @@ function migrateChatsTableSqlite(tx: TransactionClient): void {
   const hasUserFk = existingFks.some(
     (fk) => fk.from === 'user_id' && fk.table === 'users',
   );
-  if (orphanUsers === 0 && !hasUserFk) {
+  if (orphanUsers === 0 && !hasUserFk && !colNames.has('owner_subject')) {
     tx.sqlite.exec(`
       CREATE TABLE _af_chats_new (
         id TEXT PRIMARY KEY,
@@ -1983,6 +1980,44 @@ function migrateChatsTableSqlite(tx: TransactionClient): void {
     CREATE INDEX IF NOT EXISTS chats_created_at_idx ON chats(created_at);
     CREATE INDEX IF NOT EXISTS chats_user_id_idx ON chats(user_id);
     CREATE UNIQUE INDEX IF NOT EXISTS chats_external_id_key ON chats(external_id);
+  `);
+}
+
+/**
+ * `owner_subject` owns a chat: `user_id` can only name a `users` row, which local
+ * sign-in subjects do not have. Deleting a user still leaves its chats ownerless:
+ * the foreign key clears `user_id`, the trigger clears `owner_subject`.
+ */
+async function migrateChatsOwnerSubjectPg(tx: TransactionClient): Promise<void> {
+  if (tx.backend !== 'postgres') return;
+  await tx.client.query('ALTER TABLE chats ADD COLUMN IF NOT EXISTS owner_subject TEXT');
+  await tx.client.query(
+    'UPDATE chats SET owner_subject = user_id::text WHERE owner_subject IS NULL AND user_id IS NOT NULL',
+  );
+  await tx.client.query(`
+    CREATE OR REPLACE FUNCTION clear_chat_owner_subject() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      UPDATE chats SET owner_subject = NULL WHERE owner_subject = OLD.id::text;
+      RETURN OLD;
+    END $$`);
+  await tx.client.query('DROP TRIGGER IF EXISTS users_clear_chat_owner ON users');
+  await tx.client.query(
+    'CREATE TRIGGER users_clear_chat_owner BEFORE DELETE ON users FOR EACH ROW EXECUTE FUNCTION clear_chat_owner_subject()',
+  );
+}
+
+function migrateChatsOwnerSubjectSqlite(tx: TransactionClient): void {
+  if (tx.backend !== 'sqlite') return;
+  const cols = tx.sqlite.prepare('PRAGMA table_info(chats)').all() as Array<{ name: string }>;
+  if (!cols.some((c) => c.name === 'owner_subject')) {
+    tx.sqlite.exec('ALTER TABLE chats ADD COLUMN owner_subject TEXT');
+  }
+  tx.sqlite.exec(`
+    UPDATE chats SET owner_subject = user_id WHERE owner_subject IS NULL AND user_id IS NOT NULL;
+    CREATE TRIGGER IF NOT EXISTS users_clear_chat_owner BEFORE DELETE ON users
+    BEGIN
+      UPDATE chats SET owner_subject = NULL WHERE owner_subject = OLD.id;
+    END;
   `);
 }
 
@@ -4585,6 +4620,15 @@ export async function runMigrations(): Promise<void> {
           pg: [],
           sqlite: [],
           run: migrateApiKeyRights,
+        },
+        {
+          id: 'af_rsch_0021_chats_owner_subject',
+          pg: [],
+          sqlite: [],
+          run: (tx) =>
+            tx.backend === 'postgres'
+              ? migrateChatsOwnerSubjectPg(tx)
+              : migrateChatsOwnerSubjectSqlite(tx),
         },
         createStep(
           'users_issuer_sub_idx',

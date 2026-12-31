@@ -10,7 +10,6 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import Database from 'better-sqlite3';
 import { hashPassword } from '@agent-fabric/core/auth';
 
 const CLASSIFICATION = JSON.stringify({
@@ -241,16 +240,6 @@ try {
     statuses['search stream'] = [b.status, lines(b).join(',')];
   }
   // A chat turn needs a signed-in session.
-  // Saved chats reference the `users` table, which the environment
-  // administrator is not in; add the row so that the turn can be saved.
-  const me = JSON.parse((await call('GET', '/api/auth/me', { session: true })).text);
-  const userId = me.user?.id ?? me.id;
-  assert.ok(userId, JSON.stringify(me));
-  const db = new Database(path.join(data, 'data', 'db.sqlite'));
-  const columns = db.prepare('PRAGMA table_info(users)').all().filter((c) => c.name === 'id' || (c.notnull && c.dflt_value === null));
-  db.prepare(`INSERT OR IGNORE INTO users (${columns.map((c) => c.name)}) VALUES (${columns.map(() => '?')})`)
-    .run(...columns.map((c) => (c.name === 'id' ? userId : /INT/i.test(c.type) ? 0 : 'probe')));
-  db.close();
   const turn = (side) => ({
     session: true,
     json: {
