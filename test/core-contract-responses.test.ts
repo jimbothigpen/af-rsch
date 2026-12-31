@@ -148,7 +148,7 @@ test('a revoked local session answers 401 with user null and clears the cookie',
     }),
   );
   assert.equal(login.status, 200);
-  const cookie = login.headers.getSetCookie()[0].split(';')[0];
+  const [cookie] = (login.headers.get('set-cookie') ?? '').split(';');
 
   const signedIn = await (await session(cookie)).json();
   assert.equal(signedIn.actor.authMethod, 'local');

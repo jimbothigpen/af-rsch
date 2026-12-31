@@ -17,7 +17,7 @@ const AUTH_ERRORS: Record<string, string> = {
 export const GET = async (req: NextRequest) => {
   const publicBase = resolvePublicBaseUrl(req);
   const toLogin = (code: string) =>
-    NextResponse.redirect(`${publicBase}/?authError=${encodeURIComponent(code)}`);
+    NextResponse.redirect(`${publicBase}/?authError=${encodeURIComponent(code)}`, 302);
   try {
     const cfg = getOidcConfig();
     if (!cfg.enabled || !cfg.issuer || !cfg.clientId) {

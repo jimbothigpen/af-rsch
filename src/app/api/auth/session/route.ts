@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
 import { apiError } from '@agent-fabric/core/ops';
 import {
+  createSessionInfoHandler,
   normalizeTenantId,
+  type SessionInfoResponse,
   toPublicLocalUser,
 } from '@agent-fabric/core/auth';
 import {
@@ -27,6 +29,9 @@ function noStore(json: Record<string, unknown>, status = 200, extra?: HeadersIni
   return NextResponse.json(json, { status, headers });
 }
 
+/** Core's signed-out body, `{ authenticated: false, user: null }`. */
+const coreSignedOut = createSessionInfoHandler({ authenticate: () => null });
+
 export async function GET(req: Request): Promise<Response> {
   const manager = getSessionManager();
   const payload = await manager.get(req);
@@ -40,7 +45,7 @@ export async function GET(req: Request): Promise<Response> {
       });
       const body = (await base.json()) as Record<string, unknown>;
       return NextResponse.json(
-        { authenticated: false, ...body },
+        { authenticated: false, user: null, ...body },
         { status: base.status, headers: base.headers },
       );
     }
@@ -68,7 +73,10 @@ export async function GET(req: Request): Promise<Response> {
 
   const ctx = await getAuthContext(req);
   if (!ctx.authenticated || !ctx.user) {
-    return noStore({ authenticated: false, openDev: ctx.openDev });
+    // Core refuses HEAD, which Next hands to this function too.
+    const res = await coreSignedOut(new Request(req.url));
+    const body = (await res.json()) as SessionInfoResponse;
+    return noStore({ ...body, openDev: ctx.openDev });
   }
   return noStore({
     authenticated: true,
