@@ -61,7 +61,31 @@ export async function GET(
 
       return subscribeJobEvents(id, (env) => {
         if (stream.closed) return;
-        sendSse(env.type, env);
+        const maskSubagents = (value: unknown): unknown =>
+          Array.isArray(value)
+            ? value.map((subagent) => {
+                if (!subagent || typeof subagent !== 'object') return subagent;
+                return {
+                  ...subagent,
+                  ...(subagent.error && subagent.status !== 'cancelled'
+                    ? { error: 'Subagent failed' }
+                    : {}),
+                };
+              })
+            : value;
+        const data = { ...env.data };
+        if (env.type === 'failed' && data.error) data.error = 'Research job failed';
+        if (env.type === 'subagent') data.subagents = maskSubagents(data.subagents);
+        if (env.type === 'ui_block' && data.block?.data?.kind === 'subagent_board') {
+          data.block = {
+            ...data.block,
+            data: {
+              ...data.block.data,
+              subagents: maskSubagents(data.block.data.subagents),
+            },
+          };
+        }
+        sendSse(env.type, { ...env, data });
         if (
           env.type === 'completed' ||
           env.type === 'failed' ||

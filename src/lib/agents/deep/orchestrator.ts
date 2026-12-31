@@ -585,11 +585,12 @@ export class DeepResearchOrchestrator {
         cancelled,
       };
     } catch (err) {
+      logger.error('research orchestrator failed', { jobId, ...errorFields(err) });
       status = 'failed';
       emitOrUpdatePlanBlock(false);
       await persistJob({
         status: 'failed',
-        error: err instanceof Error ? err.message : String(err),
+        error: 'Research job failed',
         completedAt: new Date().toISOString(),
       });
       throw err;

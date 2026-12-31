@@ -149,7 +149,7 @@ defaultMaxSteps: 2, defaultTimeoutMs: 0, session,
 sourceRegistry: new SourceRegistry(), scratchpad: new JobScratchpad('leaf-failure', { persistToDb: false }),
 subagentLlm: {}, verifierLlm: {}, embedding: {}, sources: [], fileIds: [], classification: {},
 persistToDb: true, subagentRunnerOverride: async () => { throw failure; },
-} as SubagentCoordinatorOptions);
+} as unknown as SubagentCoordinatorOptions);
 try {
 coordinator.spawn({ specialist: 'web_researcher', goal: 'query' });
 await coordinator.wait({ timeoutMs: 0 });
@@ -175,7 +175,7 @@ const log = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
 await expect(new DeepResearchOrchestrator().run(SessionManager.createSession(), {
 jobId: 'planner-failure', query: 'query', standaloneQuery: 'query', chatHistory: [], effort: 'deep', sources: [], fileIds: [], classification: {},
 plannerLlm: {}, subagentLlm: {}, verifierLlm: {}, embedding: {}, persistToDb: true,
-} as DeepResearchOrchestratorInput)).rejects.toBe(failure);
+} as unknown as DeepResearchOrchestratorInput)).rejects.toBe(failure);
 expect(persist).toHaveBeenLastCalledWith('planner-failure', expect.objectContaining({ status: 'failed', error: 'Research job failed' }));
 expect(log).toHaveBeenCalledWith('research orchestrator failed', { jobId: 'planner-failure', errorKind: 'Error', errorCode: 'EPLANNER' });
 });
