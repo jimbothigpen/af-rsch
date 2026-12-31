@@ -8,6 +8,7 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## [0.4.25] — 2026-12-30
+- `48225a46`: `bootstrap.json` is read and written through core, so a save now leaves it readable by its owner only (mode 0600; a newly created `data` directory gets 0700). The RAG refresh scheduler runs on core's interval runner: the poll interval is now counted from the end of the previous run.
 - `af0a3ae0`: `next.config.mjs` is built by core `serviceNextConfig`; the build no longer inlines `BUILD_VERSION` (the server reads it at run time), and `next dev` with an `https:` `PUBLIC_URL` now sends HSTS.
 - All Next.js pages export `metadata` from core `pageMetadata`; no behaviour change.
 - Upgrade `@agent-fabric/core`, `models` and `verify` to 0.4.25 and add `playwright-core` 1.60.0 as a devDependency; no source or `af-verify.json` changes, and no new settings or deployment steps.

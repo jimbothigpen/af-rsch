@@ -1,10 +1,12 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import { resolveRedisConfig } from '@agent-fabric/core/cache';
 import {
   getEnvOrFile as coreGetEnvOrFile,
   hasEncryptionKey,
   isEncryptedSecret,
+  loadBootstrapConfig,
+  resolveBootstrapPath,
+  saveBootstrapConfig as coreSaveBootstrapConfig,
 } from '@agent-fabric/core/config';
 import { decryptString, encryptString } from './secrets';
 import { getEnvBool, getEnvInt, getEnvOrFile } from './env';
@@ -59,11 +61,14 @@ export interface BootstrapConfig {
 }
 
 export function getBootstrapConfigPath(): string {
-  return path.join(
-    getEnvOrFile('DATA_DIR') || process.cwd(),
-    'data',
-    'bootstrap.json',
-  );
+  // An explicit path: the file stays under DATA_DIR, not core's default.
+  return resolveBootstrapPath({
+    path: path.join(
+      getEnvOrFile('DATA_DIR') || process.cwd(),
+      'data',
+      'bootstrap.json',
+    ),
+  });
 }
 
 export function isInfraConfigLocked(): boolean {
@@ -328,16 +333,15 @@ function decryptSecretFields<T>(config: T): T {
   });
 }
 
-/** Replaces the file in one step, so a reader never sees half of it. */
-function writeBootstrapFile(filePath: string, content: unknown): void {
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tmpPath, JSON.stringify(content, null, 2));
-  fs.renameSync(tmpPath, filePath);
+/** Core replaces the file in one step and leaves it readable by the owner only. */
+function writeBootstrapFile(filePath: string, content: object): void {
+  coreSaveBootstrapConfig(content as Record<string, unknown>, {
+    path: filePath,
+  });
 }
 
 /** Writes an old clear-text file back with its passwords encrypted. */
-function encryptOldFile(filePath: string, saved: unknown): void {
+function encryptOldFile(filePath: string, saved: object): void {
   if (!holdsClearSecret(saved)) return;
   if (!hasEncryptionKey()) {
     warnOnce(
@@ -354,18 +358,18 @@ function encryptOldFile(filePath: string, saved: unknown): void {
   }
 }
 
-/** Reads the saved file, or undefined when there is none that parses. */
+/** Reads the saved file, or undefined when it cannot be read or parsed. */
 function readBootstrapFile(): Partial<BootstrapConfig> | undefined {
   const filePath = getBootstrapConfigPath();
-  if (!fs.existsSync(filePath)) return undefined;
   let saved: Partial<BootstrapConfig>;
   try {
-    saved = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    // A missing file reads as {}, which leaves the env seeds as they are.
+    saved = loadBootstrapConfig({ path: filePath });
   } catch (err) {
     // The parser's message can quote the file, so log kind/code only.
     logger.error('Failed to parse bootstrap config, using env seeds', {
       filePath,
-      ...errorFields(err),
+      ...errorFields((err as Error).cause ?? err),
     });
     return undefined;
   }

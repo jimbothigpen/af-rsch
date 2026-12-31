@@ -1,10 +1,11 @@
+import { createIntervalRunner, type IntervalRunner } from '@agent-fabric/core/ops';
 import { acquireLockHandle } from '../cache';
 import { errorFields, logger } from '../logger';
 import { getEnvBool, getEnvInt } from '../config/env';
 import { ragRepo } from './repository';
 import { recrawlDocument, SYSTEM_ADMIN_ACTOR } from './service';
 
-let schedulerTimer: NodeJS.Timeout | null = null;
+let scheduler: IntervalRunner | null = null;
 let isRunningCycle = false;
 
 export async function runDueRecrawlsOnce(batchSize?: number): Promise<{
@@ -66,7 +67,7 @@ export async function runDueRecrawlsOnce(batchSize?: number): Promise<{
 }
 
 export function startRagRefreshScheduler(): void {
-  if (schedulerTimer) return;
+  if (scheduler) return;
   if (!getEnvBool('AF_RSCH_RAG_REFRESH_SCHEDULER_ENABLED', true)) {
     return;
   }
@@ -76,20 +77,22 @@ export function startRagRefreshScheduler(): void {
     Math.min(86400, getEnvInt('AF_RSCH_RAG_REFRESH_POLL_SECONDS', 300) ?? 300),
   );
 
-  schedulerTimer = setInterval(() => {
-    runDueRecrawlsOnce().catch((err) => {
+  // Core waits the interval after each tick ends, so ticks never overlap.
+  scheduler = createIntervalRunner({
+    intervalMs: pollSeconds * 1000,
+    unref: true,
+    task: async () => {
+      await runDueRecrawlsOnce();
+    },
+    onError: (err) => {
       logger.warn('RAG refresh scheduler tick error', errorFields(err));
-    });
-  }, pollSeconds * 1000);
-
-  if (typeof schedulerTimer.unref === 'function') {
-    schedulerTimer.unref();
-  }
+    },
+  });
+  scheduler.start();
 }
 
+/** Cancels future ticks; a tick already running finishes on its own. */
 export function stopRagRefreshScheduler(): void {
-  if (schedulerTimer) {
-    clearInterval(schedulerTimer);
-    schedulerTimer = null;
-  }
+  void scheduler?.stop();
+  scheduler = null;
 }
