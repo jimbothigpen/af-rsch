@@ -890,7 +890,7 @@ test('AG-UI run failure sends a generic RUN_ERROR without database error text', 
   }
 });
 
-test('AG-UI database error before the stream sends a generic RUN_ERROR', async () => {
+test('AG-UI database error before the stream returns a sanitized HTTP 500', async () => {
   setupTempEnv();
   const { runMigrations } = await import('../src/lib/db/migrate');
   await runMigrations();
@@ -912,15 +912,77 @@ test('AG-UI database error before the stream sends a generic RUN_ERROR', async (
   const body = await res.text();
 
   assert.equal(read.mock.calls.length, 1);
-  assert.equal(res.status, 200);
-  assert.match(res.headers.get('content-type') ?? '', /^text\/event-stream/);
-  const events = body
-    .split('\n')
-    .filter((line) => line.startsWith('data: '))
-    .map((line) => JSON.parse(line.slice(6)) as { type: string; code?: string; message?: string });
-  assert.deepEqual(events.map((e) => [e.type, e.code]), [[EventType.RUN_ERROR, 'internal_error']]);
-  assert.equal(events[0]?.message, 'An unexpected error occurred.');
-  assert.ok(!body.includes('db-internal.example'));
+  assert.equal(res.status, 500);
+  assert.deepEqual(JSON.parse(body), { error: 'internal_error', message: 'An unexpected error occurred.' });
+});
+
+test('AG-UI failure before the stream returns a sanitized HTTP 500', async () => {
+  setupTempEnv();
+  const { runMigrations } = await import('../src/lib/db/migrate');
+  await runMigrations();
+  const { createApiKey } = await import('../src/lib/auth/apiKeys');
+  const { SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
+  const bodyParser = await import('../src/lib/utils/parseJsonBody');
+  const { POST } = await import('../src/app/api/ag-ui/route');
+  const detail = 'SQLITE_CANTOPEN: unable to open /srv/private/rsch.db';
+  const parse = vi.spyOn(bodyParser, 'parseJsonBody').mockRejectedValue(new Error(detail));
+  const { token } = await createApiKey({ name: 'agui-prestream-500', scopes: ['rsch:research:run'] }, SYSTEM_ADMIN_ACTOR);
+
+  const res = await POST(
+    new Request('http://localhost:3000/api/ag-ui', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ threadId: 't-500', runId: 'r-500', messages: [{ id: 'u', role: 'user', content: 'hi' }] }),
+    }),
+  );
+  const body = await res.text();
+
+  assert.equal(parse.mock.calls.length, 1);
+  assert.equal(res.status, 500);
+  for (const fragment of [detail, 'SQLITE_CANTOPEN', '/srv/private']) {
+    assert.ok(!body.includes(fragment), `response leaks ${fragment}`);
+  }
+  const json = JSON.parse(body);
+  assert.match(JSON.stringify(json), /An unexpected error occurred\./);
+  assert.match(JSON.stringify(json), /internal_error/);
+});
+
+test('AG-UI thrown error with a 4xx/5xx status keeps that status with a sanitized body', async () => {
+  setupTempEnv();
+  const bodyParser = await import('../src/lib/utils/parseJsonBody');
+  const apiKeys = await import('../src/lib/auth/apiKeys');
+  const { SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
+  const { POST } = await import('../src/app/api/ag-ui/route');
+  vi.spyOn(apiKeys, 'requireApiKeyOrSession').mockResolvedValue({ ok: true, actor: SYSTEM_ADMIN_ACTOR });
+  const detail = 'upstream db-internal.example refused';
+  const parse = vi.spyOn(bodyParser, 'parseJsonBody');
+
+  for (const [status, expected] of [[429, 429], [503, 503], [200, 500]]) {
+    parse.mockRejectedValueOnce(Object.assign(new Error(detail), { status }));
+    const res = await POST(new Request('http://localhost:3000/api/ag-ui', { method: 'POST' }));
+    const body = await res.text();
+    assert.equal(res.status, expected);
+    assert.ok(!body.includes('db-internal.example'));
+    assert.match(body, /internal_error/);
+  }
+});
+
+test('AG-UI auth 503 stays 503', async () => {
+  setupTempEnv();
+  const apiKeys = await import('../src/lib/auth/apiKeys');
+  const { apiError } = await import('@agent-fabric/core/ops');
+  const { POST } = await import('../src/app/api/ag-ui/route');
+  const auth = vi.spyOn(apiKeys, 'requireApiKeyOrSession').mockResolvedValue({
+    ok: false,
+    response: apiError(503, 'auth_unavailable', 'Authentication unavailable', { retryAfter: 7 }),
+  });
+
+  const res = await POST(new Request('http://localhost:3000/api/ag-ui', { method: 'POST' }));
+
+  assert.equal(auth.mock.calls.length, 1);
+  assert.equal(res.status, 503);
+  assert.equal(res.headers.get('Retry-After'), '7');
+  assert.match(await res.text(), /auth_unavailable/);
 });
 
 test('AG-UI failed sub-agent events do not carry its internal error text', async () => {
