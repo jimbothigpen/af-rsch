@@ -4630,6 +4630,16 @@ export async function runMigrations(): Promise<void> {
               ? migrateChatsOwnerSubjectPg(tx)
               : migrateChatsOwnerSubjectSqlite(tx),
         },
+        // The expressions of the owner filter in `dbRepo.chatScope`.
+        {
+          id: 'af_rsch_0022_chats_owner_idx',
+          pg: [
+            'CREATE INDEX IF NOT EXISTS chats_owner_idx ON chats ((coalesce(owner_subject, user_id::text)))',
+          ],
+          sqlite: [
+            'CREATE INDEX IF NOT EXISTS chats_owner_idx ON chats (coalesce(owner_subject, user_id))',
+          ],
+        },
         createStep(
           'users_issuer_sub_idx',
           'CREATE UNIQUE INDEX IF NOT EXISTS idx_users_issuer_sub ON users(issuer, oidc_subject);',
