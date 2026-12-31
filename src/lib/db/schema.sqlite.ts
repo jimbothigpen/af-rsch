@@ -40,8 +40,9 @@ export const messages = sqliteTable('messages', {
 export const chats = sqliteTable('chats', {
   id: text('id').primaryKey(),
   externalId: text('external_id'),
-  // No foreign key: local sign-in subjects own chats and have no `users` row.
-  userId: text('user_id'),
+  userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+  // Owning session subject, also without a `users` row; read it before `userId`.
+  ownerSubject: text('owner_subject'),
   title: text('title').notNull(),
   createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
   sources: text('sources', {

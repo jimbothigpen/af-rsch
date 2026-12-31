@@ -42,8 +42,11 @@ export const messagesPg = pgTable('messages', {
 export const chatsPg = pgTable('chats', {
   id: uuid('id').primaryKey().defaultRandom(),
   externalId: text('external_id'),
-  // No foreign key: local sign-in subjects own chats and have no `users` row.
-  userId: text('user_id'),
+  userId: uuid('user_id').references(() => usersPg.id, {
+    onDelete: 'set null',
+  }),
+  // Owning session subject, also without a `users` row; read it before `userId`.
+  ownerSubject: text('owner_subject'),
   title: text('title').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
   sources: jsonb('sources')

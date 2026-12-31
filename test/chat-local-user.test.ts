@@ -69,6 +69,8 @@ async function assertChatSaved(kind: 'env' | 'db') {
     files: [],
   });
   assert.equal((await dbRepo.findChatById(id))?.userId, subject);
+  assert.equal((await dbRepo.findChatById(id, subject, 'default'))?.userId, subject);
+  assert.deepEqual(await owners(id), [{ user_id: null, owner_subject: subject }]);
 }
 
 test('SQLite: the environment administrator can save a chat', async () => {
@@ -110,72 +112,101 @@ async function assertResearchJobSaved() {
   assert.equal((await dbRepo.getResearchJob(id))?.createdBy, subject);
 }
 
-/**
- * Puts `chats.user_id` back into its earlier shape (users foreign key), stores a
- * chat and a message, then runs the migrations twice.
- */
-async function assertUpgradeKeepsChats(backend: 'sqlite' | 'postgres') {
-  await openBackend(backend);
+async function rawDb() {
   const { getCoreDbClient, getPgPool } = await import('../src/lib/db/client');
-  const { resetMigrationsState, runMigrations } = await import('../src/lib/db/migrate');
   const client = getCoreDbClient();
-  const run = async (statement: string) => {
-    if (client.backend === 'postgres') await getPgPool().query(statement);
-    else client.sqlite.exec(statement);
+  const pg = client.backend === 'postgres';
+  return {
+    pg,
+    run: async (statement: string) => {
+      if (client.backend === 'postgres') await getPgPool().query(statement);
+      else client.sqlite.exec(statement);
+    },
+    all: async (statement: string): Promise<unknown[]> =>
+      client.backend === 'postgres'
+        ? (await getPgPool().query(statement)).rows
+        : client.sqlite.prepare(statement).all(),
   };
-  const all = async (statement: string) =>
-    client.backend === 'postgres'
-      ? (await getPgPool().query(statement)).rows
-      : client.sqlite.prepare(statement).all();
+}
 
-  const owner = crypto.randomUUID();
-  const chat = crypto.randomUUID();
-  await run('DELETE FROM chats');
-  if (backend === 'postgres') {
-    await run('ALTER TABLE chats ALTER COLUMN user_id TYPE uuid USING user_id::uuid');
-    await run(
-      'ALTER TABLE chats ADD CONSTRAINT chats_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL',
-    );
-  } else {
-    await run('PRAGMA foreign_keys = OFF');
-    await run(`DROP TABLE chats;
-      CREATE TABLE chats (id TEXT PRIMARY KEY, external_id TEXT,
-        user_id TEXT REFERENCES users(id) ON DELETE SET NULL, title TEXT NOT NULL,
-        created_at INTEGER NOT NULL, sources TEXT DEFAULT '[]', files TEXT DEFAULT '[]',
-        mcp_server_ids TEXT DEFAULT '[]', tenant_id TEXT NOT NULL DEFAULT 'default')`);
-    await run('PRAGMA foreign_keys = ON');
-  }
-  const now = backend === 'postgres' ? 'now()' : '0';
-  await run(
-    `INSERT INTO users (id, created_at, updated_at) VALUES ('${owner}', ${now}, ${now})`,
-  );
-  await run(
-    `INSERT INTO chats (id, user_id, title, created_at) VALUES ('${chat}', '${owner}', 'old', ${now})`,
-  );
-  await run(
-    `INSERT INTO messages (id, external_id, chat_id, backend_id, query, created_at)
-     VALUES ('${crypto.randomUUID()}', 'm', '${chat}', 'b', 'q', ${now})`,
-  );
-  await run("DELETE FROM ran_migrations WHERE id = 'af_rsch_0021_chats_owner_text'");
+const owners = async (id: string) =>
+  (await rawDb()).all(`SELECT user_id, owner_subject FROM chats WHERE id = '${id}'`);
 
-  for (let pass = 0; pass < 2; pass += 1) {
-    resetMigrationsState();
-    await runMigrations();
-    assert.deepEqual(await all('SELECT id, user_id FROM chats'), [{ id: chat, user_id: owner }]);
-    assert.equal((await all('SELECT chat_id FROM messages')).length, 1);
-  }
+async function saveChat(userId: string): Promise<string> {
   const { dbRepo } = await import('../src/lib/db/repository');
-  const next = crypto.randomUUID();
+  const id = crypto.randomUUID();
   await dbRepo.ensureChatExists({
-    id: next,
-    userId: 'env:admin',
+    id,
+    userId,
     tenantId: 'default',
-    title: 'after upgrade',
+    title: 'chat',
     createdAt: new Date().toISOString(),
     sources: [],
     files: [],
   });
-  assert.equal((await dbRepo.findChatById(next))?.userId, 'env:admin');
+  return id;
+}
+
+/** Upgrade from the schema without `owner_subject`, run twice and after a lost ledger. */
+async function assertOwnerColumns(backend: 'sqlite' | 'postgres') {
+  await openBackend(backend);
+  const { resetMigrationsState, runMigrations } = await import('../src/lib/db/migrate');
+  const { dbRepo } = await import('../src/lib/db/repository');
+  const db = await rawDb();
+  const { id: oidc } = await dbRepo.upsertOidcUser({
+    oidcSub: crypto.randomUUID(),
+    issuer: 'https://issuer.example',
+    username: 'oidc',
+    groups: [],
+    role: 'user',
+  });
+  const migrate = async () => {
+    resetMigrationsState();
+    await runMigrations();
+  };
+  const listed = async (subject: string) =>
+    (await dbRepo.listChats(subject, 'default')).map((c) => [c.id, c.userId]);
+
+  await db.run('DELETE FROM chats');
+  await db.run(
+    db.pg ? 'DROP TRIGGER users_clear_chat_owner ON users' : 'DROP TRIGGER users_clear_chat_owner',
+  );
+  await db.run('ALTER TABLE chats DROP COLUMN owner_subject');
+  const old = crypto.randomUUID();
+  const now = db.pg ? 'now()' : '0';
+  await db.run(
+    `INSERT INTO chats (id, user_id, title, created_at) VALUES ('${old}', '${oidc}', 'old', ${now})`,
+  );
+  await db.run("DELETE FROM ran_migrations WHERE id = 'af_rsch_0021_chats_owner_subject'");
+  await migrate();
+  await migrate();
+  assert.deepEqual(await owners(old), [{ user_id: oidc, owner_subject: oidc }]);
+
+  const local = await saveChat('env:admin');
+  assert.deepEqual(await owners(local), [{ user_id: null, owner_subject: 'env:admin' }]);
+  const signedIn = await saveChat(oidc);
+  assert.deepEqual(await owners(signedIn), [{ user_id: oidc, owner_subject: oidc }]);
+
+  // A rolled-back release writes `user_id` only.
+  await db.run(`UPDATE chats SET owner_subject = NULL WHERE id = '${signedIn}'`);
+  assert.equal((await dbRepo.findChatById(signedIn, oidc, 'default'))?.userId, oidc);
+  assert.equal((await listed(oidc)).length, 2);
+  assert.equal(await dbRepo.findChatById(signedIn, 'env:admin', 'default'), null);
+  assert.deepEqual(await listed('env:admin'), [[local, 'env:admin']]);
+
+  // Both chats steps can run again over the upgraded table.
+  await db.run(
+    "DELETE FROM ran_migrations WHERE id IN ('af_rsch_0007_chats_rules', 'af_rsch_0021_chats_owner_subject')",
+  );
+  await migrate();
+  assert.deepEqual(await owners(local), [{ user_id: null, owner_subject: 'env:admin' }]);
+
+  await db.run(`DELETE FROM users WHERE id = '${oidc}'`);
+  for (const id of [old, signedIn]) {
+    assert.deepEqual(await owners(id), [{ user_id: null, owner_subject: null }]);
+  }
+  assert.deepEqual(await listed(oidc), []);
+  assert.deepEqual(await owners(local), [{ user_id: null, owner_subject: 'env:admin' }]);
 }
 
 test('SQLite: a local user can save a research job', async () => {
@@ -188,10 +219,10 @@ test('PostgreSQL: a local user can save a research job', { skip: !pgUrl }, async
   await assertResearchJobSaved();
 });
 
-test('SQLite: the migration keeps chats and owners, and can run twice', async () => {
-  await assertUpgradeKeepsChats('sqlite');
+test('SQLite: chat owner columns through upgrade, rollback rows and user deletion', async () => {
+  await assertOwnerColumns('sqlite');
 });
 
-test('PostgreSQL: the migration keeps chats and owners, and can run twice', { skip: !pgUrl }, async () => {
-  await assertUpgradeKeepsChats('postgres');
+test('PostgreSQL: chat owner columns through upgrade, rollback rows and user deletion', { skip: !pgUrl }, async () => {
+  await assertOwnerColumns('postgres');
 });

@@ -392,13 +392,13 @@ async function resolveMessageRow(
   return rows[0] ?? null;
 }
 
-async function resolveResearchJobUserId(
+async function resolveUsersRowId(
   candidate: string | null | undefined,
 ): Promise<string | null> {
   if (!candidate) return null;
   if (getDbBackend() === 'postgres') {
     if (!isUuidString(candidate)) return null;
-    const db = getPgReadDb();
+    const db = getPgDb();
     const rows = await db
       .select({ id: usersPg.id })
       .from(usersPg)
@@ -434,7 +434,9 @@ export const dbRepo = {
     if (userId == null) return 'none';
     const pg = getDbBackend() === 'postgres';
     const conditions: ReturnType<typeof eq>[] = [
-      eq(pg ? chatsPg.userId : chats.userId, userId),
+      pg
+        ? sql`coalesce(${chatsPg.ownerSubject}, ${chatsPg.userId}::text) = ${userId}`
+        : sql`coalesce(${chats.ownerSubject}, ${chats.userId}) = ${userId}`,
     ];
     if (tenantId != null) {
       conditions.push(eq(pg ? chatsPg.tenantId : chats.tenantId, tenantId));
@@ -462,7 +464,7 @@ export const dbRepo = {
         .orderBy(desc(chatsPg.createdAt));
       return rows.map((r) => ({
         id: r.externalId ?? r.id,
-        userId: r.userId,
+        userId: r.ownerSubject ?? r.userId,
         tenantId: r.tenantId,
         title: r.title,
         createdAt: toIsoString(r.createdAt),
@@ -480,7 +482,7 @@ export const dbRepo = {
       .orderBy(desc(chats.createdAt));
     return rows.map((r) => ({
       id: r.externalId ?? r.id,
-      userId: r.userId,
+      userId: r.ownerSubject ?? r.userId,
       tenantId: r.tenantId,
       title: r.title,
       createdAt: toIsoString(r.createdAt),
@@ -515,7 +517,7 @@ export const dbRepo = {
       if (!r) return null;
       return {
         id: r.externalId ?? r.id,
-        userId: r.userId,
+        userId: r.ownerSubject ?? r.userId,
         tenantId: r.tenantId,
         title: r.title,
         createdAt: toIsoString(r.createdAt),
@@ -535,7 +537,7 @@ export const dbRepo = {
     if (!r) return null;
     return {
       id: r.externalId ?? r.id,
-      userId: r.userId,
+      userId: r.ownerSubject ?? r.userId,
       tenantId: r.tenantId,
       title: r.title,
       createdAt: toIsoString(r.createdAt),
@@ -557,6 +559,9 @@ export const dbRepo = {
     const isUuid = isUuidString(chat.id);
     const internalId = isUuid ? chat.id : crypto.randomUUID();
     const externalId = isUuid ? null : chat.id;
+    const ownerSubject = chat.userId ?? null;
+    // `user_id` references `users`; local sign-in subjects have no row there.
+    const userId = await resolveUsersRowId(ownerSubject);
 
     if (getDbBackend() === 'postgres') {
       const db = getPgDb();
@@ -565,7 +570,8 @@ export const dbRepo = {
         .values({
           id: internalId,
           externalId,
-          userId: chat.userId ?? null,
+          userId,
+          ownerSubject,
           tenantId,
           title: chat.title,
           createdAt: toDbDate(chat.createdAt),
@@ -583,7 +589,8 @@ export const dbRepo = {
       .values({
         id: internalId,
         externalId,
-        userId: chat.userId ?? null,
+        userId,
+        ownerSubject,
         tenantId,
         title: chat.title,
         createdAt: toDbDate(chat.createdAt),
@@ -1623,7 +1630,7 @@ export const dbRepo = {
     const resolvedMsg = job.messageId
       ? await resolveMessageRow(job.messageId, resolvedChat?.id ?? null)
       : null;
-    const resolvedUserId = await resolveResearchJobUserId(
+    const resolvedUserId = await resolveUsersRowId(
       job.userId !== undefined ? job.userId : rawSubject,
     );
 
