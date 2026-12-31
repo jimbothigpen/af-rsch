@@ -1,4 +1,5 @@
 # Changelog
+- `f4c4a7f6`: A failed database health check (`/api/admin/infra`, `/api/ready`) now reports core's fixed error text and code instead of the driver message.
 - `36aebc2f`: All Next.js pages export metadata from core pageMetadata; no behaviour change.
 - `e5ce6aec`: Upgrades @agent-fabric core, models and verify to 0.4.25 and adds playwright-core 1.60.0 as a devDependency; no user-facing or deployment change.
 - `0030e411`: Sign-in page is core's <LoginPage>; error texts and some authError codes change.
