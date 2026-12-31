@@ -36,7 +36,7 @@ const SaveToResearchKB = ({
     setOpen(true);
     setLoadingCols(true);
     try {
-      const res = await fetch('/api/rag/collections');
+      const res = await fetch('/api/collections');
       if (res.ok) {
         const data = await res.json();
         const cols: CollectionOption[] = data.collections || [];
@@ -67,7 +67,7 @@ const SaveToResearchKB = ({
           url: s.metadata.url,
         }));
 
-      const res = await fetch('/api/rag/documents', {
+      const res = await fetch('/api/documents', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

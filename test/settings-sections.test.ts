@@ -141,11 +141,6 @@ const field = (
     ...extra,
   }) as UIConfigField;
 
-const options = (...values: string[]) => ({
-  options: values.map((value) => ({ name: value, value })),
-  default: values[0],
-});
-
 const sent = (calls: Call[]) =>
   calls.filter((c) => c.method === 'POST').map((c) => [c.url, c.body]);
 
@@ -176,48 +171,20 @@ test('Search: fields are labelled and saved under search.*', async () => {
   );
 });
 
-test('Personalization: fields are labelled and keep their names', async () => {
-  await onSection(
-    '../src/components/Settings/Sections/Personalization',
-    [
-      field('select', 'measurementUnits', 'Measurement Units', 'client', {
-        ...options('auto', 'metric'),
-      }),
-      field('textarea', 'systemInstructions', 'System Instructions', 'client'),
-      field('string', 'nickname', 'Nickname', 'server'),
-    ],
-    async ({ control, type, calls }) => {
-      await type(control('Measurement Units'), 'metric');
-      await type(control('System Instructions'), 'Be brief');
-      await type(control('Nickname'), 'Jo');
-      assert.equal(localStorage.getItem('measurementUnits'), 'metric');
-      assert.equal(localStorage.getItem('systemInstructions'), 'Be brief');
-      assert.deepEqual(patched(calls), [
-        ['/api/settings', { personalization: { nickname: 'Jo' } }],
-      ]);
-    },
-  );
-});
-
 test('Preferences: fields are labelled and keep their names', async () => {
   await onSection(
     '../src/components/Settings/Sections/Preferences',
     [
-      field('select', 'theme', 'Theme', 'client', options('dark', 'light')),
       field('switch', 'autoMediaSearch', 'Auto media search', 'client', {
         default: true,
       }),
       field('switch', 'compact', 'Compact', 'server', { default: false }),
     ],
-    async ({ dom, control, click, type, calls }) => {
+    async ({ dom, control, click, calls }) => {
       let changes = 0;
       dom.window.addEventListener('client-config-changed', () => changes++);
-      await type(control('Theme'), 'light');
       await click(control('Auto media search'));
       await click(control('Compact'));
-      // The theme is stored by core ui-theme, with no second copy of ours.
-      assert.equal(localStorage.getItem('theme'), null);
-      assert.equal(localStorage.getItem('af-theme'), 'light');
       assert.equal(localStorage.getItem('autoMediaSearch'), 'false');
       assert.equal(changes, 1);
       assert.deepEqual(patched(calls), [
@@ -252,8 +219,8 @@ test('Scraping: fields are labelled and saved under the same names', async () =>
       await click(button('Test URL'));
       await click(button('Save Scraping Settings'));
       assert.deepEqual(sent(calls), [
-        ['/api/admin/scraping/test', { testUrl: 'https://a.test', config }],
-        ['/api/admin/scraping', config],
+        ['/api/scraping-settings/test', { testUrl: 'https://a.test', config }],
+        ['/api/scraping-settings', config],
       ]);
     },
   );

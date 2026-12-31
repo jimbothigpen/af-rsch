@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { and, asc, desc, eq, gt, inArray, or, sql } from 'drizzle-orm';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
-import { withTransaction } from '@agent-fabric/core/db';
+import { redactDbError, withTransaction } from '@agent-fabric/core/db';
 import type { Block } from '../types';
 import type { SearchSources } from '../agents/search/types';
 import {
@@ -1359,7 +1359,7 @@ export const dbRepo = {
     } catch (err) {
       logger.warn(
         'pgvector upload search failed, falling back to in-memory similarity',
-        errorFields(err),
+        { ...errorFields(err), error: redactDbError(err) },
       );
       return null;
     }
@@ -1585,7 +1585,7 @@ export const dbRepo = {
           backend: 'postgres',
           ok: false,
           latencyMs: Date.now() - start,
-          error: err instanceof Error ? err.message : String(err),
+          error: redactDbError(err),
         };
       }
     }
@@ -1607,7 +1607,7 @@ export const dbRepo = {
         backend: 'sqlite',
         ok: false,
         latencyMs: Date.now() - start,
-        error: err instanceof Error ? err.message : String(err),
+        error: redactDbError(err),
       };
     }
   },

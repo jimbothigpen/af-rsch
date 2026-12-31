@@ -83,18 +83,18 @@ test('src/components/PageHeader.tsx is deleted and nothing imports it', () => {
 
 const PAGES = [
   {
-    file: 'src/app/research/page.tsx',
+    file: 'src/app/research/ResearchClient.tsx',
     title: 'Research Knowledge Base',
     description: 'Archive reports, crawl URLs with freshness schedules, upload docs, and search them directly from af-rsch or MCP agents.',
     actionText: 'New Collection',
   },
   {
-    file: 'src/app/search/page.tsx',
+    file: 'src/app/search/SearchClient.tsx',
     title: 'Web Search',
     description: 'Direct ranked search results without full AI synthesis, plus an optional brief overview of returned links.',
   },
   {
-    file: 'src/app/library/page.tsx',
+    file: 'src/app/library/LibraryClient.tsx',
     title: 'Library',
     description: 'Past chats, sources, and uploads.',
     actionText: '0 chats',

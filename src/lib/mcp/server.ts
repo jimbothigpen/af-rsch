@@ -499,7 +499,7 @@ actor,
 );
 audit(
 'rag_document.create',
-'/api/rag/documents',
+'/api/documents',
 `Stored "${args.title}"`,
 'success',
 );
@@ -515,7 +515,7 @@ updatedAt: res.document.updatedAt,
 } catch (err) {
 audit(
 'rag_document.create',
-'/api/rag/documents',
+'/api/documents',
 `Failed to store "${args.title}"`,
 'failure',
 );
@@ -564,7 +564,7 @@ actor,
 );
 audit(
 'rag_document.create',
-'/api/rag/documents',
+'/api/documents',
 `Ingested "${args.url}"`,
 'success',
 );
@@ -581,7 +581,7 @@ nextCrawlAt: res.document.nextCrawlAt,
 } catch (err) {
 audit(
 'rag_document.create',
-'/api/rag/documents',
+'/api/documents',
 `Failed to ingest "${args.url}"`,
 'failure',
 );
@@ -698,7 +698,7 @@ try {
 await deleteAccessibleDocument(args.id, actor);
 audit(
 'rag_document.delete',
-'/api/rag/documents/[id]',
+'/api/documents/[id]',
 `Deleted "${args.id}"`,
 'success',
 );
@@ -706,7 +706,7 @@ return { ok: true, id: args.id };
 } catch (err) {
 audit(
 'rag_document.delete',
-'/api/rag/documents/[id]',
+'/api/documents/[id]',
 `Failed to delete "${args.id}"`,
 'failure',
 );
@@ -754,7 +754,7 @@ actor,
 );
 audit(
 'rag_collection.create',
-'/api/rag/collections',
+'/api/collections',
 `Created collection "${collection.name}"`,
 'success',
 );
@@ -769,7 +769,7 @@ documentCount: collection.documentCount ?? 0,
 } catch (err) {
 audit(
 'rag_collection.create',
-'/api/rag/collections',
+'/api/collections',
 `Failed to create collection "${args.name}"`,
 'failure',
 );

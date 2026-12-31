@@ -366,27 +366,27 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
   }),
 
   // Search & Chat
-  route('post', '/api/search', 'search', {
+  route('post', '/api/searches', 'search', {
     summary: 'Run AI research search',
     security: keyOrSession('rsch:search:read'),
     body: searchRequestSchema,
     returns: 'Synthesized search response or NDJSON stream.',
     errors: [400],
   }),
-  route('get', '/api/web-search', 'search', {
+  route('get', '/api/web-searches', 'search', {
     summary: 'Run raw web search from query parameters',
     security: keyOrSession('rsch:search:read'),
     returns: 'Search results.',
     errors: [400, 502],
   }),
-  route('post', '/api/web-search', 'search', {
+  route('post', '/api/web-searches', 'search', {
     summary: 'Run raw web search',
     security: keyOrSession('rsch:search:read'),
     body: webSearchRequestSchema,
     returns: 'Search results.',
     errors: [400, 502],
   }),
-  route('post', '/api/chat', 'search', {
+  route('post', '/api/chat-messages', 'search', {
     summary: 'Run interactive chat turn',
     security: SESSION,
     body: chatRequestSchema,
@@ -411,7 +411,7 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
     returns: 'Chat deleted.',
     errors: [404, 500],
   }),
-  route('post', '/api/reconnect/{id}', 'search', {
+  route('post', '/api/streams/{id}/connections', 'search', {
     summary: 'Reconnect to a running chat stream',
     security: SESSION,
     returns: 'Chat event stream.',
@@ -441,7 +441,7 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
     returns: 'Stored files.',
     errors: [400, 500],
   }),
-  route('post', '/api/stt', 'search', {
+  route('post', '/api/transcriptions', 'search', {
     summary: 'Transcribe audio',
     security: keyOrSession('rsch:search:read'),
     returns: 'Transcript.',
@@ -477,43 +477,43 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
   }),
 
   // RAG
-  route('post', '/api/rag/search', 'rag', {
+  route('post', '/api/document-searches', 'rag', {
     summary: 'Hybrid search over Research Knowledge Base',
     security: keyOrSession('rsch:rag:read'),
     body: ragSearchRequestSchema,
     returns: 'Matched chunks and scores.',
     errors: [400],
   }),
-  route('get', '/api/rag/collections', 'rag', {
+  route('get', '/api/collections', 'rag', {
     summary: 'List accessible RAG collections',
     security: keyOrSession('rsch:rag:read'),
     returns: 'Collections list.',
   }),
-  route('post', '/api/rag/collections', 'rag', {
+  route('post', '/api/collections', 'rag', {
     summary: 'Create a RAG collection',
     security: keyOrSession('rsch:rag:write'),
     status: 201,
     returns: 'Collection created.',
     errors: [400],
   }),
-  route('patch', '/api/rag/collections/{id}', 'rag', {
+  route('patch', '/api/collections/{id}', 'rag', {
     summary: 'Update a RAG collection',
     security: keyOrSession('rsch:rag:write'),
     returns: 'Collection updated.',
     errors: [400, 404],
   }),
-  route('delete', '/api/rag/collections/{id}', 'rag', {
+  route('delete', '/api/collections/{id}', 'rag', {
     summary: 'Delete a RAG collection',
     security: keyOrSession('rsch:rag:write'),
     returns: 'Collection deleted.',
     errors: [404],
   }),
-  route('get', '/api/rag/documents', 'rag', {
+  route('get', '/api/documents', 'rag', {
     summary: 'List RAG documents',
     security: keyOrSession('rsch:rag:read'),
     returns: 'Documents list.',
   }),
-  route('post', '/api/rag/documents', 'rag', {
+  route('post', '/api/documents', 'rag', {
     summary: 'Store a document in the Research Knowledge Base',
     security: keyOrSession('rsch:rag:write'),
     body: ragStoreRequestSchema,
@@ -521,25 +521,25 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
     returns: 'Document stored.',
     errors: [400],
   }),
-  route('get', '/api/rag/documents/{id}', 'rag', {
+  route('get', '/api/documents/{id}', 'rag', {
     summary: 'Get RAG document by id',
     security: keyOrSession('rsch:rag:read'),
     returns: 'Document content and metadata.',
     errors: [404],
   }),
-  route('delete', '/api/rag/documents/{id}', 'rag', {
+  route('delete', '/api/documents/{id}', 'rag', {
     summary: 'Delete RAG document by id',
     security: keyOrSession('rsch:rag:write'),
     returns: 'Document deleted.',
     errors: [404],
   }),
-  route('post', '/api/rag/documents/{id}/recrawl', 'rag', {
+  route('post', '/api/documents/{id}/recrawls', 'rag', {
     summary: 'Crawl a stored URL document again',
     security: keyOrSession('rsch:rag:write', 'rsch:search:read'),
     returns: 'Document refreshed.',
     errors: [404],
   }),
-  route('post', '/api/rag/crawl', 'rag', {
+  route('post', '/api/crawls', 'rag', {
     summary: 'Crawl and ingest URL(s) into the Research Knowledge Base',
     security: keyOrSession('rsch:rag:write', 'rsch:search:read'),
     body: ragCrawlRequestSchema,
@@ -667,12 +667,6 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
 
   // Admin & Config
   ...settingsOpenApiRoutes(),
-  route('post', '/api/config/setup-complete', 'admin', {
-    summary: 'Mark first-run setup as done',
-    security: SESSION,
-    returns: 'Saved.',
-    errors: [500],
-  }),
   route('get', '/api/providers', 'admin', {
     summary: 'List model providers',
     security: SESSION,
@@ -722,51 +716,49 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
     status: 405,
     returns: 'Method not allowed.',
   }),
-  route('get', '/api/admin/auth', 'admin', {
-    summary: 'Get sign-in settings',
-    security: SESSION,
-    returns: 'Sign-in settings.',
-  }),
-  route('post', '/api/admin/auth', 'admin', {
-    summary: 'Save sign-in settings',
-    security: SESSION,
-    returns: 'Saved.',
-    errors: [500],
-  }),
-  route('post', '/api/admin/auth/test', 'admin', {
+  route('post', '/api/oidc-tests', 'admin', {
     summary: 'Test OIDC discovery',
     security: SESSION,
     returns: 'Test result.',
-    errors: [400],
+    errors: [400, 503],
   }),
-  route('get', '/api/admin/infra', 'admin', {
+  route('get', '/api/infra-settings', 'admin', {
     summary: 'Get infrastructure settings',
     security: SESSION,
     returns: 'Infrastructure settings.',
+    errors: [503],
   }),
-  route('post', '/api/admin/infra', 'admin', {
+  route('patch', '/api/infra-settings', 'admin', {
     summary: 'Save infrastructure settings',
     security: SESSION,
     returns: 'Saved.',
+    errors: [400, 503],
   }),
-  route('post', '/api/admin/infra/test', 'admin', {
+  route('post', '/api/infra-settings', 'admin', {
+    summary: 'Save infrastructure settings',
+    security: SESSION,
+    returns: 'Saved.',
+    errors: [400, 503],
+  }),
+  route('post', '/api/infra-settings/test', 'admin', {
     summary: 'Test infrastructure connections',
     security: SESSION,
     returns: 'Test result.',
+    errors: [400, 503],
   }),
   ...buildModelRoleOpenApiRoutes(),
-  route('get', '/api/admin/scraping', 'admin', {
+  route('get', '/api/scraping-settings', 'admin', {
     summary: 'Get scraping settings',
     security: SESSION,
     returns: 'Scraping settings.',
   }),
-  route('post', '/api/admin/scraping', 'admin', {
+  route('post', '/api/scraping-settings', 'admin', {
     summary: 'Save scraping settings',
     security: SESSION,
     returns: 'Saved.',
     errors: [400],
   }),
-  route('post', '/api/admin/scraping/test', 'admin', {
+  route('post', '/api/scraping-settings/test', 'admin', {
     summary: 'Test a scraper',
     security: SESSION,
     returns: 'Test result.',

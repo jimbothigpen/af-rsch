@@ -111,7 +111,7 @@ async function setNativeValue(
 }
 
 test('research page shows loading, empty, and error states', async () => {
-  const ResearchPage = loadComponent('src/app/research/page.tsx');
+  const ResearchPage = loadComponent('src/app/research/ResearchClient.tsx');
 
   // Loading
   await withDom(
@@ -135,8 +135,8 @@ test('research page shows loading, empty, and error states', async () => {
     'http://localhost/research',
     async (input) => {
       const url = String(input);
-      if (url === '/api/rag/collections') return Response.json({ collections: [] });
-      if (url.startsWith('/api/rag/documents')) return Response.json({ documents: [] });
+      if (url === '/api/collections') return Response.json({ collections: [] });
+      if (url.startsWith('/api/documents')) return Response.json({ documents: [] });
       return Response.json({});
     },
     async (dom, createRoot) => {
@@ -171,7 +171,7 @@ test('research page shows loading, empty, and error states', async () => {
 });
 
 test('research page: make a collection, add a page by address, search it, and view in core Dialog', async () => {
-  const ResearchPage = loadComponent('src/app/research/page.tsx');
+  const ResearchPage = loadComponent('src/app/research/ResearchClient.tsx');
   const collections: { id: string; slug: string; name: string; description: string; visibility: string; allowedGroups: string[]; documentCount: number; updatedAt: string }[] = [];
   const documents: { id: string; collectionId: string; kind: string; title: string; sourceUrl: string; summary: string; tags: string[]; citations: never[]; chunkCount: number; refreshIntervalHours: null; lastCrawledAt: string; nextCrawlAt: null; crawlStatus: string; crawlError: null; updatedAt: string }[] = [];
   const requests: { url: string; method: string; body?: { name?: string; description?: string; visibility?: string; allowedGroups?: string[]; collectionId?: string; kind?: string; url?: string; query?: string } }[] = [];
@@ -182,10 +182,10 @@ test('research page: make a collection, add a page by address, search it, and vi
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
     requests.push({ url, method, body });
 
-    if (url === '/api/rag/collections' && method === 'GET') {
+    if (url === '/api/collections' && method === 'GET') {
       return Response.json({ collections });
     }
-    if (url === '/api/rag/collections' && method === 'POST') {
+    if (url === '/api/collections' && method === 'POST') {
       const col = {
         id: 'col-new',
         slug: 'ai-notes',
@@ -199,13 +199,13 @@ test('research page: make a collection, add a page by address, search it, and vi
       collections.push(col);
       return Response.json({ collection: col });
     }
-    if (url.startsWith('/api/rag/documents') && method === 'GET') {
-      if (url === '/api/rag/documents/doc-1') {
+    if (url.startsWith('/api/documents') && method === 'GET') {
+      if (url === '/api/documents/doc-1') {
         return Response.json({ document: { ...documents[0], markdown: '# Example Guide\nHello world.' } });
       }
       return Response.json({ documents });
     }
-    if (url === '/api/rag/documents' && method === 'POST') {
+    if (url === '/api/documents' && method === 'POST') {
       const doc = {
         id: 'doc-1',
         collectionId: body.collectionId || 'col-new',
@@ -226,7 +226,7 @@ test('research page: make a collection, add a page by address, search it, and vi
       documents.push(doc);
       return Response.json({ document: doc });
     }
-    if (url === '/api/rag/search' && method === 'POST') {
+    if (url === '/api/document-searches' && method === 'POST') {
       return Response.json({
         hits: [
           {
@@ -281,8 +281,8 @@ test('research page: make a collection, add a page by address, search it, and vi
     });
     await act(async () => new Promise((r) => setTimeout(r, 20)));
 
-    const colPost = requests.find((r) => r.url === '/api/rag/collections' && r.method === 'POST');
-    assert.ok(colPost, 'POST /api/rag/collections called');
+    const colPost = requests.find((r) => r.url === '/api/collections' && r.method === 'POST');
+    assert.ok(colPost, 'POST /api/collections called');
     assert.equal(colPost.body!.name, 'AI Notes');
     assert.equal(colPost.body!.visibility, 'shared');
     assert.ok(doc.body.textContent?.includes('AI Notes'));
@@ -301,8 +301,8 @@ test('research page: make a collection, add a page by address, search it, and vi
     });
     await act(async () => new Promise((r) => setTimeout(r, 20)));
 
-    const docPost = requests.find((r) => r.url === '/api/rag/documents' && r.method === 'POST');
-    assert.ok(docPost, 'POST /api/rag/documents called');
+    const docPost = requests.find((r) => r.url === '/api/documents' && r.method === 'POST');
+    assert.ok(docPost, 'POST /api/documents called');
     assert.equal(docPost.body!.kind, 'url');
     assert.equal(docPost.body!.url, 'https://example.com/guide');
     assert.ok(doc.body.textContent?.includes('Example Guide'));
@@ -315,8 +315,8 @@ test('research page: make a collection, add a page by address, search it, and vi
     await setNativeValue(dom, searchInput, 'guide');
     await act(async () => new Promise((r) => setTimeout(r, 380)));
 
-    const searchPost = requests.find((r) => r.url === '/api/rag/search' && r.method === 'POST');
-    assert.ok(searchPost, 'POST /api/rag/search called');
+    const searchPost = requests.find((r) => r.url === '/api/document-searches' && r.method === 'POST');
+    assert.ok(searchPost, 'POST /api/document-searches called');
     assert.equal(searchPost.body!.query, 'guide');
     assert.ok(doc.body.textContent?.includes('Matched passage from Example Guide'));
 
@@ -344,7 +344,7 @@ test('SaveToResearchKB uses core Button, Dialog, Select, and Input', async () =>
   await withDom(
     'http://localhost/chat',
     async (input) => {
-      if (String(input) === '/api/rag/collections') {
+      if (String(input) === '/api/collections') {
         return Response.json({
           collections: [{ id: 'c1', slug: 'default', name: 'Default', visibility: 'private' }],
         });

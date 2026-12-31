@@ -26,7 +26,7 @@ delete process.env.AF_KEYS_INTROSPECT_TOKEN;
 
 
 const chatRouteSource = fs.readFileSync(
-  path.join(process.cwd(), 'src/app/api/chat/route.ts'),
+  path.join(process.cwd(), 'src/app/api/chat-messages/route.ts'),
   'utf8',
 );
 const aguiSource = fs.readFileSync(

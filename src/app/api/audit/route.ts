@@ -18,8 +18,10 @@ export const dynamic = 'force-dynamic';
  * any method but `GET` answers 405.
  */
 async function handle(req: NextRequest): Promise<Response> {
-  const auth = await requireSessionOrAdminKey(req, requireAdmin);
-  if (!auth.ok) return auth.response;
+  // Core refuses other methods before it authenticates or reads the log.
+  const auth =
+    req.method === 'GET' ? await requireSessionOrAdminKey(req, requireAdmin) : null;
+  if (auth && !auth.ok) return auth.response;
 
   try {
     await connectDb();
@@ -30,17 +32,19 @@ async function handle(req: NextRequest): Promise<Response> {
       backend,
       service: 'rsch',
       authenticate: () =>
-        createActor({
-          subject: auth.user?.id ?? 'open-dev',
-          tenantId: resolveTenantId(auth.user),
-          authMethod: auth.authMethod,
-          roles: auth.user?.role
-            ? [auth.user.role]
-            : auth.actor.role === 'admin'
-              ? ['admin']
-              : [],
-          scopes: auth.actor.scopes ? [...auth.actor.scopes] : undefined,
-        }),
+        auth
+          ? createActor({
+              subject: auth.user?.id ?? 'open-dev',
+              tenantId: resolveTenantId(auth.user),
+              authMethod: auth.authMethod,
+              roles: auth.user?.role
+                ? [auth.user.role]
+                : auth.actor.role === 'admin'
+                  ? ['admin']
+                  : [],
+              scopes: auth.actor.scopes ? [...auth.actor.scopes] : undefined,
+            })
+          : null,
       canRead: true,
     })(req);
   } catch {

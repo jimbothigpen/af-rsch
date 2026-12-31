@@ -24,7 +24,7 @@ const Scraping = () => {
   const [testOutput, setTestOutput] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch('/api/admin/scraping')
+    fetch('/api/scraping-settings')
       .then((res) =>
         res.ok ? res.json() : Promise.reject(new Error('Forbidden')),
       )
@@ -37,7 +37,7 @@ const Scraping = () => {
     if (!cfg) return;
     setSaving(true);
     try {
-      const res = await fetch('/api/admin/scraping', {
+      const res = await fetch('/api/scraping-settings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(cfg),
@@ -58,7 +58,7 @@ const Scraping = () => {
     setTesting(true);
     setTestOutput(null);
     try {
-      const res = await fetch('/api/admin/scraping/test', {
+      const res = await fetch('/api/scraping-settings/test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

@@ -3,11 +3,11 @@
 import { useRef, useState } from 'react';
 import {
   Button,
+  FormField,
   Input,
   Select,
   Switch,
   Textarea,
-  useTheme,
 } from '@agent-fabric/core/ui';
 import { toast } from 'sonner';
 import { UIConfigField } from '@/lib/config/types';
@@ -79,7 +79,11 @@ const SectionField = ({
         />
       );
     case 'string':
-      return <Input {...shared} {...text} placeholder={field.placeholder} />;
+      return (
+        <FormField label={field.name} hint={field.description}>
+          <Input {...text} disabled={saving} placeholder={field.placeholder} />
+        </FormField>
+      );
     case 'password':
       return (
         <div className="space-y-2">
@@ -116,30 +120,6 @@ const SectionField = ({
   }
 };
 
-/** The theme is held and stored by core's ThemeProvider, not by this page. */
-const ThemeField = ({
-  field,
-}: {
-  field: Extract<UIConfigField, { type: 'select' }>;
-}) => {
-  const { mode, resolved, setMode } = useTheme();
-
-  return (
-    <Select
-      label={field.name}
-      hint={field.description}
-      value={mode === 'system' ? resolved : mode}
-      onChange={(event) =>
-        setMode(event.target.value as Parameters<typeof setMode>[0])
-      }
-      options={field.options.map((option) => ({
-        value: option.value,
-        label: option.name,
-      }))}
-    />
-  );
-};
-
 /** The configured fields of one section, saved as a document under `<dataAdd>`. */
 export const SectionFields = ({
   fields,
@@ -173,19 +153,15 @@ export const SectionFields = ({
           key={field.key}
           className="rounded-xl border border-light-200 bg-light-primary/80 p-4 lg:p-6 dark:border-dark-200 dark:bg-dark-primary/80"
         >
-          {field.key === 'theme' && field.type === 'select' ? (
-            <ThemeField field={field} />
-          ) : (
-            <SectionField
-              field={field}
-              initialValue={
-                (field.scope === 'client'
-                  ? localStorage.getItem(field.key)
-                  : values[field.key]) ?? field.default
-              }
-              onSaveServer={saveServerField}
-            />
-          )}
+          <SectionField
+            field={field}
+            initialValue={
+              (field.scope === 'client'
+                ? localStorage.getItem(field.key)
+                : values[field.key]) ?? field.default
+            }
+            onSaveServer={saveServerField}
+          />
         </section>
       ))}
     </div>

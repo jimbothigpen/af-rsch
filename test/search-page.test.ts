@@ -12,7 +12,7 @@ const REPO_ROOT = process.cwd();
 const require = createRequire(import.meta.url);
 
 function loadSearchPage(initialQuery = ''): React.ComponentType {
-  const source = readFileSync(join(REPO_ROOT, 'src/app/search/page.tsx'), 'utf8');
+  const source = readFileSync(join(REPO_ROOT, 'src/app/search/SearchClient.tsx'), 'utf8');
   const transpiled = ts.transpileModule(source, {
     compilerOptions: {
       module: ts.ModuleKind.CommonJS,
@@ -225,7 +225,7 @@ test('search page submits query and refreshes when filters change', async () => 
 
       assert.equal(requests.length, 1);
       assert.ok(requests[0]);
-      assert.equal(requests[0].url, '/api/web-search');
+      assert.equal(requests[0].url, '/api/web-searches');
       assert.equal(requests[0].body.query, 'deep sea');
       assert.match(doc.body.textContent || '', /Oceanography Overview/);
 
@@ -263,7 +263,7 @@ test('search page submits query and refreshes when filters change', async () => 
 
 test('target files use @agent-fabric/core/ui instead of raw button/input/select elements', () => {
   const files = [
-    'src/app/search/page.tsx',
+    'src/app/search/SearchClient.tsx',
     'src/components/SearchImages.tsx',
     'src/components/SearchVideos.tsx',
     'src/components/MessageSources.tsx',

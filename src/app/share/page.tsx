@@ -1,7 +1,11 @@
+import type { Metadata } from 'next';
+import { pageMetadata } from '@agent-fabric/core/icons';
 import ClientRedirect from '@/components/Auth/ClientRedirect';
 import PageGate from '@/components/Auth/PageGate';
 
 export const dynamic = 'force-dynamic';
+
+export const metadata: Metadata = pageMetadata('Share');
 
 /**
  * PWA Web Share Target endpoint (`/share`).

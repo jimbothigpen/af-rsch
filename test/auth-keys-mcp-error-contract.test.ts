@@ -223,7 +223,7 @@ test(
   'apiKeys helper: requireApiKeyOrSession returns apiError 401 unauthorized when anonymous',
   withEnv({ AUTH_MODE: undefined, OIDC_ENABLED: 'false' }, async () => {
     const { requireApiKeyOrSession } = await import('../src/lib/auth/apiKeys');
-    const res = await requireApiKeyOrSession(new Request('http://localhost:3000/api/search'));
+    const res = await requireApiKeyOrSession(new Request('http://localhost:3000/api/searches'));
     assert.equal(res.ok, false);
     if (!res.ok) {
       await assertApiError(res.response, 401, 'unauthorized');
@@ -311,18 +311,18 @@ test('route groups refuse an API key without the required right (403)', async ()
     });
 
     // 1. Search / WebSearch / Chats / TTS / STT / Jobs stream refuse rsch:rag:read
-    const searchRoute = await import('../src/app/api/search/route');
-    const webSearchRoute = await import('../src/app/api/web-search/route');
+    const searchRoute = await import('../src/app/api/searches/route');
+    const webSearchRoute = await import('../src/app/api/web-searches/route');
     const chatsRoute = await import('../src/app/api/chats/route');
     const ttsRoute = await import('../src/app/api/tts/route');
-    const sttRoute = await import('../src/app/api/stt/route');
+    const sttRoute = await import('../src/app/api/transcriptions/route');
     const jobStreamRoute = await import('../src/app/api/jobs/[id]/stream/route');
     for (const res of [
-      await searchRoute.POST(new NextRequest('http://localhost:3000/api/search', bearer(ragReadToken, 'POST', { query: 'q' }))),
-      await webSearchRoute.GET(new Request('http://localhost:3000/api/web-search?q=test', bearer(ragReadToken))),
+      await searchRoute.POST(new NextRequest('http://localhost:3000/api/searches', bearer(ragReadToken, 'POST', { query: 'q' }))),
+      await webSearchRoute.GET(new Request('http://localhost:3000/api/web-searches?q=test', bearer(ragReadToken))),
       await chatsRoute.GET(new Request('http://localhost:3000/api/chats', bearer(ragReadToken))),
       await ttsRoute.POST(new NextRequest('http://localhost:3000/api/tts', bearer(ragReadToken, 'POST', { text: 'hi' }))),
-      await sttRoute.POST(new NextRequest('http://localhost:3000/api/stt', bearer(ragReadToken, 'POST', {}))),
+      await sttRoute.POST(new NextRequest('http://localhost:3000/api/transcriptions', bearer(ragReadToken, 'POST', {}))),
       await jobStreamRoute.GET(new NextRequest('http://localhost:3000/api/jobs/job1/stream', bearer(ragReadToken)), {
         params: Promise.resolve({ id: 'job1' }),
       }),
@@ -369,23 +369,23 @@ test('route groups refuse an API key without the required right (403)', async ()
     );
 
     // 5. RAG read refuses rsch:search:read
-    const ragColsRoute = await import('../src/app/api/rag/collections/route');
-    const ragDocsRoute = await import('../src/app/api/rag/documents/route');
-    const ragSearchRoute = await import('../src/app/api/rag/search/route');
+    const ragColsRoute = await import('../src/app/api/collections/route');
+    const ragDocsRoute = await import('../src/app/api/documents/route');
+    const ragSearchRoute = await import('../src/app/api/document-searches/route');
     for (const res of [
-      await ragColsRoute.GET(new Request('http://localhost:3000/api/rag/collections', bearer(searchReadToken))),
-      await ragDocsRoute.GET(new Request('http://localhost:3000/api/rag/documents', bearer(searchReadToken))),
-      await ragSearchRoute.POST(new Request('http://localhost:3000/api/rag/search', bearer(searchReadToken, 'POST', { query: 'q' }))),
+      await ragColsRoute.GET(new Request('http://localhost:3000/api/collections', bearer(searchReadToken))),
+      await ragDocsRoute.GET(new Request('http://localhost:3000/api/documents', bearer(searchReadToken))),
+      await ragSearchRoute.POST(new Request('http://localhost:3000/api/document-searches', bearer(searchReadToken, 'POST', { query: 'q' }))),
     ]) {
       assert.equal(res.status, 403);
     }
 
     // 6. RAG write refuses rsch:rag:read
-    const ragCrawlRoute = await import('../src/app/api/rag/crawl/route');
+    const ragCrawlRoute = await import('../src/app/api/crawls/route');
     for (const res of [
-      await ragColsRoute.POST(new Request('http://localhost:3000/api/rag/collections', bearer(ragReadToken, 'POST', { name: 'c' }))),
-      await ragDocsRoute.POST(new Request('http://localhost:3000/api/rag/documents', bearer(ragReadToken, 'POST', { title: 't', markdown: 'm', collectionId: 'c' }))),
-      await ragCrawlRoute.POST(new Request('http://localhost:3000/api/rag/crawl', bearer(ragReadToken, 'POST', { url: 'https://example.com', collectionId: 'c' }))),
+      await ragColsRoute.POST(new Request('http://localhost:3000/api/collections', bearer(ragReadToken, 'POST', { name: 'c' }))),
+      await ragDocsRoute.POST(new Request('http://localhost:3000/api/documents', bearer(ragReadToken, 'POST', { title: 't', markdown: 'm', collectionId: 'c' }))),
+      await ragCrawlRoute.POST(new Request('http://localhost:3000/api/crawls', bearer(ragReadToken, 'POST', { url: 'https://example.com', collectionId: 'c' }))),
     ]) {
       assert.equal(res.status, 403);
     }

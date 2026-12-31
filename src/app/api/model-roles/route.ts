@@ -19,7 +19,8 @@ function handler() {
       if (!auth.ok) return auth.response;
       const { actor } = auth;
       return createActor({
-        subject: actor.subject ?? undefined,
+        // Sessions carry `userId` only; API keys also carry `subject`.
+        subject: actor.userId ?? actor.subject ?? undefined,
         tenantId: actor.tenantId,
         roles: [actor.role],
         scopes: actor.scopes ? [...actor.scopes] : undefined,

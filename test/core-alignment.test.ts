@@ -1,29 +1,12 @@
 import assert from 'node:assert/strict';
 import { createNavIconSvg } from '@agent-fabric/core/icons';
-import { ThemeProvider } from '@agent-fabric/core/ui';
 import { JSDOM } from 'jsdom';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, test, vi } from 'vitest';
 import ChartBlock from '../src/components/GenerativeUI/ChartBlock';
-import Preferences from '../src/components/Settings/Sections/Preferences';
-import type { UIConfigField } from '../src/lib/config/types';
 
 afterEach(() => vi.unstubAllGlobals());
-
-const themeField: UIConfigField = {
-  name: 'Theme',
-  key: 'theme',
-  type: 'select',
-  options: [
-    { name: 'Light', value: 'light' },
-    { name: 'Dark', value: 'dark' },
-  ],
-  required: false,
-  description: 'Choose a layout.',
-  default: 'dark',
-  scope: 'client',
-};
 
 async function render(element: React.ReactElement, stored: Record<string, string> = {}) {
   const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'http://localhost' });
@@ -44,32 +27,6 @@ async function render(element: React.ReactElement, stored: Record<string, string
   await act(async () => root.render(element));
   return { dom, unmount: () => act(async () => root.unmount()) };
 }
-
-const preferences = () =>
-  React.createElement(
-    ThemeProvider,
-    null,
-    React.createElement(Preferences, { fields: [themeField], values: {} }),
-  );
-
-test('the theme choice is stored by core ui-theme only', async () => {
-  const { dom, unmount } = await render(preferences(), { 'af-theme': 'dark' });
-  const select = dom.window.document.querySelector('select')!;
-  await act(async () => {
-    select.value = 'light';
-    select.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
-  });
-  assert.equal(dom.window.localStorage.getItem('af-theme'), 'light');
-  assert.equal(dom.window.localStorage.getItem('theme'), null);
-  assert.equal(select.value, 'light');
-  await unmount();
-});
-
-test('the theme select shows the theme that core ui-theme holds', async () => {
-  const { dom, unmount } = await render(preferences(), { 'af-theme': 'light' });
-  assert.equal(dom.window.document.querySelector('select')!.value, 'light');
-  await unmount();
-});
 
 test("ChartBlock's title icon is rendered by core suite-icons", async () => {
   const { dom, unmount } = await render(

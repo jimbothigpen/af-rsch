@@ -7,7 +7,7 @@ import { extractApiKeyFromRequest } from '../src/lib/auth/apiKeys';
 test('extractApiKeyFromRequest: extracts single-token Bearer credentials (case-insensitive, tab/space, trimmed)', () => {
   assert.equal(
     extractApiKeyFromRequest(
-      new Request('http://localhost:3000/api/search', {
+      new Request('http://localhost:3000/api/searches', {
         headers: { authorization: 'Bearer rsch_live_abc123' },
       }),
     ),
@@ -16,7 +16,7 @@ test('extractApiKeyFromRequest: extracts single-token Bearer credentials (case-i
 
   assert.equal(
     extractApiKeyFromRequest(
-      new Request('http://localhost:3000/api/search', {
+      new Request('http://localhost:3000/api/searches', {
         headers: { authorization: 'bearer\trsch_live_tab123  ' },
       }),
     ),
@@ -25,7 +25,7 @@ test('extractApiKeyFromRequest: extracts single-token Bearer credentials (case-i
 
   assert.equal(
     extractApiKeyFromRequest(
-      new Request('http://localhost:3000/api/search', {
+      new Request('http://localhost:3000/api/searches', {
         headers: { authorization: '  BEARER   rsch_live_ws123  ' },
       }),
     ),
@@ -36,7 +36,7 @@ test('extractApiKeyFromRequest: extracts single-token Bearer credentials (case-i
 test('extractApiKeyFromRequest: rejects malformed or multi-token Bearer headers and falls back to x-api-key', () => {
   assert.equal(
     extractApiKeyFromRequest(
-      new Request('http://localhost:3000/api/search', {
+      new Request('http://localhost:3000/api/searches', {
         headers: { authorization: 'Bearer   ' },
       }),
     ),
@@ -45,7 +45,7 @@ test('extractApiKeyFromRequest: rejects malformed or multi-token Bearer headers 
 
   assert.equal(
     extractApiKeyFromRequest(
-      new Request('http://localhost:3000/api/search', {
+      new Request('http://localhost:3000/api/searches', {
         headers: { authorization: 'Bearer tok1 tok2' },
       }),
     ),
@@ -54,7 +54,7 @@ test('extractApiKeyFromRequest: rejects malformed or multi-token Bearer headers 
 
   assert.equal(
     extractApiKeyFromRequest(
-      new Request('http://localhost:3000/api/search', {
+      new Request('http://localhost:3000/api/searches', {
         headers: {
           authorization: 'Basic dXNlcjpwYXNz',
           'x-api-key': '  rsch_live_fallback  ',
@@ -68,7 +68,7 @@ test('extractApiKeyFromRequest: rejects malformed or multi-token Bearer headers 
 test('extractApiKeyFromRequest: prefers Bearer over x-api-key when both are present', () => {
   assert.equal(
     extractApiKeyFromRequest(
-      new Request('http://localhost:3000/api/search', {
+      new Request('http://localhost:3000/api/searches', {
         headers: {
           authorization: 'Bearer rsch_live_primary',
           'x-api-key': 'rsch_live_secondary',

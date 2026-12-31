@@ -187,7 +187,7 @@ const VoiceInput = ({
           const form = new FormData();
           form.append('file', file, filename);
 
-          const res = await fetch('/api/stt', {
+          const res = await fetch('/api/transcriptions', {
             method: 'POST',
             body: form,
           });

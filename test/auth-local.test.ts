@@ -281,17 +281,17 @@ test('capabilities route: defaults localEnabled to true, respects LOCAL_LOGIN_EN
   const { GET } = await import('../src/app/api/auth/capabilities/route');
 
   clearLocalEnv();
-  const off = await GET();
+  const off = await GET(new Request('http://localhost/api/auth/capabilities'));
   assert.equal(off.headers.get('cache-control')?.includes('no-store'), true);
   assert.equal((await off.json()).localEnabled, true);
 
   process.env.LOCAL_LOGIN_ENABLED = 'false';
-  const disabled = await GET();
+  const disabled = await GET(new Request('http://localhost/api/auth/capabilities'));
   assert.equal((await disabled.json()).localEnabled, false);
 
   clearLocalEnv();
   await setAdminEnv();
-  const on = await GET();
+  const on = await GET(new Request('http://localhost/api/auth/capabilities'));
   assert.equal((await on.json()).localEnabled, true);
   clearLocalEnv();
 });

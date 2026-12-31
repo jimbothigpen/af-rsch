@@ -33,12 +33,34 @@ test('rsch-992: only the standard ci.yml workflow is present', () => {
   assert.deepEqual(fs.readdirSync(workflowDir).sort(), ['ci.yml']);
 });
 
-test('rsch-992: the only af-verify.json exception is the coordinator-approved rule-9', () => {
+test('rsch-992: the only af-verify.json exceptions are the coordinator-approved ui and rule-9', () => {
   const parsed = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'af-verify.json'), 'utf8'));
-  assert.equal(parsed.ui, undefined);
+  assert.deepEqual(parsed.ui, {
+    exceptions: [
+      {
+        file: 'src/components/Settings/RschSettings.tsx',
+        approvedBy: 'af-coordinator',
+        reason:
+          "Permanent: own sections for af-rsch's domain settings (chat media search, search, scraping) and the Android APK download link. Temporary (ed8c8268-a9e6-4659-837e-2096a233b921): the MCP client configuration snippet.",
+      },
+    ],
+  });
   assert.equal(parsed.adapters, undefined);
-  assert.deepEqual(
-    parsed.repo?.exceptions?.map((e: { id: string; approvedBy: string }) => [e.id, e.approvedBy]),
-    [['rule-9', 'af-coordinator']],
-  );
+  assert.deepEqual(parsed.repo, {
+    exceptions: [
+      {
+        id: 'rule-9',
+        approvedBy: 'af-coordinator',
+        coreLacks: '1bfd20ea-5a3a-43b8-a7be-fdef6ae7d451',
+        reason:
+          'Temporary until core adopts the outside protocols: OpenAI /api/v1/* and AG-UI /api/ag-ui* keep their published paths.',
+        files: [
+          'src/app/api/ag-ui/[mode]/route.ts',
+          'src/app/api/ag-ui/route.ts',
+          'src/app/api/v1/chat/completions/route.ts',
+          'src/app/api/v1/models/route.ts',
+        ],
+      },
+    ],
+  });
 });

@@ -1,6 +1,29 @@
 # Changelog
+- `4bb17e4b`: The service's own API paths are renamed: `/api/rag/collections` → `/api/collections`, `/api/rag/documents` → `/api/documents` (`…/recrawl` → `…/recrawls`), `/api/rag/crawl` → `/api/crawls`, `/api/rag/search` → `/api/document-searches`, `/api/chat` → `/api/chat-messages`, `/api/search` → `/api/searches`, `/api/web-search` → `/api/web-searches`, `/api/stt` → `/api/transcriptions`, `/api/reconnect/{id}` → `/api/streams/{id}/connections`, `/api/admin/scraping` → `/api/scraping-settings` (and `/test`). The old paths keep working for installed clients; `/api/v1/*` and AG-UI are unchanged. Audit entries record the new paths. Release the server before the updated Android app. Saving an artifact to the Research KB works again.
+- `2049f3b1`: The Android app source is now in `android/`. Release builds read the keystore password, key alias and key password only from `AF_RSCH_KEYSTORE_PASSWORD`, `AF_RSCH_KEY_ALIAS` and `AF_RSCH_KEY_PASSWORD`; there are no built-in defaults.
+- `c09da10b`: Saved PostgreSQL settings show and can be edited again under Settings → Infrastructure → Database; `/api/infra-settings` reports them as `config.database` as well as `config.postgres`.
+- `81bba6d4`: Settings use core's Preferences and Infrastructure panels (the database backend selector is gone; set `DB_BACKEND`), with media search under "Chat"; agents, assistant and model-role changes by a signed-in user record that user, and such a user can now apply or reject their assistant proposals. Without a signed-in user (open-dev) the Preferences panel cannot load.
+- `9bf2f782`: Audit entries for settings and provider changes made from a signed-in browser session now record the user's id instead of `anonymous`; existing rows are unchanged.
+- `f5961602`: `GET /api/auth/capabilities` adds `local`, `oidc` and `bootstrap` (the old names and `openDev` stay); a signed-out `GET /api/auth/session` includes `user: null`; OIDC callback error redirects answer 302 instead of 307; an unsupported method on `/api/audit` answers 405 without asking for sign-in.
+- `78d06fa4`: Test-only: dependency and `af-verify.json` exception assertions match 0.4.26 and the approved exceptions, and synthetic database URLs pass scrub; no user-facing or deployment change.
+- `0b1ef2d4-38c1-45b2-bb0a-db5d5a70fcc0`: Adopt core, models and verify 0.4.26; retain playwright-core 1.60.0 and document settings, OIDC test and infrastructure addresses.
+- `22e25b93`: **Breaking:** `/api/admin/auth`, `/api/admin/auth/test`, `/api/admin/infra*` and `/api/config/setup-complete` are removed. Use `GET`/`PATCH /api/settings` (key `auth` for OIDC, `{"setupComplete":{"value":true}}` to finish setup), `POST /api/oidc-tests`, `/api/infra-settings` and `POST /api/infra-settings/test`. The sign-in form now shows only saved values, stored addresses that carry a password are masked, and some error codes and audit entries change to core's.
+- `22e25b93`: Records in `af-verify.json` that the service has no route table and no OAuth consent screen; no behaviour or deployment change.
+- `6630eb3b`: Settings: the MCP client configuration and Android APK download moved from API keys to a new "Client setup" section; admins now see a locked "Agents" section.
+- `f4c4a7f6`: A failed database health check (`/api/admin/infra`, `/api/ready`) now reports core's fixed error text and code instead of the driver message.
+- `36aebc2f`: All Next.js pages export metadata from core pageMetadata; no behaviour change.
+- `e5ce6aec`: Upgrades @agent-fabric core, models and verify to 0.4.25 and adds playwright-core 1.60.0 as a devDependency; no user-facing or deployment change.
+- `0030e411`: Sign-in page is core's <LoginPage>; error texts and some authError codes change.
+- `074e7acc`: Removed /api/admin/audit-logs, switched Settings audit log UI to /api/audit, and added coordinator-approved rule-9 exceptions to af-verify.json.
+- `955895f2`: Removed retired environment variable names from deployment/updating docs and CHANGELOG.md to satisfy af-verify env-docs.
 
 All notable changes to `af-rsch` are documented in this file.
+
+## [0.4.25] — 2026-12-30
+- `48225a46`: `bootstrap.json` is read and written through core, so a save now leaves it readable by its owner only (mode 0600; a newly created `data` directory gets 0700). The RAG refresh scheduler runs on core's interval runner: the poll interval is now counted from the end of the previous run.
+- `af0a3ae0`: `next.config.mjs` is built by core `serviceNextConfig`; the build no longer inlines `BUILD_VERSION` (the server reads it at run time), and `next dev` with an `https:` `PUBLIC_URL` now sends HSTS.
+- All Next.js pages export `metadata` from core `pageMetadata`; no behaviour change.
+- Upgrade `@agent-fabric/core`, `models` and `verify` to 0.4.25 and add `playwright-core` 1.60.0 as a devDependency; no source or `af-verify.json` changes, and no new settings or deployment steps.
 
 ## [0.4.23] — 2026-12-30
 - `a3c54f55`: On PostgreSQL, `rsch_rag_store` with an `idempotencyKey` no longer returns `internal_error` after the legacy `rag_idempotency_keys` table has been dropped.
