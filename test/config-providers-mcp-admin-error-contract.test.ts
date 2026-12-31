@@ -452,13 +452,13 @@ test('api/model-roles/test: POST unauthenticated returns apiError 401 unauthoriz
   }
 });
 
-test('api/admin/scraping: POST save failure returns apiError 400 invalid_request', async () => {
+test('api/scraping-settings: POST save failure returns apiError 400 invalid_request', async () => {
   vi.spyOn(configManager, 'updateConfig').mockImplementation(async () => {
     throw new Error('SQLITE_ERROR: driver text');
   });
-  const { POST } = await import('../src/app/api/admin/scraping/route');
+  const { POST } = await import('../src/app/api/scraping-settings/route');
   const res = await POST(
-    jsonReq('http://localhost:3000/api/admin/scraping', {
+    jsonReq('http://localhost:3000/api/scraping-settings', {
       backend: 'crawl4ai',
     }),
   );
@@ -466,10 +466,10 @@ test('api/admin/scraping: POST save failure returns apiError 400 invalid_request
   assert.equal(String(body.message).includes('SQLITE_ERROR'), false);
 });
 
-test('api/admin/scraping/test: POST blocked URL returns apiError 400 blocked_address', async () => {
-  const { POST } = await import('../src/app/api/admin/scraping/test/route');
+test('api/scraping-settings/test: POST blocked URL returns apiError 400 blocked_address', async () => {
+  const { POST } = await import('../src/app/api/scraping-settings/test/route');
   const res = await POST(
-    jsonReq('http://localhost:3000/api/admin/scraping/test', {
+    jsonReq('http://localhost:3000/api/scraping-settings/test', {
       testUrl: 'http://169.254.169.254/latest/meta-data',
     }),
   );

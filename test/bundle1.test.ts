@@ -361,13 +361,13 @@ test('f52cff7b: RAG crawl routes require the scrape scope for API key callers', 
     });
   }
 
-  const { POST: crawlPost } = await import('../src/app/api/rag/crawl/route');
+  const { POST: crawlPost } = await import('../src/app/api/crawls/route');
   const crawlBody = JSON.stringify({
     url: 'https://example.com/bundle1',
   });
 
   const denied = await crawlPost(
-    new Request('http://localhost:3000/api/rag/crawl', {
+    new Request('http://localhost:3000/api/crawls', {
       method: 'POST',
       headers: {
         authorization: `Bearer ${ragWriteOnly}`,
@@ -385,7 +385,7 @@ test('f52cff7b: RAG crawl routes require the scrape scope for API key callers', 
   // A key with scrape is not rejected at the scope gate (may fail later on
   // network/scraper, but must not fail on the scrape scope check).
   const allowed = await crawlPost(
-    new Request('http://localhost:3000/api/rag/crawl', {
+    new Request('http://localhost:3000/api/crawls', {
       method: 'POST',
       headers: {
         authorization: `Bearer ${withScrape}`,
@@ -398,10 +398,10 @@ test('f52cff7b: RAG crawl routes require the scrape scope for API key callers', 
   assert.notEqual(allowed.status, 403);
 
   const { POST: recrawlPost } = await import(
-    '../src/app/api/rag/documents/[id]/recrawl/route'
+    '../src/app/api/documents/[id]/recrawls/route'
   );
   const deniedRecrawl = await recrawlPost(
-    new Request('http://localhost:3000/api/rag/documents/nope/recrawl', {
+    new Request('http://localhost:3000/api/documents/nope/recrawls', {
       method: 'POST',
       headers: {
         authorization: `Bearer ${ragWriteOnly}`,

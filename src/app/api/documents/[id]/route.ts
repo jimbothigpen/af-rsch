@@ -41,7 +41,7 @@ export async function DELETE(
         : auth.actor.oidcEnabled
           ? 'oidc_session'
           : 'local',
-      resource: '/api/rag/documents/[id]',
+      resource: '/api/documents/[id]',
       action: 'rag_document.delete',
       summary: `${outcome === 'success' ? 'Deleted' : 'Failed to delete'} document "${id}"`,
       outcome,

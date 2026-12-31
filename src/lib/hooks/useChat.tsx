@@ -653,7 +653,7 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
 
         isReconnectingRef.current = true;
 
-        const res = await fetch(`/api/reconnect/${lastMsg.backendId}`, {
+        const res = await fetch(`/api/streams/${lastMsg.backendId}/connections`, {
           method: 'POST',
         });
 
@@ -981,7 +981,7 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
 
     const messageIndex = messages.findIndex((m) => m.messageId === messageId);
 
-    const res = await fetch('/api/chat', {
+    const res = await fetch('/api/chat-messages', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

@@ -81,7 +81,7 @@ async function seedLocalUser(opts: {
     .onConflictDoNothing({ target: localUsers.id });
 }
 
-test('F18: /api/chat enforces fileId ownership and tenantId (403 on mismatch)', async () => {
+test('F18: /api/chat-messages enforces fileId ownership and tenantId (403 on mismatch)', async () => {
   getBootstrapConfig(true);
   resetMigrationsState();
   await closeDbConnections();
@@ -102,7 +102,7 @@ test('F18: /api/chat enforces fileId ownership and tenantId (403 on mismatch)', 
     createdAt: new Date().toISOString(),
   });
 
-  const chatRoute = await import('../src/app/api/chat/route');
+  const chatRoute = await import('../src/app/api/chat-messages/route');
   const baseBody = (chatId: string) =>
     JSON.stringify({
       message: {
@@ -123,7 +123,7 @@ test('F18: /api/chat enforces fileId ownership and tenantId (403 on mismatch)', 
     roles: ['user'],
   });
   const resOtherUser = await chatRoute.POST(
-    new Request('http://localhost:3000/api/chat', {
+    new Request('http://localhost:3000/api/chat-messages', {
       method: 'POST',
       headers: {
         cookie: otherUserCookie,
@@ -142,7 +142,7 @@ test('F18: /api/chat enforces fileId ownership and tenantId (403 on mismatch)', 
     roles: ['admin'],
   });
   const resOtherTenant = await chatRoute.POST(
-    new Request('http://localhost:3000/api/chat', {
+    new Request('http://localhost:3000/api/chat-messages', {
       method: 'POST',
       headers: {
         cookie: otherTenantCookie,
@@ -185,7 +185,7 @@ test('F19: central af_live_* API keys are rate-limited per key', async () => {
   try {
     const token = `af_live_${crypto.randomBytes(12).toString('hex')}`;
     const makeReq = () =>
-      new Request('http://localhost:3000/api/search', {
+      new Request('http://localhost:3000/api/searches', {
         headers: { authorization: `Bearer ${token}` },
       });
 

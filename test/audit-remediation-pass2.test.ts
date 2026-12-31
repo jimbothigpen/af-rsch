@@ -344,7 +344,7 @@ test('F09: authenticateApiKey caps OIDC user role when demoted in users table', 
   assert.equal(await localStore?.findById?.(oidcUserId, 'default'), null);
 
   const auth = await authenticateApiKey(
-    new Request('http://localhost:3000/api/search', {
+    new Request('http://localhost:3000/api/searches', {
       headers: { authorization: `Bearer ${token}` },
     }),
   );

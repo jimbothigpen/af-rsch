@@ -244,19 +244,19 @@ test('research page: SearchField sets q in address, reload keeps it, empty searc
   const searchQueries: string[] = [];
   const mockFetch: typeof globalThis.fetch = async (input, init) => {
     const url = typeof input === 'string' ? input : input.toString();
-    if (url.startsWith('/api/rag/collections')) {
+    if (url.startsWith('/api/collections')) {
       return new Response(JSON.stringify({ collections }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
       });
     }
-    if (url.startsWith('/api/rag/documents')) {
+    if (url.startsWith('/api/documents')) {
       return new Response(JSON.stringify({ documents }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
       });
     }
-    if (url.startsWith('/api/rag/search')) {
+    if (url.startsWith('/api/document-searches')) {
       const body = JSON.parse(String(init?.body || '{}'));
       searchQueries.push(body.query);
       return new Response(

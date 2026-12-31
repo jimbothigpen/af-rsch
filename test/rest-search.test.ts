@@ -61,7 +61,7 @@ class MockEmbedding extends BaseEmbedding<Record<string, unknown>> {
 }
 
 function searchRequest(body: Record<string, unknown>): Request {
-  return new Request('http://localhost:3000/api/search', {
+  return new Request('http://localhost:3000/api/searches', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -84,7 +84,7 @@ function deferredSearch(
   })();
 }
 
-test('POST /api/search preserves default full, honors brief success/failure, and rejects brief streaming', async () => {
+test('POST /api/searches preserves default full, honors brief success/failure, and rejects brief streaming', async () => {
   vi.spyOn(ModelRegistry.prototype, 'getActiveProviders').mockImplementation((async () => [
     {
       id: 'mock',
@@ -98,7 +98,7 @@ test('POST /api/search preserves default full, honors brief success/failure, and
 
   const { default: APISearchAgent } =
     await import('../src/lib/agents/search/api');
-  const { POST } = await import('../src/app/api/search/route');
+  const { POST } = await import('../src/app/api/searches/route');
 
   await runMigrations();
 

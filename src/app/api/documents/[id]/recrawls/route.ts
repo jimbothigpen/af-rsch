@@ -23,7 +23,7 @@ export async function POST(
         : auth.actor.oidcEnabled
           ? 'oidc_session'
           : 'local',
-      resource: '/api/rag/documents/[id]/recrawl',
+      resource: '/api/documents/[id]/recrawls',
       action: 'rag_document.run',
       summary: `${outcome === 'success' ? 'Recrawled' : 'Failed to recrawl'} document "${id}"`,
       outcome,

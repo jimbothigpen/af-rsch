@@ -74,7 +74,7 @@ async function seedApiKey(
   return token;
 }
 
-test('F07: saveToCollection requires rag:write scope on A2A, AG-UI, /api/search, and jobRunner', async () => {
+test('F07: saveToCollection requires rag:write scope on A2A, AG-UI, /api/searches, and jobRunner', async () => {
   getBootstrapConfig(true);
   resetMigrationsState();
   await closeDbConnections();
@@ -139,10 +139,10 @@ test('F07: saveToCollection requires rag:write scope on A2A, AG-UI, /api/search,
   );
   assert.equal(aguiRes.status, 403);
 
-  // /api/search
-  const searchRoute = await import('../src/app/api/search/route');
+  // /api/searches
+  const searchRoute = await import('../src/app/api/searches/route');
   const searchRes = await searchRoute.POST(
-    new Request('http://localhost:3000/api/search', {
+    new Request('http://localhost:3000/api/searches', {
       method: 'POST',
       headers,
       body: JSON.stringify({
@@ -186,7 +186,7 @@ test('F08: scrape-only API key is rejected (403) on chats*, mcp-servers*, tts, a
   const mcpByIdRoute = await import('../src/app/api/mcp-servers/[id]/route');
   const mcpTestRoute = await import('../src/app/api/mcp-servers/test/route');
   const ttsRoute = await import('../src/app/api/tts/route');
-  const sttRoute = await import('../src/app/api/stt/route');
+  const sttRoute = await import('../src/app/api/transcriptions/route');
 
   assert.equal(
     (await chatsRoute.GET(new Request('http://localhost:3000/api/chats', { headers: authScrape }))).status,
@@ -296,7 +296,7 @@ test('F08: scrape-only API key is rejected (403) on chats*, mcp-servers*, tts, a
   assert.equal(
     (
       await sttRoute.POST(
-        new NextRequest('http://localhost:3000/api/stt', {
+        new NextRequest('http://localhost:3000/api/transcriptions', {
           method: 'POST',
           headers: authScrape,
         }),
@@ -559,8 +559,8 @@ test('F16: multipart upload routes return 413 payload_too_large when exceeding M
     const authHeader = { authorization: `Bearer ${ragWriteKey}` };
 
     const uploadsRoute = await import('../src/app/api/uploads/route');
-    const ragDocsRoute = await import('../src/app/api/rag/documents/route');
-    const sttRoute = await import('../src/app/api/stt/route');
+    const ragDocsRoute = await import('../src/app/api/documents/route');
+    const sttRoute = await import('../src/app/api/transcriptions/route');
 
     // Content-Length precheck -> 413
     const clReq = new Request('http://localhost:3000/api/uploads', {
@@ -571,11 +571,11 @@ test('F16: multipart upload routes return 413 payload_too_large when exceeding M
     assert.equal(clRes.status, 413);
     assert.equal((await clRes.json()).error, 'payload_too_large');
 
-    // Multipart formData file size > 64 bytes -> 413 on /api/rag/documents
+    // Multipart formData file size > 64 bytes -> 413 on /api/documents
     const bigForm = new FormData();
     bigForm.append('file', new File(['x'.repeat(128)], 'big.txt', { type: 'text/plain' }));
     const ragRes = await ragDocsRoute.POST(
-      new Request('http://localhost:3000/api/rag/documents', {
+      new Request('http://localhost:3000/api/documents', {
         method: 'POST',
         headers: authHeader,
         body: bigForm,
@@ -584,11 +584,11 @@ test('F16: multipart upload routes return 413 payload_too_large when exceeding M
     assert.equal(ragRes.status, 413);
     assert.equal((await ragRes.json()).error, 'payload_too_large');
 
-    // Multipart formData file size > 64 bytes -> 413 on /api/stt
+    // Multipart formData file size > 64 bytes -> 413 on /api/transcriptions
     const sttForm = new FormData();
     sttForm.append('file', new File(['y'.repeat(128)], 'audio.webm', { type: 'audio/webm' }));
     const sttRes = await sttRoute.POST(
-      new NextRequest('http://localhost:3000/api/stt', {
+      new NextRequest('http://localhost:3000/api/transcriptions', {
         method: 'POST',
         headers: authHeader,
         body: sttForm,

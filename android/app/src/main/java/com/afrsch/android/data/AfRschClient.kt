@@ -453,7 +453,7 @@ class AfRschClient(private val settings: SettingsStore) {
             put("summarize", summarize)
         }
         val req = Request.Builder()
-            .url("${baseUrl()}/api/web-search")
+            .url("${baseUrl()}/api/web-searches")
             .withAuth()
             .post(payload.toString().toRequestBody(jsonMedia))
             .build()
@@ -915,7 +915,7 @@ class AfRschClient(private val settings: SettingsStore) {
 
     suspend fun listCollections(): List<RagCollection> = withContext(Dispatchers.IO) {
         val req = Request.Builder()
-            .url("${baseUrl()}/api/rag/collections")
+            .url("${baseUrl()}/api/collections")
             .withAuth()
             .get()
             .build()
@@ -931,7 +931,7 @@ class AfRschClient(private val settings: SettingsStore) {
     suspend fun listDocuments(collectionId: String?): List<RagDocument> = withContext(Dispatchers.IO) {
         val suffix = if (!collectionId.isNullOrBlank()) "?collectionId=$collectionId" else ""
         val req = Request.Builder()
-            .url("${baseUrl()}/api/rag/documents$suffix")
+            .url("${baseUrl()}/api/documents$suffix")
             .withAuth()
             .get()
             .build()
@@ -952,7 +952,7 @@ class AfRschClient(private val settings: SettingsStore) {
                 if (!collectionId.isNullOrBlank()) put("collectionId", collectionId)
             }
             val req = Request.Builder()
-                .url("${baseUrl()}/api/rag/search")
+                .url("${baseUrl()}/api/document-searches")
                 .withAuth()
                 .post(payload.toString().toRequestBody(jsonMedia))
                 .build()
@@ -983,7 +983,7 @@ class AfRschClient(private val settings: SettingsStore) {
                 put("collectionId", collectionId)
             }
             val req = Request.Builder()
-                .url("${baseUrl()}/api/rag/crawl")
+                .url("${baseUrl()}/api/crawls")
                 .withAuth()
                 .post(payload.toString().toRequestBody(jsonMedia))
                 .build()
@@ -991,7 +991,7 @@ class AfRschClient(private val settings: SettingsStore) {
         }
 
     /**
-     * Uploads recorded audio to `POST /api/stt` and returns transcribed text.
+     * Uploads recorded audio to `POST /api/transcriptions` and returns transcribed text.
      */
     suspend fun transcribeAudio(file: File): String = withContext(Dispatchers.IO) {
         val body = MultipartBody.Builder()
@@ -1003,7 +1003,7 @@ class AfRschClient(private val settings: SettingsStore) {
             )
             .build()
         val req = Request.Builder()
-            .url("${baseUrl()}/api/stt")
+            .url("${baseUrl()}/api/transcriptions")
             .withAuth()
             .post(body)
             .build()

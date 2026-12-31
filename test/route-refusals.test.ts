@@ -154,39 +154,39 @@ test('uploads refuses a form without an embedding model', async () => {
 
 const contentType = 'Content-Type must be application/json';
 
-test('rag/collections refuses a body that is not JSON', async () => {
-  const route = await import('../src/app/api/rag/collections/route');
-  await refused(await route.POST(badType('/api/rag/collections')), 415, 'unsupported_media_type', contentType);
+test('collections refuses a body that is not JSON', async () => {
+  const route = await import('../src/app/api/collections/route');
+  await refused(await route.POST(badType('/api/collections')), 415, 'unsupported_media_type', contentType);
 });
 
-test('rag/collections/[id] refuses a body that is not JSON', async () => {
-  const route = await import('../src/app/api/rag/collections/[id]/route');
-  await refused(await route.PATCH(badType('/api/rag/collections/x', 'PATCH'), params('x')), 415, 'unsupported_media_type', contentType);
+test('collections/[id] refuses a body that is not JSON', async () => {
+  const route = await import('../src/app/api/collections/[id]/route');
+  await refused(await route.PATCH(badType('/api/collections/x', 'PATCH'), params('x')), 415, 'unsupported_media_type', contentType);
 });
 
-test('rag/crawl refuses a request without url', async () => {
-  const route = await import('../src/app/api/rag/crawl/route');
-  await refused(await route.POST(post('/api/rag/crawl', {})), 400, 'invalid_request', 'url is required');
+test('crawls refuses a request without url', async () => {
+  const route = await import('../src/app/api/crawls/route');
+  await refused(await route.POST(post('/api/crawls', {})), 400, 'invalid_request', 'url is required');
 });
 
-test('rag/documents refuses a form without a file', async () => {
-  const route = await import('../src/app/api/rag/documents/route');
-  await refused(await route.POST(form('/api/rag/documents')), 400, 'invalid_request', 'Missing file in form data');
+test('documents refuses a form without a file', async () => {
+  const route = await import('../src/app/api/documents/route');
+  await refused(await route.POST(form('/api/documents')), 400, 'invalid_request', 'Missing file in form data');
 });
 
-test('rag/documents/[id] refuses an unknown document', async () => {
-  const route = await import('../src/app/api/rag/documents/[id]/route');
-  await refused(await route.GET(get('/api/rag/documents/nope'), params('nope')), 404, 'not_found', 'Document not found');
+test('documents/[id] refuses an unknown document', async () => {
+  const route = await import('../src/app/api/documents/[id]/route');
+  await refused(await route.GET(get('/api/documents/nope'), params('nope')), 404, 'not_found', 'Document not found');
 });
 
-test('rag/documents/[id]/recrawl refuses an unknown document', async () => {
-  const route = await import('../src/app/api/rag/documents/[id]/recrawl/route');
-  const res = await route.POST(get('/api/rag/documents/nope/recrawl', 'POST'), params('nope'));
+test('documents/[id]/recrawls refuses an unknown document', async () => {
+  const route = await import('../src/app/api/documents/[id]/recrawls/route');
+  const res = await route.POST(get('/api/documents/nope/recrawls', 'POST'), params('nope'));
   assert.equal(res.status, 404);
   assert.equal((await res.json()).error, 'not_found');
 });
 
-test('rag/search refuses a request without query', async () => {
-  const route = await import('../src/app/api/rag/search/route');
-  await refused(await route.POST(post('/api/rag/search', {})), 400, 'invalid_request', 'query is required');
+test('document-searches refuses a request without query', async () => {
+  const route = await import('../src/app/api/document-searches/route');
+  await refused(await route.POST(post('/api/document-searches', {})), 400, 'invalid_request', 'query is required');
 });

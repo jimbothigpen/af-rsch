@@ -220,7 +220,7 @@ test('parseJsonBody: refusals have { error, message } and Cache-Control: no-stor
   const { parseJsonBody } = await import('../src/lib/utils/parseJsonBody');
 
   const wrongType = await parseJsonBody(
-    new Request('http://localhost:3000/api/search', {
+    new Request('http://localhost:3000/api/searches', {
       method: 'POST',
       headers: { 'content-type': 'text/plain' },
       body: '{"query":"hi"}',
@@ -232,7 +232,7 @@ test('parseJsonBody: refusals have { error, message } and Cache-Control: no-stor
   }
 
   const tooLarge = await parseJsonBody(
-    new Request('http://localhost:3000/api/search', {
+    new Request('http://localhost:3000/api/searches', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ pad: 'a'.repeat(512) }),
@@ -245,7 +245,7 @@ test('parseJsonBody: refusals have { error, message } and Cache-Control: no-stor
   }
 
   const badJson = await parseJsonBody(
-    new Request('http://localhost:3000/api/search', {
+    new Request('http://localhost:3000/api/searches', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: '{not-json',
@@ -331,9 +331,9 @@ test('uploadLimits: 413 replies have { error, message } + no-store and caps beha
 test('routes: refusals across search, infra-settings, uploads, and rag use { error, message } + no-store', async () => {
   await ensureTestDb();
 
-  const { POST: searchPost } = await import('../src/app/api/search/route');
+  const { POST: searchPost } = await import('../src/app/api/searches/route');
   const search400 = await searchPost(
-    new Request('http://localhost:3000/api/search', {
+    new Request('http://localhost:3000/api/searches', {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
@@ -400,10 +400,10 @@ test('routes: refusals across search, infra-settings, uploads, and rag use { err
   );
   await assertErrorReply(uploads400, 400);
 
-  const { POST: ragColPost } = await import('../src/app/api/rag/collections/route');
+  const { POST: ragColPost } = await import('../src/app/api/collections/route');
   await assertErrorReply(
     await ragColPost(
-      new Request('http://localhost:3000/api/rag/collections', {
+      new Request('http://localhost:3000/api/collections', {
         method: 'POST',
         headers: { 'content-type': 'application/json', origin: 'http://localhost:3000' },
         body: JSON.stringify({ name: '' }),
@@ -413,11 +413,11 @@ test('routes: refusals across search, infra-settings, uploads, and rag use { err
   );
 
   const { PATCH: ragColPatch, DELETE: ragColDelete } = await import(
-    '../src/app/api/rag/collections/[id]/route'
+    '../src/app/api/collections/[id]/route'
   );
   await assertErrorReply(
     await ragColPatch(
-      new Request('http://localhost:3000/api/rag/collections/missing-id', {
+      new Request('http://localhost:3000/api/collections/missing-id', {
         method: 'PATCH',
         headers: { 'content-type': 'application/json', origin: 'http://localhost:3000' },
         body: JSON.stringify({ name: 'x' }),
@@ -428,7 +428,7 @@ test('routes: refusals across search, infra-settings, uploads, and rag use { err
   );
   await assertErrorReply(
     await ragColDelete(
-      new Request('http://localhost:3000/api/rag/collections/missing-id', {
+      new Request('http://localhost:3000/api/collections/missing-id', {
         method: 'DELETE',
         headers: { origin: 'http://localhost:3000' },
       }),
@@ -438,17 +438,17 @@ test('routes: refusals across search, infra-settings, uploads, and rag use { err
   );
 
   const { GET: ragDocGet, DELETE: ragDocDelete } = await import(
-    '../src/app/api/rag/documents/[id]/route'
+    '../src/app/api/documents/[id]/route'
   );
   await assertErrorReply(
-    await ragDocGet(new Request('http://localhost:3000/api/rag/documents/missing-id'), {
+    await ragDocGet(new Request('http://localhost:3000/api/documents/missing-id'), {
       params: Promise.resolve({ id: 'missing-id' }),
     }),
     404,
   );
   await assertErrorReply(
     await ragDocDelete(
-      new Request('http://localhost:3000/api/rag/documents/missing-id', {
+      new Request('http://localhost:3000/api/documents/missing-id', {
         method: 'DELETE',
         headers: { origin: 'http://localhost:3000' },
       }),
@@ -458,11 +458,11 @@ test('routes: refusals across search, infra-settings, uploads, and rag use { err
   );
 
   const { POST: ragRecrawlPost } = await import(
-    '../src/app/api/rag/documents/[id]/recrawl/route'
+    '../src/app/api/documents/[id]/recrawls/route'
   );
   await assertErrorReply(
     await ragRecrawlPost(
-      new Request('http://localhost:3000/api/rag/documents/missing-id/recrawl', {
+      new Request('http://localhost:3000/api/documents/missing-id/recrawls', {
         method: 'POST',
         headers: { origin: 'http://localhost:3000' },
       }),
@@ -471,10 +471,10 @@ test('routes: refusals across search, infra-settings, uploads, and rag use { err
     404,
   );
 
-  const { POST: ragSearchPost } = await import('../src/app/api/rag/search/route');
+  const { POST: ragSearchPost } = await import('../src/app/api/document-searches/route');
   await assertErrorReply(
     await ragSearchPost(
-      new Request('http://localhost:3000/api/rag/search', {
+      new Request('http://localhost:3000/api/document-searches', {
         method: 'POST',
         headers: { 'content-type': 'application/json', origin: 'http://localhost:3000' },
         body: JSON.stringify({ query: '' }),
@@ -483,10 +483,10 @@ test('routes: refusals across search, infra-settings, uploads, and rag use { err
     400,
   );
 
-  const { POST: ragCrawlPost } = await import('../src/app/api/rag/crawl/route');
+  const { POST: ragCrawlPost } = await import('../src/app/api/crawls/route');
   await assertErrorReply(
     await ragCrawlPost(
-      new Request('http://localhost:3000/api/rag/crawl', {
+      new Request('http://localhost:3000/api/crawls', {
         method: 'POST',
         headers: { 'content-type': 'application/json', origin: 'http://localhost:3000' },
         body: JSON.stringify({}),
@@ -499,7 +499,7 @@ test('routes: refusals across search, infra-settings, uploads, and rag use { err
 test('routes: unexpected errors hide internal detail and RAG routes classify by error class', async () => {
   await ensureTestDb();
   const { ragRepo } = await import('../src/lib/rag/repository');
-  const { PATCH: ragColPatch } = await import('../src/app/api/rag/collections/[id]/route');
+  const { PATCH: ragColPatch } = await import('../src/app/api/collections/[id]/route');
 
   // Plain Error with "Forbidden" prefix must NOT be mapped to 403; only PublicError is.
   vi.spyOn(ragRepo, 'getCollectionById').mockImplementation(async () => {
@@ -507,7 +507,7 @@ test('routes: unexpected errors hide internal detail and RAG routes classify by 
   });
 
   const res = await ragColPatch(
-    new Request('http://localhost:3000/api/rag/collections/any-id', {
+    new Request('http://localhost:3000/api/collections/any-id', {
       method: 'PATCH',
       headers: { 'content-type': 'application/json', origin: 'http://localhost:3000' },
       body: JSON.stringify({ name: 'x' }),

@@ -10,10 +10,10 @@ afterEach(() => {
 });
 
 const ROUTE_FILES = [
-  'src/app/api/chat/route.ts',
+  'src/app/api/chat-messages/route.ts',
   'src/app/api/a2a/route.ts',
-  'src/app/api/search/route.ts',
-  'src/app/api/reconnect/[id]/route.ts',
+  'src/app/api/searches/route.ts',
+  'src/app/api/streams/[id]/connections/route.ts',
 ];
 
 function setupTempEnv(): void {
@@ -156,7 +156,7 @@ describe('createNdjsonResponse & createSseStreamResponse: emit frames, keepalive
   });
 });
 
-test('POST /api/chat: keepalive and error-handling parity with shared NDJSON helper', async () => {
+test('POST /api/chat-messages: keepalive and error-handling parity with shared NDJSON helper', async () => {
   setupTempEnv();
   const authMode = process.env.AUTH_MODE;
   const hostname = process.env.HOSTNAME;
@@ -173,7 +173,7 @@ test('POST /api/chat: keepalive and error-handling parity with shared NDJSON hel
   await runMigrations();
   const { default: ModelRegistry } = await import('../src/lib/models/registry');
   const { default: SearchAgent } = await import('../src/lib/agents/search');
-  const { POST } = await import('../src/app/api/chat/route');
+  const { POST } = await import('../src/app/api/chat-messages/route');
 
   vi.spyOn(ModelRegistry.prototype, 'loadChatModel').mockImplementation((async () => ({})) as never);
   vi.spyOn(ModelRegistry.prototype, 'loadEmbeddingModel').mockImplementation((async () => ({})) as never);
@@ -193,7 +193,7 @@ test('POST /api/chat: keepalive and error-handling parity with shared NDJSON hel
 
   const abort = new AbortController();
   const res = await POST(
-    new Request('http://localhost/api/chat', {
+    new Request('http://localhost/api/chat-messages', {
       method: 'POST',
       signal: abort.signal,
       headers: { 'Content-Type': 'application/json' },
@@ -236,7 +236,7 @@ test('POST /api/chat: keepalive and error-handling parity with shared NDJSON hel
   }
 });
 
-test('POST /api/search & POST /api/reconnect/[id]: clean up session listeners on abort and error', async () => {
+test('POST /api/searches & POST /api/streams/[id]/connections: clean up session listeners on abort and error', async () => {
   setupTempEnv();
   const authMode = process.env.AUTH_MODE;
   const hostname = process.env.HOSTNAME;
@@ -255,9 +255,9 @@ test('POST /api/search & POST /api/reconnect/[id]: clean up session listeners on
   const { default: APISearchAgent } = await import(
     '../src/lib/agents/search/api'
   );
-  const { POST: searchPost } = await import('../src/app/api/search/route');
+  const { POST: searchPost } = await import('../src/app/api/searches/route');
   const { POST: reconnectPost } = await import(
-    '../src/app/api/reconnect/[id]/route'
+    '../src/app/api/streams/[id]/connections/route'
   );
 
   vi.spyOn(ModelRegistry.prototype, 'getActiveProviders').mockImplementation((async () => [
@@ -278,7 +278,7 @@ test('POST /api/search & POST /api/reconnect/[id]: clean up session listeners on
 
   const searchAbort = new AbortController();
   const searchRes = await searchPost(
-    new Request('http://localhost:3000/api/search', {
+    new Request('http://localhost:3000/api/searches', {
       method: 'POST',
       signal: searchAbort.signal,
       headers: { 'Content-Type': 'application/json' },
@@ -324,7 +324,7 @@ test('POST /api/search & POST /api/reconnect/[id]: clean up session listeners on
   });
   const reconnectAbort = new AbortController();
   const reconnectRes = await reconnectPost(
-    new Request(`http://localhost:3000/api/reconnect/${reconnectSession.id}`, {
+    new Request(`http://localhost:3000/api/streams/${reconnectSession.id}/connections`, {
       method: 'POST',
       signal: reconnectAbort.signal,
     }),

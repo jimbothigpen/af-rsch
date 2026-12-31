@@ -51,7 +51,7 @@ for (const kind of ['chat', 'collection', 'document'] as const) {
         await new Promise<void>((resolve) => { finishDelete = resolve; });
         return Response.json({});
       }
-      return Response.json(url === '/api/rag/collections' ? { collections: [collection] } : { documents: [documentItem] });
+      return Response.json(url === '/api/collections' ? { collections: [collection] } : { documents: [documentItem] });
     };
     const root = createRoot(dom.window.document.getElementById('root')!);
     try {
@@ -82,7 +82,7 @@ for (const kind of ['chat', 'collection', 'document'] as const) {
       dialog = dom.window.document.querySelector('dialog[open]');
       const confirmButton = buttonNamed(/^Delete/);
       await click(confirmButton);
-      const endpoint = kind === 'chat' ? '/api/chats/chat-1' : kind === 'collection' ? '/api/rag/collections/col-1' : '/api/rag/documents/doc-1';
+      const endpoint = kind === 'chat' ? '/api/chats/chat-1' : kind === 'collection' ? '/api/collections/col-1' : '/api/documents/doc-1';
       assert.deepEqual(deleted, [endpoint]);
       assert.equal((confirmButton as HTMLButtonElement).disabled, true);
       await click(confirmButton);

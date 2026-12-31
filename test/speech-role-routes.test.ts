@@ -71,11 +71,11 @@ async function speak() {
 }
 
 async function transcribe() {
-  const { POST } = await import('../src/app/api/stt/route');
+  const { POST } = await import('../src/app/api/transcriptions/route');
   const form = new FormData();
   form.append('file', new File(['audio'], 'a.webm', { type: 'audio/webm' }));
   return POST(
-    new NextRequest('http://localhost:3000/api/stt', { method: 'POST', body: form }),
+    new NextRequest('http://localhost:3000/api/transcriptions', { method: 'POST', body: form }),
   );
 }
 
@@ -102,7 +102,7 @@ test('api/tts without a model for tts answers core no_model_for_role', async () 
   await assertNoModel(await speak(), 'tts');
 });
 
-test('api/stt calls the model of the stt role', async () => {
+test('api/transcriptions calls the model of the stt role', async () => {
   const server = await modelServer();
   chooseRoles({ stt: 'chosen-ear-model' }, server.baseURL);
   const res = await transcribe();
@@ -112,14 +112,14 @@ test('api/stt calls the model of the stt role', async () => {
   assert.match(server.seen[0].body, /chosen-ear-model/);
 });
 
-test('api/stt with only audioUnderstanding answers core no_model_for_role', async () => {
+test('api/transcriptions with only audioUnderstanding answers core no_model_for_role', async () => {
   const server = await modelServer();
   chooseRoles({ audioUnderstanding: 'chosen-ear-model' }, server.baseURL);
   await assertNoModel(await transcribe(), 'stt');
   assert.equal(server.seen.length, 0);
 });
 
-test('api/stt without a model for stt answers core no_model_for_role', async () => {
+test('api/transcriptions without a model for stt answers core no_model_for_role', async () => {
   chooseRoles({});
   await assertNoModel(await transcribe(), 'stt');
 });
@@ -127,7 +127,7 @@ test('api/stt without a model for stt answers core no_model_for_role', async () 
 test('the API description lists 409 for both speech routes', async () => {
   const { openapiDocument } = await import('../src/lib/openapi');
   const paths = openapiDocument().paths;
-  for (const path of ['/api/tts', '/api/stt']) {
+  for (const path of ['/api/tts', '/api/transcriptions']) {
     assert.ok(paths[path]!.post!.responses['409'], path);
   }
 });

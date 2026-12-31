@@ -66,7 +66,7 @@ export async function POST(req: Request) {
     logAuditEvent({
       actor: actor.userId,
       authMethod: auditAuth,
-      resource: '/api/rag/documents',
+      resource: '/api/documents',
       action,
       summary,
       outcome,

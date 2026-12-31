@@ -2,7 +2,7 @@
 
 Authenticate with a session, `af_rsch_live_*` key, or configured `af_live_*` key.
 
-Call `POST /api/search` with `rsch:search:read` scope.
+Call `POST /api/searches` with `rsch:search:read` scope.
 
 Send `query` in every search request.
 
@@ -10,7 +10,7 @@ Set `optimizationMode` to `fast`, `speed`, `balanced`, `quality`, or `deep`.
 
 Set `format` to `brief` or `full`.
 
-Call `GET` or `POST /api/web-search` for direct provider search.
+Call `GET` or `POST /api/web-searches` for direct provider search.
 
 Call `GET /api/v1/models` for virtual model discovery.
 

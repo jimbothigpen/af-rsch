@@ -57,7 +57,7 @@ export default function ArtifactCard({ data }: { data: ArtifactBlockData }) {
   const handleSaveToKb = async () => {
     setSavingKb(true);
     try {
-      const colsRes = await fetch('/api/rag/collections');
+      const colsRes = await fetch('/api/collections');
       const colsJson = await colsRes.json().catch(() => ({}));
       const cols: { id: string; name: string }[] = colsJson.collections || [];
       const [target] = cols;
@@ -65,18 +65,16 @@ export default function ArtifactCard({ data }: { data: ArtifactBlockData }) {
         toast.error('Create a Research KB collection first under Research.');
         return;
       }
-      const saveRes = await fetch(
-        `/api/rag/collections/${encodeURIComponent(target.id)}/documents`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            type: 'note',
-            title: data.title,
-            content: data.content,
-          }),
-        },
-      );
+      const saveRes = await fetch('/api/documents', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          kind: 'note',
+          collectionId: target.id,
+          title: data.title,
+          markdown: data.content,
+        }),
+      });
       if (!saveRes.ok) {
         const err = await saveRes.json().catch(() => ({}));
         throw new Error(err.error || 'Failed to save artifact');

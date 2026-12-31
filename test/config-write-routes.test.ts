@@ -189,12 +189,12 @@ const routeCases: RouteCase[] = [
     },
   },
   {
-    name: 'GET /api/admin/scraping',
+    name: 'GET /api/scraping-settings',
     expectedOkStatus: 200,
     call: async (headers) => {
-      const { GET } = await import('../src/app/api/admin/scraping/route');
+      const { GET } = await import('../src/app/api/scraping-settings/route');
       return GET(
-        new NextRequest('http://localhost:3000/api/admin/scraping', {
+        new NextRequest('http://localhost:3000/api/scraping-settings', {
           method: 'GET',
           headers,
         }),
@@ -202,23 +202,23 @@ const routeCases: RouteCase[] = [
     },
   },
   {
-    name: 'POST /api/admin/scraping',
+    name: 'POST /api/scraping-settings',
     expectedOkStatus: 200,
     call: async (headers) => {
-      const { POST } = await import('../src/app/api/admin/scraping/route');
+      const { POST } = await import('../src/app/api/scraping-settings/route');
       return POST(
-        jsonReq('http://localhost:3000/api/admin/scraping', {}, 'POST', headers),
+        jsonReq('http://localhost:3000/api/scraping-settings', {}, 'POST', headers),
       );
     },
   },
   {
-    name: 'POST /api/admin/scraping/test',
+    name: 'POST /api/scraping-settings/test',
     expectedOkStatus: 400,
     call: async (headers) => {
-      const { POST } = await import('../src/app/api/admin/scraping/test/route');
+      const { POST } = await import('../src/app/api/scraping-settings/test/route');
       return POST(
         jsonReq(
-          'http://localhost:3000/api/admin/scraping/test',
+          'http://localhost:3000/api/scraping-settings/test',
           { testUrl: 'http://169.254.169.254/latest/meta-data' },
           'POST',
           headers,
