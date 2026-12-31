@@ -621,7 +621,12 @@ export class SubagentCoordinator {
       } else {
         state.status = 'failed';
         state.currentActivity = 'Failed';
-        state.error = err instanceof Error ? err.message : String(err);
+        state.error = 'Subagent failed';
+        logger.error('subagent failed', {
+          jobId: state.jobId,
+          subagentId: state.id,
+          ...errorFields(err),
+        });
         state.finishedAt = new Date().toISOString();
       }
     } finally {

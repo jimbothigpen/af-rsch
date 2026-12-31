@@ -41,8 +41,11 @@ export async function GET(
   ]);
 
   return NextResponse.json({
-    job,
-    subagents,
+    job: { ...job, error: job.error ? 'Research job failed' : null },
+    subagents: subagents.map((subagent) => ({
+      ...subagent,
+      error: subagent.error ? 'Subagent failed' : null,
+    })),
     artifacts: artifacts.map((a) => ({
       id: a.id,
       key: a.key,
