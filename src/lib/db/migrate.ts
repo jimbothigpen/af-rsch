@@ -1177,10 +1177,8 @@ export async function migrateLegacyLocalAdminOwnership(
   const legacyOidcSub = `local:${username}`;
 
   await withTransaction(getCoreDbClient(), async (tx) => {
-    const fkUserTargets: ReadonlyArray<[string, string]> = [
-      ['chats', 'user_id'],
-    ];
     const updates: ReadonlyArray<[string, string]> = [
+      ['chats', 'user_id'],
       ['research_collections', 'owner_user_id'],
       ['research_documents', 'owner_user_id'],
       ['upload_files', 'user_id'],
@@ -1195,17 +1193,6 @@ export async function migrateLegacyLocalAdminOwnership(
       const legacyId = res.rows[0]?.id;
       if (!legacyId || legacyId === targetOwnerId) return;
 
-      const { rows: targetUserRows } = await tx.client.query(
-        'SELECT 1 FROM users WHERE id::text = $1 LIMIT 1',
-        [targetOwnerId],
-      );
-      const nextFkUserId = targetUserRows.length > 0 ? targetOwnerId : null;
-      for (const [table, col] of fkUserTargets) {
-        await tx.client.query(
-          `UPDATE ${table} SET ${col} = $1 WHERE ${col}::text = $2`,
-          [nextFkUserId, legacyId],
-        );
-      }
       for (const [table, col] of updates) {
         await tx.client.query(
           `UPDATE ${table} SET ${col} = $1 WHERE ${col} = $2`,
@@ -1239,15 +1226,6 @@ export async function migrateLegacyLocalAdminOwnership(
     const legacyId = row?.id;
     if (!legacyId || legacyId === targetOwnerId) return;
 
-    const targetUserExists = Boolean(
-      tx.sqlite.prepare('SELECT 1 FROM users WHERE id = ? LIMIT 1').get(targetOwnerId),
-    );
-    const nextFkUserId = targetUserExists ? targetOwnerId : null;
-    for (const [table, col] of fkUserTargets) {
-      tx.sqlite
-        .prepare(`UPDATE ${table} SET ${col} = ? WHERE ${col} = ?`)
-        .run(nextFkUserId, legacyId);
-    }
     for (const [table, col] of updates) {
       tx.sqlite
         .prepare(`UPDATE ${table} SET ${col} = ? WHERE ${col} = ?`)
@@ -1980,6 +1958,62 @@ function migrateChatsTableSqlite(tx: TransactionClient): void {
   tx.sqlite.exec(`
     DROP INDEX IF EXISTS idx_chats_created_at;
     DROP INDEX IF EXISTS idx_chats_user_id;
+    CREATE INDEX IF NOT EXISTS chats_created_at_idx ON chats(created_at);
+    CREATE INDEX IF NOT EXISTS chats_user_id_idx ON chats(user_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS chats_external_id_key ON chats(external_id);
+  `);
+}
+
+/**
+ * A chat owner is a session subject: a `users` id, an `env:<username>` or a
+ * `local_users` id. Stored ids are kept; `user_id` becomes unconstrained text.
+ */
+async function migrateChatsOwnerTextPg(tx: TransactionClient): Promise<void> {
+  if (tx.backend !== 'postgres') return;
+  const { rows: fks } = await tx.client.query<{ conname: string }>(
+    `SELECT conname::text FROM pg_constraint
+     WHERE contype = 'f' AND conrelid = to_regclass('chats') AND confrelid = to_regclass('users')`,
+  );
+  for (const fk of fks) {
+    await tx.client.query(`ALTER TABLE chats DROP CONSTRAINT "${fk.conname}"`);
+  }
+  const { rows } = await tx.client.query<{ udt_name: string }>(
+    `SELECT t.typname::text AS udt_name
+     FROM pg_attribute a
+     JOIN pg_type t ON t.oid = a.atttypid
+     WHERE a.attrelid = to_regclass('chats') AND a.attname = 'user_id' AND NOT a.attisdropped`,
+  );
+  if (rows[0]?.udt_name !== 'text') {
+    await tx.client.query(
+      'ALTER TABLE chats ALTER COLUMN user_id TYPE text USING user_id::text',
+    );
+  }
+}
+
+/** SQLite cannot drop a constraint: the table is rebuilt. Needs foreign keys off. */
+function migrateChatsOwnerTextSqlite(tx: TransactionClient): void {
+  if (tx.backend !== 'sqlite') return;
+  const fks = tx.sqlite
+    .prepare('PRAGMA foreign_key_list(chats)')
+    .all() as Array<{ from: string; table: string }>;
+  if (!fks.some((fk) => fk.from === 'user_id' && fk.table === 'users')) return;
+
+  tx.sqlite.exec(`
+    CREATE TABLE _af_chats_new (
+      id TEXT PRIMARY KEY,
+      external_id TEXT,
+      user_id TEXT,
+      title TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      sources TEXT DEFAULT '[]',
+      files TEXT DEFAULT '[]',
+      mcp_server_ids TEXT DEFAULT '[]',
+      tenant_id TEXT NOT NULL DEFAULT 'default'
+    );
+    INSERT INTO _af_chats_new (id, external_id, user_id, title, created_at, sources, files, mcp_server_ids, tenant_id)
+    SELECT id, external_id, user_id, title, created_at, sources, files, mcp_server_ids, tenant_id FROM chats;
+    DROP TABLE chats;
+    ALTER TABLE _af_chats_new RENAME TO chats;
     CREATE INDEX IF NOT EXISTS chats_created_at_idx ON chats(created_at);
     CREATE INDEX IF NOT EXISTS chats_user_id_idx ON chats(user_id);
     CREATE UNIQUE INDEX IF NOT EXISTS chats_external_id_key ON chats(external_id);
@@ -4585,6 +4619,16 @@ export async function runMigrations(): Promise<void> {
           pg: [],
           sqlite: [],
           run: migrateApiKeyRights,
+        },
+        {
+          id: 'af_rsch_0021_chats_owner_text',
+          pg: [],
+          sqlite: [],
+          sqliteForeignKeysOff: true,
+          run: (tx) =>
+            tx.backend === 'postgres'
+              ? migrateChatsOwnerTextPg(tx)
+              : migrateChatsOwnerTextSqlite(tx),
         },
         createStep(
           'users_issuer_sub_idx',

@@ -209,7 +209,7 @@ test('F31: migrateLegacyLocalAdminOwnership migrates legacy 04782d2 local-admin 
     .from(apiKeys)
     .where(eq(apiKeys.id, keyId));
 
-  assert.equal(chatRow?.userId, null);
+  assert.equal(chatRow?.userId, targetId);
   assert.equal(mcpRow?.ownerSubject, targetId);
   assert.equal(colRow?.ownerUserId, targetId);
   assert.equal(jobRow?.userId, null);
