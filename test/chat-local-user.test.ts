@@ -3,12 +3,17 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { Client } from 'pg';
 import { hashPassword } from '@agent-fabric/core/auth';
+import { and, desc } from 'drizzle-orm';
 
 // Task 4c02340e: a local sign-in subject has no `users` row, and its chats must
 // still be saved with that subject as the owner.
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-chat-local-'));
-const pgUrl = process.env.TEST_DATABASE_URL;
+const adminUrl = process.env.TEST_POSTGRES_URL;
+const pgName = `chat_local_${path.basename(tmpDir).slice(-6).toLowerCase()}`;
+let admin: Client | undefined;
+let pgUrl: string | undefined;
 process.env.DATA_DIR = tmpDir;
 process.env.REDIS_ENABLED = 'false';
 process.env.S3_ENABLED = 'false';
@@ -18,13 +23,30 @@ delete process.env.OIDC_ENABLED;
 afterAll(async () => {
   const { closeDbConnections } = await import('../src/lib/db/client');
   await closeDbConnections();
+  if (admin) {
+    await admin.query(`DROP DATABASE IF EXISTS ${pgName} WITH (FORCE)`);
+    await admin.end();
+  }
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
+
+/** A database of its own on the server of TEST_POSTGRES_URL. */
+async function ownDatabase(): Promise<string> {
+  if (!pgUrl) {
+    admin = new Client({ connectionString: adminUrl });
+    await admin.connect();
+    await admin.query(`CREATE DATABASE ${pgName}`);
+    const url = new URL(adminUrl!);
+    url.pathname = `/${pgName}`;
+    pgUrl = url.href;
+  }
+  return pgUrl;
+}
 
 async function openBackend(backend: 'sqlite' | 'postgres') {
   process.env.DB_BACKEND = backend;
   if (backend === 'postgres') {
-    process.env.DATABASE_URL = pgUrl;
+    process.env.DATABASE_URL = await ownDatabase();
     process.env.DB_SSL = 'disable';
   }
   process.env.LOCAL_ADMIN_PASSWORD_HASH = await hashPassword('s3cret-pass');
@@ -83,12 +105,12 @@ test('SQLite: a database local user can save a chat', async () => {
   await assertChatSaved('db');
 });
 
-test('PostgreSQL: the environment administrator can save a chat', { skip: !pgUrl }, async () => {
+test('PostgreSQL: the environment administrator can save a chat', { skip: !adminUrl }, async () => {
   await openBackend('postgres');
   await assertChatSaved('env');
 });
 
-test('PostgreSQL: a database local user can save a chat', { skip: !pgUrl }, async () => {
+test('PostgreSQL: a database local user can save a chat', { skip: !adminUrl }, async () => {
   await openBackend('postgres');
   await assertChatSaved('db');
 });
@@ -171,13 +193,17 @@ async function assertOwnerColumns(backend: 'sqlite' | 'postgres') {
   await db.run(
     db.pg ? 'DROP TRIGGER users_clear_chat_owner ON users' : 'DROP TRIGGER users_clear_chat_owner',
   );
+  // SQLite does not drop a column that an index names.
+  await db.run('DROP INDEX IF EXISTS chats_owner_idx');
   await db.run('ALTER TABLE chats DROP COLUMN owner_subject');
   const old = crypto.randomUUID();
   const now = db.pg ? 'now()' : '0';
   await db.run(
     `INSERT INTO chats (id, user_id, title, created_at) VALUES ('${old}', '${oidc}', 'old', ${now})`,
   );
-  await db.run("DELETE FROM ran_migrations WHERE id = 'af_rsch_0021_chats_owner_subject'");
+  await db.run(
+    "DELETE FROM ran_migrations WHERE id IN ('af_rsch_0021_chats_owner_subject', 'af_rsch_0022_chats_owner_idx')",
+  );
   await migrate();
   await migrate();
   assert.deepEqual(await owners(old), [{ user_id: oidc, owner_subject: oidc }]);
@@ -214,7 +240,7 @@ test('SQLite: a local user can save a research job', async () => {
   await assertResearchJobSaved();
 });
 
-test('PostgreSQL: a local user can save a research job', { skip: !pgUrl }, async () => {
+test('PostgreSQL: a local user can save a research job', { skip: !adminUrl }, async () => {
   await openBackend('postgres');
   await assertResearchJobSaved();
 });
@@ -223,6 +249,57 @@ test('SQLite: chat owner columns through upgrade, rollback rows and user deletio
   await assertOwnerColumns('sqlite');
 });
 
-test('PostgreSQL: chat owner columns through upgrade, rollback rows and user deletion', { skip: !pgUrl }, async () => {
+test('PostgreSQL: chat owner columns through upgrade, rollback rows and user deletion', { skip: !adminUrl }, async () => {
   await assertOwnerColumns('postgres');
+});
+
+/** The plan of the owner filter as `listChats` builds it, over many owners. */
+async function ownerFilterPlan(backend: 'sqlite' | 'postgres'): Promise<string> {
+  await openBackend(backend);
+  const { dbRepo } = await import('../src/lib/db/repository');
+  const { getPgDb, getPgPool, getSqliteDb, getCoreDbClient } = await import('../src/lib/db/client');
+  const { chats } = await import('../src/lib/db/schema.sqlite');
+  const { chatsPg } = await import('../src/lib/db/schema.pg');
+  const conditions = dbRepo.chatScope('env:admin', 'default');
+  assert.ok(conditions !== 'none');
+  const db = await rawDb();
+  const numbers = 'WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 5000)';
+  const id = db.pg ? 'gen_random_uuid()' : "'plan-' || i";
+  const now = db.pg ? 'now()' : '0';
+  await db.run(
+    `INSERT INTO chats (id, owner_subject, title, created_at) ${numbers} SELECT ${id}, 'plan-' || i, 'plan', ${now} FROM n`,
+  );
+  await db.run('ANALYZE');
+  try {
+    if (backend === 'postgres') {
+      const query = getPgDb()
+        .select()
+        .from(chatsPg)
+        .where(and(...conditions))
+        .orderBy(desc(chatsPg.createdAt))
+        .toSQL();
+      const { rows } = await getPgPool().query(`EXPLAIN ${query.sql}`, query.params);
+      return rows.map((r) => r['QUERY PLAN']).join('\n');
+    }
+    const query = getSqliteDb()
+      .select()
+      .from(chats)
+      .where(and(...conditions))
+      .orderBy(desc(chats.createdAt))
+      .toSQL();
+    const client = getCoreDbClient();
+    assert.ok(client.backend === 'sqlite');
+    const rows = client.sqlite.prepare(`EXPLAIN QUERY PLAN ${query.sql}`).all(...query.params);
+    return (rows as Array<{ detail: string }>).map((r) => r.detail).join('\n');
+  } finally {
+    await db.run("DELETE FROM chats WHERE title = 'plan'");
+  }
+}
+
+test('SQLite: the chat owner filter uses an index', async () => {
+  assert.match(await ownerFilterPlan('sqlite'), /chats_owner_idx/);
+});
+
+test('PostgreSQL: the chat owner filter uses an index', { skip: !adminUrl }, async () => {
+  assert.match(await ownerFilterPlan('postgres'), /chats_owner_idx/);
 });
