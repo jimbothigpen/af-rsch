@@ -87,7 +87,11 @@ for (const [title, onlyOldLedger] of [
 
       for (let i = 0; i < 2; i++) {
         assert.doesNotMatch(await start(dir), /Applied migration/);
-        assert.deepEqual(snapshot(dir), before);
+        // The upgrade adds `chats.owner_subject`; this chat has no owner.
+        assert.deepEqual(snapshot(dir), {
+          ...before,
+          chats: before.chats.map((chat) => ({ ...(chat as object), owner_subject: null })),
+        });
         const ids = ran(dir);
         for (const id of DRIZZLE_IDS) assert.ok(ids.includes(id), `${id} is not recorded`);
       }
