@@ -1427,18 +1427,10 @@ export async function handleAgUiRunPost(
     return await startAgUiRun(req, presetMode);
   } catch (err) {
     logger.error('AG-UI run failed', errorFields(err));
-    const event = {
-      type: EventType.RUN_ERROR,
-      timestamp: Date.now(),
-      message: 'An unexpected error occurred.',
-      code: 'internal_error',
-    };
-    return createSseResponse(
-      (async function* () {
-        yield JSON.stringify(event);
-      })(),
-      { signal: req.signal },
-    );
+    const thrown = (err as { status?: unknown } | null | undefined)?.status;
+    const status =
+      typeof thrown === 'number' && thrown >= 400 && thrown < 600 ? thrown : 500;
+    return apiError(status, 'internal_error', 'An unexpected error occurred.');
   }
 }
 
