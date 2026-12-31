@@ -11,7 +11,7 @@ import java.util.Locale
 import java.util.UUID
 
 /**
- * Handles Android microphone recording (M4A/AAC for `/api/stt`) and audio playback
+ * Handles Android microphone recording (M4A/AAC for `/api/transcriptions`) and audio playback
  * (`/api/tts` via MediaPlayer with automatic fallback to on-device Android TextToSpeech).
  */
 class VoiceAudioHelper(private val context: Context) {

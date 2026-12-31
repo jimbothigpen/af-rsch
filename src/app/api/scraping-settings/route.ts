@@ -45,7 +45,7 @@ export async function POST(req: Request) {
         : auth.actor.oidcEnabled
           ? 'oidc_session'
           : 'local',
-      resource: '/api/admin/scraping',
+      resource: '/api/scraping-settings',
       action: 'scraping_config.update',
       summary: 'Updated scraping configuration',
       outcome: 'success',
@@ -63,7 +63,7 @@ export async function POST(req: Request) {
         : auth.actor.oidcEnabled
           ? 'oidc_session'
           : 'local',
-      resource: '/api/admin/scraping',
+      resource: '/api/scraping-settings',
       action: 'scraping_config.update',
       summary: 'Failed to update scraping configuration',
       outcome: 'failure',

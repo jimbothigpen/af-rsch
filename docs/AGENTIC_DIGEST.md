@@ -12,6 +12,6 @@ Use `format: "full"` to request a complete response.
 
 Default MCP `rsch_research_search` and `rsch_research_result` to `brief`.
 
-Default `/api/search` to `full`.
+Default `/api/searches` to `full`.
 
 Use `extractor`, `utility`, and `writerSpeed` model roles for digest generation.

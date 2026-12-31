@@ -106,7 +106,7 @@ function WebSearchInner() {
       const catObj = CATEGORIES.find((c) => c.key === opts.catKey);
 
       try {
-        const res = await fetch('/api/web-search', {
+        const res = await fetch('/api/web-searches', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({

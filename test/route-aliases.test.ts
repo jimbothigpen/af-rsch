@@ -102,7 +102,7 @@ test('every literal API address the web client fetches has a route', () => {
   const unknown = sources('src', /\.tsx$/).flatMap((file) =>
     [...fs.readFileSync(path.join(root, file), 'utf8').matchAll(/fetch\(\s*[`'"](\/api\/[^`'"]*)/g)]
       // A trailing `${qs}` is a query string; any other `${...}` is one segment.
-      .map((match) => match[1].replace(/\$\{qs\}$/, '').replace(/\$\{[^}]+\}/g, 'x').split('?')[0])
+      .map((match) => match[1]!.replace(/\$\{qs\}$/, '').replace(/\$\{[^}]+\}/g, 'x').split('?')[0]!)
       .filter((url) => !routes.some((pattern) => pattern.test(url)))
       .map((url) => `${file}: ${url}`),
   );

@@ -59,7 +59,7 @@ export async function POST(req: Request) {
         : auth.actor.oidcEnabled
           ? 'oidc_session'
           : 'local',
-      resource: '/api/rag/collections',
+      resource: '/api/collections',
       action: 'rag_collection.create',
       summary: `Created collection "${collection.name}"`,
       outcome: 'success',
@@ -73,7 +73,7 @@ export async function POST(req: Request) {
         : auth.actor.oidcEnabled
           ? 'oidc_session'
           : 'local',
-      resource: '/api/rag/collections',
+      resource: '/api/collections',
       action: 'rag_collection.create',
       summary: 'Failed to create collection',
       outcome: 'failure',

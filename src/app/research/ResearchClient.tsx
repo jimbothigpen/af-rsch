@@ -102,7 +102,7 @@ function ResearchLibraryContent() {
 
   const loadCollections = async () => {
     try {
-      const res = await fetch('/api/rag/collections');
+      const res = await fetch('/api/collections');
       if (!res.ok) throw new Error();
       const data = await res.json();
       const cols: Collection[] = data.collections || [];
@@ -122,7 +122,7 @@ function ResearchLibraryContent() {
   const loadDocuments = async (colId?: string) => {
     const qs = colId ? `?collectionId=${encodeURIComponent(colId)}` : '';
     try {
-      const res = await fetch(`/api/rag/documents${qs}`);
+      const res = await fetch(`/api/documents${qs}`);
       if (!res.ok) throw new Error();
       const data = await res.json();
       setDocuments(data.documents || []);
@@ -154,7 +154,7 @@ function ResearchLibraryContent() {
   const handleCreateCollection = async () => {
     if (!newColName.trim()) return;
     try {
-      const res = await fetch('/api/rag/collections', {
+      const res = await fetch('/api/collections', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -183,7 +183,7 @@ function ResearchLibraryContent() {
 
   const handleDeleteCollection = async (col: Collection) => {
     try {
-      const res = await fetch(`/api/rag/collections/${col.id}`, {
+      const res = await fetch(`/api/collections/${col.id}`, {
         method: 'DELETE',
       });
       const json = await res.json();
@@ -200,7 +200,7 @@ function ResearchLibraryContent() {
     if (!urlInput.trim()) return;
     setIngesting(true);
     try {
-      const res = await fetch('/api/rag/documents', {
+      const res = await fetch('/api/documents', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -233,7 +233,7 @@ function ResearchLibraryContent() {
     if (!noteTitle.trim() || !noteMarkdown.trim()) return;
     setIngesting(true);
     try {
-      const res = await fetch('/api/rag/documents', {
+      const res = await fetch('/api/documents', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -266,7 +266,7 @@ function ResearchLibraryContent() {
         const fd = new FormData();
         fd.append('file', file);
         if (selectedCollection) fd.append('collectionId', selectedCollection);
-        const res = await fetch('/api/rag/documents', {
+        const res = await fetch('/api/documents', {
           method: 'POST',
           body: fd,
         });
@@ -288,7 +288,7 @@ function ResearchLibraryContent() {
       return;
     }
     try {
-      const res = await fetch('/api/rag/search', {
+      const res = await fetch('/api/document-searches', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal,
@@ -310,7 +310,7 @@ function ResearchLibraryContent() {
   };
 
   const handleViewDoc = async (docId: string) => {
-    const res = await fetch(`/api/rag/documents/${docId}`);
+    const res = await fetch(`/api/documents/${docId}`);
     if (res.ok) {
       const json = await res.json();
       setViewingDoc(json.document);
@@ -320,7 +320,7 @@ function ResearchLibraryContent() {
   const handleRecrawl = async (docId: string) => {
     setRecrawlingId(docId);
     try {
-      const res = await fetch(`/api/rag/documents/${docId}/recrawl`, {
+      const res = await fetch(`/api/documents/${docId}/recrawls`, {
         method: 'POST',
       });
       const json = await res.json();
@@ -338,7 +338,7 @@ function ResearchLibraryContent() {
 
   const handleDeleteDoc = async (docId: string) => {
     try {
-      const res = await fetch(`/api/rag/documents/${docId}`, {
+      const res = await fetch(`/api/documents/${docId}`, {
         method: 'DELETE',
       });
       if (!res.ok) {

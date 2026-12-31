@@ -24,7 +24,7 @@ export async function POST(req: Request) {
         : auth.actor.oidcEnabled
           ? 'oidc_session'
           : 'local',
-      resource: '/api/rag/crawl',
+      resource: '/api/crawls',
       action,
       summary,
       outcome,

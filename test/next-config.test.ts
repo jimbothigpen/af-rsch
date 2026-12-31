@@ -39,6 +39,7 @@ test('af0a3ae0: only service-specific options are passed to the factory', async 
   assert.deepEqual(Object.keys(options.securityHeaders ?? {}), ['imgSrc']);
   assert.deepEqual(Object.keys(options.overrides ?? {}).sort(), [
     'outputFileTracingIncludes',
+    'rewrites',
     'turbopack',
     'webpack',
   ]);

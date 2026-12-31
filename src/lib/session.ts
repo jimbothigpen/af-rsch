@@ -158,7 +158,7 @@ class SessionManager {
       data,
     };
 
-    // Fail-open Redis fan-out for cross-replica /api/reconnect/[id]
+    // Fail-open Redis fan-out for cross-replica /api/streams/[id]/connections
     if (isRedisEnabled()) {
       const client = getRedisClient();
       if (client) {

@@ -156,7 +156,7 @@ data class ResearchTurn(
     val error: String? = null,
 )
 
-// --- Direct Web Search (/api/web-search) ---
+// --- Direct Web Search (/api/web-searches) ---
 @Serializable
 data class WebSearchResultItem(
     val rank: Int = 0,
@@ -231,7 +231,7 @@ data class McpServersResponse(
     val servers: List<McpServerItem> = emptyList(),
 )
 
-// --- Research KB (/api/rag) ---
+// --- Research KB (/api/collections, /api/documents) ---
 @Serializable
 data class RagCollection(
     val id: String,
