@@ -5,6 +5,34 @@ import { ALL_CHATS } from '@/lib/db/repository';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
 import { logAuditEvent } from '@/lib/audit/logger';
 import { errorFields, logger } from '@/lib/logger';
+import type { Block, SubagentBoardItem } from '@/lib/types';
+
+const maskSubagents = (value: unknown): unknown =>
+  Array.isArray(value)
+    ? value.map((subagent) => {
+        if (!subagent || typeof subagent !== 'object') return subagent;
+        return {
+          ...subagent,
+          ...(subagent.error && subagent.status !== 'cancelled'
+            ? { error: 'Subagent failed' }
+            : {}),
+        };
+      })
+    : value;
+
+const maskResponseBlocks = (blocks: Block[]): Block[] =>
+  blocks.map((block) => {
+    if (block.type !== 'ui' || block.data?.kind !== 'subagent_board') {
+      return block;
+    }
+    return {
+      ...block,
+      data: {
+        ...block.data,
+        subagents: maskSubagents(block.data.subagents) as SubagentBoardItem[],
+      },
+    };
+  });
 
 const chatScope = (actor: {
   userId: string | null;
@@ -34,7 +62,12 @@ export const GET = async (
       return apiError(404, 'not_found', 'Chat not found');
     }
 
-    const chatMessages = await dbRepo.listMessagesByChatId(id);
+    const chatMessages = (await dbRepo.listMessagesByChatId(id)).map(
+      (message) => ({
+        ...message,
+        responseBlocks: maskResponseBlocks(message.responseBlocks),
+      }),
+    );
 
     return Response.json(
       {

@@ -397,6 +397,19 @@ export function parseA2AMessageParams(params: Record<string, unknown>): {
 
 const TERMINAL_JOB_STATUSES = ['completed', 'failed', 'cancelled'];
 
+const maskSubagents = (value: unknown): unknown =>
+  Array.isArray(value)
+    ? value.map((subagent) => {
+        if (!subagent || typeof subagent !== 'object') return subagent;
+        return {
+          ...subagent,
+          ...(subagent.error && subagent.status !== 'cancelled'
+            ? { error: 'Subagent failed' }
+            : {}),
+        };
+      })
+    : value;
+
 /**
  * `SendStreamingMessage` chunks for a research job: the task, then live job
  * events until the job ends or `signal` aborts.
@@ -446,6 +459,10 @@ export async function* streamResearchJob(
           (env.type === 'plan' && env.data?.awaitingApproval
             ? 'awaiting_approval'
             : 'running');
+        const data =
+          env.type === 'subagent'
+            ? { ...env.data, subagents: maskSubagents(env.data.subagents) }
+            : env.data;
         yield {
           kind: 'status',
           state: mapJobStatusToA2AState(rawStatus),
@@ -455,7 +472,7 @@ export async function* streamResearchJob(
             role: 'ROLE_AGENT',
             parts: [
               {
-                data: { event: env.type, ...env.data },
+                data: { event: env.type, ...data },
                 mediaType: 'application/json',
               },
             ],
@@ -464,7 +481,16 @@ export async function* streamResearchJob(
           },
         };
       } else if (env.type === 'ui_block' && env.data?.block) {
-        const { block } = env.data;
+        const block =
+          env.data.block.data?.kind === 'subagent_board'
+            ? {
+                ...env.data.block,
+                data: {
+                  ...env.data.block.data,
+                  subagents: maskSubagents(env.data.block.data.subagents),
+                },
+              }
+            : env.data.block;
         const parts: A2aPart[] = [
           { data: block.data, mediaType: 'application/json' },
         ];
