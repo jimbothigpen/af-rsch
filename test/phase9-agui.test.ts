@@ -852,3 +852,40 @@ test('SSE adoption: chat retains NDJSON bytes and detaches quiet streams on canc
     }
   }
 });
+
+test('AG-UI run failure sends a generic RUN_ERROR without database error text', async () => {
+  setupTempEnv();
+  const { runMigrations } = await import('../src/lib/db/migrate');
+  await runMigrations();
+  const { createApiKey } = await import('../src/lib/auth/apiKeys');
+  const { SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
+  const { dbRepo } = await import('../src/lib/db');
+  const { default: ModelRegistry } = await import('../src/lib/models/registry');
+  const { POST } = await import('../src/app/api/ag-ui/route');
+  vi.spyOn(ModelRegistry.prototype, 'getActiveProviders').mockImplementation((async () => [{ id: 'mock', chatModels: [{ key: 'm' }], embeddingModels: [{ key: 'e' }] }]) as never);
+  vi.spyOn(ModelRegistry.prototype, 'loadChatModel').mockImplementation((async () => ({})) as never);
+  vi.spyOn(ModelRegistry.prototype, 'loadEmbeddingModel').mockImplementation((async () => ({})) as never);
+  const detail = 'relation "chats" does not exist at db-internal.example:5432';
+  const write = vi.spyOn(dbRepo, 'ensureChatExists').mockRejectedValue(new Error(detail));
+  const { token } = await createApiKey({ name: 'agui-db-error', scopes: ['rsch:research:run'] }, SYSTEM_ADMIN_ACTOR);
+
+  const res = await POST(
+    new Request('http://localhost:3000/api/ag-ui', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ threadId: 't-db-error', runId: 'r-db-error', messages: [{ id: 'u', role: 'user', content: 'hi' }] }),
+    }),
+  );
+  const body = await res.text();
+
+  assert.equal(write.mock.calls.length, 1);
+  const error = body
+    .split('\n')
+    .filter((line) => line.startsWith('data: '))
+    .map((line) => JSON.parse(line.slice(6)) as { type: string; code?: string; message?: string })
+    .find((event) => event.type === EventType.RUN_ERROR);
+  assert.equal(error?.code, 'internal_error');
+  for (const fragment of [detail, 'relation', 'chats', 'db-internal.example']) {
+    assert.ok(!body.includes(fragment), `response leaks ${fragment}`);
+  }
+});

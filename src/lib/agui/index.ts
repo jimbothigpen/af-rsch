@@ -45,6 +45,7 @@ import {
   webLookupToA2UISurface,
 } from '../a2ui';
 import { dbRepo } from '../db';
+import { errorFields, logger } from '../logger';
 import { parseJsonBody } from '../utils/parseJsonBody';
 import {
   authenticateApiKey,
@@ -1918,10 +1919,11 @@ export async function handleAgUiRunPost(
         },
       });
     } catch (err) {
+      logger.error('AG-UI run failed', errorFields(err));
       emitEvent({
         type: EventType.RUN_ERROR,
         timestamp: Date.now(),
-        message: err instanceof Error ? err.message : String(err),
+        message: 'An unexpected error occurred.',
         code: 'internal_error',
       });
       closeStream();
