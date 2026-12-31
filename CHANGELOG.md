@@ -1,4 +1,5 @@
 # Changelog
+- `fadee70d`: AG-UI session failures, API search errors, and research job events and snapshots return fixed error text instead of internal details; server logs retain safe error metadata.
 - `389f38a4`: An AG-UI failure before the run starts returns HTTP 500 (or the error's own 4xx/5xx status) with a generic JSON body.
 - `da3912e3`: Listing and opening a user's chats uses a new index (`chats_owner_idx`, SQLite and PostgreSQL), created on first start.
 - `13ec7c61`: AG-UI no longer sends internal or database error text: a failure before the run starts returns HTTP 500 (or the error's own 4xx/5xx status) with a generic JSON body (code `internal_error`), and a failed sub-agent reports `Subagent failed`.

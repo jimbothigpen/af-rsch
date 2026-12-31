@@ -1271,10 +1271,7 @@ export class AgUiSessionBridge {
       this.opts.emit({
         type: EventType.RUN_ERROR,
         timestamp: Date.now(),
-        message:
-          typeof data?.data === 'string'
-            ? data.data
-            : data?.message || 'Research run failed',
+        message: 'Research run failed',
       });
     }
   }
