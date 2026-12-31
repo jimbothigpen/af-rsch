@@ -1,9 +1,13 @@
 # Changelog
+- `e5ce6aec`: Upgrades @agent-fabric core, models and verify to 0.4.25 and adds playwright-core 1.60.0 as a devDependency; no user-facing or deployment change.
 - `0030e411`: Sign-in page is core's <LoginPage>; error texts and some authError codes change.
 - `074e7acc`: Removed /api/admin/audit-logs, switched Settings audit log UI to /api/audit, and added coordinator-approved rule-9 exceptions to af-verify.json.
 - `955895f2`: Removed retired environment variable names from deployment/updating docs and CHANGELOG.md to satisfy af-verify env-docs.
 
 All notable changes to `af-rsch` are documented in this file.
+
+## [0.4.25] — 2026-12-30
+- Upgrade `@agent-fabric/core`, `models` and `verify` to 0.4.25 and add `playwright-core` 1.60.0 as a devDependency; no source or `af-verify.json` changes, and no new settings or deployment steps.
 
 ## [0.4.23] — 2026-12-30
 - `a3c54f55`: On PostgreSQL, `rsch_rag_store` with an `idempotencyKey` no longer returns `internal_error` after the legacy `rag_idempotency_keys` table has been dropped.
