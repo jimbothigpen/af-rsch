@@ -41,7 +41,7 @@ test('rsch-992: the only af-verify.json exceptions are the coordinator-approved 
         file: 'src/components/Settings/RschSettings.tsx',
         approvedBy: 'af-coordinator',
         reason:
-          "Permanent: own sections for af-rsch's domain settings (preferences, personalization, search, scraping, infrastructure) and the Android APK download link. Temporary (ed8c8268-a9e6-4659-837e-2096a233b921): the MCP client configuration snippet.",
+          "Permanent: own sections for af-rsch's domain settings (chat media search, search, scraping) and the Android APK download link. Temporary (ed8c8268-a9e6-4659-837e-2096a233b921): the MCP client configuration snippet.",
       },
     ],
   });
@@ -53,7 +53,7 @@ test('rsch-992: the only af-verify.json exceptions are the coordinator-approved 
         approvedBy: 'af-coordinator',
         coreLacks: '1bfd20ea-5a3a-43b8-a7be-fdef6ae7d451',
         reason:
-          'Permanent: outside protocols (/api/v1/*, /api/ag-ui*) and af-rsch research/scraping API (rag/*, chat, search, web-search, stt, reconnect, admin/scraping).',
+          'Temporary pending operator answer: outside protocols (/api/v1/*, /api/ag-ui*) and af-rsch research/scraping API (rag/*, chat, search, web-search, stt, reconnect, admin/scraping).',
         files: [
           'src/app/api/admin/scraping/route.ts',
           'src/app/api/ag-ui/[mode]/route.ts',

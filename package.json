@@ -1,6 +1,6 @@
 {
   "name": "af-rsch",
-  "version": "0.4.25",
+  "version": "0.4.26",
   "private": true,
   "engines": {
     "node": ">=22.18.0"
