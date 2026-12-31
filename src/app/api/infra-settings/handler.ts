@@ -36,6 +36,21 @@ function withoutMasked(part: unknown): Record<string, unknown> {
   );
 }
 
+/**
+ * The `postgres` part to save. Core's panel calls it `database` and sends both,
+ * so only what differs from the stored values counts from `database`.
+ */
+function postgresPart(body: Record<string, unknown>): Record<string, unknown> {
+  const shown = getRedactedBootstrapConfig().postgres as unknown as Record<
+    string,
+    unknown
+  >;
+  const edited = Object.entries(withoutMasked(body.database)).filter(
+    ([key, value]) => value !== shown[key],
+  );
+  return { ...withoutMasked(body.postgres), ...Object.fromEntries(edited) };
+}
+
 /** Connects once with the given settings, apart from the service's own pool. */
 async function testPostgres(config: BootstrapPostgresConfig) {
   const start = Date.now();
@@ -126,11 +141,17 @@ export function handleInfraSettingsRequest(
     env: {
       INFRA_CONFIG_LOCKED: String(isInfraConfigLocked()),
     } as unknown as NodeJS.ProcessEnv,
-    getConfig: () => ({ ...getRedactedBootstrapConfig() }),
+    // Core's panel reads the database group under `database`.
+    getConfig: () => {
+      const config = getRedactedBootstrapConfig();
+      return { ...config, database: config.postgres };
+    },
     saveConfig: (body) => {
+      const parts = { ...body };
+      delete parts.database;
       saveBootstrapConfig({
-        ...body,
-        postgres: withoutMasked(body.postgres),
+        ...parts,
+        postgres: postgresPart(body),
         redis: withoutMasked(body.redis),
         s3: withoutMasked(body.s3),
       } as unknown as Partial<BootstrapConfig>);
