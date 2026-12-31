@@ -40,7 +40,7 @@ API keys use the canonical `rsch:*` rights (`rsch:search:read`, `rsch:research:r
 | `rag:read`, `rag:write` | `rsch:rag:write` |
 | `admin` (with any other rights) | `rsch:admin` |
 
-API keys with `rsch:config:write` or `rsch:admin` can access `/api/config/setup-complete`, `/api/admin/infra*`, and `/api/admin/scraping*`. `/api/admin/auth*` and local user management (`/api/auth/local-users*`) require `rsch:admin`.
+API keys with `rsch:config:write` or `rsch:admin` can access `/api/settings` (the `setupComplete` key finishes first-run setup), `/api/infra-settings` and `/api/infra-settings/test`, and `/api/admin/scraping*`. `/api/oidc-tests` and local user management (`/api/auth/local-users*`) require `rsch:admin`.
 
 ## Settings
 

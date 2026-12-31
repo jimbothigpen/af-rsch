@@ -12,7 +12,7 @@ vi.mock('../src/lib/db/client', async (importOriginal) => ({
   getSqliteInstance: vi.fn(),
 }));
 
-const SECRET = 'postgres://admin:hunter2@db.internal:5432/rsch';
+const SECRET = 'postgres://admin:pass@db.invalid:5432/rsch';
 const dbError = (code: string) =>
   Object.assign(new Error(`failed for ${SECRET}`), { code });
 
@@ -100,6 +100,7 @@ describe('repository database errors go through core', () => {
         error: redactDbError(dbError('57014')),
       },
     );
-    expect(JSON.stringify(warn.mock.calls)).not.toContain('hunter2');
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('admin:pass');
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('db.invalid');
   });
 });

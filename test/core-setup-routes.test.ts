@@ -161,7 +161,7 @@ test('infrastructure settings: read with status, for admins and rsch:config:writ
 
 test('infrastructure settings: a save is audited and masked values keep what is stored', async () => {
   const { POST, PATCH } = await infra();
-  const url = 'postgresql://rsch:db-pass@db.example:5432/rsch';
+  const url = 'postgresql://rsch:db-pass@db.example.com:5432/rsch';
   const lines = await audited(async () => {
     const res = await POST(
       req('/api/infra-settings', tokens.configWrite, 'POST', {
