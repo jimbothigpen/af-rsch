@@ -1067,7 +1067,15 @@ export class AgUiSessionBridge {
     }
 
     if (data.kind === 'subagent_board') {
-      const board = data as SubagentBoardBlockData;
+      const raw = data as SubagentBoardBlockData;
+      // A failed sub-agent's error is the raw exception text (provider, database,
+      // internal), so it is replaced before any event or state carries it.
+      const board: SubagentBoardBlockData = {
+        ...raw,
+        subagents: raw.subagents?.map((sa) =>
+          sa.status === 'failed' ? { ...sa, error: 'Subagent failed' } : sa,
+        ),
+      };
       this.updateState((draft) => {
         draft.jobId = board.jobId;
         draft.subagents = board.subagents;
@@ -1137,7 +1145,7 @@ export class AgUiSessionBridge {
               type: EventType.SUBAGENT_ERROR,
               timestamp: Date.now(),
               subagentRunId: sa.id,
-              message: sa.error || 'Subagent failed',
+              message: 'Subagent failed',
               code: 'failed',
             });
           }
@@ -1412,6 +1420,29 @@ export async function handleAgUiCapabilitiesGet(
  * (Tier 1 full streaming + Tier 2 frontend tools & HITL plan approval interrupts).
  */
 export async function handleAgUiRunPost(
+  req: Request,
+  presetMode?: AgUiPresetMode,
+): Promise<Response> {
+  try {
+    return await startAgUiRun(req, presetMode);
+  } catch (err) {
+    logger.error('AG-UI run failed', errorFields(err));
+    const event = {
+      type: EventType.RUN_ERROR,
+      timestamp: Date.now(),
+      message: 'An unexpected error occurred.',
+      code: 'internal_error',
+    };
+    return createSseResponse(
+      (async function* () {
+        yield JSON.stringify(event);
+      })(),
+      { signal: req.signal },
+    );
+  }
+}
+
+async function startAgUiRun(
   req: Request,
   presetMode?: AgUiPresetMode,
 ): Promise<Response> {

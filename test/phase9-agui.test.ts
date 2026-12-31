@@ -919,7 +919,7 @@ test('AG-UI database error before the stream sends a generic RUN_ERROR', async (
     .filter((line) => line.startsWith('data: '))
     .map((line) => JSON.parse(line.slice(6)) as { type: string; code?: string; message?: string });
   assert.deepEqual(events.map((e) => [e.type, e.code]), [[EventType.RUN_ERROR, 'internal_error']]);
-  assert.equal(events[0].message, 'An unexpected error occurred.');
+  assert.equal(events[0]?.message, 'An unexpected error occurred.');
   assert.ok(!body.includes('db-internal.example'));
 });
 
