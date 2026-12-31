@@ -354,7 +354,7 @@ for (const [backend, open, skip] of [
           rows.find((r) => r.table_name === t && r.column_name === c)?.udt_name;
 
         assert.equal(typeOf('chats', 'id'), 'uuid');
-        assert.equal(typeOf('chats', 'user_id'), 'uuid');
+        assert.equal(typeOf('chats', 'user_id'), 'text');
         assert.equal(typeOf('chats', 'created_at'), 'timestamptz');
         assert.equal(typeOf('messages', 'id'), 'uuid');
         assert.equal(typeOf('messages', 'chat_id'), 'uuid');
