@@ -24,6 +24,7 @@ All notable changes to `af-rsch` are documented in this file.
 ## [0.4.23] — 2026-12-30
 - `a3c54f55`: On PostgreSQL, `rsch_rag_store` with an `idempotencyKey` no longer returns `internal_error` after the legacy `rag_idempotency_keys` table has been dropped.
 - `e202315e`: Upgrade `@agent-fabric/core`, `models` and `verify` to 0.4.23; no source or `af-verify.json` changes, and no new settings or deployment steps.
+- `074e7acc`: Remove `/api/admin/audit-logs`, switch Settings audit log UI to `/api/audit`, and add coordinator-approved `rule-9` exceptions to `af-verify.json`.
 
 ## [0.4.22] — 2026-12-30
 - The sign-in page is now core's `<LoginPage>`. Error texts are core's: a refused group or missing role has its own `authError` code (`group_not_allowed`, `no_role`, formerly `access_denied`); `not_configured`, `missing_params` and `callback_failed` show "Sign-in failed. Please try again."; a failed local sign-in shows the message the server sends.
