@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react';
 import {
   Button,
+  FormField,
   Input,
   Select,
   Switch,
@@ -78,7 +79,11 @@ const SectionField = ({
         />
       );
     case 'string':
-      return <Input {...shared} {...text} placeholder={field.placeholder} />;
+      return (
+        <FormField label={field.name} hint={field.description}>
+          <Input {...text} disabled={saving} placeholder={field.placeholder} />
+        </FormField>
+      );
     case 'password':
       return (
         <div className="space-y-2">

@@ -1,3 +1,5 @@
+'use client';
+
 import { preferencesApi, type PreferencesApi } from '@agent-fabric/core/ui';
 
 /** Core preference names and where `clientRegistry` reads them for the chat. */
