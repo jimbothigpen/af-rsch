@@ -44,8 +44,10 @@ const SetupConfig = ({
   const handleFinish = async () => {
     try {
       setIsFinishing(true);
-      const res = await fetch('/api/config/setup-complete', {
-        method: 'POST',
+      const res = await fetch('/api/settings', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ setupComplete: { value: true } }),
       });
 
       if (!res.ok) throw new Error('Failed to complete setup');

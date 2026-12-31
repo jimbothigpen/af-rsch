@@ -136,25 +136,27 @@ type RouteCase = {
 
 const routeCases: RouteCase[] = [
   {
-    name: 'POST /api/config/setup-complete',
+    name: 'PATCH /api/settings (setup complete)',
     expectedOkStatus: 200,
     call: async (headers) => {
-      const { POST } = await import('../src/app/api/config/setup-complete/route');
-      return POST(
-        new NextRequest('http://localhost:3000/api/config/setup-complete', {
-          method: 'POST',
+      const { PATCH } = await import('../src/app/api/settings/route');
+      return PATCH(
+        jsonReq(
+          'http://localhost:3000/api/settings',
+          { setupComplete: { value: true } },
+          'PATCH',
           headers,
-        }),
+        ),
       );
     },
   },
   {
-    name: 'GET /api/admin/infra',
+    name: 'GET /api/infra-settings',
     expectedOkStatus: 200,
     call: async (headers) => {
-      const { GET } = await import('../src/app/api/admin/infra/route');
+      const { GET } = await import('../src/app/api/infra-settings/route');
       return GET(
-        new NextRequest('http://localhost:3000/api/admin/infra', {
+        new NextRequest('http://localhost:3000/api/infra-settings', {
           method: 'GET',
           headers,
         }),
@@ -162,23 +164,23 @@ const routeCases: RouteCase[] = [
     },
   },
   {
-    name: 'POST /api/admin/infra',
+    name: 'POST /api/infra-settings',
     expectedOkStatus: 200,
     call: async (headers) => {
-      const { POST } = await import('../src/app/api/admin/infra/route');
+      const { POST } = await import('../src/app/api/infra-settings/route');
       return POST(
-        jsonReq('http://localhost:3000/api/admin/infra', {}, 'POST', headers),
+        jsonReq('http://localhost:3000/api/infra-settings', {}, 'POST', headers),
       );
     },
   },
   {
-    name: 'POST /api/admin/infra/test',
+    name: 'POST /api/infra-settings/test',
     expectedOkStatus: 400,
     call: async (headers) => {
-      const { POST } = await import('../src/app/api/admin/infra/test/route');
+      const { POST } = await import('../src/app/api/infra-settings/test/route');
       return POST(
         jsonReq(
-          'http://localhost:3000/api/admin/infra/test',
+          'http://localhost:3000/api/infra-settings/test',
           { target: 'invalid' },
           'POST',
           headers,
@@ -253,32 +255,18 @@ for (const rc of routeCases) {
   });
 }
 
-test('/api/admin/auth and /api/admin/auth/test: reject rsch:config:write with 401 or 403', async () => {
-  const authRoute = await import('../src/app/api/admin/auth/route');
-  const authTestRoute = await import('../src/app/api/admin/auth/test/route');
+test('OIDC settings and discovery test: reject rsch:config:write with 401 or 403', async () => {
+  const settings = await import('../src/app/api/settings/route');
+  const oidcTests = await import('../src/app/api/oidc-tests/route');
 
-  const getRes = await authRoute.GET(
-    new NextRequest('http://localhost:3000/api/admin/auth', {
-      method: 'GET',
-      headers: configWriteHeaders,
-    }),
+  const patchRes = await settings.PATCH(
+    jsonReq('http://localhost:3000/api/settings', { auth: {} }, 'PATCH', configWriteHeaders),
   );
-  assert.ok(
-    getRes.status === 401 || getRes.status === 403,
-    `Expected 401 or 403, got ${getRes.status}`,
-  );
+  assert.equal(patchRes.status, 403);
 
-  const postRes = await authRoute.POST(
-    jsonReq('http://localhost:3000/api/admin/auth', {}, 'POST', configWriteHeaders),
-  );
-  assert.ok(
-    postRes.status === 401 || postRes.status === 403,
-    `Expected 401 or 403, got ${postRes.status}`,
-  );
-
-  const testRes = await authTestRoute.POST(
+  const testRes = await oidcTests.POST(
     jsonReq(
-      'http://localhost:3000/api/admin/auth/test',
+      'http://localhost:3000/api/oidc-tests',
       { issuer: 'https://example.com' },
       'POST',
       configWriteHeaders,

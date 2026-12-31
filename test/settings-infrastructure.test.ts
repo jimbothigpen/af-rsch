@@ -195,7 +195,7 @@ test('untouched hidden values are not sent on save', async () => {
   await onSection('sentinel', async ({ click, sent }) => {
     await click('Save Infrastructure Settings');
     await click('Save Infrastructure Settings');
-    const expected = ['/api/admin/infra', withoutHidden()];
+    const expected = ['/api/infra-settings', withoutHidden()];
     assert.deepEqual(sent(), [expected, expected]);
   });
 });
@@ -215,7 +215,7 @@ test('changes are sent under the same names', async () => {
     expected.redis.password = 'new-redis-password';
     expected.s3.secretKey = '';
     expected.s3.enabled = false;
-    assert.deepEqual(sent()[0], ['/api/admin/infra', expected]);
+    assert.deepEqual(sent()[0], ['/api/infra-settings', expected]);
 
     // The answer masks what was saved, so it is not sent a second time.
     await click('Save Infrastructure Settings');
@@ -234,15 +234,15 @@ test('connection tests leave untouched hidden values out', async () => {
 
     const { postgres, redis, s3 } = withoutHidden();
     assert.deepEqual(sent(), [
-      ['/api/admin/infra/test', { target: 'postgres', config: postgres }],
+      ['/api/infra-settings/test', { target: 'postgres', config: postgres }],
       [
-        '/api/admin/infra/test',
+        '/api/infra-settings/test',
         {
           target: 'redis',
           config: { ...redis, sentinelPassword: 'new-sentinel-password' },
         },
       ],
-      ['/api/admin/infra/test', { target: 's3', config: s3 }],
+      ['/api/infra-settings/test', { target: 's3', config: s3 }],
     ]);
   });
 });

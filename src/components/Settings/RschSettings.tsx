@@ -49,18 +49,30 @@ type OidcForm = {
   sessionTtlSeconds: number;
 };
 
+/** The saved `auth` setting. A value that is not saved comes from the environment. */
+type AuthDocument = { oidc?: Partial<OidcForm> };
+
 const OidcSettings = () => {
-  const [oidc, setOidc] = useState<OidcForm | null>(null);
+  const [auth, setAuth] = useState<AuthDocument>({});
+  const [oidc, setOidc] = useState<Partial<OidcForm> | null>(null);
+  // Whether sign-in by OIDC is on now, for a switch that was never saved.
+  const [enabledNow, setEnabledNow] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
 
   useEffect(() => {
-    fetch('/api/admin/auth')
-      .then((res) =>
+    const read = (url: string) =>
+      fetch(url).then((res) =>
         res.ok ? res.json() : Promise.reject(new Error('Forbidden')),
-      )
-      .then((data) => setOidc(data.oidc))
+      );
+    Promise.all([read('/api/settings'), read('/api/auth/capabilities')])
+      .then(([settings, capabilities]) => {
+        const saved: AuthDocument = settings.values?.auth ?? {};
+        setAuth(saved);
+        setOidc(saved.oidc ?? {});
+        setEnabledNow(Boolean(capabilities.oidcEnabled));
+      })
       .catch(() => toast.error('Failed to load OIDC settings.'))
       .finally(() => setLoading(false));
   }, []);
@@ -69,14 +81,16 @@ const OidcSettings = () => {
     if (!oidc) return;
     setSaving(true);
     try {
-      const res = await fetch('/api/admin/auth', {
-        method: 'POST',
+      const res = await fetch('/api/settings', {
+        method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(oidc),
+        body: JSON.stringify({ auth: { ...auth, oidc } }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Save failed');
-      setOidc(json.oidc);
+      if (!res.ok) throw new Error(json.message || 'Save failed');
+      const saved: AuthDocument = json.values?.auth ?? {};
+      setAuth(saved);
+      setOidc(saved.oidc ?? {});
       toast.success('OIDC authentication settings saved.');
     } catch (err) {
       toast.error((err as Error)?.message || 'Failed to save OIDC settings.');
@@ -92,7 +106,7 @@ const OidcSettings = () => {
     }
     setTesting(true);
     try {
-      const res = await fetch('/api/admin/auth/test', {
+      const res = await fetch('/api/oidc-tests', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ issuer: oidc.issuer }),
@@ -103,7 +117,7 @@ const OidcSettings = () => {
           `OIDC discovery OK (${json.latencyMs}ms): ${json.issuer}`,
         );
       } else {
-        toast.error(`OIDC discovery failed: ${json.error}`);
+        toast.error(`OIDC discovery failed: ${json.message || json.error}`);
       }
     } catch (err) {
       toast.error((err as Error)?.message || 'Discovery test failed.');
@@ -134,11 +148,13 @@ const OidcSettings = () => {
               <p className="text-xs text-af-dark-primary/50 dark:text-af-light-primary/50">
                 Enable multi-user SSO via any OIDC identity provider with
                 per-user chat/upload isolation and group-based admin RBAC.
+                Only values saved here are shown; a blank field uses the
+                environment variable or the default.
               </p>
             </div>
           </div>
           <Switch
-            checked={oidc.enabled}
+            checked={oidc.enabled ?? enabledNow}
             onCheckedChange={(enabled) => setOidc({ ...oidc, enabled })}
             aria-label="Enable OpenID Connect (OIDC) Multi-User Auth"
           />
@@ -148,14 +164,14 @@ const OidcSettings = () => {
           <div className="md:col-span-2">
             <Input
               label="OIDC Issuer URL"
-              value={oidc.issuer}
+              value={oidc.issuer ?? ''}
               placeholder="https://auth.example.com"
               onChange={(e) => setOidc({ ...oidc, issuer: e.target.value })}
             />
           </div>
           <Input
             label="Client ID"
-            value={oidc.clientId}
+            value={oidc.clientId ?? ''}
             placeholder="af-rsch"
             onChange={(e) => setOidc({ ...oidc, clientId: e.target.value })}
           />
@@ -163,37 +179,37 @@ const OidcSettings = () => {
             label="Client Secret"
             type="password"
             autoComplete="off"
-            value={oidc.clientSecret}
+            value={oidc.clientSecret ?? ''}
             onChange={(e) => setOidc({ ...oidc, clientSecret: e.target.value })}
           />
           <Input
             label="Public App URL (Callback Base)"
-            value={oidc.publicUrl}
+            value={oidc.publicUrl ?? ''}
             placeholder="https://search.example.com"
             onChange={(e) => setOidc({ ...oidc, publicUrl: e.target.value })}
           />
           <Input
             label="Scopes"
-            value={oidc.scopes}
+            value={oidc.scopes ?? ''}
             placeholder="openid profile groups email offline_access"
             onChange={(e) => setOidc({ ...oidc, scopes: e.target.value })}
           />
           <Input
             label="Groups Claim"
-            value={oidc.groupsClaim}
+            value={oidc.groupsClaim ?? ''}
             placeholder="groups"
             onChange={(e) => setOidc({ ...oidc, groupsClaim: e.target.value })}
           />
           <Input
             label="Role Mapping (group:role, comma-separated)"
-            value={oidc.roleMapping}
+            value={oidc.roleMapping ?? ''}
             placeholder="admins:admin"
             onChange={(e) => setOidc({ ...oidc, roleMapping: e.target.value })}
           />
           <div className="md:col-span-2">
             <Input
               label="Allowed Groups (optional, comma-separated; empty = any authenticated user)"
-              value={oidc.allowedGroups}
+              value={oidc.allowedGroups ?? ''}
               placeholder="users,admins"
               onChange={(e) =>
                 setOidc({ ...oidc, allowedGroups: e.target.value })

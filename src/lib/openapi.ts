@@ -667,12 +667,6 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
 
   // Admin & Config
   ...settingsOpenApiRoutes(),
-  route('post', '/api/config/setup-complete', 'admin', {
-    summary: 'Mark first-run setup as done',
-    security: SESSION,
-    returns: 'Saved.',
-    errors: [500],
-  }),
   route('get', '/api/providers', 'admin', {
     summary: 'List model providers',
     security: SESSION,
@@ -722,37 +716,35 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
     status: 405,
     returns: 'Method not allowed.',
   }),
-  route('get', '/api/admin/auth', 'admin', {
-    summary: 'Get sign-in settings',
-    security: SESSION,
-    returns: 'Sign-in settings.',
-  }),
-  route('post', '/api/admin/auth', 'admin', {
-    summary: 'Save sign-in settings',
-    security: SESSION,
-    returns: 'Saved.',
-    errors: [500],
-  }),
-  route('post', '/api/admin/auth/test', 'admin', {
+  route('post', '/api/oidc-tests', 'admin', {
     summary: 'Test OIDC discovery',
     security: SESSION,
     returns: 'Test result.',
-    errors: [400],
+    errors: [400, 503],
   }),
-  route('get', '/api/admin/infra', 'admin', {
+  route('get', '/api/infra-settings', 'admin', {
     summary: 'Get infrastructure settings',
     security: SESSION,
     returns: 'Infrastructure settings.',
+    errors: [503],
   }),
-  route('post', '/api/admin/infra', 'admin', {
+  route('patch', '/api/infra-settings', 'admin', {
     summary: 'Save infrastructure settings',
     security: SESSION,
     returns: 'Saved.',
+    errors: [400, 503],
   }),
-  route('post', '/api/admin/infra/test', 'admin', {
+  route('post', '/api/infra-settings', 'admin', {
+    summary: 'Save infrastructure settings',
+    security: SESSION,
+    returns: 'Saved.',
+    errors: [400, 503],
+  }),
+  route('post', '/api/infra-settings/test', 'admin', {
     summary: 'Test infrastructure connections',
     security: SESSION,
     returns: 'Test result.',
+    errors: [400, 503],
   }),
   ...buildModelRoleOpenApiRoutes(),
   route('get', '/api/admin/scraping', 'admin', {

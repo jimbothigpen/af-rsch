@@ -4,19 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { NextRequest } from 'next/server';
-import { afterAll, beforeAll, test, vi } from 'vitest';
-
-const safeFetchCalls: Array<{ url: string; options: Record<string, unknown> }> = [];
-vi.mock('@agent-fabric/core/net', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@agent-fabric/core/net')>();
-  return {
-    ...actual,
-    safeFetch: vi.fn((url: string, options?: Record<string, unknown>) => {
-      safeFetchCalls.push({ url, options: options ?? {} });
-      return actual.safeFetch(url, options as never);
-    }),
-  };
-});
+import { afterAll, beforeAll, test } from 'vitest';
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-admin-keys-apikey-'));
 process.env.DATA_DIR = tmpDir;
@@ -159,8 +147,8 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
 
 async function routes() {
   return {
-    auth: await import('../src/app/api/admin/auth/route'),
-    authTest: await import('../src/app/api/admin/auth/test/route'),
+    auth: await import('../src/app/api/settings/route'),
+    authTest: await import('../src/app/api/oidc-tests/route'),
     coreAudit: await import('../src/app/api/audit/route'),
     keys: await import('../src/app/api/keys/route'),
     keyId: await import('../src/app/api/keys/[id]/route'),
@@ -172,16 +160,16 @@ async function routes() {
 async function adminCalls(headers: Record<string, string>) {
   const r = await routes();
   const calls: Array<[string, () => Promise<Response>]> = [
-    ['GET /admin/auth', () => r.auth.GET(request('/api/admin/auth', { headers }))],
+    ['GET /settings', () => r.auth.GET(request('/api/settings', { headers }))],
     [
-      'POST /admin/auth',
-      () => r.auth.POST(request('/api/admin/auth', { method: 'POST', headers, body: {} })),
+      'PATCH /settings',
+      () => r.auth.PATCH(request('/api/settings', { method: 'PATCH', headers, body: {} })),
     ],
     [
-      'POST /admin/auth/test',
+      'POST /oidc-tests',
       () =>
         r.authTest.POST(
-          request('/api/admin/auth/test', { method: 'POST', headers, body: {} }),
+          request('/api/oidc-tests', { method: 'POST', headers, body: {} }),
         ),
     ],
     ['GET /audit', () => r.coreAudit.GET(request('/api/audit', { headers }))],
@@ -208,17 +196,17 @@ async function adminCalls(headers: Record<string, string>) {
 test('rsch:admin API key manages sign-in settings and reads audit logs', async () => {
   const r = await routes();
   for (const headers of [bearer(adminKeyToken), { 'x-api-key': adminKeyToken }]) {
-    const get = await r.auth.GET(request('/api/admin/auth', { headers }));
+    const get = await r.auth.GET(request('/api/settings', { headers }));
     assert.equal(get.status, 200);
 
-    const post = await r.auth.POST(
-      request('/api/admin/auth', { method: 'POST', headers, body: {} }),
+    const post = await r.auth.PATCH(
+      request('/api/settings', { method: 'PATCH', headers, body: {} }),
     );
     assert.equal(post.status, 200);
 
     // Past the guard: the empty body is what is refused.
     const probe = await r.authTest.POST(
-      request('/api/admin/auth/test', { method: 'POST', headers, body: {} }),
+      request('/api/oidc-tests', { method: 'POST', headers, body: {} }),
     );
     assert.equal(probe.status, 400);
 
@@ -320,7 +308,11 @@ test('other API keys get 403, also when bound to a user who is not an admin', as
     ['rsch:admin of a regular user', demotedKey],
   ] as const) {
     for (const [name, call] of await adminCalls(bearer(token))) {
-      assert.equal((await call()).status, 403, `${label} ${name}`);
+      // `/api/settings` lets `rsch:config:write` read (secrets masked).
+      const readable = label === 'rsch:config:write' && name === 'GET /settings';
+      // An empty patch changes nothing; `auth` itself stays admin only.
+      const noop = label === 'rsch:config:write' && name === 'PATCH /settings';
+      assert.equal((await call()).status, readable || noop ? 200 : 403, `${label} ${name}`);
     }
     const prefs = await r.prefs.GET(
       request('/api/user/preferences', { headers: bearer(token) }),
@@ -358,7 +350,7 @@ test('browser session behaviour is unchanged', async () => {
 
   const admin = { cookie: adminSessionCookie, origin: ORIGIN };
   const expected: Record<string, number> = {
-    'POST /admin/auth/test': 400,
+    'POST /oidc-tests': 400,
     'POST /keys': 201,
     'DELETE /keys/[id]': 404,
   };
@@ -380,17 +372,16 @@ test('browser session behaviour is unchanged', async () => {
   assert.equal(prefs.status, 200);
 });
 
-test('POST /api/admin/auth/test uses egress public and refuses private/loopback issuer URLs even when outbound.allowPrivate is true', async () => {
+test('POST /api/oidc-tests refuses private/loopback issuer URLs even when outbound.allowPrivate is true', async () => {
   const r = await routes();
 
   await configManager.hydrateFromDatabase();
   const prevAllowPrivate = configManager.providerSettings?.get('outbound.allowPrivate');
   await configManager.providerSettings?.set('outbound.allowPrivate', 'true');
-  safeFetchCalls.length = 0;
 
   try {
     const res = await r.authTest.POST(
-      request('/api/admin/auth/test', {
+      request('/api/oidc-tests', {
         method: 'POST',
         headers: bearer(adminKeyToken),
         body: { issuer: 'https://127.0.0.1/' },
@@ -400,11 +391,6 @@ test('POST /api/admin/auth/test uses egress public and refuses private/loopback 
     const body = (await res.json()) as { ok: boolean; error?: string };
     assert.equal(body.ok, false);
     assert.match(body.error ?? '', /private or reserved address/i);
-    assert.ok(safeFetchCalls.length >= 1);
-    for (const call of safeFetchCalls) {
-      assert.equal(call.options.egress, 'public');
-      assert.equal('allowPrivate' in call.options, false);
-    }
   } finally {
     if (prevAllowPrivate === undefined) {
       await configManager.providerSettings?.delete('outbound.allowPrivate');

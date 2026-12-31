@@ -140,7 +140,7 @@ const Infrastructure = () => {
   const loadInfra = async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/admin/infra');
+      const res = await fetch('/api/infra-settings');
       if (!res.ok) throw new Error('Failed to fetch infrastructure status');
       const json: InfraResponse = await res.json();
       setData(json);
@@ -161,7 +161,7 @@ const Infrastructure = () => {
     if (!data || !loaded) return;
     setSaving(true);
     try {
-      const res = await fetch('/api/admin/infra', {
+      const res = await fetch('/api/infra-settings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -199,7 +199,7 @@ const Infrastructure = () => {
     setTesting(target);
     try {
       const payload = changedOnly(target, data.config[target], loaded[target]);
-      const res = await fetch('/api/admin/infra/test', {
+      const res = await fetch('/api/infra-settings/test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ target, config: payload }),

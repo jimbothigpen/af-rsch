@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import { afterAll, beforeAll, test, vi } from 'vitest';
 
 // OIDC sign-in settings, the discovery test, the infrastructure settings and
@@ -87,7 +90,7 @@ test('OIDC settings: an admin reads and saves them, and a masked secret is kept'
     assert.equal(saved.status, 200, await saved.clone().text());
   });
   assert.equal(lines.length, 1);
-  assert.equal(lines[0].resource, '/api/settings');
+  assert.equal(lines[0]!.resource, '/api/settings');
   assert.equal(JSON.stringify(lines).includes(oidc.clientSecret), false);
 
   const read = await (await GET(req('/api/settings', tokens.admin))).json();
@@ -169,9 +172,9 @@ test('infrastructure settings: a save is audited and masked values keep what is 
     assert.equal(res.status, 200, await res.clone().text());
   });
   assert.equal(lines.length, 1);
-  assert.equal(lines[0].resource, '/api/infra-settings');
-  assert.equal(lines[0].action, 'infra_config.update');
-  assert.equal(lines[0].outcome, 'success');
+  assert.equal(lines[0]!.resource, '/api/infra-settings');
+  assert.equal(lines[0]!.action, 'infra_config.update');
+  assert.equal(lines[0]!.outcome, 'success');
 
   // The page sends the address back as it got it: masked.
   const res = await PATCH(
@@ -213,7 +216,7 @@ test('infrastructure settings: a failed save is audited and hides the cause', as
     assert.equal((await res.text()).includes('bad-backend'), false);
   });
   assert.equal(lines.length, 1);
-  assert.equal(lines[0].outcome, 'failure');
+  assert.equal(lines[0]!.outcome, 'failure');
 });
 
 test('connection test: runs the named target and refuses any other', async () => {
@@ -224,4 +227,53 @@ test('connection test: runs the named target and refuses any other', async () =>
   const res = await POST(req(url, tokens.configWrite, 'POST', { target: 'redis', config: { backend: 'memory' } }));
   assert.equal(res.status, 200);
   assert.equal((await res.json()).ok, true);
+});
+
+test('connection test: PostgreSQL answers with its version, apart from the service pool', async () => {
+  const exec = promisify(execFile);
+  const pgBin = '/usr/lib/postgresql/18/bin';
+  const env = { PATH: process.env.PATH, HOME: tmpDir } as unknown as NodeJS.ProcessEnv;
+  const data = path.join(tmpDir, 'pg');
+  const port = await new Promise<number>((resolve) => {
+    const server = net.createServer().listen(0, '127.0.0.1', () => {
+      const { port } = server.address() as net.AddressInfo;
+      server.close(() => resolve(port));
+    });
+  });
+  const { POST } = await infraTest();
+  const probe = async () => {
+    const res = await POST(
+      req('/api/infra-settings/test', tokens.admin, 'POST', {
+        target: 'postgres',
+        config: {
+          url: `postgresql://postgres@127.0.0.1:${port}/postgres`,
+          sslMode: 'disable',
+        },
+      }),
+    );
+    assert.equal(res.status, 200);
+    return res.json();
+  };
+
+  const down = await probe();
+  assert.equal(down.ok, false);
+  assert.match(down.error, /ECONNREFUSED/);
+
+  await exec(`${pgBin}/initdb`, ['-D', data, '-A', 'trust', '-U', 'postgres', '--no-locale'], { env });
+  await exec(
+    `${pgBin}/pg_ctl`,
+    ['-D', data, '-l', path.join(tmpDir, 'pg.log'), '-o', `-h 127.0.0.1 -p ${port} -k ''`, '-w', 'start'],
+    { env },
+  );
+  // The service's own parts must not be mixed into the typed address.
+  process.env.DB_HOST = 'service-db.invalid';
+  try {
+    const up = await probe();
+    assert.equal(up.ok, true, up.error);
+    assert.match(up.version, /PostgreSQL 18/);
+    assert.deepEqual(up.extensions, {});
+  } finally {
+    delete process.env.DB_HOST;
+    await exec(`${pgBin}/pg_ctl`, ['-D', data, '-m', 'immediate', '-w', 'stop'], { env });
+  }
 });

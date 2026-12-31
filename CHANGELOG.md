@@ -1,4 +1,5 @@
 # Changelog
+- `22e25b93`: **Breaking:** `/api/admin/auth`, `/api/admin/auth/test`, `/api/admin/infra*` and `/api/config/setup-complete` are removed. Use `GET`/`PATCH /api/settings` (key `auth` for OIDC, `{"setupComplete":{"value":true}}` to finish setup), `POST /api/oidc-tests`, `/api/infra-settings` and `POST /api/infra-settings/test`. The sign-in form now shows only saved values, stored addresses that carry a password are masked, and some error codes and audit entries change to core's.
 - `22e25b93`: Records in `af-verify.json` that the service has no route table and no OAuth consent screen; no behaviour or deployment change.
 - `6630eb3b`: Settings: the MCP client configuration and Android APK download moved from API keys to a new "Client setup" section; admins now see a locked "Agents" section.
 - `f4c4a7f6`: A failed database health check (`/api/admin/infra`, `/api/ready`) now reports core's fixed error text and code instead of the driver message.
