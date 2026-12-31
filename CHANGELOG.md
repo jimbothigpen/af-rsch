@@ -1,4 +1,5 @@
 # Changelog
+- `36aebc2f`: All Next.js pages export metadata from core pageMetadata; no behaviour change.
 - `e5ce6aec`: Upgrades @agent-fabric core, models and verify to 0.4.25 and adds playwright-core 1.60.0 as a devDependency; no user-facing or deployment change.
 - `0030e411`: Sign-in page is core's <LoginPage>; error texts and some authError codes change.
 - `074e7acc`: Removed /api/admin/audit-logs, switched Settings audit log UI to /api/audit, and added coordinator-approved rule-9 exceptions to af-verify.json.
@@ -7,6 +8,7 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## [0.4.25] — 2026-12-30
+- All Next.js pages export `metadata` from core `pageMetadata`; no behaviour change.
 - Upgrade `@agent-fabric/core`, `models` and `verify` to 0.4.25 and add `playwright-core` 1.60.0 as a devDependency; no source or `af-verify.json` changes, and no new settings or deployment steps.
 
 ## [0.4.23] — 2026-12-30

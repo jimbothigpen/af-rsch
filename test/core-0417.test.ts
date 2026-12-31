@@ -36,6 +36,12 @@ test('each page takes its title from core pageMetadata', async () => {
     ['../src/app/assistant/layout', 'Assistant'],
     ['../src/app/settings/page', 'Settings'],
     ['../src/app/login/page', 'Sign In'],
+    ['../src/app/assistant/page', 'Assistant'],
+    ['../src/app/c/[chatId]/page', 'Chat'],
+    ['../src/app/library/page', 'Library'],
+    ['../src/app/research/page', 'Research'],
+    ['../src/app/search/page', 'Search'],
+    ['../src/app/share/page', 'Share'],
   ];
   for (const [file, title] of pages) {
     const mod = (await import(file)) as { metadata?: { title?: unknown } };

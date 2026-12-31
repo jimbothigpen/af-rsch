@@ -55,7 +55,7 @@ for (const kind of ['chat', 'collection', 'document'] as const) {
     };
     const root = createRoot(dom.window.document.getElementById('root')!);
     try {
-      const Component = loadComponent(kind === 'chat' ? 'src/components/DeleteChat.tsx' : 'src/app/research/page.tsx');
+      const Component = loadComponent(kind === 'chat' ? 'src/components/DeleteChat.tsx' : 'src/app/research/ResearchClient.tsx');
       let remaining = [chat];
       await act(async () => root.render(React.createElement(Component, kind === 'chat' ? {
         chatId: chat.id, chats: [chat], setChats: (chats: typeof remaining) => { remaining = chats; },
@@ -103,7 +103,7 @@ for (const kind of ['chat', 'collection', 'document'] as const) {
 }
 
 test('deletion components use core ConfirmDialog and src has no native confirm calls', () => {
-  for (const file of ['src/components/DeleteChat.tsx', 'src/app/research/page.tsx']) {
+  for (const file of ['src/components/DeleteChat.tsx', 'src/app/research/ResearchClient.tsx']) {
     assert.match(readFileSync(file, 'utf8'), /import\s*\{[^}]*\bConfirmDialog\b[^}]*\}\s*from\s*['"]@agent-fabric\/core\/ui['"]/);
   }
   for (const file of readdirSync('src', { recursive: true, encoding: 'utf8' })) {

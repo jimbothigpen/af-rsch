@@ -111,7 +111,7 @@ async function setNativeValue(
 }
 
 test('research page shows loading, empty, and error states', async () => {
-  const ResearchPage = loadComponent('src/app/research/page.tsx');
+  const ResearchPage = loadComponent('src/app/research/ResearchClient.tsx');
 
   // Loading
   await withDom(
@@ -171,7 +171,7 @@ test('research page shows loading, empty, and error states', async () => {
 });
 
 test('research page: make a collection, add a page by address, search it, and view in core Dialog', async () => {
-  const ResearchPage = loadComponent('src/app/research/page.tsx');
+  const ResearchPage = loadComponent('src/app/research/ResearchClient.tsx');
   const collections: { id: string; slug: string; name: string; description: string; visibility: string; allowedGroups: string[]; documentCount: number; updatedAt: string }[] = [];
   const documents: { id: string; collectionId: string; kind: string; title: string; sourceUrl: string; summary: string; tags: string[]; citations: never[]; chunkCount: number; refreshIntervalHours: null; lastCrawledAt: string; nextCrawlAt: null; crawlStatus: string; crawlError: null; updatedAt: string }[] = [];
   const requests: { url: string; method: string; body?: { name?: string; description?: string; visibility?: string; allowedGroups?: string[]; collectionId?: string; kind?: string; url?: string; query?: string } }[] = [];

@@ -109,15 +109,15 @@ async function setSearchInput(dom: JSDOM, value: string) {
 }
 
 test('library and research pages use core SearchField without custom search inputs', () => {
-  for (const file of ['src/app/library/page.tsx', 'src/app/research/page.tsx']) {
+  for (const file of ['src/app/library/LibraryClient.tsx', 'src/app/research/ResearchClient.tsx']) {
     const source = readFileSync(join(REPO_ROOT, file), 'utf8');
     assert.match(source, /SearchField/, `${file} should use core SearchField`);
   }
-  const researchSource = readFileSync(join(REPO_ROOT, 'src/app/research/page.tsx'), 'utf8');
+  const researchSource = readFileSync(join(REPO_ROOT, 'src/app/research/ResearchClient.tsx'), 'utf8');
   assert.doesNotMatch(
     researchSource,
     /setSearchQuery|onKeyDown=\{.*handleSearch/,
-    'src/app/research/page.tsx should not keep the old custom search input',
+    'src/app/research/ResearchClient.tsx should not keep the old custom search input',
   );
 });
 
@@ -146,7 +146,7 @@ test('library page: SearchField sets q in address, reload keeps it, empty search
 
   let reloadedUrl = '';
   await withDom('http://localhost/library', mockFetch, async (dom, createRoot) => {
-    const Page = loadPage('src/app/library/page.tsx');
+    const Page = loadPage('src/app/library/LibraryClient.tsx');
     const root = createRoot(dom.window.document.getElementById('root')!);
     await act(async () => {
       root.render(React.createElement(Page));
@@ -171,7 +171,7 @@ test('library page: SearchField sets q in address, reload keeps it, empty search
 
   // Reload at the URL with ?q=quantum
   await withDom(reloadedUrl, mockFetch, async (dom, createRoot) => {
-    const Page = loadPage('src/app/library/page.tsx');
+    const Page = loadPage('src/app/library/LibraryClient.tsx');
     const root = createRoot(dom.window.document.getElementById('root')!);
     await act(async () => {
       root.render(React.createElement(Page));
@@ -281,7 +281,7 @@ test('research page: SearchField sets q in address, reload keeps it, empty searc
 
   let reloadedUrl = '';
   await withDom('http://localhost/research', mockFetch, async (dom, createRoot) => {
-    const Page = loadPage('src/app/research/page.tsx');
+    const Page = loadPage('src/app/research/ResearchClient.tsx');
     const root = createRoot(dom.window.document.getElementById('root')!);
     await act(async () => {
       root.render(React.createElement(Page));
@@ -305,7 +305,7 @@ test('research page: SearchField sets q in address, reload keeps it, empty searc
   // Reload at the URL with ?q=quantum
   searchQueries.length = 0;
   await withDom(reloadedUrl, mockFetch, async (dom, createRoot) => {
-    const Page = loadPage('src/app/research/page.tsx');
+    const Page = loadPage('src/app/research/ResearchClient.tsx');
     const root = createRoot(dom.window.document.getElementById('root')!);
     await act(async () => {
       root.render(React.createElement(Page));

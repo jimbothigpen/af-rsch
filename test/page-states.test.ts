@@ -157,7 +157,7 @@ test('chat: error is core RequestState', async () => {
 function search(
   params: () => URLSearchParams = () => new URLSearchParams('q=ocean'),
 ) {
-  return load('src/app/search/page.tsx', {
+  return load('src/app/search/SearchClient.tsx', {
     'next/navigation': {
       useRouter: () => ({ replace() {} }),
       useSearchParams: params,
@@ -198,7 +198,7 @@ test('search: error is core RequestState', async () => {
   await render(search(), failed, shows(ERROR, /boom/));
 });
 
-const library = () => load('src/app/library/page.tsx');
+const library = () => load('src/app/library/LibraryClient.tsx');
 
 test('library: loading is core RequestState', async () => {
   await render(library(), pending, shows(LOADING));
@@ -219,7 +219,7 @@ test('library: error is core RequestState', async () => {
   }
 });
 
-const research = () => load('src/app/research/page.tsx');
+const research = () => load('src/app/research/ResearchClient.tsx');
 
 test('research: loading is core RequestState', async () => {
   await render(research(), pending, shows(LOADING, /Loading Research Library/));
