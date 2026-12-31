@@ -1,4 +1,5 @@
 # Changelog
+- `2049f3b1`: The Android app source is now in `android/`. Release builds read the keystore password, key alias and key password only from `AF_RSCH_KEYSTORE_PASSWORD`, `AF_RSCH_KEY_ALIAS` and `AF_RSCH_KEY_PASSWORD`; there are no built-in defaults.
 - `c09da10b`: Saved PostgreSQL settings show and can be edited again under Settings → Infrastructure → Database; `/api/infra-settings` reports them as `config.database` as well as `config.postgres`.
 - `81bba6d4`: Settings use core's Preferences and Infrastructure panels (the database backend selector is gone; set `DB_BACKEND`), with media search under "Chat"; agents, assistant and model-role changes by a signed-in user record that user, and such a user can now apply or reject their assistant proposals. Without a signed-in user (open-dev) the Preferences panel cannot load.
 - `9bf2f782`: Audit entries for settings and provider changes made from a signed-in browser session now record the user's id instead of `anonymous`; existing rows are unchanged.

@@ -39,10 +39,26 @@ Thumbs.db
 certificates*.tsbuildinfo
 *.tsbuildinfo
 
-# Local agent/workspace guidance & mobile companion (never published)
+# Local agent/workspace guidance (never published)
 AGENTS.md
 work/
 .agents/
 opencode.json
 .mcp.json
-android/
+
+# Android companion: build output, caches, local settings and signing material
+android/build-output/
+android/.gradle/
+android/.kotlin/
+android/**/build/
+android/**/local.properties
+android/**/*.apk
+android/**/*.aab
+android/**/*.idsig
+*.jks
+*.keystore
+*.p12
+*.pfx
+.keystore-env
+# The `data/` rule above must not hide the Kotlin package of the same name
+!android/app/src/main/java/com/afrsch/android/data/
