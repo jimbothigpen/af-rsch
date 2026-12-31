@@ -38,11 +38,11 @@ function withOpenDev(fn: () => Promise<void>) {
 }
 
 test(
-  'api/chat: empty message returns apiError 400 invalid_request',
+  'api/chat-messages: empty message returns apiError 400 invalid_request',
   withOpenDev(async () => {
-    const { POST } = await import('../src/app/api/chat/route');
+    const { POST } = await import('../src/app/api/chat-messages/route');
     const res = await POST(
-      new Request('http://localhost:3000/api/chat', {
+      new Request('http://localhost:3000/api/chat-messages', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
@@ -58,11 +58,11 @@ test(
 );
 
 test(
-  'api/search: missing query returns apiError 400 invalid_request',
+  'api/searches: missing query returns apiError 400 invalid_request',
   withOpenDev(async () => {
-    const { POST } = await import('../src/app/api/search/route');
+    const { POST } = await import('../src/app/api/searches/route');
     const res = await POST(
-      new Request('http://localhost:3000/api/search', {
+      new Request('http://localhost:3000/api/searches', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({}),
@@ -73,10 +73,10 @@ test(
 );
 
 test(
-  'api/web-search: missing q param returns apiError 400 invalid_request',
+  'api/web-searches: missing q param returns apiError 400 invalid_request',
   withOpenDev(async () => {
-    const { GET } = await import('../src/app/api/web-search/route');
-    const res = await GET(new Request('http://localhost:3000/api/web-search'));
+    const { GET } = await import('../src/app/api/web-searches/route');
+    const res = await GET(new Request('http://localhost:3000/api/web-searches'));
     await assertApiError(res, 400, 'invalid_request');
   }),
 );
@@ -183,12 +183,12 @@ test(
 );
 
 test(
-  'api/stt: missing file returns apiError 400 missing_audio_file',
+  'api/transcriptions: missing file returns apiError 400 missing_audio_file',
   withOpenDev(async () => {
-    const { POST } = await import('../src/app/api/stt/route');
+    const { POST } = await import('../src/app/api/transcriptions/route');
     const form = new FormData();
     const res = await POST(
-      new NextRequest('http://localhost:3000/api/stt', {
+      new NextRequest('http://localhost:3000/api/transcriptions', {
         method: 'POST',
         body: form,
       }),
@@ -213,15 +213,15 @@ test(
 );
 
 test(
-  'api/reconnect/[id]: unknown session returns apiError 404 not_found',
+  'api/streams/[id]/connections: unknown session returns apiError 404 not_found',
   withOpenDev(async () => {
     const { default: SessionManager } = await import('../src/lib/session');
     const orig = SessionManager.getSessionAsync;
     SessionManager.getSessionAsync = async () => undefined;
     try {
-      const { POST } = await import('../src/app/api/reconnect/[id]/route');
+      const { POST } = await import('../src/app/api/streams/[id]/connections/route');
       const res = await POST(
-        new Request('http://localhost:3000/api/reconnect/missing-id', {
+        new Request('http://localhost:3000/api/streams/missing-id/connections', {
           method: 'POST',
         }),
         { params: Promise.resolve({ id: 'missing-id' }) },

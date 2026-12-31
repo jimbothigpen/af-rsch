@@ -208,7 +208,7 @@ test('audit logger: structured JSON via logger without secrets', async () => {
     logAuditEvent({
       actor: null,
       authMethod: 'api_key',
-      resource: '/api/rag/documents',
+      resource: '/api/documents',
       action: 'create',
       summary: 'Stored note "demo"',
       outcome: 'failure',

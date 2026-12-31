@@ -219,8 +219,8 @@ test('Scraping: fields are labelled and saved under the same names', async () =>
       await click(button('Test URL'));
       await click(button('Save Scraping Settings'));
       assert.deepEqual(sent(calls), [
-        ['/api/admin/scraping/test', { testUrl: 'https://a.test', config }],
-        ['/api/admin/scraping', config],
+        ['/api/scraping-settings/test', { testUrl: 'https://a.test', config }],
+        ['/api/scraping-settings', config],
       ]);
     },
   );

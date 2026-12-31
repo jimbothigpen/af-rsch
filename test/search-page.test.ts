@@ -225,7 +225,7 @@ test('search page submits query and refreshes when filters change', async () => 
 
       assert.equal(requests.length, 1);
       assert.ok(requests[0]);
-      assert.equal(requests[0].url, '/api/web-search');
+      assert.equal(requests[0].url, '/api/web-searches');
       assert.equal(requests[0].body.query, 'deep sea');
       assert.match(doc.body.textContent || '', /Oceanography Overview/);
 

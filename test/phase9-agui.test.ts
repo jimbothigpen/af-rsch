@@ -813,7 +813,7 @@ test('SSE adoption: chat retains NDJSON bytes and detaches quiet streams on canc
   await runMigrations();
   const { default: ModelRegistry } = await import('../src/lib/models/registry');
   const { default: SearchAgent } = await import('../src/lib/agents/search');
-  const { POST } = await import('../src/app/api/chat/route');
+  const { POST } = await import('../src/app/api/chat-messages/route');
   vi.spyOn(ModelRegistry.prototype, 'loadChatModel').mockImplementation((async () => ({})) as never);
   vi.spyOn(ModelRegistry.prototype, 'loadEmbeddingModel').mockImplementation((async () => ({})) as never);
   let session: import('../src/lib/session').default | undefined;
@@ -824,7 +824,7 @@ test('SSE adoption: chat retains NDJSON bytes and detaches quiet streams on canc
   });
   for (const mode of ['cancel', 'abort', 'end'] as const) {
     const abort = new AbortController();
-    const response = await POST(new Request('http://localhost/api/chat', {
+    const response = await POST(new Request('http://localhost/api/chat-messages', {
       method: 'POST', signal: abort.signal,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ message: { messageId: `ndjson-${mode}`, chatId: `ndjson-${mode}`, content: 'q' }, optimizationMode: 'balanced', chatModel: { providerId: 'mock', key: 'm' }, embeddingModel: { providerId: 'mock', key: 'e' } }),
