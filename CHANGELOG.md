@@ -6,6 +6,7 @@
 All notable changes to `af-rsch` are documented in this file.
 
 ## [0.4.25] — 2026-12-30
+- All Next.js pages export `metadata` from core `pageMetadata`; no behaviour change.
 - Upgrade `@agent-fabric/core`, `models` and `verify` to 0.4.25 and add `playwright-core` 1.60.0 as a devDependency; no source or `af-verify.json` changes, and no new settings or deployment steps.
 
 ## [0.4.23] — 2026-12-30
