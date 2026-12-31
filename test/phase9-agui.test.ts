@@ -889,3 +889,76 @@ test('AG-UI run failure sends a generic RUN_ERROR without database error text', 
     assert.ok(!body.includes(fragment), `response leaks ${fragment}`);
   }
 });
+
+test('AG-UI database error before the stream sends a generic RUN_ERROR', async () => {
+  setupTempEnv();
+  const { runMigrations } = await import('../src/lib/db/migrate');
+  await runMigrations();
+  const { createApiKey } = await import('../src/lib/auth/apiKeys');
+  const { SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
+  const { dbRepo } = await import('../src/lib/db');
+  const { POST } = await import('../src/app/api/ag-ui/route');
+  const detail = 'relation "chats" does not exist at db-internal.example:5432';
+  const read = vi.spyOn(dbRepo, 'findChatById').mockRejectedValue(new Error(detail));
+  const { token } = await createApiKey({ name: 'agui-prestream-error', scopes: ['rsch:research:run'] }, SYSTEM_ADMIN_ACTOR);
+
+  const res = await POST(
+    new Request('http://localhost:3000/api/ag-ui', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ threadId: 't-prestream', runId: 'r-prestream', messages: [{ id: 'u', role: 'user', content: 'hi' }] }),
+    }),
+  );
+  const body = await res.text();
+
+  assert.equal(read.mock.calls.length, 1);
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-type') ?? '', /^text\/event-stream/);
+  const events = body
+    .split('\n')
+    .filter((line) => line.startsWith('data: '))
+    .map((line) => JSON.parse(line.slice(6)) as { type: string; code?: string; message?: string });
+  assert.deepEqual(events.map((e) => [e.type, e.code]), [[EventType.RUN_ERROR, 'internal_error']]);
+  assert.equal(events[0]?.message, 'An unexpected error occurred.');
+  assert.ok(!body.includes('db-internal.example'));
+});
+
+test('AG-UI failed sub-agent events do not carry its internal error text', async () => {
+  const { AgUiSessionBridge } = await import('../src/lib/agui');
+  const events: BaseEvent[] = [];
+  const bridge = new AgUiSessionBridge({
+    threadId: 'thr-sa',
+    runId: 'run-sa',
+    effort: 'deep',
+    sources: ['web'],
+    sessionId: 'sess-sa',
+    messageId: 'msg-sa',
+    enableInterrupts: false,
+    enableA2UI: true,
+    emit: (event) => events.push(event),
+  });
+  const detail = 'connect ECONNREFUSED db-internal.example:5432';
+  bridge.start(true);
+  bridge.onSessionEvent('data', {
+    type: 'block',
+    block: {
+      id: 'ui_board_sa',
+      type: 'ui',
+      data: {
+        kind: 'subagent_board',
+        jobId: 'job-sa',
+        maxConcurrency: 1,
+        subagents: [
+          { id: 'sub_1', specialist: 'web_researcher', goal: 'g', status: 'failed', stepsUsed: 1, maxSteps: 2, pagesRead: 0, error: detail },
+        ],
+      },
+    },
+  });
+  bridge.onSessionEvent('end', {});
+
+  const failed = events.find((e) => e.type === EventType.SUBAGENT_ERROR) as BaseEvent & { message?: string; code?: string };
+  assert.equal(failed?.message, 'Subagent failed');
+  assert.equal(failed?.code, 'failed');
+  assert.ok(events.some((e) => e.type === EventType.ACTIVITY_SNAPSHOT));
+  assert.ok(!JSON.stringify(events).includes('db-internal.example'));
+});
