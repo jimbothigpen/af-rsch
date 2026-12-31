@@ -24,7 +24,7 @@ afterEach(() => {
 test('af0a3ae0: next.config.mjs is what core serviceNextConfig returns', async () => {
   const config = await loadConfig();
   assert.equal(factory.mock.calls.length, 1);
-  assert.equal(config, factory.mock.results[0].value);
+  assert.equal(config, factory.mock.results[0]?.value);
 });
 
 test('af0a3ae0: only service-specific options are passed to the factory', async () => {
@@ -80,11 +80,13 @@ test('af0a3ae0: every path gets the security headers, with https images allowed'
     const config = await loadConfig();
     const rules = await config.headers!();
     assert.equal(rules.length, 1);
-    assert.equal(rules[0].source, '/:path*');
+    const [rule] = rules;
+    assert.ok(rule);
+    assert.equal(rule.source, '/:path*');
     const headers = Object.fromEntries(
-      rules[0].headers.map(({ key, value }) => [key, value]),
+      rule.headers.map(({ key, value }) => [key, value]),
     );
-    assert.match(headers['Content-Security-Policy'], /img-src 'self' data: blob: https:;/);
+    assert.match(headers['Content-Security-Policy'] ?? '', /img-src 'self' data: blob: https:;/);
     assert.equal(headers['X-Frame-Options'], 'DENY');
     assert.equal(headers['Strict-Transport-Security'], hsts);
   }
