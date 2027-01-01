@@ -234,7 +234,7 @@ export function assertRschHaTopology(
   env: Record<string, string | undefined> = process.env,
 ): HaTopology {
   if (env === process.env) {
-    const cfg = getBootstrapConfig(true);
+    const cfg = getBootstrapConfig();
     assertSentinelHostsPresent(cfg.redis.backend === 'sentinel', cfg.redis.sentinelHosts);
     const cache =
       cfg.redis.backend === 'standalone' ? 'redis' : cfg.redis.backend;

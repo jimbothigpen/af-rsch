@@ -1,4 +1,5 @@
 # Changelog
+- `1a0ca599`: Upgraded `@agent-fabric/core`, `models`, and `verify` to 0.4.27; Redis and S3 infrastructure settings now live in the database (with one-time import from `bootstrap.json`), and `/api/infra-settings` no longer saves database settings.
 - `45eb356c`: Opening a saved chat hides legacy sub-agent board failure text as `Subagent failed`, and A2A streaming events mask legacy sub-agent and sub-agent board errors the same way.
 - `0bc1c777`: Research job details, subagent boards and job streams mask internal failure text, including legacy errors; failed jobs and subagents store fixed messages and log safe error metadata.
 - `fadee70d`: AG-UI session failures, API search errors, and research job events and snapshots return fixed error text instead of internal details; server logs retain safe error metadata.
