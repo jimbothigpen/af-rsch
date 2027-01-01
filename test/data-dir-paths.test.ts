@@ -9,11 +9,10 @@ import { execFileSync } from 'node:child_process';
 const repoRoot = process.cwd();
 const repoImport = (rel: string) => pathToFileURL(path.join(repoRoot, rel)).href;
 
-test('DATA_DIR: SQLite database, uploads, blobs, and bootstrap config land below DATA_DIR', () => {
+test('DATA_DIR: SQLite database and bootstrap config land below DATA_DIR; uploads add no files', () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-datadir-'));
   try {
-    // Run in a fresh Node process so module-level DATA_DIR bindings (e.g.
-    // UploadManager.uploadsDir) and DB singletons pick up the isolated DATA_DIR
+    // Run in a fresh Node process so module-level DATA_DIR bindings and DB singletons pick up the isolated DATA_DIR
     // without copying drizzle/ into DATA_DIR (matching container layout where
     // WORKDIR is /app and DATA_DIR is /data).
     const script = `
@@ -34,7 +33,6 @@ test('DATA_DIR: SQLite database, uploads, blobs, and bootstrap config land below
 
       const dataDir = process.env.DATA_DIR;
       assert.equal(getBootstrapConfigPath(), path.join(dataDir, 'data', 'bootstrap.json'));
-      assert.equal(UploadManager.uploadsDir, path.join(dataDir, 'data', 'uploads'));
 
       await runMigrations();
       await connectDb();
@@ -52,14 +50,9 @@ test('DATA_DIR: SQLite database, uploads, blobs, and bootstrap config land below
 
       const rows = coreDb.sqlite.prepare('SELECT local_path AS localPath FROM upload_files WHERE id = ? OR external_id = ?').all(uploaded.fileId, uploaded.fileId);
       assert.equal(rows.length, 1);
-      const blobRoot = path.join(dataDir, 'data', 'blobs');
-      assert.equal(fs.existsSync(blobRoot), true, 'expected blobs directory under DATA_DIR/data/blobs');
-      assert.ok(rows[0].localPath, 'expected localPath to be recorded');
-      assert.equal(
-        fs.existsSync(path.join(blobRoot, rows[0].localPath)),
-        true,
-        'expected uploaded blob to land under DATA_DIR/data/blobs',
-      );
+      assert.equal(rows[0].localPath, null, 'expected no local copy to be recorded');
+      assert.equal(fs.existsSync(path.join(dataDir, 'data', 'blobs')), false);
+      assert.equal(fs.existsSync(path.join(dataDir, 'data', 'uploads')), false);
       await coreDb.close();
     `;
     const scriptPath = path.join(dataDir, 'verify-datadir.mts');
