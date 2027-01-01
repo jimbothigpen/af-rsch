@@ -33,7 +33,7 @@ test('rsch-992: only the standard ci.yml workflow is present', () => {
   assert.deepEqual(fs.readdirSync(workflowDir).sort(), ['ci.yml']);
 });
 
-test('rsch-992: the only af-verify.json exceptions are the coordinator-approved ui and rule-9', () => {
+test('rsch-992: the only af-verify.json exception is the coordinator-approved ui', () => {
   const parsed = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'af-verify.json'), 'utf8'));
   assert.deepEqual(parsed.ui, {
     exceptions: [
@@ -46,21 +46,5 @@ test('rsch-992: the only af-verify.json exceptions are the coordinator-approved 
     ],
   });
   assert.equal(parsed.adapters, undefined);
-  assert.deepEqual(parsed.repo, {
-    exceptions: [
-      {
-        id: 'rule-9',
-        approvedBy: 'af-coordinator',
-        coreLacks: '1bfd20ea-5a3a-43b8-a7be-fdef6ae7d451',
-        reason:
-          'Temporary until core adopts the outside protocols: OpenAI /api/v1/* and AG-UI /api/ag-ui* keep their published paths.',
-        files: [
-          'src/app/api/ag-ui/[mode]/route.ts',
-          'src/app/api/ag-ui/route.ts',
-          'src/app/api/v1/chat/completions/route.ts',
-          'src/app/api/v1/models/route.ts',
-        ],
-      },
-    ],
-  });
+  assert.deepEqual(parsed.repo, { exceptions: [] });
 });

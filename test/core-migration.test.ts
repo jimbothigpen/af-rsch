@@ -891,7 +891,7 @@ const MCP_INITIALIZE = {
 test('central introspection timeout maps to 503 + Retry-After at MCP and AG-UI', async () => {
   await ensureDb();
   const { POST } = await import('../src/app/api/mcp/route');
-  const { handleAgUiCapabilitiesGet } = await import('../src/lib/agui');
+  const { GET: aguiGet } = await import('../src/app/api/ag-ui/route');
   const token = 'af_live_introspect_timeout';
 
   await withIntrospectUpstream(
@@ -900,7 +900,7 @@ test('central introspection timeout maps to 503 + Retry-After at MCP and AG-UI',
     },
     async () => {
       assertRetryAfter(await POST(mcpRpc(token, 'initialize', MCP_INITIALIZE)), 503);
-      assertRetryAfter(await handleAgUiCapabilitiesGet(aguiDiscoveryRequest(token)), 503);
+      assertRetryAfter(await aguiGet(aguiDiscoveryRequest(token)), 503);
     },
   );
 });
@@ -908,14 +908,14 @@ test('central introspection timeout maps to 503 + Retry-After at MCP and AG-UI',
 test('central introspection 5xx maps to 503 + Retry-After at MCP and AG-UI', async () => {
   await ensureDb();
   const { POST } = await import('../src/app/api/mcp/route');
-  const { handleAgUiCapabilitiesGet } = await import('../src/lib/agui');
+  const { GET: aguiGet } = await import('../src/app/api/ag-ui/route');
   const token = 'af_live_introspect_5xx';
 
   await withIntrospectUpstream(
     () => new Response('upstream down', { status: 503 }),
     async () => {
       assertRetryAfter(await POST(mcpRpc(token, 'initialize', MCP_INITIALIZE)), 503);
-      assertRetryAfter(await handleAgUiCapabilitiesGet(aguiDiscoveryRequest(token)), 503);
+      assertRetryAfter(await aguiGet(aguiDiscoveryRequest(token)), 503);
     },
   );
 });
@@ -928,7 +928,7 @@ test('central introspection 5xx maps to 503 + Retry-After at MCP and AG-UI', asy
 test('af-keys upstream 429 maps to 503 + Retry-After at MCP and AG-UI', async () => {
   await ensureDb();
   const { POST } = await import('../src/app/api/mcp/route');
-  const { handleAgUiCapabilitiesGet } = await import('../src/lib/agui');
+  const { GET: aguiGet } = await import('../src/app/api/ag-ui/route');
   const token = 'af_live_introspect_upstream_429';
 
   await withIntrospectUpstream(
@@ -939,7 +939,7 @@ test('af-keys upstream 429 maps to 503 + Retry-After at MCP and AG-UI', async ()
       }),
     async () => {
       assertRetryAfter(await POST(mcpRpc(token, 'initialize', MCP_INITIALIZE)), 503);
-      assertRetryAfter(await handleAgUiCapabilitiesGet(aguiDiscoveryRequest(token)), 503);
+      assertRetryAfter(await aguiGet(aguiDiscoveryRequest(token)), 503);
     },
   );
 });
@@ -988,7 +988,7 @@ test('POST /api/mcp: unknown API key gets 401 with no tool or skill access', asy
 test('revoked central key stays 401 at MCP and AG-UI', async () => {
   await ensureDb();
   const { POST } = await import('../src/app/api/mcp/route');
-  const { handleAgUiCapabilitiesGet } = await import('../src/lib/agui');
+  const { GET: aguiGet } = await import('../src/app/api/ag-ui/route');
   const token = 'af_live_introspect_revoked';
 
   await withIntrospectUpstream(
@@ -998,7 +998,7 @@ test('revoked central key stays 401 at MCP and AG-UI', async () => {
       }),
     async () => {
       assert.equal((await POST(mcpRpc(token, 'initialize', MCP_INITIALIZE))).status, 401);
-      assert.equal((await handleAgUiCapabilitiesGet(aguiDiscoveryRequest(token))).status, 401);
+      assert.equal((await aguiGet(aguiDiscoveryRequest(token))).status, 401);
     },
   );
 });
@@ -1006,7 +1006,7 @@ test('revoked central key stays 401 at MCP and AG-UI', async () => {
 test('valid central key still authenticates at MCP and AG-UI', async () => {
   await ensureDb();
   const { POST } = await import('../src/app/api/mcp/route');
-  const { handleAgUiCapabilitiesGet } = await import('../src/lib/agui');
+  const { GET: aguiGet } = await import('../src/app/api/ag-ui/route');
   const token = 'af_live_introspect_valid';
 
   await withIntrospectUpstream(
@@ -1016,7 +1016,7 @@ test('valid central key still authenticates at MCP and AG-UI', async () => {
       }),
     async () => {
       assert.equal((await POST(mcpRpc(token, 'initialize', MCP_INITIALIZE))).status, 200);
-      assert.equal((await handleAgUiCapabilitiesGet(aguiDiscoveryRequest(token))).status, 200);
+      assert.equal((await aguiGet(aguiDiscoveryRequest(token))).status, 200);
     },
   );
 });
@@ -1024,7 +1024,7 @@ test('valid central key still authenticates at MCP and AG-UI', async () => {
 test('central kill-switch gives 403 without Retry-After at MCP and AG-UI', async () => {
   await ensureDb();
   const { POST } = await import('../src/app/api/mcp/route');
-  const { handleAgUiCapabilitiesGet } = await import('../src/lib/agui');
+  const { GET: aguiGet } = await import('../src/app/api/ag-ui/route');
   const token = 'af_live_introspect_kill_switch';
 
   await withIntrospectUpstream(
@@ -1040,7 +1040,7 @@ test('central kill-switch gives 403 without Retry-After at MCP and AG-UI', async
       assert.equal(typeof body.error, 'string');
       assert.equal(typeof body.message, 'string');
 
-      const agui = await handleAgUiCapabilitiesGet(aguiDiscoveryRequest(token));
+      const agui = await aguiGet(aguiDiscoveryRequest(token));
       assert.equal(agui.status, 403);
       assert.equal(agui.headers.get('retry-after'), null);
     },
@@ -1052,7 +1052,7 @@ test('disabled central identity (bound local user inactive) gives 403 at MCP and
   const { hashApiKey } = await import('../src/lib/auth/apiKeys');
   const { getLocalUserStore } = await import('../src/lib/auth/local');
   const { POST } = await import('../src/app/api/mcp/route');
-  const { handleAgUiCapabilitiesGet } = await import('../src/lib/agui');
+  const { GET: aguiGet } = await import('../src/app/api/ag-ui/route');
 
   const store = await getLocalUserStore();
   assert.ok(store, 'local user store must be available');
@@ -1090,7 +1090,7 @@ test('disabled central identity (bound local user inactive) gives 403 at MCP and
       }),
     async () => {
       assert.equal((await POST(mcpRpc(token, 'initialize', MCP_INITIALIZE))).status, 403);
-      assert.equal((await handleAgUiCapabilitiesGet(aguiDiscoveryRequest(token))).status, 403);
+      assert.equal((await aguiGet(aguiDiscoveryRequest(token))).status, 403);
     },
   );
 });
@@ -1098,13 +1098,13 @@ test('disabled central identity (bound local user inactive) gives 403 at MCP and
 test('AG-UI 503 is cache-control no-store with machine-readable error auth_unavailable (same as MCP)', async () => {
   await ensureDb();
   const { POST } = await import('../src/app/api/mcp/route');
-  const { handleAgUiCapabilitiesGet } = await import('../src/lib/agui');
+  const { GET: aguiGet } = await import('../src/app/api/ag-ui/route');
   const token = 'af_live_introspect_body_parity';
 
   await withIntrospectUpstream(
     () => new Response('upstream down', { status: 503 }),
     async () => {
-      const agui = await handleAgUiCapabilitiesGet(aguiDiscoveryRequest(token));
+      const agui = await aguiGet(aguiDiscoveryRequest(token));
       assertRetryAfter(agui, 503);
       assert.equal(agui.headers.get('cache-control'), 'no-store');
       const aguiBody = (await agui.json()) as { error?: unknown; message?: unknown };

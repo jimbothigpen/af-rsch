@@ -29,7 +29,7 @@ const ssePayloads = (text: string): Record<string, unknown>[] =>
     .map((data) => JSON.parse(data) as Record<string, unknown>);
 
 async function parseSse(res: Response) {
-  const events: { type?: string; data?: Record<string, unknown> }[] = [];
+  const events: { type?: string; data: Record<string, unknown> }[] = [];
   const text = await res.text();
   for (const frame of text.split('\n\n')) {
     const lines = frame.split('\n');
@@ -140,7 +140,7 @@ test('protocol pinning: /api/v1/chat/completions keeps its request and response 
       captured.push(input as unknown as Record<string, unknown>);
       session.emit('data', {
         type: 'searchResults',
-        data: [{ metadata: { title: 'Example', url: 'https://example.com' } }],
+        data: [{ content: 'Example', metadata: { title: 'Example', url: 'https://example.com' } }],
       });
       session.emit('data', { type: 'response', data: 'Answer [1]' });
       session.emit('end', {});
