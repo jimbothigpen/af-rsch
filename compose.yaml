@@ -10,9 +10,6 @@ services:
       - /tmp
     ports:
       - '${BIND_HOST:-127.0.0.1}:${PORT:-3000}:3000'
-    volumes:
-      - af_rsch_data:/data/data
-      - af_rsch_uploads:/data/data/uploads
     environment:
       PORT: '3000'
       HOSTNAME: 0.0.0.0
@@ -34,7 +31,3 @@ services:
       timeout: 5s
       start_period: 20s
       retries: 3
-
-volumes:
-  af_rsch_data:
-  af_rsch_uploads:

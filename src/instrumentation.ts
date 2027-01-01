@@ -6,6 +6,14 @@ export const register = async () => {
     installDrain();
 
     try {
+      const { assertProductionDatabase } = await import('@agent-fabric/core/db');
+      assertProductionDatabase();
+    } catch (error) {
+      logger.error('Database configuration is invalid', errorFields(error));
+      throw error;
+    }
+
+    try {
       const { assertRschHaTopology } = await import('./lib/db/client');
       assertRschHaTopology();
     } catch (error) {

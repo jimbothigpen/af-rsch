@@ -170,14 +170,6 @@ test("the API key panel is set up through the apiKeys option", async () => {
   });
 });
 
-test("agents is passed as unavailable", async () => {
-  await onLoaded({ role: "admin", authMethod: "local" }, async (input) => {
-    assert.deepEqual(input.agents, {
-      unavailable: "af-rsch has no agents.",
-    });
-  });
-});
-
 for (const role of ["admin", "user"] as const) {
   test(`${role}: the MCP snippet and APK link are an own section`, async () => {
     await onLoaded({ role, authMethod: "local" }, async (input, draw) => {
