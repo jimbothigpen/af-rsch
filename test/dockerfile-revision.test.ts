@@ -59,7 +59,8 @@ test('rsch-908: all three Dockerfiles match core v0.4.6 template metadata, healt
       `${name}: missing core template HEALTHCHECK`,
     );
 
-    assert.match(finalStage, /^VOLUME \["\/data"\]$/m, `${name}: missing VOLUME ["/data"]`);
+    assert.doesNotMatch(source, /^\s*(?:ONBUILD\s+)?VOLUME\b/im, `${name}: must not declare VOLUME`);
+    assert.doesNotMatch(source, /DATA_DIR=\/data/, `${name}: must not set DATA_DIR=/data`);
     assert.match(
       finalStage,
       /^ENTRYPOINT \["\/entrypoint\.sh"\]$/m,
@@ -73,10 +74,10 @@ test('rsch-908: all three Dockerfiles match core v0.4.6 template metadata, healt
   }
 });
 
-test('rsch-908: .env.example names the SQLite path the code uses', () => {
+test('rsch-908: .env.example names the SQLite path the code uses without DATA_DIR', () => {
   const envExample = fs.readFileSync(path.join(__dirname, '..', '.env.example'), 'utf8');
-  assert.match(envExample, /\$\{DATA_DIR\}\/data\/db\.sqlite/);
-  assert.doesNotMatch(envExample, /\$\{DATA_DIR\}\/db\.sqlite/);
+  assert.doesNotMatch(envExample, /^\s*DATA_DIR=/m);
+  assert.match(envExample, /data\/db\.sqlite/);
 });
 
 test('rsch-908: entrypoint.sh skips *_CA_FILE and SSL_CERT_FILE', () => {

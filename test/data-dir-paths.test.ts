@@ -80,18 +80,21 @@ test('DATA_DIR: SQLite database, uploads, blobs, and bootstrap config land below
   }
 });
 
-test('Container files use /app and /data with no legacy home directory references', () => {
+test('Container files use /app with data/uploads and no /data volume or DATA_DIR', () => {
   const legacyPath = '/home/' + 'af-rsch';
   for (const file of ['Dockerfile', 'Dockerfile.full', 'Dockerfile.slim']) {
     const content = fs.readFileSync(path.join(repoRoot, file), 'utf8');
     assert.equal(content.includes(legacyPath), false, `${file} must not reference legacy home path`);
     assert.match(content, /WORKDIR\s+\/app/);
-    assert.match(content, /DATA_DIR=\/data/);
+    assert.doesNotMatch(content, /DATA_DIR=\/data/);
+    assert.doesNotMatch(content, /^\s*(?:ONBUILD\s+)?VOLUME\b/im);
+    assert.match(content, /data\/uploads/);
     assert.match(content, /ENTRYPOINT\s+\["\/entrypoint\.sh"\]/);
   }
 
   const compose = fs.readFileSync(path.join(repoRoot, 'compose.yaml'), 'utf8');
   assert.equal(compose.includes(legacyPath), false, 'compose.yaml must not reference legacy home path');
-  assert.match(compose, /af_rsch_data:\/data\/data/);
-  assert.match(compose, /af_rsch_uploads:\/data\/data\/uploads/);
+  assert.doesNotMatch(compose, /af_rsch_data:\/data\/data/);
+  assert.doesNotMatch(compose, /af_rsch_uploads:\/data\/data\/uploads/);
+  assert.doesNotMatch(compose, /DATA_DIR/);
 });

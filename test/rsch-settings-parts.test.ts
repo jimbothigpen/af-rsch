@@ -149,6 +149,12 @@ test("an unreadable sign-in method keeps the page and hides the password form", 
   });
 });
 
+test("an admin gets the real agents section (agents: true)", async () => {
+  await onLoaded({ role: "admin", authMethod: "local" }, async (input) => {
+    assert.equal(input.agents, true);
+  });
+});
+
 test("the API key panel is set up through the apiKeys option", async () => {
   await onLoaded({ role: "admin", authMethod: "local" }, async (input) => {
     const keys = input.apiKeys as unknown as {
