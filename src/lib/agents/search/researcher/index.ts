@@ -95,7 +95,6 @@ class Researcher {
         input.config.mode === 'auto' ? 'balanced' : input.config.mode,
         i,
         maxIteration,
-        input.config.fileIds,
         preloadedFilesData,
       );
 
