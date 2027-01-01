@@ -279,6 +279,7 @@ test('protocol pinning: /api/v1/models lists the five base ids plus the caller c
     SYSTEM_ADMIN_ACTOR,
   );
 
+  process.env.AUTH_MODE = 'local';
   const unauth = await GET(
     new Request('http://localhost:3000/api/v1/models'),
   );
@@ -455,7 +456,6 @@ test('protocol pinning: /api/ag-ui streams AG-UI events and keeps interrupts and
   const { createApiKey } = await import('../src/lib/auth/apiKeys');
   const { SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
   const { default: ModelRegistry } = await import('../src/lib/models/registry');
-  const { default: APISearchAgent } = await import('../src/lib/agents/search/api');
   const {
     AgUiSessionBridge,
     getPendingAgUiInterrupt,
@@ -502,14 +502,11 @@ test('protocol pinning: /api/ag-ui streams AG-UI events and keeps interrupts and
   assert.equal(invalid.status, 400);
   assert.equal(((await invalid.json()) as { error: string }).error, 'invalid_request');
 
+  const { default: SearchAgent } = await import('../src/lib/agents/search');
   const searchSpy = vi
-    .spyOn(APISearchAgent.prototype, 'searchAsync')
+    .spyOn(SearchAgent.prototype, 'searchAsync')
     .mockImplementation(async (session) => {
-      session.emit('data', { type: 'response', data: 'Streamed answer [1]' });
-      session.emit('data', {
-        type: 'searchResults',
-        data: [{ metadata: { title: 'Doc', url: 'https://example.com/a' } }],
-      });
+      session.emitBlock({ id: 'protocol-answer', type: 'text', data: 'Streamed answer [1]' });
       session.emit('end', {});
     });
   onTestFinished(() => searchSpy.mockRestore());
