@@ -297,7 +297,7 @@ test('an admin sees every part', async () => {
       'API keys',
       'Providers',
       'Models',
-      'AgentsLocked',
+      'Agents',
       'MCP servers',
       'Infrastructure',
       'Chat',
