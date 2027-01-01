@@ -8,7 +8,7 @@ Pass `--build-arg GIT_COMMIT=<full sha>` to the image build so `/api/health` rep
 
 Set `AUTH_SESSION_SECRET` or `AUTH_SESSION_SECRET_FILE`. Local and OIDC users share one server-side session system; set `AUTH_SESSION_MAX_AGE_SECONDS` (default `3600`) for the session lifetime.
 
-The image keeps the program in `/app` and data in `/data` (`DATA_DIR=/data`, so files live in `/data/data`). `compose.yaml` mounts `af_rsch_data` at `/data/data` and `af_rsch_uploads` at `/data/data/uploads`; point custom bind mounts there. `DATA_DIR` also locates the `drizzle` migration files and defaults to the working directory outside the image.
+The image keeps the program in `/app` with no `/data` volume or `DATA_DIR` set (`data/uploads` is created under `/app`). Production deployments must set `DATABASE_URL` to PostgreSQL; SQLite (`data/db.sqlite`) is for local development only.
 
 Set `APP_ENCRYPTION_KEY` or `APP_ENCRYPTION_KEY_FILE`.
 
