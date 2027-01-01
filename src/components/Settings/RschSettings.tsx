@@ -467,7 +467,7 @@ function buildSections({
     infrastructure: true,
     providers: true,
     modelRoles: true,
-    agents: { unavailable: 'af-rsch has no agents.' },
+    agents: true,
     mcpServers: {
       api: mcpServersApi(),
       isAdmin,

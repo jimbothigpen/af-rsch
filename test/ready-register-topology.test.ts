@@ -18,6 +18,10 @@ const RESET_KEYS = [
   'AF_RSCH_SEARXNG_API_URL',
   'SERVICE_VERSION',
   'NEXT_RUNTIME',
+  'NODE_ENV',
+  'DB_BACKEND',
+  'DATABASE_URL',
+  'AF_TEST_ALLOW_LOCAL_STATE',
 ];
 
 function clearEnv(): void {
@@ -78,6 +82,18 @@ test('register() rejects with HaTopologyError for two replicas with empty sentin
         assert.match(err.message, /cache backend is in-memory/);
         return true;
       });
+    } finally {
+      console.error = originalError;
+    }
+  }));
+
+test('register() rejects in production when DATABASE_URL is unset', () =>
+  withEnvAsync({ NEXT_RUNTIME: 'nodejs', NODE_ENV: 'production' }, async () => {
+    const { register } = await import('../src/instrumentation');
+    const originalError = console.error;
+    console.error = () => {};
+    try {
+      await assert.rejects(register(), /DATABASE_URL/);
     } finally {
       console.error = originalError;
     }

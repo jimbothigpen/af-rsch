@@ -160,9 +160,14 @@ test('register(): a weak clear password in production stops with the hash messag
   const { register } = await import('../src/instrumentation');
   clearLocalEnv();
   const env = process.env as Record<string, string | undefined>;
-  const before = { NEXT_RUNTIME: env.NEXT_RUNTIME, NODE_ENV: env.NODE_ENV };
+  const before = {
+    NEXT_RUNTIME: env.NEXT_RUNTIME,
+    NODE_ENV: env.NODE_ENV,
+    AF_TEST_ALLOW_LOCAL_STATE: env.AF_TEST_ALLOW_LOCAL_STATE,
+  };
   env.NEXT_RUNTIME = 'nodejs';
   env.NODE_ENV = 'production';
+  env.AF_TEST_ALLOW_LOCAL_STATE = 'true';
   env.LOCAL_ADMIN_PASSWORD = 'change-me';
   try {
     await assert.rejects(() => register(), /LOCAL_ADMIN_PASSWORD_HASH/);
