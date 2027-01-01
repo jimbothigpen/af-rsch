@@ -1,4 +1,3 @@
-import UploadStore from '@/lib/uploads/store';
 
 const getSpeedPrompt = (
   actionDesc: string,
@@ -324,12 +323,9 @@ export const getResearcherPrompt = (
   mode: 'fast' | 'speed' | 'balanced' | 'quality' | 'deep',
   i: number,
   maxIteration: number,
-  fileIds: string[],
-  preloadedFilesData?: { fileName: string; initialContent: string }[],
+  filesData: { fileName: string; initialContent: string }[],
 ) => {
   let prompt = '';
-
-  const filesData = preloadedFilesData ?? UploadStore.getFileData(fileIds);
 
   const fileDesc = filesData
     .map(

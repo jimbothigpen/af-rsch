@@ -218,27 +218,6 @@ class UploadStore {
     return reranked;
   }
 
-  static getFileData(
-    fileIds: string[],
-  ): { fileName: string; initialContent: string }[] {
-    const filesData: { fileName: string; initialContent: string }[] = [];
-
-    fileIds.forEach((fileId) => {
-      const file = UploadManager.getFile(fileId);
-      if (!file) return;
-      const chunks = UploadManager.getFileChunks(fileId);
-      filesData.push({
-        fileName: file.name,
-        initialContent: chunks
-          .slice(0, 3)
-          .map((c) => c.content)
-          .join('\n---\n'),
-      });
-    });
-
-    return filesData;
-  }
-
   static async getFileDataAsync(
     fileIds: string[],
   ): Promise<{ fileName: string; initialContent: string }[]> {

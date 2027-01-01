@@ -2,7 +2,6 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { Mutex } from 'async-mutex';
 import BaseEmbedding from '../models/base/embedding';
 import { splitText } from '@agent-fabric/core/ai';
 import { PDFParse } from 'pdf-parse';
@@ -11,8 +10,6 @@ import officeParser from 'officeparser';
 import { dbRepo } from '../db/repository';
 import { getBlobStorage } from '../storage';
 import { extractTextWithOcr, transcribeAudio } from '../models/specialists';
-import { errorFields, logger } from '../logger';
-import { getEnvOrFile } from '@/lib/config/env';
 
 const supportedMimeTypes = [
   'application/pdf',
@@ -44,8 +41,6 @@ export type RecordedFile = {
   name: string;
   userId?: string | null;
   tenantId?: string | null;
-  filePath?: string | null;
-  contentPath?: string | null;
   s3Key?: string | null;
   uploadedAt: string;
 };
@@ -61,17 +56,6 @@ class UploadManager {
   private embeddingModelKey?: string;
   private userId?: string | null;
   private tenantId?: string | null;
-  private static recordMutex = new Mutex();
-  static uploadsDir = path.join(
-    getEnvOrFile('DATA_DIR') || process.cwd(),
-    'data',
-    'uploads',
-  );
-  static uploadedFilesRecordPath = path.join(
-    this.uploadsDir,
-    'uploaded_files.json',
-  );
-
   constructor(private params: UploadManagerParams) {
     this.embeddingModel = params.embeddingModel;
     this.embeddingModelKey = params.embeddingModelKey;
@@ -79,83 +63,27 @@ class UploadManager {
     this.tenantId = params.tenantId;
   }
 
-  private static getLegacyRecordedFiles(): RecordedFile[] {
-    if (!fs.existsSync(UploadManager.uploadedFilesRecordPath)) {
-      return [];
-    }
-    try {
-      const data = fs.readFileSync(
-        UploadManager.uploadedFilesRecordPath,
-        'utf-8',
-      );
-      return JSON.parse(data).files || [];
-    } catch {
-      return [];
-    }
-  }
-
-  static getFile(fileId: string): RecordedFile | null {
-    const recordedFiles = this.getLegacyRecordedFiles();
-    return recordedFiles.find((f) => f.id === fileId) || null;
-  }
-
   static async getFileAsync(fileId: string): Promise<RecordedFile | null> {
-    try {
-      const row = await dbRepo.getUploadFile(fileId);
-      if (row) {
-        return {
-          id: row.id,
-          name: row.name,
-          userId: row.userId ?? null,
-          tenantId: row.tenantId ?? 'default',
-          filePath: row.localPath,
-          s3Key: row.s3Key,
-          uploadedAt: row.createdAt,
-        };
-      }
-    } catch (err) {
-      logger.warn(
-        'UploadManager.getFileAsync DB lookup failed, falling back to legacy JSON',
-        errorFields(err),
-      );
-    }
-    return this.getFile(fileId);
-  }
-
-  static getFileChunks(
-    fileId: string,
-  ): { content: string; embedding: number[] }[] {
-    try {
-      const recordedFile = this.getFile(fileId);
-      if (!recordedFile?.contentPath) return [];
-      const contentData = JSON.parse(
-        fs.readFileSync(recordedFile.contentPath, 'utf-8'),
-      );
-      return contentData.chunks || [];
-    } catch (err) {
-      logger.warn('Error getting legacy file chunks', errorFields(err));
-      return [];
-    }
+    const row = await dbRepo.getUploadFile(fileId);
+    if (!row) return null;
+    return {
+      id: row.id,
+      name: row.name,
+      userId: row.userId ?? null,
+      tenantId: row.tenantId ?? 'default',
+      s3Key: row.s3Key,
+      uploadedAt: row.createdAt,
+    };
   }
 
   static async getFileChunksAsync(
     fileId: string,
   ): Promise<{ content: string; embedding: number[] }[]> {
-    try {
-      const dbChunks = await dbRepo.getUploadChunksByFileIds([fileId]);
-      if (dbChunks.length > 0) {
-        return dbChunks.map((c) => ({
-          content: c.content,
-          embedding: c.embedding,
-        }));
-      }
-    } catch (err) {
-      logger.warn(
-        'UploadManager.getFileChunksAsync DB lookup failed, falling back to legacy JSON',
-        errorFields(err),
-      );
-    }
-    return this.getFileChunks(fileId);
+    const chunks = await dbRepo.getUploadChunksByFileIds([fileId]);
+    return chunks.map((c) => ({
+      content: c.content,
+      embedding: c.embedding,
+    }));
   }
 
   private async extractChunksAndEmbed(
@@ -235,26 +163,16 @@ class UploadManager {
         const buffer = Buffer.from(await file.arrayBuffer());
         const objectKey = `uploads/${this.userId || 'default'}/${fileId}.${fileExtension}`;
 
-        // Fail-open raw blob archival (S3 or local blob dir)
-        let s3Key: string | null = null;
-        let localPath: string | null = null;
-        try {
-          const storedKey = await storage.putObject(
-            objectKey,
-            buffer,
-            file.type || 'application/octet-stream',
-          );
-          if (storage.backend === 's3') {
-            s3Key = storedKey;
-          } else {
-            localPath = storedKey;
-          }
-        } catch (err) {
-          logger.warn('Blob archival fail-open', {
-            backend: storage.backend,
-            ...errorFields(err),
-          });
-        }
+        // The original goes to S3 only: local disk does not survive a redeploy.
+        // A failed put fails the upload.
+        const s3Key =
+          storage.backend === 's3'
+            ? await storage.putObject(
+                objectKey,
+                buffer,
+                file.type || 'application/octet-stream',
+              )
+            : null;
 
         const embeddedChunks = await this.extractChunksAndEmbed(
           buffer,
@@ -272,7 +190,7 @@ class UploadManager {
           mimeType: file.type,
           sizeBytes: buffer.length,
           s3Key,
-          localPath,
+          localPath: null,
           embeddingModel: this.embeddingModelKey ?? null,
           createdAt: now,
         });
