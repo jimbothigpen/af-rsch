@@ -40,10 +40,16 @@ test('Phase 5: API key creation, scopes, revocation, expiry, and rate limits', a
 
   const {
     createApiKey,
-    listApiKeys,
     authenticateApiKey,
     revokeOrDeleteApiKey,
   } = await import('../src/lib/auth/apiKeys');
+
+  const { listApiKeys } = await import('../src/lib/auth/apiKeys');
+  const listed = async (actor: Parameters<typeof listApiKeys>[1], all = false) => {
+    const url = `http://localhost:3000/api/keys${all ? '?all=true' : ''}`;
+    const res = await listApiKeys(new Request(url), actor);
+    return ((await res.json()) as { items: { id: string }[] }).items;
+  };
 
   const alice = {
     userId: 'u-alice',
@@ -79,9 +85,9 @@ test('Phase 5: API key creation, scopes, revocation, expiry, and rate limits', a
   assert.equal(aliceKey.keyPrefix, aliceToken.slice(0, 18));
 
   // Isolation: bob cannot see or revoke alice's key
-  assert.equal((await listApiKeys(bob, false)).length, 0);
-  assert.equal((await listApiKeys(alice, false)).length, 1);
-  assert.equal((await listApiKeys(admin, true)).length, 1);
+  assert.equal((await listed(bob)).length, 0);
+  assert.equal((await listed(alice)).length, 1);
+  assert.equal((await listed(admin, true)).length, 1);
   await assert.rejects(
     () => revokeOrDeleteApiKey(aliceKey.id, bob),
     /Forbidden/,

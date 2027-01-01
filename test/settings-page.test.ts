@@ -506,3 +506,10 @@ test('saved preferences reach the values the chat reads', async () => {
     { '/api/user/preferences': { preferences: saved } },
   );
 });
+
+test('the API key panel offers search, inactive keys and further pages', async () => {
+  await onSettingsPage('admin', 'api-keys', async (document) => {
+    assert.ok(document.querySelector('input[type="search"]'), 'missing search field');
+    assert.match(document.body.textContent!, /Show revoked and expired/);
+  });
+});

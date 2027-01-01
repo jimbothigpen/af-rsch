@@ -20,8 +20,6 @@ import {
   outboundSettingsDefinition,
 } from '@agent-fabric/core/config/schema';
 import {
-  Check,
-  Copy,
   Download,
   Loader2,
   Shield,
@@ -272,9 +270,14 @@ const toKeyItem = (
 /** Core's key client on the replies of `/api/keys`. */
 function rschKeysApi(all: boolean): ApiKeysApi {
   return {
-    async list() {
-      const data = await keysRequest(`/api/keys${all ? '?all=true' : ''}`);
-      return data.items.map(toKeyItem);
+    async list(query = {}) {
+      const params = new URLSearchParams(all ? { all: 'true' } : {});
+      if (query.q) params.set('q', query.q);
+      if (query.cursor) params.set('cursor', query.cursor);
+      if (query.includeInactive) params.set('include', 'inactive');
+      const search = params.toString();
+      const data = await keysRequest(`/api/keys${search ? `?${search}` : ''}`);
+      return { items: data.items.map(toKeyItem), nextCursor: data.nextCursor };
     },
     async create(input) {
       const data = await keysRequest('/api/keys', {
@@ -292,61 +295,11 @@ function rschKeysApi(all: boolean): ApiKeysApi {
   };
 }
 
-const McpClientExtras = () => {
-  const [copiedSnippet, setCopiedSnippet] = useState(false);
+const ClientExtras = () => {
   const origin = window.location.origin;
-
-  const mcpSnippet = JSON.stringify(
-    {
-      mcpServers: {
-        af_rsch: {
-          url: `${origin}/api/mcp`,
-          headers: {
-            Authorization: `Bearer af_rsch_live_YOUR_API_KEY`,
-          },
-        },
-      },
-    },
-    null,
-    2,
-  );
-
-  const copySnippet = () => {
-    navigator.clipboard.writeText(mcpSnippet);
-    setCopiedSnippet(true);
-    setTimeout(() => setCopiedSnippet(false), 2000);
-  };
 
   return (
     <div className="space-y-6">
-      {/* Ready-to-Paste MCP Client Config */}
-      <section className="rounded-xl border border-light-200 bg-light-primary/80 p-5 space-y-2.5 dark:border-dark-200 dark:bg-dark-primary/80">
-        <div className="flex items-center justify-between">
-          <div>
-            <h4 className="text-sm font-medium text-af-dark-primary dark:text-af-light-primary">
-              MCP Client Configuration
-            </h4>
-            <p className="text-xs text-af-dark-primary/50 dark:text-af-light-primary/50">
-              Stateless Streamable HTTP endpoint compatible with Claude, Cursor,
-              Windsurf, and OpenAI MCP clients.
-            </p>
-          </div>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={copySnippet}
-            className="gap-1"
-          >
-            {copiedSnippet ? <Check size={13} /> : <Copy size={13} />}
-            Copy JSON
-          </Button>
-        </div>
-        <pre className="text-xs p-3 rounded-lg bg-light-secondary dark:bg-dark-secondary border border-light-200 dark:border-dark-200 overflow-x-auto text-af-dark-primary/80 dark:text-af-light-primary/80">
-          {mcpSnippet}
-        </pre>
-      </section>
-
       {/* Native Android Companion App */}
       <section className="rounded-xl border border-light-200 bg-light-primary/80 p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 dark:border-dark-200 dark:bg-dark-primary/80">
         <div className="flex items-start gap-3">
@@ -441,7 +394,7 @@ function buildSections({
       id: 'clients',
       title: 'Client setup',
       adminOnly: false,
-      render: () => <McpClientExtras />,
+      render: () => <ClientExtras />,
     },
   ].filter((section) => isAdmin || !section.adminOnly);
 
@@ -461,6 +414,7 @@ function buildSections({
       scopes: keyScopes(isAdmin),
       defaultScopes: KEY_SCOPES,
       canManageAll: isAdmin,
+      mcp: { serverName: 'af_rsch', keyPlaceholder: 'af_rsch_live_YOUR_API_KEY' },
     },
     general: { schema: OUTBOUND_SCHEMA },
     preferences: { api: chatPreferencesApi() },

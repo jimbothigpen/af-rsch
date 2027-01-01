@@ -41,7 +41,7 @@ test('rsch-992: the only af-verify.json exception is the coordinator-approved ui
         file: 'src/components/Settings/RschSettings.tsx',
         approvedBy: 'af-coordinator',
         reason:
-          "Permanent: own sections for af-rsch's domain settings (chat media search, search, scraping) and the Android APK download link. Temporary (ed8c8268-a9e6-4659-837e-2096a233b921): the MCP client configuration snippet.",
+          "Permanent: own sections for af-rsch's domain settings (chat media search, search, scraping) and the Android APK download link.",
       },
     ],
   });

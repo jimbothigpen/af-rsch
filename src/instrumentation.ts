@@ -28,6 +28,9 @@ export const register = async () => {
       const { runMigrations } = await import('./lib/db/migrate');
       await runMigrations();
       logger.info('Database migrations completed successfully');
+      // Only on a migrated database: each deletion needs core's audit table.
+      const { startApiKeyPurge } = await import('./lib/auth/apiKeys');
+      await startApiKeyPurge();
     } catch (error) {
       logger.error('Failed to run database migrations', errorFields(error));
     }
