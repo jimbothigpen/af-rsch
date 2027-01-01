@@ -1,4 +1,5 @@
 # Changelog
+- **Breaking** (API keys, as in core 0.4.27): `GET /api/keys` returns 50 keys by default (at most 200) and leaves out revoked and expired keys unless `include=inactive`, with new `q` search; local keys revoked or expired more than 7 days ago are **deleted permanently** (including ones already that old; back up first), each with an `api_key.purge` audit entry; the API keys panel gets search, "Show revoked and expired", "Load more" and core's MCP client configuration, which replaces the one under "Client setup".
 - OpenAI-compatible and AG-UI routes now delegate to `@agent-fabric/core/protocol` handlers; published paths stay unchanged, and core owns protocol error bodies and stream framing.
 - `ebe0bb52`: Chat uploads keep nothing on local disk: the original file is stored only when S3 is configured, a failed S3 put now fails the upload, and records in data/uploads/uploaded_files.json are no longer read.
 - Chat uploads keep nothing on local disk: the original file is stored only when S3 is configured (no `data/blobs` copy), a failed S3 put now fails the upload, and records left in `data/uploads/uploaded_files.json` are no longer read.

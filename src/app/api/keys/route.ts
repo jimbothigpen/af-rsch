@@ -1,14 +1,12 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
-import { decodeCursor, encodeCursor } from '@agent-fabric/core/db';
 import { apiError, isPublicError, publicError } from '@agent-fabric/core/ops';
 import { requireAuth, enforceCsrf } from '@/lib/auth/session';
 import {
   createApiKey,
   listApiKeys,
   requireSessionOrAdminKey,
-  type PublicApiKey,
 } from '@/lib/auth/apiKeys';
 import { logAuditEvent } from '@/lib/audit/logger';
 import { parseJsonBody } from '@/lib/utils/parseJsonBody';
@@ -21,40 +19,12 @@ const createKeyBody = z.object({
   expiresAt: z.string().nullish(),
 });
 
-type Position = { createdAt: string; id: string };
-
-/** Newest first, by id within one instant: the order the cursor walks. */
-const newestFirst = (a: Position, b: Position) =>
-  Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id.localeCompare(a.id);
-
-/** One keyset page of the keys. Without `limit` it is the whole rest. */
-function pageKeys(keys: PublicApiKey[], params: URLSearchParams) {
-  const rawLimit = params.get('limit')?.trim();
-  if (rawLimit && !/^[1-9]\d*$/.test(rawLimit)) return null;
-  const cursor = params.get('cursor')?.trim();
-  const after = cursor ? decodeCursor(cursor) : null;
-  const rest = keys
-    .sort(newestFirst)
-    .filter((key) => !after || newestFirst(after, key) < 0);
-  const items = rawLimit ? rest.slice(0, Number(rawLimit)) : rest;
-  const last = items.at(-1);
-  return {
-    items,
-    nextCursor: last && items.length < rest.length ? encodeCursor(last) : null,
-  };
-}
-
 export async function GET(req: Request) {
   const auth = await requireSessionOrAdminKey(req, requireAuth);
   if (!auth.ok) return auth.response;
 
-  const params = new URL(req.url).searchParams;
   try {
-    const keys = await listApiKeys(auth.actor, params.get('all') === 'true');
-    const page = pageKeys(keys, params);
-    return page
-      ? NextResponse.json(page)
-      : apiError(400, 'invalid_limit', 'limit must be a positive integer');
+    return await listApiKeys(req, auth.actor);
   } catch (err) {
     if (isPublicError(err)) return publicError(err);
     return apiError(500, 'internal_error', 'Failed to list API keys');

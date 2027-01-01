@@ -645,9 +645,10 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
     returns: 'Current auth context.',
   }),
   route('get', '/api/keys', 'auth', {
-    summary: 'List local API keys',
+    summary: 'List local API keys (50 by default, at most 200; revoked and expired left out)',
     security: SESSION,
-    returns: 'API keys page: items and nextCursor.',
+    returns:
+      'API keys page: items and nextCursor. Query: limit, cursor, q (name and prefix), include=inactive, all=true (admins).',
     errors: [400],
   }),
   route('post', '/api/keys', 'auth', {

@@ -132,3 +132,24 @@ test('a started service purges keys dead for more than 7 days, with an audit ent
   );
   assert.deepEqual(audited.map((r) => r.resource_id).sort(), [...gone].sort());
 });
+
+test('the list pages and searches the remaining keys on this backend', async () => {
+  const { listApiKeys } = await import('../src/lib/auth/apiKeys');
+  const { SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
+  const list = async (query: string) => {
+    const res = await listApiKeys(
+      new Request(`http://localhost:3000/api/keys?all=true${query}`),
+      { ...SYSTEM_ADMIN_ACTOR, userId: null, tenantId: 'default' },
+    );
+    assert.equal(res.status, 200);
+    return (await res.json()) as { items: { name: string }[]; nextCursor: string | null };
+  };
+  assert.deepEqual((await list('')).items.map((k) => k.name), ['live']);
+  assert.deepEqual((await list('&q=LIV')).items.map((k) => k.name), ['live']);
+  const first = await list('&include=inactive&limit=3');
+  const rest = await list(`&include=inactive&limit=3&cursor=${first.nextCursor}`);
+  assert.equal(rest.nextCursor, null);
+  assert.deepEqual([...first.items, ...rest.items].map((k) => k.name).sort(), [
+    'central', 'expired-lately', 'live', 'revoked-lately',
+  ]);
+});

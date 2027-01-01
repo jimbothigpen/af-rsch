@@ -1,8 +1,10 @@
 import crypto from 'node:crypto';
-import { and, desc, eq, or } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import {
 authenticateApiKey as coreAuthenticateApiKey,
 createActor,
+createApiKeyHandlers,
+createDbApiKeyStore,
 generateApiKey as coreGenerateApiKey,
 getEnvAfKeysClient,
 hashApiKey as coreHashApiKey,
@@ -19,6 +21,7 @@ import { apiError } from '@agent-fabric/core/ops';
 import { getEnvInt } from '../config/env';
 import {
   connectDb,
+  getCoreDbClient,
   getDbBackend,
   getPgDb,
   getPgReadDb,
@@ -28,6 +31,7 @@ import { apiKeys, users } from '../db/schema.sqlite';
 import { apiKeysPg, usersPg } from '../db/schema.pg';
 import { dbRepo } from '../db/repository';
 import { checkRateLimit } from '../cache';
+import { errorFields, logger } from '../logger';
 import {
   getAuthContext,
   getLocalUsersHandlers,
@@ -374,49 +378,60 @@ export async function createApiKey(
   };
 }
 
-export async function listApiKeys(
-  actor: RagActor,
-  includeAllForAdmin = false,
-): Promise<PublicApiKey[]> {
+/**
+ * Core's key store on the service's database. Creating it also schedules core's
+ * purge of local keys revoked or expired more than 7 days ago.
+ */
+function keyStore(tenantId?: string) {
+  return createDbApiKeyStore(getCoreDbClient(), { service: 'af_rsch', tenantId });
+}
+
+/** Starts the purge of dead keys at service start, before any request. */
+export async function startApiKeyPurge(): Promise<void> {
+  await connectDb();
+  keyStore();
+}
+
+type CoreKeyItem = Omit<PublicApiKey, 'keyPrefix' | 'rateLimitRpm' | 'tenantId'> & {
+  prefix: string;
+  rateLimitRpm: number | null;
+};
+
+/**
+ * `GET /api/keys` by core's list handler (paging, search, dead keys left out),
+ * answered with the service's key fields. `all=true` widens an admin's list to
+ * the tenant; without it even an admin gets only their own keys.
+ */
+export async function listApiKeys(req: Request, actor: RagActor): Promise<Response> {
   await connectDb();
   const tenantId = normalizeTenantId(actor.tenantId);
-  const all = actor.role === 'admin' && includeAllForAdmin;
-  if (!all && !actor.userId) return [];
-
-  let rows: ApiKeyRow[];
-  if (getDbBackend() === 'postgres') {
-    const db = getPgReadDb();
-    const owned =
-      all || !actor.userId
-        ? undefined
-        : UUID_RE.test(actor.userId)
-          ? or(
-              eq(apiKeysPg.userId, actor.userId),
-              eq(apiKeysPg.createdBy, actor.userId),
-            )
-          : eq(apiKeysPg.createdBy, actor.userId);
-    rows = await db
-      .select()
-      .from(apiKeysPg)
-      .where(and(eq(apiKeysPg.tenantId, tenantId), owned))
-      .orderBy(desc(apiKeysPg.createdAt));
-  } else {
-    const db = getSqliteDb();
-    const owned =
-      all || !actor.userId
-        ? undefined
-        : or(
-            eq(apiKeys.userId, actor.userId),
-            eq(apiKeys.createdBy, actor.userId),
-          );
-    rows = await db
-      .select()
-      .from(apiKeys)
-      .where(and(eq(apiKeys.tenantId, tenantId), owned))
-      .orderBy(desc(apiKeys.createdAt));
+  const all =
+    actor.role === 'admin' && new URL(req.url).searchParams.get('all') === 'true';
+  const res = await createApiKeyHandlers({
+    // No roles or scopes: core would take an admin's as leave to list all keys.
+    authenticate: () => ({
+      subject: actor.userId ?? '',
+      tenantId,
+      authMethod: 'session',
+    }),
+    canManageAll: all,
+    store: keyStore,
+    onError: (error) => logger.error('Failed to list API keys', errorFields(error)),
+  }).list(req);
+  if (res.status === 503) {
+    return apiError(500, 'internal_error', 'Failed to list API keys');
   }
-
-  return rows.map((r) => toPublicKey(mapKeyRow(r)));
+  if (!res.ok) return res;
+  const page = (await res.json()) as { items: CoreKeyItem[]; nextCursor: string | null };
+  return Response.json({
+    items: page.items.map(({ prefix, rateLimitRpm, ...item }): PublicApiKey => ({
+      ...item,
+      keyPrefix: prefix,
+      rateLimitRpm: rateLimitRpm ?? 60,
+      tenantId,
+    })),
+    nextCursor: page.nextCursor,
+  });
 }
 
 export async function revokeOrDeleteApiKey(

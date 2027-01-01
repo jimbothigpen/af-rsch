@@ -44,20 +44,26 @@ afterAll(async () => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
-test('list: an admin sees every key of its own tenant and no other', async () => {
+/** The ids `GET /api/keys` lists for the actor. */
+async function listedIds(actor: Parameters<Awaited<ReturnType<typeof keys>>['listApiKeys']>[1], all = false) {
   const { listApiKeys } = await keys();
+  const url = `http://localhost:3000/api/keys${all ? '?all=true' : ''}`;
+  const res = await listApiKeys(new Request(url), actor);
+  return ((await res.json()) as { items: { id: string }[] }).items.map((k) => k.id);
+}
+
+test('list: an admin sees every key of its own tenant and no other', async () => {
   const a = await makeKey('list-a');
   const b = await makeKey('list-b');
-  const ids = (await listApiKeys(admin('list-a'), true)).map((k) => k.id);
+  const ids = await listedIds(admin('list-a'), true);
   assert.deepEqual(ids, [a.apiKey.id]);
   assert.ok(!ids.includes(b.apiKey.id));
 });
 
 test('list: the same user id in two tenants sees only the current tenant', async () => {
-  const { listApiKeys } = await keys();
   const a = await makeKey('own-a', 'shared-user');
   await makeKey('own-b', 'shared-user');
-  const ids = (await listApiKeys(admin('own-a', 'shared-user'))).map((k) => k.id);
+  const ids = await listedIds(admin('own-a', 'shared-user'));
   assert.deepEqual(ids, [a.apiKey.id]);
 });
 

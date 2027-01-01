@@ -110,11 +110,11 @@ test('items keep the service shape and stay inside the tenant', async () => {
   await make('other-tenant', { ...admin, tenantId: 'elsewhere' });
   const page = await list('?all=true', reader.token);
   assert.deepEqual(names(page), ['reader-default']);
-  assert.deepEqual(Object.keys(page.items[0]).sort(), [
+  assert.deepEqual(Object.keys(page.items[0]!).sort(), [
     'createdAt', 'expiresAt', 'id', 'keyPrefix', 'lastUsedAt', 'name',
     'rateLimitRpm', 'revokedAt', 'scopes', 'tenantId', 'userId',
   ]);
-  assert.equal(page.items[0].tenantId, 'default');
+  assert.equal(page.items[0]!.tenantId, 'default');
 });
 
 test('without all=true an admin key sees only keys of its own user', async () => {
@@ -138,9 +138,9 @@ test('a bound admin key without all=true lists its owner\'s keys only', async ()
 test('a bad q, limit or cursor answers 400', async () => {
   const reader = await adminToken();
   for (const [query, error] of [
-    [`?q=${'x'.repeat(201)}`, 'invalid_request'],
-    ['?limit=0', 'invalid_limit'],
-    ['?cursor=nonsense', 'invalid_cursor'],
+    [`?all=true&q=${'x'.repeat(201)}`, 'invalid_request'],
+    ['?all=true&limit=0', 'invalid_limit'],
+    ['?all=true&cursor=nonsense', 'invalid_cursor'],
   ]) {
     const res = await GET(
       new Request(`http://localhost:3000/api/keys${query}`, {
