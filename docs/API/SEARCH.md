@@ -23,3 +23,5 @@ Call `GET /.well-known/agent.json` for the A2A Agent Card.
 Call `POST /api/a2a` for A2A v1.0.0 JSON-RPC ([A2A](A2A.md)).
 
 Call `GET` or `POST /api/ag-ui` for AG-UI.
+
+The OpenAI-compatible and AG-UI routes delegate to `@agent-fabric/core/protocol` handlers. Core owns protocol error bodies and stream framing; af-rsch supplies authentication and research execution.

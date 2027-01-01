@@ -13,10 +13,10 @@ import {
   type RunAgentInput,
   type Tool as AgUiTool,
 } from '@ag-ui/core';
-import { createSseResponse } from '@agent-fabric/core/agent';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
-import { apiError } from '@agent-fabric/core/ops';
-import { NextResponse } from 'next/server';
+import { apiError, PublicError } from '@agent-fabric/core/ops';
+import type { AgUiRunContext } from '@agent-fabric/core/protocol';
+import type { ProtocolServiceActor } from '../protocol/auth';
 import SessionManager from '../session';
 import SearchAgent from '../agents/search';
 import { SearchSources } from '../agents/search/types';
@@ -28,7 +28,6 @@ import {
 import { dispatchJobControl, getActiveJob } from '../agents/deep/jobControl';
 import { getActorOwnerSubject } from '../rag/service';
 import { resolveDefaultModels } from '../search/executeSearch';
-import { resolvePublicOrigin } from '../a2a';
 import { resolveRoleLLM } from '../models/roles';
 import BaseLLM from '../models/base/llm';
 import type { Tool as InternalTool } from '../models/types';
@@ -46,10 +45,7 @@ import {
 } from '../a2ui';
 import { dbRepo } from '../db';
 import { errorFields, logger } from '../logger';
-import { parseJsonBody } from '../utils/parseJsonBody';
 import {
-  authenticateApiKey,
-  extractApiKeyFromRequest,
   hasScopes,
   requireApiKeyOrSession,
 } from '../auth/apiKeys';
@@ -1360,91 +1356,33 @@ export async function ensureAgUiChatExists(input: {
   await dbRepo.updateChatSources(input.id, input.sources, input.mcpServerIds);
 }
 
-/**
- * Handles `GET /api/ag-ui` and `GET /api/ag-ui/[mode]` capability discovery.
- */
-export async function handleAgUiCapabilitiesGet(
-  req: Request,
-  presetMode?: AgUiPresetMode,
-): Promise<Response> {
-  // If a caller presents an API key on discovery (e.g. Android "Save & Test Connection"),
-  // verify it so invalid/revoked keys fail fast with 401 instead of a false positive.
-  const presentedKey = extractApiKeyFromRequest(req);
-  if (presentedKey) {
-    const check = await authenticateApiKey(req);
-    if (!check.ok) {
-      if (check.fromIntrospection && (check.status === 503 || check.status === 429)) {
-        return apiError(
-          check.status,
-          check.status === 503 ? 'auth_unavailable' : 'rate_limited',
-          check.error,
-          {
-            headers: check.headers,
-            retryAfter:
-              check.status === 429
-                ? Number(check.headers?.['Retry-After']) || 1
-                : undefined,
-          },
-        );
-      }
-      const code =
-        check.status === 403
-          ? check.error === 'user account is disabled'
-            ? 'account_disabled'
-            : 'forbidden'
-          : check.error === 'missing api key'
-            ? 'missing_token'
-            : check.error === 'api key expired'
-              ? 'expired'
-              : check.error === 'api key revoked'
-                ? 'revoked'
-                : check.error === 'invalid api key'
-                  ? 'invalid_token'
-                  : 'unauthorized';
-      return apiError(check.status, code, check.error, {
-        headers: check.headers,
-      });
-    }
-  }
-  const origin = resolvePublicOrigin(req);
-  return NextResponse.json(buildAgUiCapabilities(origin, presetMode), {
-    headers: { 'Cache-Control': presentedKey ? 'no-store' : 'public, max-age=60' },
-  });
-}
-
-/**
- * Handles `POST /api/ag-ui` and `POST /api/ag-ui/[mode]` AG-UI v1.0 SSE runs
- * (Tier 1 full streaming + Tier 2 frontend tools & HITL plan approval interrupts).
- */
-export async function handleAgUiRunPost(
-  req: Request,
-  presetMode?: AgUiPresetMode,
-): Promise<Response> {
+export async function runAgUi(
+  rawBody: unknown,
+  context: AgUiRunContext<ProtocolServiceActor>,
+): Promise<AsyncIterable<BaseEvent>> {
   try {
-    return await startAgUiRun(req, presetMode);
-  } catch (err) {
-    logger.error('AG-UI run failed', errorFields(err));
-    const thrown = (err as { status?: unknown } | null | undefined)?.status;
-    const status =
-      typeof thrown === 'number' && thrown >= 400 && thrown < 600 ? thrown : 500;
-    return apiError(status, 'internal_error', 'An unexpected error occurred.');
+    return await prepareAgUiRun(rawBody, context);
+  } catch (error) {
+    if (error instanceof PublicError) throw error;
+    const status = (error as { status?: unknown } | null)?.status;
+    if (typeof status === 'number' && status >= 400 && status < 600) {
+      logger.error('AG-UI run failed', errorFields(error));
+      throw new PublicError(status, 'internal_error', 'Internal error');
+    }
+    throw error;
   }
 }
 
-async function startAgUiRun(
-  req: Request,
-  presetMode?: AgUiPresetMode,
-): Promise<Response> {
-  const auth = await authorizeAgUiRequest(req);
-  if (!auth.ok) return auth.response;
-
-  const parsedJson = await parseJsonBody<unknown>(req);
-  if (!parsedJson.ok) return parsedJson.response;
-  const rawBody = parsedJson.data;
-
+async function prepareAgUiRun(
+  rawBody: unknown,
+  context: AgUiRunContext<ProtocolServiceActor>,
+): Promise<AsyncIterable<BaseEvent>> {
+  const req = context.request;
+  const auth = { actor: context.actor, apiKey: context.actor.authMethod === 'api_key' || context.actor.authMethod === 'af_keys' ? { scopes: context.actor.scopes ?? [] } : undefined };
+  const presetMode = context.mode as AgUiPresetMode | undefined;
   const parsed = parseAgUiRunInput(rawBody, presetMode);
   if (!parsed.ok) {
-    return apiError(400, 'invalid_request', parsed.error);
+    throw new PublicError(400, 'invalid_request', parsed.error);
   }
 
   const input = parsed.data;
@@ -1453,11 +1391,7 @@ async function startAgUiRun(
     auth.apiKey &&
     !hasScopes(auth.apiKey.scopes, ['rsch:rag:write']).ok
   ) {
-    return apiError(
-      403,
-      'forbidden',
-      'Requires "rsch:rag:write" scope for saveToCollection',
-    );
+    throw new PublicError(403, 'forbidden', 'Requires "rsch:rag:write" scope for saveToCollection');
   }
   const callerSubject = getActorOwnerSubject(auth.actor);
   const callerTenantId = normalizeTenantId(auth.actor.tenantId);
@@ -1472,7 +1406,7 @@ async function startAgUiRun(
     const active = getActiveJob(jobId);
     const jobRecord = await dbRepo.getResearchJob(jobId).catch(() => null);
     if (!active && !jobRecord) {
-      return apiError(404, 'not_found', 'Research job not found');
+      throw new PublicError(404, 'not_found', 'Research job not found');
     }
     const jobTenantId = normalizeTenantId(active?.tenantId ?? jobRecord?.tenantId);
     const ownerSubject =
@@ -1482,7 +1416,7 @@ async function startAgUiRun(
       (auth.actor.role !== 'admin' &&
         (!callerSubject || ownerSubject !== callerSubject))
     ) {
-      return apiError(403, 'forbidden', 'Forbidden');
+      throw new PublicError(403, 'forbidden', 'Forbidden');
     }
   } else {
     const existingChat = await dbRepo.findChatById(input.threadId);
@@ -1493,8 +1427,17 @@ async function startAgUiRun(
         (auth.actor.role !== 'admin' &&
           (!callerSubject || existingChat.userId !== callerSubject))
       ) {
-        return apiError(403, 'forbidden', 'Forbidden');
+        throw new PublicError(403, 'forbidden', 'Forbidden');
       }
+    }
+  }
+
+  let models: Awaited<ReturnType<typeof resolveDefaultModels>> | undefined;
+  if (!planResumePrecheck && input.mode !== 'web-search') {
+    try {
+      models = await resolveDefaultModels();
+    } catch {
+      throw new PublicError(503, 'service_unavailable', 'No active models configured');
     }
   }
 
@@ -1504,15 +1447,15 @@ async function startAgUiRun(
   );
   let closed = false;
   let unsubscribeSession: (() => void) | null = null;
-  let controller: ReadableStreamDefaultController<string>;
-  const events = new ReadableStream<string>({
+  let controller: ReadableStreamDefaultController<BaseEvent>;
+  const events = new ReadableStream<BaseEvent>({
     start(value) { controller = value; },
     cancel() { closeStream(); },
   });
   const reader = events.getReader();
 
   const emitEvent = (event: BaseEvent) => {
-    if (!closed) controller.enqueue(JSON.stringify(event));
+    if (!closed) controller.enqueue(event);
   };
 
   const closeStream = () => {
@@ -1523,18 +1466,21 @@ async function startAgUiRun(
     try { controller.close(); } catch {}
   };
 
-  const response = createSseResponse({
+  context.signal.addEventListener('abort', closeStream, { once: true });
+  if (context.signal.aborted) closeStream();
+  const response: AsyncIterable<BaseEvent> = {
     [Symbol.asyncIterator]() {
       return {
         next: () => reader.read(),
         return: async () => {
           closeStream();
+          context.signal.removeEventListener('abort', closeStream);
           await reader.cancel();
           return { done: true as const, value: undefined };
         },
       };
     },
-  }, { signal: req.signal });
+  };
 
   // Run execution asynchronously so the SSE Response starts streaming immediately
   void (async () => {
@@ -1775,7 +1721,7 @@ async function startAgUiRun(
       // -----------------------------------------------------------------------
       // Standard Research / Deep Research Pipeline (Tier 1 + Tier 2B Frontend Tools)
       // -----------------------------------------------------------------------
-      const { llm, embedding } = await resolveDefaultModels();
+      const { llm, embedding } = models!;
 
       // Tier 2B: Frontend-declared tools handoff
       if (input.tools.length > 0 && !input.hasTrailingToolResults) {

@@ -307,7 +307,7 @@ test('F02: AG-UI resume enforces job ownership and tenant isolation (403 on mism
     updatedAt: now,
   });
 
-  const { handleAgUiRunPost } = await import('../src/lib/agui');
+  const { POST: aguiPost } = await import('../src/app/api/ag-ui/route');
 
   const resumeBody = JSON.stringify({
     threadId: 'chat_f02_1',
@@ -322,7 +322,7 @@ test('F02: AG-UI resume enforces job ownership and tenant isolation (403 on mism
     ],
   });
 
-  const otherRes = await handleAgUiRunPost(
+  const otherRes = await aguiPost(
     new Request('http://localhost:3000/api/ag-ui', {
       method: 'POST',
       headers: {
@@ -334,7 +334,7 @@ test('F02: AG-UI resume enforces job ownership and tenant isolation (403 on mism
   );
   assert.equal(otherRes.status, 403);
 
-  const crossTenantRes = await handleAgUiRunPost(
+  const crossTenantRes = await aguiPost(
     new Request('http://localhost:3000/api/ag-ui', {
       method: 'POST',
       headers: {
@@ -346,7 +346,7 @@ test('F02: AG-UI resume enforces job ownership and tenant isolation (403 on mism
   );
   assert.equal(crossTenantRes.status, 403);
 
-  const missingRes = await handleAgUiRunPost(
+  const missingRes = await aguiPost(
     new Request('http://localhost:3000/api/ag-ui', {
       method: 'POST',
       headers: {
@@ -473,9 +473,9 @@ test('F03: null-userId API keys do not share jobs via A2A/MCP, AG-UI rejects cro
     files: [],
   });
 
-  const { handleAgUiRunPost } = await import('../src/lib/agui');
+  const { POST: aguiPost } = await import('../src/app/api/ag-ui/route');
   for (const threadId of ['f03-victim-chat', 'f03-null-chat']) {
-    const res = await handleAgUiRunPost(
+    const res = await aguiPost(
       new Request('http://localhost:3000/api/ag-ui', {
         method: 'POST',
         headers: {
