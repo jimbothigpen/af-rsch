@@ -170,13 +170,43 @@ test("the API key panel is set up through the apiKeys option", async () => {
   });
 });
 
+test("the API key panel shows core's MCP client configuration for this service", async () => {
+  await onLoaded({ role: "user", authMethod: "local" }, async (input) => {
+    const keys = input.apiKeys as unknown as { mcp?: unknown };
+    assert.deepEqual(keys.mcp, {
+      serverName: "af_rsch",
+      keyPlaceholder: "af_rsch_live_YOUR_API_KEY",
+    });
+  });
+});
+
 for (const role of ["admin", "user"] as const) {
-  test(`${role}: the MCP snippet and APK link are an own section`, async () => {
+  test(`${role}: the key client sends search, cursor and inactive to /api/keys`, async () => {
+    await onLoaded({ role, authMethod: "local" }, async (input) => {
+      const { api } = input.apiKeys as unknown as {
+        api: { list(query?: object): Promise<unknown> };
+      };
+      const urls: string[] = [];
+      vi.mocked(globalThis.fetch).mockImplementation((async (url: string) => {
+        urls.push(url);
+        return Response.json({ items: [], nextCursor: "next" });
+      }) as never);
+      const page = await api.list({ q: "a b", cursor: "c1", includeInactive: true });
+      await api.list({ includeInactive: false });
+      assert.deepEqual(page, { items: [], nextCursor: "next" });
+      const all = role === "admin" ? "all=true&" : "";
+      assert.deepEqual(urls, [
+        `/api/keys?${all}q=a+b&cursor=c1&include=inactive`,
+        role === "admin" ? "/api/keys?all=true" : "/api/keys",
+      ]);
+    });
+  });
+
+  test(`${role}: the APK link is an own section without a second MCP snippet`, async () => {
     await onLoaded({ role, authMethod: "local" }, async (input, draw) => {
       assert.ok(input.own?.some((section) => section.id === "clients"));
       const document = await draw("clients");
-      assert.match(document.body.textContent!, /MCP Client Configuration/);
-      assert.match(document.body.textContent!, /http:\/\/rsch\.test\/api\/mcp/);
+      assert.doesNotMatch(document.body.textContent!, /MCP Client Configuration|mcpServers/);
       assert.ok(
         document.querySelector('a[href="/api/downloads/android"][download]'),
       );
