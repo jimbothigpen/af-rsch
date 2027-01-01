@@ -1,13 +1,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { afterAll, test, vi } from 'vitest';
 
-const { tmpDir } = vi.hoisted(() => {
-  const fs = require('node:fs');
-  const os = require('node:os');
-  const path = require('node:path');
+const { tmpDir } = await vi.hoisted(async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-connected-'));
   process.env.DATA_DIR = tmpDir;
   process.env.DB_BACKEND = 'sqlite';

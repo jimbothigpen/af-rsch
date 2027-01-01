@@ -1,14 +1,16 @@
 import type { StreamTextOutput } from '../src/lib/models/types';
 import { afterEach, onTestFinished, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 
-process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-rerank-budget-'));
-process.env.DB_BACKEND = 'sqlite';
-process.env.REDIS_ENABLED = 'false';
-process.env.S3_ENABLED = 'false';
+await vi.hoisted(async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-rerank-budget-'));
+  process.env.DB_BACKEND = 'sqlite';
+  process.env.REDIS_ENABLED = 'false';
+  process.env.S3_ENABLED = 'false';
+});
 
 import { RerankerClient } from '@agent-fabric/models';
 import configManager from '../src/lib/config';

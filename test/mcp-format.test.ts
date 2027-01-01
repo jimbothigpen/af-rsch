@@ -2,14 +2,18 @@ import type { StreamTextOutput } from '../src/lib/models/types';
 import { afterEach, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-mcp-format-'));
-process.env.DATA_DIR = tmpDir;
-process.env.DB_BACKEND = 'sqlite';
-process.env.REDIS_ENABLED = 'false';
-process.env.S3_ENABLED = 'false';
+const { tmpDir } = await vi.hoisted(async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-mcp-format-'));
+  process.env.DATA_DIR = tmpDir;
+  process.env.DB_BACKEND = 'sqlite';
+  process.env.REDIS_ENABLED = 'false';
+  process.env.S3_ENABLED = 'false';
+  return { tmpDir };
+});
 
 import BaseLLM from '../src/lib/models/base/llm';
 import BaseEmbedding from '../src/lib/models/base/embedding';

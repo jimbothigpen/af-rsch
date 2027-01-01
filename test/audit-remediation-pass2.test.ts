@@ -1,24 +1,28 @@
-import { afterAll, test } from 'vitest';
+import { afterAll, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import * as http from 'node:http';
 import type * as net from 'node:net';
 import { eq } from 'drizzle-orm';
 
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-audit-pass2-'));
-process.env.DATA_DIR = tmpDir;
-process.env.DB_BACKEND = 'sqlite';
-process.env.REDIS_ENABLED = 'false';
-process.env.S3_ENABLED = 'false';
-process.env.APP_ENCRYPTION_KEY =
-  '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
-process.env.AUTH_SESSION_SECRET = 'test-session-secret-for-audit-pass2-suite';
-process.env.PUBLIC_URL = 'http://localhost:3000';
-delete process.env.AF_KEYS_URL;
-delete process.env.AF_KEYS_INTROSPECT_TOKEN;
+const { tmpDir } = await vi.hoisted(async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-audit-pass2-'));
+  process.env.DATA_DIR = tmpDir;
+  process.env.DB_BACKEND = 'sqlite';
+  process.env.REDIS_ENABLED = 'false';
+  process.env.S3_ENABLED = 'false';
+  process.env.APP_ENCRYPTION_KEY =
+    '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+  process.env.AUTH_SESSION_SECRET = 'test-session-secret-for-audit-pass2-suite';
+  process.env.PUBLIC_URL = 'http://localhost:3000';
+  delete process.env.AF_KEYS_URL;
+  delete process.env.AF_KEYS_INTROSPECT_TOKEN;
+  return { tmpDir };
+});
 
 import { getBootstrapConfig } from '../src/lib/config/bootstrap';
 import {

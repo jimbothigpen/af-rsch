@@ -256,8 +256,13 @@ function loadBootstrap(reload: boolean): LoadedConfig {
 }
 
 export async function hydrateInfraConfig(): Promise<BootstrapConfig> {
+  const started = getBootstrapConfig();
   const saved = await getDbInfraStore().saved();
-  const envSeed = buildEnvSeedConfig();
+  const envSeed = {
+    ...buildEnvSeedConfig(),
+    dbBackend: started.dbBackend,
+    postgres: started.postgres,
+  };
   const stored: BootstrapConfig = isInfraConfigLocked()
     ? envSeed
     : {

@@ -1,25 +1,30 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, test, vi } from 'vitest';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
 import { NextRequest } from 'next/server';
 
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-913-'));
-process.env.DATA_DIR = tmpDir;
-process.env.DB_BACKEND = 'sqlite';
-process.env.AF_RSCH_DB_BACKEND = 'sqlite';
-delete process.env.DATABASE_URL;
-process.env.AUTH_MODE = 'open-dev';
-process.env.OIDC_ENABLED = 'false';
-process.env.AUTH_OPEN_DEV_ALLOW_REMOTE = 'true';
-process.env.HOSTNAME = '127.0.0.1';
-process.env.REDIS_ENABLED = 'false';
-process.env.S3_ENABLED = 'false';
-process.env.APP_ENCRYPTION_KEY = 'settings-page-test-key-0123456789abcdef';
-process.env.SCRAPER_ALLOWED_INTERNAL_HOSTS = '127.0.0.1';
+const { tmpDir } = await vi.hoisted(async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-913-'));
+  process.env.DATA_DIR = tmpDir;
+  process.env.DB_BACKEND = 'sqlite';
+  process.env.AF_RSCH_DB_BACKEND = 'sqlite';
+  delete process.env.DATABASE_URL;
+  process.env.AUTH_MODE = 'open-dev';
+  process.env.OIDC_ENABLED = 'false';
+  process.env.AUTH_OPEN_DEV_ALLOW_REMOTE = 'true';
+  process.env.HOSTNAME = '127.0.0.1';
+  process.env.REDIS_ENABLED = 'false';
+  process.env.S3_ENABLED = 'false';
+  process.env.APP_ENCRYPTION_KEY = 'settings-page-test-key-0123456789abcdef';
+  process.env.SCRAPER_ALLOWED_INTERNAL_HOSTS = '127.0.0.1';
+  return { tmpDir };
+});
 
 import configManager from '../src/lib/config';
 import { getOidcConfig } from '../src/lib/auth/config';

@@ -1,19 +1,26 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
-import os from 'node:os';
 import type { AddressInfo } from 'node:net';
-import path from 'node:path';
-import { afterAll, beforeAll, test } from 'vitest';
+import { afterAll, beforeAll, test, vi } from 'vitest';
 import { ThemeProvider } from '@agent-fabric/core/ui';
 
+const { tmpDir, postgresUrl, databaseName } = await vi.hoisted(async () => {
+const fs = await import('node:fs');
+const os = await import('node:os');
+const path = await import('node:path');
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-assistant-'));
 process.env.DATA_DIR = tmpDir;
 const postgresUrl = process.env.PROVIDER_TEST_POSTGRES_URL;
+const databaseName = `assistant_${process.pid}`;
+if (postgresUrl) {
+  const url = new URL(postgresUrl);
+  url.pathname = `/${databaseName}`;
+  process.env.DATABASE_URL = url.href;
+}
 process.env.DB_BACKEND = postgresUrl ? 'postgres' : 'sqlite';
 process.env.AF_RSCH_DB_BACKEND = process.env.DB_BACKEND;
 if (postgresUrl) {
-  process.env.DATABASE_URL = postgresUrl;
   process.env.DB_SSL = 'disable';
 } else delete process.env.DATABASE_URL;
 process.env.AUTH_MODE = 'local';
@@ -24,6 +31,8 @@ process.env.REDIS_ENABLED = process.env.REDIS_URL ? 'true' : 'false';
 process.env.S3_ENABLED = 'false';
 process.env.APP_ENCRYPTION_KEY =
   '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+return { tmpDir, postgresUrl, databaseName };
+});
 const BASE = 'http://localhost:3000';
 const PROPOSED = 'http://proposed.test:4000';
 
@@ -128,6 +137,13 @@ const model = http.createServer((req, res) => {
 });
 
 beforeAll(async () => {
+  if (postgresUrl) {
+    const { Client } = await import('pg');
+    const admin = new Client({ connectionString: postgresUrl });
+    await admin.connect();
+    await admin.query(`CREATE DATABASE ${databaseName}`);
+    await admin.end();
+  }
   // Set before the app is imported: it builds a provider from these.
   await new Promise<void>((done) => model.listen(0, '127.0.0.1', done));
   const { port } = model.address() as AddressInfo;
@@ -135,6 +151,9 @@ beforeAll(async () => {
   process.env.OPENAI_API_KEY = 'scripted';
   const { runMigrations } = await import('../src/lib/db/migrate');
   await runMigrations();
+  const { getCoreDbClient, getDbBackend } = await import('../src/lib/db/client');
+  assert.equal(getCoreDbClient().backend, postgresUrl ? 'postgres' : 'sqlite');
+  assert.equal(getDbBackend(), getCoreDbClient().backend);
   const { createApiKey } = await import('../src/lib/auth/apiKeys');
   const { SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
   adminKey = (
@@ -165,6 +184,13 @@ afterAll(async () => {
   (configManager as unknown as { unsubscribeInvalidation: (() => void) | null }).unsubscribeInvalidation?.();
   getRedisClient()?.disconnect();
   await closeDbConnections();
+  if (postgresUrl) {
+    const { Client } = await import('pg');
+    const admin = new Client({ connectionString: postgresUrl });
+    await admin.connect();
+    await admin.query(`DROP DATABASE IF EXISTS ${databaseName} WITH (FORCE)`);
+    await admin.end();
+  }
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
