@@ -7,15 +7,16 @@ import path from 'node:path';
 
 import {
   getBootstrapConfig,
-  getRedactedBootstrapConfig,
+  getDbInfraStore,
+  hydrateInfraConfig,
   resetRedisEnvWarningsForTests,
-  saveBootstrapConfig,
-  type BootstrapConfig,
 } from '../src/lib/config/bootstrap';
-import { assertRschHaTopology } from '../src/lib/db/client';
+import { assertRschHaTopology, closeDbConnections } from '../src/lib/db/client';
+import { resetMigrationsState } from '../src/lib/db/migrate';
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-sentinel-topo-'));
-const RESET_KEYS = ['DATA_DIR', 'INFRA_CONFIG_LOCKED', 'AUTH_MODE', 'HOSTNAME', 'SEARXNG_URL', 'NEXT_RUNTIME'];
+const RESET_KEYS = ['DATA_DIR', 'INFRA_CONFIG_LOCKED', 'DB_BACKEND', 'APP_ENCRYPTION_KEY', 'AUTH_MODE', 'HOSTNAME', 'SEARXNG_URL', 'NEXT_RUNTIME'];
+const TEST_ENC_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 
 /** Runs fn with a fresh DATA_DIR and only the given env (Redis names cleared). */
 function withEnv<T>(vars: Record<string, string>, fn: () => T): T {
@@ -24,7 +25,7 @@ function withEnv<T>(vars: Record<string, string>, fn: () => T): T {
     if (key.startsWith('REDIS_') || RESET_KEYS.includes(key)) delete process.env[key];
   }
   const dataDir = fs.mkdtempSync(path.join(tmpDir, 'data-'));
-  Object.assign(process.env, { DATA_DIR: dataDir }, vars);
+  Object.assign(process.env, { DATA_DIR: dataDir, DB_BACKEND: 'sqlite' }, vars);
   try {
     return fn();
   } finally {
@@ -32,6 +33,7 @@ function withEnv<T>(vars: Record<string, string>, fn: () => T): T {
       if (key.startsWith('REDIS_') || RESET_KEYS.includes(key)) delete process.env[key];
     }
     Object.assign(process.env, saved);
+    getBootstrapConfig(true);
   }
 }
 
@@ -42,14 +44,17 @@ async function withEnvAsync<T>(vars: Record<string, string>, fn: () => Promise<T
     if (key.startsWith('REDIS_') || RESET_KEYS.includes(key)) delete process.env[key];
   }
   const dataDir = fs.mkdtempSync(path.join(tmpDir, 'data-'));
-  Object.assign(process.env, { DATA_DIR: dataDir }, vars);
+  Object.assign(process.env, { DATA_DIR: dataDir, DB_BACKEND: 'sqlite', APP_ENCRYPTION_KEY: TEST_ENC_KEY }, vars);
   try {
     return await fn();
   } finally {
+    await closeDbConnections();
+    resetMigrationsState();
     for (const key of Object.keys(process.env)) {
       if (key.startsWith('REDIS_') || RESET_KEYS.includes(key)) delete process.env[key];
     }
     Object.assign(process.env, saved);
+    getBootstrapConfig(true);
   }
 }
 
@@ -70,23 +75,32 @@ function expectTopologyRefusal(fn: () => unknown): void {
 
 // ---- 1. Config loading, reload, save and redaction never throw ---------
 
-test('loading, reloading, saving and redacting a sentinel config without hosts do not throw', () =>
-  withEnv({ REDIS_BACKEND: 'sentinel' }, () => {
+test('loading, reloading, saving and hydrating a sentinel config without hosts do not throw', () =>
+  withEnvAsync({ REDIS_BACKEND: 'sentinel' }, async () => {
     assert.equal(getBootstrapConfig().redis.backend, 'memory');
     assert.equal(getBootstrapConfig(true).redis.backend, 'memory');
-    saveBootstrapConfig({ redis: { backend: 'sentinel', sentinelHosts: '' } } as Partial<BootstrapConfig>);
-    assert.equal(getRedactedBootstrapConfig().redis.backend, 'sentinel');
+    await getDbInfraStore().save({ redis: { backend: 'sentinel', sentinelHosts: '' } });
+    const saved = await getDbInfraStore().saved();
+    assert.equal(saved.redis?.backend, 'sentinel');
   }));
 
-test('POST /api/infra-settings persists a partial sentinel save and answers 200', () =>
+test('PATCH /api/infra-settings validates sentinelHosts and answers 200 when hosts are provided', () =>
   withEnvAsync({ AUTH_MODE: 'open-dev', HOSTNAME: '127.0.0.1' }, async () => {
-    const { POST } = await import('../src/app/api/infra-settings/route');
-    const req = new Request('http://localhost/api/infra-settings', {
-      method: 'POST',
+    const { PATCH } = await import('../src/app/api/infra-settings/route');
+    const badReq = new Request('http://localhost/api/infra-settings', {
+      method: 'PATCH',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ redis: { backend: 'sentinel', sentinelHosts: '' } }),
     });
-    const res = await POST(req as unknown as NextRequest);
+    const badRes = await PATCH(badReq as unknown as NextRequest);
+    assert.equal(badRes.status, 400);
+
+    const req = new Request('http://localhost/api/infra-settings', {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ redis: { backend: 'sentinel', sentinelHosts: 's1:26379' } }),
+    });
+    const res = await PATCH(req as unknown as NextRequest);
     const body = await res.json();
     assert.equal(res.status, 200, JSON.stringify(body));
     assert.equal(body.config.redis.backend, 'sentinel');
@@ -149,7 +163,8 @@ test('default path: a host list of only commas counts as empty', () =>
 test('default path: hosts only in the saved file pass the gate', () => {
   const dataDir = fs.mkdtempSync(path.join(tmpDir, 'saved-hosts-'));
   writeSaved(dataDir, { redis: { sentinelHosts: 's1:26379' } });
-  withEnv({ REDIS_BACKEND: 'sentinel', DATA_DIR: dataDir }, () => {
+  return withEnvAsync({ REDIS_BACKEND: 'sentinel', DATA_DIR: dataDir }, async () => {
+    await hydrateInfraConfig();
     assert.doesNotThrow(() => assertRschHaTopology());
   });
 });
@@ -157,17 +172,41 @@ test('default path: hosts only in the saved file pass the gate', () => {
 test('default path: whitespace-only saved sentinelHosts counts as empty', () => {
   const dataDir = fs.mkdtempSync(path.join(tmpDir, 'saved-ws-'));
   writeSaved(dataDir, { redis: { backend: 'sentinel', sentinelHosts: '   ' } });
-  withEnv({ DATA_DIR: dataDir }, assertStartsWithoutRedis);
+  return withEnvAsync({ DATA_DIR: dataDir }, async () => {
+    resetRedisEnvWarningsForTests();
+    const lines: string[] = [];
+    const originalWrite = process.stdout.write.bind(process.stdout);
+    process.stdout.write = ((chunk: unknown) => {
+      const text = typeof chunk === 'string' ? chunk : String(chunk);
+      for (const part of text.split('\n')) {
+        if (part.trim().length > 0) lines.push(part);
+      }
+      return true;
+    }) as typeof process.stdout.write;
+    try {
+      const { runMigrations } = await import('../src/lib/db/migrate');
+      await runMigrations();
+      await hydrateInfraConfig();
+      assert.doesNotThrow(() => assertRschHaTopology());
+      assert.equal(getBootstrapConfig().redis.backend, 'memory');
+    } finally {
+      process.stdout.write = originalWrite;
+    }
+    const warnLines = lines.filter((line) => line.includes('"level":"warn"'));
+    assert.equal(warnLines.length, 1, `expected one warn log line, got ${JSON.stringify(lines)}`);
+    assert.match(warnLines[0]!, /REDIS_SENTINELS is empty.*not configured/);
+  });
 });
 
 // ---- 3. Two-save repair: after repair the gate passes ------------------
 
 test('two-save repair: after a second save with hosts the topology gate passes', () =>
-  withEnv({}, () => {
-    saveBootstrapConfig({ redis: { backend: 'sentinel', sentinelHosts: '' } } as Partial<BootstrapConfig>);
+  withEnvAsync({}, async () => {
+    await getDbInfraStore().save({ redis: { backend: 'sentinel', sentinelHosts: '' } });
+    await hydrateInfraConfig();
     assert.equal(getBootstrapConfig().redis.backend, 'memory');
-    assert.equal(getRedactedBootstrapConfig().redis.backend, 'sentinel');
-    saveBootstrapConfig({ redis: { sentinelHosts: 's1.example:26379' } } as Partial<BootstrapConfig>);
+    await getDbInfraStore().save({ redis: { sentinelHosts: 's1.example:26379' } });
+    await hydrateInfraConfig();
     assert.doesNotThrow(() => assertRschHaTopology());
     assert.equal(getBootstrapConfig().redis.backend, 'sentinel');
   }));

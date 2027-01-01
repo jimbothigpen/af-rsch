@@ -105,11 +105,11 @@ describe('createDbInfraStore and /api/infra-settings', () => {
     expect(status).toBe(200);
 
     const config = json.config as Record<string, Record<string, unknown>>;
-    expect(config.redis.url).toBe('********');
-    expect(config.redis.keyPrefix).toBe('file_prefix:');
-    expect(config.s3.endpoint).toBe('https://s3.file.test');
-    expect(config.s3.bucket).toBe('file-bucket');
-    expect(config.s3.secretKey).toBe('********');
+    expect(config.redis?.url).toBe('********');
+    expect(config.redis?.keyPrefix).toBe('file_prefix:');
+    expect(config.s3?.endpoint).toBe('https://s3.file.test');
+    expect(config.s3?.bucket).toBe('file-bucket');
+    expect(config.s3?.secretKey).toBe('********');
     // Database settings in bootstrap.json are ignored.
     expect((config.database as Record<string, unknown>)?.host).not.toBe(
       'ignored-pg-from-file.test',
@@ -147,8 +147,8 @@ describe('createDbInfraStore and /api/infra-settings', () => {
     const second = await callInfraApi('GET');
     expect(second.status).toBe(200);
     const secondConfig = second.json.config as Record<string, Record<string, unknown>>;
-    expect(secondConfig.redis.keyPrefix).toBe('file_prefix:');
-    expect(secondConfig.s3.bucket).toBe('file-bucket');
+    expect(secondConfig.redis?.keyPrefix).toBe('file_prefix:');
+    expect(secondConfig.s3?.bucket).toBe('file-bucket');
   });
 
   test('saved database value wins over bootstrap.json', async () => {
@@ -184,8 +184,8 @@ describe('createDbInfraStore and /api/infra-settings', () => {
     const getRes = await callInfraApi('GET');
     expect(getRes.status).toBe(200);
     const s3 = (getRes.json.config as Record<string, Record<string, unknown>>).s3;
-    expect(s3.endpoint).toBe('https://s3.saved.test');
-    expect(s3.bucket).toBe('saved-bucket');
+    expect(s3?.endpoint).toBe('https://s3.saved.test');
+    expect(s3?.bucket).toBe('saved-bucket');
   });
 
   test('/api/infra-settings rejects database saves with 400 and hides/blocks database in production', async () => {

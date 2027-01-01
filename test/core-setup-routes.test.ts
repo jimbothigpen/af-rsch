@@ -1,10 +1,7 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
 import fs from 'node:fs';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { promisify } from 'node:util';
 import { afterAll, beforeAll, test, vi } from 'vitest';
 
 // OIDC sign-in settings, the discovery test, the infrastructure settings and
@@ -22,7 +19,6 @@ import configManager from '../src/lib/config';
 import { getOidcConfig } from '../src/lib/auth/config';
 import { createApiKey } from '../src/lib/auth/apiKeys';
 import { SESSION_COOKIE_NAME } from '../src/lib/auth/session';
-import { getBootstrapConfig } from '../src/lib/config/bootstrap';
 import { closeDbConnections } from '../src/lib/db/client';
 import { resetMigrationsState, runMigrations } from '../src/lib/db/migrate';
 import { logger } from '../src/lib/logger';
@@ -153,7 +149,7 @@ test('infrastructure settings: read with status, for admins and rsch:config:writ
   const res = await GET(req('/api/infra-settings', tokens.configWrite));
   assert.equal(res.status, 200);
   const body = await res.json();
-  assert.equal(body.config.locked, false);
+  assert.equal(body.locked, false);
   assert.equal(body.status.database.ok, true);
   assert.ok(body.status.redis);
   assert.ok(body.status.storage);
@@ -161,11 +157,12 @@ test('infrastructure settings: read with status, for admins and rsch:config:writ
 
 test('infrastructure settings: a save is audited and masked values keep what is stored', async () => {
   const { POST, PATCH } = await infra();
-  const url = 'postgresql://rsch:db-pass@db.example.com:5432/rsch';
+  const { hydrateInfraConfig } = await import('../src/lib/config/bootstrap');
+  const redisUrl = 'redis://:redis-pass@redis.example.com:6379/0';
   const lines = await audited(async () => {
     const res = await POST(
       req('/api/infra-settings', tokens.configWrite, 'POST', {
-        postgres: { url },
+        redis: { backend: 'standalone', url: redisUrl },
         s3: { secretKey: 's3-secret' },
       }),
     );
@@ -176,21 +173,21 @@ test('infrastructure settings: a save is audited and masked values keep what is 
   assert.equal(lines[0]!.action, 'infra_config.update');
   assert.equal(lines[0]!.outcome, 'success');
 
-  // The page sends the address back as it got it: masked.
+  // The page sends the secrets back as it got them: masked.
   const res = await PATCH(
     req('/api/infra-settings', tokens.configWrite, 'PATCH', {
-      postgres: { url: '********', poolMax: 7 },
+      redis: { backend: 'standalone', url: '********', db: 2 },
       s3: { secretKey: '********' },
     }),
   );
   assert.equal(res.status, 200);
   const body = await res.json();
   assert.equal(body.restartRequired, true);
-  assert.equal(body.config.postgres.url, '********');
+  assert.equal(body.config.redis.url, '********');
   assert.equal(body.config.s3.secretKey, '********');
-  const stored = getBootstrapConfig(true);
-  assert.equal(stored.postgres.url, url);
-  assert.equal(stored.postgres.poolMax, 7);
+  const stored = await hydrateInfraConfig();
+  assert.equal(stored.redis.url, redisUrl);
+  assert.equal(stored.redis.db, 2);
   assert.equal(stored.s3.secretKey, 's3-secret');
 });
 
@@ -212,7 +209,7 @@ test('infrastructure settings: a failed save is audited and hides the cause', as
     const res = await POST(
       req('/api/infra-settings', tokens.admin, 'POST', { redis: { backend: 'bad-backend' } }),
     );
-    assert.equal(res.status, 503);
+    assert.equal(res.status, 400);
     assert.equal((await res.text()).includes('bad-backend'), false);
   });
   assert.equal(lines.length, 1);
@@ -229,51 +226,15 @@ test('connection test: runs the named target and refuses any other', async () =>
   assert.equal((await res.json()).ok, true);
 });
 
-test('connection test: PostgreSQL answers with its version, apart from the service pool', async () => {
-  const exec = promisify(execFile);
-  const pgBin = '/usr/lib/postgresql/18/bin';
-  const env = { PATH: process.env.PATH, HOME: tmpDir } as unknown as NodeJS.ProcessEnv;
-  const data = path.join(tmpDir, 'pg');
-  const port = await new Promise<number>((resolve) => {
-    const server = net.createServer().listen(0, '127.0.0.1', () => {
-      const { port } = server.address() as net.AddressInfo;
-      server.close(() => resolve(port));
-    });
-  });
+test('connection test: PostgreSQL reports not configured on SQLite', async () => {
   const { POST } = await infraTest();
-  const probe = async () => {
-    const res = await POST(
-      req('/api/infra-settings/test', tokens.admin, 'POST', {
-        target: 'postgres',
-        config: {
-          url: `postgresql://postgres@127.0.0.1:${port}/postgres`,
-          sslMode: 'disable',
-        },
-      }),
-    );
-    assert.equal(res.status, 200);
-    return res.json();
-  };
-
-  const down = await probe();
-  assert.equal(down.ok, false);
-  assert.match(down.error, /ECONNREFUSED/);
-
-  await exec(`${pgBin}/initdb`, ['-D', data, '-A', 'trust', '-U', 'postgres', '--no-locale'], { env });
-  await exec(
-    `${pgBin}/pg_ctl`,
-    ['-D', data, '-l', path.join(tmpDir, 'pg.log'), '-o', `-h 127.0.0.1 -p ${port} -k ''`, '-w', 'start'],
-    { env },
+  const res = await POST(
+    req('/api/infra-settings/test', tokens.admin, 'POST', {
+      target: 'postgres',
+    }),
   );
-  // The service's own parts must not be mixed into the typed address.
-  process.env.DB_HOST = 'service-db.invalid';
-  try {
-    const up = await probe();
-    assert.equal(up.ok, true, up.error);
-    assert.match(up.version, /PostgreSQL 18/);
-    assert.deepEqual(up.extensions, {});
-  } finally {
-    delete process.env.DB_HOST;
-    await exec(`${pgBin}/pg_ctl`, ['-D', data, '-m', 'immediate', '-w', 'stop'], { env });
-  }
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.ok, false);
+  assert.match(body.error, /not configured/i);
 });

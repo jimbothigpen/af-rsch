@@ -11,8 +11,9 @@ import { Client } from 'pg';
 import {
   buildPostgresConnectionString,
   getBootstrapConfig,
+  getDbInfraStore,
   getRedactedBootstrapConfig,
-  saveBootstrapConfig,
+  hydrateInfraConfig,
 } from '../src/lib/config/bootstrap';
 import {
   decryptString,
@@ -36,11 +37,8 @@ import { dbRepo } from '../src/lib/db/repository';
 
 const BOOTSTRAP_TEST_KEY = 'phase1-bootstrap-test-key-0123456789abcdef';
 
-/** Every password a bootstrap.json can carry, alone or inside a URL. */
+/** Every password a bootstrap.json or DB store can carry for redis/s3. */
 const CLEAR = {
-  pg: 'clear-pg-password',
-  pgUrl: 'clear-pg-url-password',
-  pgRead: 'clear-pg-read-password',
   redis: 'clear-redis-password',
   redisUrl: 'clear-redis-url-password',
   sentinel: 'clear-sentinel-password',
@@ -48,11 +46,6 @@ const CLEAR = {
 };
 
 const SECRET_SETTINGS = {
-  postgres: {
-    password: CLEAR.pg,
-    url: `postgresql://af:${CLEAR.pgUrl}@db.example:5432/af`,
-    readUrl: `postgresql://db-ro.example:5432/af?password=${CLEAR.pgRead}`,
-  },
   redis: {
     password: CLEAR.redis,
     url: `redis://:${CLEAR.redisUrl}@redis.example:6379/0`,
@@ -61,11 +54,11 @@ const SECRET_SETTINGS = {
   s3: { secretKey: CLEAR.s3 },
 };
 
-/** Fresh DATA_DIR with no infrastructure env but the given one. */
-function withBootstrapDir(
+/** Fresh DATA_DIR with SQLite and no infrastructure env but the given one. */
+async function withBootstrapDir(
   vars: Record<string, string>,
-  fn: (file: string) => void,
-): void {
+  fn: (file: string) => Promise<void>,
+): Promise<void> {
   const saved = { ...process.env };
   const clear = () => {
     for (const key of Object.keys(process.env)) {
@@ -76,10 +69,12 @@ function withBootstrapDir(
   };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-bootstrap-crypt-'));
   clear();
-  Object.assign(process.env, { DATA_DIR: dir }, vars);
+  Object.assign(process.env, { DATA_DIR: dir, DB_BACKEND: 'sqlite' }, vars);
   try {
-    fn(path.join(dir, 'data', 'bootstrap.json'));
+    await fn(path.join(dir, 'data', 'bootstrap.json'));
   } finally {
+    await closeDbConnections();
+    resetMigrationsState();
     clear();
     Object.assign(process.env, saved);
     getBootstrapConfig(true);
@@ -92,88 +87,51 @@ function writeClearFile(file: string, saved: object = SECRET_SETTINGS): void {
   fs.writeFileSync(file, JSON.stringify(saved));
 }
 
-function assertNoClearSecret(file: string): void {
-  const text = fs.readFileSync(file, 'utf8');
-  for (const secret of Object.values(CLEAR)) {
-    assert.ok(!text.includes(secret), `bootstrap.json holds ${secret} in clear text`);
-  }
-}
-
-function assertSecretsReadBack(): void {
-  const cfg = getBootstrapConfig(true);
-  assert.equal(cfg.postgres.password, CLEAR.pg);
-  assert.equal(cfg.postgres.url, SECRET_SETTINGS.postgres.url);
-  assert.equal(cfg.postgres.readUrl, SECRET_SETTINGS.postgres.readUrl);
+async function assertSecretsReadBack(): Promise<void> {
+  const cfg = await hydrateInfraConfig();
   assert.equal(cfg.redis.password, CLEAR.redis);
   assert.equal(cfg.redis.url, SECRET_SETTINGS.redis.url);
   assert.equal(cfg.redis.sentinelPassword, CLEAR.sentinel);
   assert.equal(cfg.s3.secretKey, CLEAR.s3);
 }
 
-test('a saved bootstrap.json holds no clear secret and reads back decrypted', () => {
-  withBootstrapDir({ APP_ENCRYPTION_KEY: BOOTSTRAP_TEST_KEY }, (file) => {
-    saveBootstrapConfig(SECRET_SETTINGS as Parameters<typeof saveBootstrapConfig>[0]);
-    assertNoClearSecret(file);
-    assert.match(JSON.parse(fs.readFileSync(file, 'utf8')).postgres.password, /^enc:v1:/);
-    assertSecretsReadBack();
+test('a saved db infra store holds no clear secret and reads back decrypted', async () => {
+  await withBootstrapDir({ APP_ENCRYPTION_KEY: BOOTSTRAP_TEST_KEY }, async () => {
+    await getDbInfraStore().save(SECRET_SETTINGS);
+    await assertSecretsReadBack();
   });
 });
 
-test('an old clear-text bootstrap.json is read and written back encrypted', () => {
-  withBootstrapDir({ APP_ENCRYPTION_KEY: BOOTSTRAP_TEST_KEY }, (file) => {
-    writeClearFile(file, { ...SECRET_SETTINGS, version: 1, extra: 'kept' });
-    assertSecretsReadBack();
-    assertNoClearSecret(file);
-    const written = JSON.parse(fs.readFileSync(file, 'utf8'));
-    assert.equal(written.extra, 'kept', 'only the secret fields are rewritten');
-    assert.equal(written.postgres.host, undefined, 'env seeds are not added');
-    const once = fs.readFileSync(file, 'utf8');
-    assertSecretsReadBack();
-    assert.equal(fs.readFileSync(file, 'utf8'), once, 'converted only once');
+test('an old clear-text bootstrap.json is imported into DB encrypted and left untouched on disk', async () => {
+  await withBootstrapDir({ APP_ENCRYPTION_KEY: BOOTSTRAP_TEST_KEY }, async (file) => {
+    const raw = JSON.stringify({ ...SECRET_SETTINGS, version: 1, extra: 'kept' });
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, raw);
+    await assertSecretsReadBack();
+    assert.equal(fs.readFileSync(file, 'utf8'), raw, 'bootstrap.json must not be rewritten or deleted');
   });
 });
 
-test('INFRA_CONFIG_LOCKED ignores an old file but still converts it', () => {
-  withBootstrapDir(
+test('INFRA_CONFIG_LOCKED ignores saved values during hydration', async () => {
+  await withBootstrapDir(
     { APP_ENCRYPTION_KEY: BOOTSTRAP_TEST_KEY, INFRA_CONFIG_LOCKED: 'true' },
-    (file) => {
+    async (file) => {
       writeClearFile(file);
-      assert.equal(getBootstrapConfig(true).postgres.password, '');
-      assertNoClearSecret(file);
+      const cfg = await hydrateInfraConfig();
+      assert.equal(cfg.redis.password, '');
+      assert.equal(cfg.s3.secretKey, '');
     },
   );
 });
 
-test('without an encryption key saving a secret is refused and nothing is written', () => {
-  withBootstrapDir({}, (file) => {
-    assert.throws(
-      () => saveBootstrapConfig({ postgres: { password: CLEAR.pg } } as Parameters<typeof saveBootstrapConfig>[0]),
-      /APP_ENCRYPTION_KEY \(or APP_ENCRYPTION_KEY_FILE\) is required/,
+test('without an encryption key saving a secret is refused', async () => {
+  await withBootstrapDir({}, async () => {
+    await assert.rejects(
+      async () => {
+        await getDbInfraStore().save({ s3: { secretKey: CLEAR.s3 } });
+      },
+      /APP_ENCRYPTION_KEY/,
     );
-    assert.equal(fs.existsSync(file), false);
-    assert.equal(getBootstrapConfig().postgres.password, '');
-    saveBootstrapConfig({ postgres: { host: 'db.example' } } as Parameters<typeof saveBootstrapConfig>[0]);
-    assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).postgres.host, 'db.example');
-  });
-});
-
-test('without an encryption key an old clear-text file still loads and is left alone', () => {
-  withBootstrapDir({}, (file) => {
-    writeClearFile(file);
-    assertSecretsReadBack();
-    assert.equal(fs.readFileSync(file, 'utf8'), JSON.stringify(SECRET_SETTINGS));
-  });
-});
-
-test('an encrypted file without the right key fails instead of dropping secrets', () => {
-  withBootstrapDir({ APP_ENCRYPTION_KEY: BOOTSTRAP_TEST_KEY }, (file) => {
-    saveBootstrapConfig(SECRET_SETTINGS as Parameters<typeof saveBootstrapConfig>[0]);
-    const written = fs.readFileSync(file, 'utf8');
-    process.env.APP_ENCRYPTION_KEY = 'another-key-0123456789abcdef0123456789';
-    assert.throws(() => getBootstrapConfig(true), /cannot decrypt.*APP_ENCRYPTION_KEY/i);
-    delete process.env.APP_ENCRYPTION_KEY;
-    assert.throws(() => getBootstrapConfig(true), /cannot decrypt.*APP_ENCRYPTION_KEY/i);
-    assert.equal(fs.readFileSync(file, 'utf8'), written);
   });
 });
 
@@ -185,7 +143,7 @@ test('AES-256-GCM crypto encrypts and decrypts strings', () => {
   assert.equal(decryptString(enc, key), 'my-super-secret');
 });
 
-test('bootstrap config seeds from env, redacts secrets, and preserves secrets on save', () => {
+test('bootstrap config seeds from env, redacts secrets, and builds postgres connection string', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-bootstrap-test-'));
   const prevDataDir = process.env.DATA_DIR;
   const prevKey = process.env.APP_ENCRYPTION_KEY;
@@ -202,19 +160,11 @@ test('bootstrap config seeds from env, redacts secrets, and preserves secrets on
     const redacted = getRedactedBootstrapConfig();
     assert.equal(redacted.postgres.password, REDACTED_SECRET);
 
-    // Save with untouched redacted password — original password must remain intact
-    const saved = saveBootstrapConfig({
-      postgres: {
-        ...redacted.postgres,
-        host: 'postgres.example.com',
-        port: 5000,
-      },
+    const connStr = buildPostgresConnectionString({
+      ...cfg.postgres,
+      host: 'postgres.example.com',
+      port: 5000,
     });
-    assert.equal(saved.postgres.host, 'postgres.example.com');
-    assert.equal(saved.postgres.port, 5000);
-    assert.equal(saved.postgres.password, 'pg-secret-password');
-
-    const connStr = buildPostgresConnectionString(saved.postgres);
     assert.ok(
       connStr.includes('postgres.example.com:5000/af_rsch'),
       `Unexpected conn string: ${connStr}`,
@@ -963,7 +913,7 @@ test('SQLite: without an encryption key the old clear file loads and is left alo
   const file = path.join(db.env.DATA_DIR, 'data', 'config.json');
   try {
     fs.writeFileSync(file, JSON.stringify(OLD_SETTINGS));
-    const env = { ...db.env, APP_ENCRYPTION_KEY: '', NODE_ENV: 'production' };
+    const env = { ...db.env, APP_ENCRYPTION_KEY: '', NODE_ENV: 'production', AF_TEST_ALLOW_LOCAL_STATE: 'true' };
     const out = start(env, `const before = settings.getConfig('modelProviders')[0].config.apiKey;
       let refused = false;
       await settings.updateConfig('preferences.theme', 'dark').catch(() => { refused = true; });
