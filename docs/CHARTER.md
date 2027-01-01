@@ -7,7 +7,7 @@
 - **Search:** Runs web, academic, and Research KB search via configured search backends (SearXNG or Brave Search).
 - **Deep research and scraping:** Runs multi-step research agents and scrapes URLs via Crawl4AI, Playwright, or HTTP Fetch + Readability.
 - **Hybrid RAG:** Stores, indexes, recrawls, and searches document collections using semantic embeddings, lexical matching, and optional reranking.
-- **Protocol surfaces:** Serves MCP (`POST /api/mcp`), A2A (`POST /api/a2a` and `/.well-known/agent.json`), AG-UI (`GET` and `POST /api/ag-ui`), and OpenAI-compatible (`/api/v1/models`, `/api/v1/chat/completions`) endpoints.
+- **Protocol surfaces:** Serves MCP (`POST /api/mcp`), A2A (`POST /api/a2a` and `/.well-known/agent.json`), AG-UI (`GET` and `POST /api/ag-ui`), and OpenAI-compatible (`/api/v1/models`, `/api/v1/chat/completions`) endpoints. AG-UI and OpenAI-compatible routes delegate to `@agent-fabric/core/protocol` handlers: core owns protocol error bodies and stream framing; af-rsch supplies authentication and research execution.
 - **Settings and persistence:** Manages runtime provider, model, and MCP server settings (`/settings`, `/api/settings`, `/assistant`) backed by SQLite in standalone mode or PostgreSQL, Redis, and S3-compatible storage in HA deployments.
 
 ## What it does not do

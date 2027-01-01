@@ -1,4 +1,5 @@
 # Changelog
+- OpenAI-compatible and AG-UI routes now delegate to `@agent-fabric/core/protocol` handlers; published paths stay unchanged, and core owns protocol error bodies and stream framing.
 - `ebe0bb52`: Chat uploads keep nothing on local disk: the original file is stored only when S3 is configured, a failed S3 put now fails the upload, and records in data/uploads/uploaded_files.json are no longer read.
 - Chat uploads keep nothing on local disk: the original file is stored only when S3 is configured (no `data/blobs` copy), a failed S3 put now fails the upload, and records left in `data/uploads/uploaded_files.json` are no longer read.
 - `4ad053c0`: `7c73c10`: Settings now exposes the real Agents panel (/api/agents), container images and compose.yaml remove VOLUME ["/data"] and DATA_DIR=/data (creating /app/data/uploads), and production startup enforces PostgreSQL via assertProductionDatabase().

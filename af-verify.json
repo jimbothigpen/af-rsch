@@ -16,20 +16,7 @@
     }
   },
   "repo": {
-    "exceptions": [
-      {
-        "id": "rule-9",
-        "approvedBy": "af-coordinator",
-        "coreLacks": "1bfd20ea-5a3a-43b8-a7be-fdef6ae7d451",
-        "reason": "Temporary until core adopts the outside protocols: OpenAI /api/v1/* and AG-UI /api/ag-ui* keep their published paths.",
-        "files": [
-          "src/app/api/ag-ui/[mode]/route.ts",
-          "src/app/api/ag-ui/route.ts",
-          "src/app/api/v1/chat/completions/route.ts",
-          "src/app/api/v1/models/route.ts"
-        ]
-      }
-    ]
+    "exceptions": []
   },
   "ui": {
     "exceptions": [
