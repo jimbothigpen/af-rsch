@@ -30,7 +30,7 @@ Use the core `DB_*` database variables, `AUTH_SESSION_MAX_AGE_SECONDS` for sessi
 
 Everyone signs in again: sessions are converted to core's form and the old table is kept as `user_sessions_before_core`. `users`, `api_keys` and `audit_logs` are converted the same way with `*_before_core` backups.
 
-The image uses `/app` and `/data` (`DATA_DIR=/data`); custom bind mounts must target `/data/data` and `/data/data/uploads`.
+The image uses `/app` with no `/data` volume or `DATA_DIR`; custom bind mounts are not needed (see [deployment](../DEPLOYMENT.md)).
 
 Central API keys need `AF_KEYS_URL` and `AF_KEYS_INTROSPECT_TOKEN`.
 
