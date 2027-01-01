@@ -1,16 +1,13 @@
 import path from 'node:path';
 import { resolveRedisConfig } from '@agent-fabric/core/cache';
 import {
+  createDbInfraStore,
   getEnvOrFile as coreGetEnvOrFile,
-  hasEncryptionKey,
-  isEncryptedSecret,
-  loadBootstrapConfig,
   resolveBootstrapPath,
-  saveBootstrapConfig as coreSaveBootstrapConfig,
+  type InfraConfig,
 } from '@agent-fabric/core/config';
-import { decryptString, encryptString } from './secrets';
 import { getEnvBool, getEnvInt, getEnvOrFile } from './env';
-import { mergeRedactedConfig, redactConfigObject } from './secrets';
+import { redactConfigObject } from './secrets';
 import { errorFields, logger } from '../logger';
 
 export type DbBackendType = 'sqlite' | 'postgres';
@@ -139,8 +136,8 @@ function buildRedisEnv(): NodeJS.ProcessEnv {
 
 /**
  * Reads the Redis values from the env through af-core. An explicit
- * REDIS_BACKEND is only checked by applyRedisRules, after the saved file has
- * been merged, because the file may supply the URL or hosts it needs.
+ * REDIS_BACKEND is only checked by applyRedisRules, after the saved store has
+ * been merged, because the store may supply the URL or hosts it needs.
  */
 function resolveRedisSeed(): BootstrapRedisConfig {
   const core = resolveRedisConfig(buildRedisEnv());
@@ -228,162 +225,23 @@ function buildEnvSeedConfig(): BootstrapConfig {
   };
 }
 
-function deepMergeSeed<T extends object>(
-  seed: T,
-  saved: Partial<T> | undefined,
-): T {
-  if (!saved || typeof saved !== 'object') return seed;
-  const out: Record<string, unknown> = { ...(seed as Record<string, unknown>) };
-  for (const [k, v] of Object.entries(saved)) {
-    if (v === undefined) continue;
-    if (
-      v !== null &&
-      typeof v === 'object' &&
-      !Array.isArray(v) &&
-      out[k] &&
-      typeof out[k] === 'object'
-    ) {
-      out[k] = deepMergeSeed(
-        out[k] as Record<string, unknown>,
-        v as Record<string, unknown>,
-      );
-    } else if (v !== '' || out[k] === '') {
-      out[k] = v;
-    }
-  }
-  return out as T;
-}
-
-/** True for a URL or connection string that carries a password. */
-function urlHasPassword(value: string): boolean {
-  try {
-    const url = new URL(value);
-    return Boolean(url.password) || /password=/i.test(url.search);
-  } catch {
-    // Not parseable, for example a multi-host or key=value connection string.
-    return value.includes('@') || /password=/i.test(value);
-  }
-}
-
-type SecretField = {
-  section: 'postgres' | 'redis' | 's3';
-  key: string;
-  isSecret?: (value: string) => boolean;
-};
-
-/** The bootstrap.json fields that can hold a password. */
-const SECRET_FIELDS: SecretField[] = [
-  { section: 'postgres', key: 'password' },
-  { section: 'postgres', key: 'url', isSecret: urlHasPassword },
-  { section: 'postgres', key: 'readUrl', isSecret: urlHasPassword },
-  { section: 'redis', key: 'password' },
-  { section: 'redis', key: 'sentinelPassword' },
-  { section: 'redis', key: 'url', isSecret: urlHasPassword },
-  { section: 's3', key: 'secretKey' },
-];
-
-/** Returns a copy of config with `change` applied to each non-empty secret field. */
-function mapSecretFields<T>(
-  config: T,
-  change: (value: string, field: SecretField) => string,
-): T {
-  const out = { ...config } as Record<string, Record<string, unknown>>;
-  for (const field of SECRET_FIELDS) {
-    const value = out[field.section]?.[field.key];
-    if (typeof value !== 'string' || value === '') continue;
-    out[field.section] = {
-      ...out[field.section],
-      [field.key]: change(value, field),
-    };
-  }
-  return out as T;
-}
-
-function isClearSecret(value: string, field: SecretField): boolean {
-  return !isEncryptedSecret(value) && (field.isSecret?.(value) ?? true);
-}
-
-function holdsClearSecret(config: unknown): boolean {
-  let found = false;
-  mapSecretFields(config, (value, field) => {
-    found ||= isClearSecret(value, field);
-    return value;
+export function getDbInfraStore() {
+  return createDbInfraStore({
+    database: async () => {
+      const { runMigrations } = await import('../db/migrate');
+      const { getCoreDbClient } = await import('../db/client');
+      await runMigrations();
+      return getCoreDbClient();
+    },
+    environment: () => buildEnvSeedConfig() as unknown as InfraConfig,
+    env: {
+      ...process.env,
+      AF_BOOTSTRAP_PATH: getBootstrapConfigPath(),
+    },
+    onImportError: (err) => {
+      logger.warn('Failed to import bootstrap.json into database', errorFields(err));
+    },
   });
-  return found;
-}
-
-function encryptSecretFields<T>(config: T): T {
-  return mapSecretFields(config, (value, field) =>
-    isClearSecret(value, field)
-      ? encryptString(value)
-      : value,
-  );
-}
-
-function decryptSecretFields<T>(config: T): T {
-  return mapSecretFields(config, (value, field) => {
-    try {
-      return decryptString(value);
-    } catch {
-      throw new Error(
-        `Cannot decrypt ${field.section}.${field.key} in bootstrap.json: ` +
-          'set APP_ENCRYPTION_KEY (or APP_ENCRYPTION_KEY_FILE) to the key it was saved with.',
-      );
-    }
-  });
-}
-
-/** Core replaces the file in one step and leaves it readable by the owner only. */
-function writeBootstrapFile(filePath: string, content: object): void {
-  coreSaveBootstrapConfig(content as Record<string, unknown>, {
-    path: filePath,
-  });
-}
-
-/** Writes an old clear-text file back with its passwords encrypted. */
-function encryptOldFile(filePath: string, saved: object): void {
-  if (!holdsClearSecret(saved)) return;
-  if (!hasEncryptionKey()) {
-    warnOnce(
-      'bootstrap.json holds passwords in clear text: set APP_ENCRYPTION_KEY (or APP_ENCRYPTION_KEY_FILE) to encrypt them.',
-    );
-    return;
-  }
-  try {
-    writeBootstrapFile(filePath, encryptSecretFields(saved));
-  } catch (err) {
-    warnOnce(
-      `Failed to encrypt the passwords in bootstrap.json: ${err instanceof Error ? err.message : err}`,
-    );
-  }
-}
-
-/** Reads the saved file, or undefined when it cannot be read or parsed. */
-function readBootstrapFile(): Partial<BootstrapConfig> | undefined {
-  const filePath = getBootstrapConfigPath();
-  let saved: Partial<BootstrapConfig>;
-  try {
-    // A missing file reads as {}, which leaves the env seeds as they are.
-    saved = loadBootstrapConfig({ path: filePath });
-  } catch (err) {
-    // The parser's message can quote the file, so log kind/code only.
-    logger.error('Failed to parse bootstrap config, using env seeds', {
-      filePath,
-      ...errorFields((err as Error).cause ?? err),
-    });
-    return undefined;
-  }
-  encryptOldFile(filePath, saved);
-  return saved;
-}
-
-/** Env seeds overlaid with the saved file, before the Redis rules. */
-function readStoredConfig(): BootstrapConfig {
-  const seed = buildEnvSeedConfig();
-  const saved = readBootstrapFile();
-  // A locked service ignores the file, but an old one is still encrypted.
-  if (isInfraConfigLocked() || !saved) return seed;
-  return deepMergeSeed(seed, decryptSecretFields(saved));
 }
 
 type LoadedConfig = { stored: BootstrapConfig; effective: BootstrapConfig };
@@ -392,9 +250,23 @@ let cached: LoadedConfig | null = null;
 
 function loadBootstrap(reload: boolean): LoadedConfig {
   if (cached && !reload) return cached;
-  const stored = readStoredConfig();
+  const stored = buildEnvSeedConfig();
   cached = { stored, effective: applyRedisRules(stored) };
   return cached;
+}
+
+export async function hydrateInfraConfig(): Promise<BootstrapConfig> {
+  const saved = await getDbInfraStore().saved();
+  const envSeed = buildEnvSeedConfig();
+  const stored: BootstrapConfig = {
+    version: typeof saved.version === 'number' ? saved.version : envSeed.version,
+    dbBackend: envSeed.dbBackend,
+    postgres: envSeed.postgres,
+    redis: (saved.redis as BootstrapRedisConfig | undefined) ?? envSeed.redis,
+    s3: (saved.s3 as BootstrapS3Config | undefined) ?? envSeed.s3,
+  };
+  cached = { stored, effective: applyRedisRules(stored) };
+  return cached.effective;
 }
 
 export function getBootstrapConfig(reload = false): BootstrapConfig {
@@ -412,48 +284,6 @@ export function getRedactedBootstrapConfig(): BootstrapConfig & {
     ...(redactConfigObject(loadBootstrap(false).stored) as BootstrapConfig),
     locked: isInfraConfigLocked(),
   };
-}
-
-export function saveBootstrapConfig(
-  incoming: Partial<BootstrapConfig>,
-): BootstrapConfig {
-  if (isInfraConfigLocked()) {
-    throw new Error(
-      'Infrastructure bootstrap config is locked by INFRA_CONFIG_LOCKED=true.',
-    );
-  }
-
-  // Not the effective config: a save must be able to repair a refused one.
-  const current = readStoredConfig();
-  const merged = mergeRedactedConfig(current, {
-    ...current,
-    ...incoming,
-    postgres: {
-      ...current.postgres,
-      ...(incoming.postgres || {}),
-    },
-    redis: {
-      ...current.redis,
-      ...(incoming.redis || {}),
-    },
-    s3: {
-      ...current.s3,
-      ...(incoming.s3 || {}),
-    },
-  }) as BootstrapConfig;
-
-  // Both checks come before the write, so a refused save changes nothing.
-  const effective = applyRedisRules(merged);
-  if (holdsClearSecret(merged) && !hasEncryptionKey()) {
-    throw new Error(
-      'Cannot save infrastructure settings: APP_ENCRYPTION_KEY (or APP_ENCRYPTION_KEY_FILE) is required to store passwords.',
-    );
-  }
-
-  writeBootstrapFile(getBootstrapConfigPath(), encryptSecretFields(merged));
-
-  cached = { stored: merged, effective };
-  return merged;
 }
 
 export function buildPostgresConnectionString(

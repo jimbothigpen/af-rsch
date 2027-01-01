@@ -30,7 +30,7 @@ import {
   mergeRedactedConfig,
   redactFullConfig,
 } from './secrets';
-import { getBootstrapConfig } from './bootstrap';
+import { getBootstrapConfig, hydrateInfraConfig } from './bootstrap';
 import { getCoreDbClient } from '../db/client';
 import { runMigrations } from '../db/migrate';
 import { publishChannel, subscribeChannel } from '../cache';
@@ -285,6 +285,7 @@ class ConfigManager {
 
   private async load(): Promise<void> {
     await runMigrations();
+    await hydrateInfraConfig();
     const { store, settings } = openStore();
 
     // Settings from before core's documents: the old row, then on SQLite the
