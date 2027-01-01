@@ -1,22 +1,27 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, test, vi } from 'vitest';
 import { createDbConfigStore } from '@agent-fabric/core/config';
 
-const rootTmpDir = fs.mkdtempSync(
-  path.join(os.tmpdir(), 'af-rsch-983-config-guard-'),
-);
-process.env.DATA_DIR = rootTmpDir;
-process.env.DB_BACKEND = 'sqlite';
-process.env.AF_RSCH_DB_BACKEND = 'sqlite';
-delete process.env.DATABASE_URL;
-process.env.AUTH_MODE = 'open-dev';
-process.env.OIDC_ENABLED = 'false';
-process.env.REDIS_ENABLED = 'false';
-process.env.S3_ENABLED = 'false';
-process.env.APP_ENCRYPTION_KEY = 'config-migration-guard-test-key-012345';
+const { rootTmpDir } = await vi.hoisted(async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const rootTmpDir = fs.mkdtempSync(
+    path.join(os.tmpdir(), 'af-rsch-983-config-guard-'),
+  );
+  process.env.DATA_DIR = rootTmpDir;
+  process.env.DB_BACKEND = 'sqlite';
+  process.env.AF_RSCH_DB_BACKEND = 'sqlite';
+  delete process.env.DATABASE_URL;
+  process.env.AUTH_MODE = 'open-dev';
+  process.env.OIDC_ENABLED = 'false';
+  process.env.REDIS_ENABLED = 'false';
+  process.env.S3_ENABLED = 'false';
+  process.env.APP_ENCRYPTION_KEY = 'config-migration-guard-test-key-012345';
+  return { rootTmpDir };
+});
 
 import configManager from '../src/lib/config';
 import { closeDbConnections, getCoreDbClient } from '../src/lib/db/client';

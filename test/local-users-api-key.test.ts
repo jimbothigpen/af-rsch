@@ -1,24 +1,28 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { afterAll, beforeAll, test } from 'vitest';
+import { afterAll, beforeAll, test, vi } from 'vitest';
 
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-local-users-apikey-'));
-process.env.DATA_DIR = tmpDir;
-process.env.DB_BACKEND = 'sqlite';
-process.env.REDIS_ENABLED = 'false';
-process.env.S3_ENABLED = 'false';
-process.env.APP_ENCRYPTION_KEY =
-  '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
-process.env.AUTH_SESSION_SECRET = 'test-session-secret-local-users-api-key';
-process.env.PUBLIC_URL = 'http://localhost:3000';
-delete process.env.AF_KEYS_URL;
-delete process.env.AF_KEYS_INTROSPECT_TOKEN;
-// An env break-glass admin would count as a second active admin.
-delete process.env.LOCAL_ADMIN_USERNAME;
-delete process.env.LOCAL_ADMIN_PASSWORD_HASH;
+const { tmpDir } = await vi.hoisted(async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-local-users-apikey-'));
+  process.env.DATA_DIR = tmpDir;
+  process.env.DB_BACKEND = 'sqlite';
+  process.env.REDIS_ENABLED = 'false';
+  process.env.S3_ENABLED = 'false';
+  process.env.APP_ENCRYPTION_KEY =
+    '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+  process.env.AUTH_SESSION_SECRET = 'test-session-secret-local-users-api-key';
+  process.env.PUBLIC_URL = 'http://localhost:3000';
+  delete process.env.AF_KEYS_URL;
+  delete process.env.AF_KEYS_INTROSPECT_TOKEN;
+  // An env break-glass admin would count as a second active admin.
+  delete process.env.LOCAL_ADMIN_USERNAME;
+  delete process.env.LOCAL_ADMIN_PASSWORD_HASH;
+  return { tmpDir };
+});
 
 import { hashPassword } from '@agent-fabric/core/auth';
 import { generateApiKeyToken, hashApiKey } from '../src/lib/auth/apiKeys';

@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, test, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { ConfigManager as CoreConfigManager } from '@agent-fabric/core/config';
 
+const { tmpDir, postgresUrl } = await vi.hoisted(async () => {
+const fs = await import('node:fs');
+const os = await import('node:os');
+const path = await import('node:path');
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-311-'));
 process.env.DATA_DIR = tmpDir;
 const postgresUrl = process.env.PROVIDER_TEST_POSTGRES_URL;
@@ -24,11 +27,14 @@ process.env.S3_ENABLED = 'false';
 process.env.APP_ENCRYPTION_KEY =
   process.env.APP_ENCRYPTION_KEY ||
   '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+return { tmpDir, postgresUrl };
+});
 
 import configManager from '../src/lib/config';
 import {
   closeDbConnections,
   getCoreDbClient,
+  getDbBackend,
 } from '../src/lib/db/client';
 import { resetMigrationsState, runMigrations } from '../src/lib/db/migrate';
 import { createApiKey } from '../src/lib/auth/apiKeys';
@@ -73,6 +79,10 @@ function jsonReq(
 
 beforeAll(async () => {
   await runMigrations();
+  assert.equal(getCoreDbClient().backend, postgresUrl ? 'postgres' : 'sqlite');
+  await configManager.hydrateFromDatabase(true);
+  assert.equal(getDbBackend(), getCoreDbClient().backend);
+  assert.equal(getCoreDbClient().backend, postgresUrl ? 'postgres' : 'sqlite');
 });
 
 afterAll(async () => {
@@ -496,15 +506,27 @@ test('api/user/preferences: PATCH db failure returns apiError 503 service_unavai
   });
   const cookie = `${SESSION_COOKIE_NAME}=${encodeURIComponent(sessionToken)}`;
   const client = getCoreDbClient();
-  assert.ok(client.backend === 'sqlite');
-  const db = client.sqlite;
-  const prepare = db.prepare.bind(db);
-  vi.spyOn(db, 'prepare').mockImplementation((sql: string) => {
-    if (sql.startsWith('UPDATE local_users SET preferences')) {
-      throw new Error('SQLITE_CORRUPT: driver text');
-    }
-    return prepare(sql);
-  });
+  if (client.backend === 'sqlite') {
+    const db = client.sqlite;
+    const prepare = db.prepare.bind(db);
+    vi.spyOn(db, 'prepare').mockImplementation((sql: string) => {
+      if (sql.startsWith('UPDATE local_users SET preferences')) {
+        throw new Error('SQLITE_CORRUPT: driver text');
+      }
+      return prepare(sql);
+    });
+  } else {
+    const connection = await client.pool.connect();
+    const prototype = Object.getPrototypeOf(connection);
+    connection.release();
+    const query = prototype.query;
+    vi.spyOn(prototype, 'query').mockImplementation(function (this: unknown, ...args: unknown[]) {
+      if (String(args[0]).includes('UPDATE local_users SET preferences')) {
+        throw new Error('SQLITE_CORRUPT: driver text');
+      }
+      return query.apply(this, args);
+    });
+  }
   const prevAuth = process.env.AUTH_MODE;
   delete process.env.AUTH_MODE;
   try {

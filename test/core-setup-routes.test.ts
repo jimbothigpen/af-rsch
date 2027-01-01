@@ -1,19 +1,24 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, test, vi } from 'vitest';
 
 // OIDC sign-in settings, the discovery test, the infrastructure settings and
 // first-run setup on core's addresses.
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-setup-routes-'));
-process.env.DATA_DIR = tmpDir;
-process.env.DB_BACKEND = 'sqlite';
-process.env.REDIS_ENABLED = 'false';
-process.env.S3_ENABLED = 'false';
-process.env.APP_ENCRYPTION_KEY = 'setup-routes-test-key-0123456789abcdef';
-process.env.AUTH_SESSION_SECRET = 'setup-routes-session-secret-0123456789';
-process.env.PUBLIC_URL = 'http://localhost:3000';
+const { tmpDir } = await vi.hoisted(async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-setup-routes-'));
+  process.env.DATA_DIR = tmpDir;
+  process.env.DB_BACKEND = 'sqlite';
+  process.env.REDIS_ENABLED = 'false';
+  process.env.S3_ENABLED = 'false';
+  process.env.APP_ENCRYPTION_KEY = 'setup-routes-test-key-0123456789abcdef';
+  process.env.AUTH_SESSION_SECRET = 'setup-routes-session-secret-0123456789';
+  process.env.PUBLIC_URL = 'http://localhost:3000';
+  return { tmpDir };
+});
 
 import configManager from '../src/lib/config';
 import { getOidcConfig } from '../src/lib/auth/config';

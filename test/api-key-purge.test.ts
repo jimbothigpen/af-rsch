@@ -1,31 +1,35 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { afterAll, beforeAll, test, vi } from 'vitest';
 import { Client } from 'pg';
 
 // SQLite by default; PostgreSQL when TEST_POSTGRES_URL names a server.
-const PG_ADMIN_URL = process.env.TEST_POSTGRES_URL;
-const PG_NAME = `key_purge_${process.pid}`;
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-purge-'));
-process.env.DATA_DIR = tmpDir;
-process.env.DB_BACKEND = PG_ADMIN_URL ? 'postgres' : 'sqlite';
-process.env.AF_RSCH_DB_BACKEND = process.env.DB_BACKEND;
-delete process.env.DATABASE_URL;
-if (PG_ADMIN_URL) {
-  const url = new URL(PG_ADMIN_URL);
-  url.pathname = `/${PG_NAME}`;
-  process.env.DATABASE_URL = url.href;
-  process.env.DB_SSL = 'disable';
-}
-process.env.AUTH_MODE = 'open-dev';
-process.env.OIDC_ENABLED = 'false';
-process.env.HOSTNAME = '127.0.0.1';
-process.env.REDIS_ENABLED = 'false';
-process.env.S3_ENABLED = 'false';
-process.env.NEXT_RUNTIME = 'nodejs';
+const { PG_ADMIN_URL, PG_NAME, tmpDir } = await vi.hoisted(async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const PG_ADMIN_URL = process.env.TEST_POSTGRES_URL;
+  const PG_NAME = `key_purge_${process.pid}`;
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-purge-'));
+  process.env.DATA_DIR = tmpDir;
+  process.env.DB_BACKEND = PG_ADMIN_URL ? 'postgres' : 'sqlite';
+  process.env.AF_RSCH_DB_BACKEND = process.env.DB_BACKEND;
+  delete process.env.DATABASE_URL;
+  if (PG_ADMIN_URL) {
+    const url = new URL(PG_ADMIN_URL);
+    url.pathname = `/${PG_NAME}`;
+    process.env.DATABASE_URL = url.href;
+    process.env.DB_SSL = 'disable';
+  }
+  process.env.AUTH_MODE = 'open-dev';
+  process.env.OIDC_ENABLED = 'false';
+  process.env.HOSTNAME = '127.0.0.1';
+  process.env.REDIS_ENABLED = 'false';
+  process.env.S3_ENABLED = 'false';
+  process.env.NEXT_RUNTIME = 'nodejs';
+  return { PG_ADMIN_URL, PG_NAME, tmpDir };
+});
 
 import { closeDbConnections, getCoreDbClient } from '../src/lib/db/client';
 import { resetMigrationsState, runMigrations } from '../src/lib/db/migrate';
@@ -77,6 +81,7 @@ beforeAll(async () => {
   }
   resetMigrationsState();
   await runMigrations();
+assert.equal(getCoreDbClient().backend, PG_ADMIN_URL ? 'postgres' : 'sqlite');
 });
 afterAll(async () => {
   vi.useRealTimers();

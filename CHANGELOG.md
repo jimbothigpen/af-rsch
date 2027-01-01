@@ -1,4 +1,5 @@
 # Changelog
+- `12137d75`: Loading stored settings preserves the database backend and PostgreSQL connection settings selected at startup.
 - `f53e8958`: API keys: the list returns 50 by default (max 200) without revoked or expired keys, with search and Load more; local keys dead for more than 7 days are permanently deleted (back up first).
 - **Breaking** (API keys, as in core 0.4.27): `GET /api/keys` returns 50 keys by default (at most 200) and leaves out revoked and expired keys unless `include=inactive`, with new `q` search; local keys revoked or expired more than 7 days ago are **deleted permanently** (including ones already that old; back up first), each with an `api_key.purge` audit entry; the API keys panel gets search, "Show revoked and expired", "Load more" and core's MCP client configuration, which replaces the one under "Client setup".
 - OpenAI-compatible and AG-UI routes now delegate to `@agent-fabric/core/protocol` handlers; published paths stay unchanged, and core owns protocol error bodies and stream framing.

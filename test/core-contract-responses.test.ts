@@ -1,18 +1,20 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { afterAll, beforeAll, beforeEach, test } from 'vitest';
+import { afterAll, beforeAll, beforeEach, test, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { hashPassword } from '@agent-fabric/core/auth';
 
-process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-contract-'));
-process.env.DB_BACKEND = 'sqlite';
-process.env.AF_RSCH_DB_BACKEND = 'sqlite';
-delete process.env.DATABASE_URL;
-process.env.REDIS_ENABLED = 'false';
-process.env.S3_ENABLED = 'false';
-delete process.env.PUBLIC_URL;
+await vi.hoisted(async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-contract-'));
+  process.env.DB_BACKEND = 'sqlite';
+  process.env.AF_RSCH_DB_BACKEND = 'sqlite';
+  delete process.env.DATABASE_URL;
+  process.env.REDIS_ENABLED = 'false';
+  process.env.S3_ENABLED = 'false';
+  delete process.env.PUBLIC_URL;
+});
 
 import { closeDbConnections } from '../src/lib/db/client';
 import { resetMigrationsState, runMigrations } from '../src/lib/db/migrate';

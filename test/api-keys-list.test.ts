@@ -1,19 +1,23 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { afterAll, beforeAll, beforeEach, test } from 'vitest';
+import { afterAll, beforeAll, beforeEach, test, vi } from 'vitest';
 
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-keylist-'));
-process.env.DATA_DIR = tmpDir;
-process.env.DB_BACKEND = 'sqlite';
-process.env.AF_RSCH_DB_BACKEND = 'sqlite';
-delete process.env.DATABASE_URL;
-process.env.AUTH_MODE = 'open-dev';
-process.env.OIDC_ENABLED = 'false';
-process.env.HOSTNAME = '127.0.0.1';
-process.env.REDIS_ENABLED = 'false';
-process.env.S3_ENABLED = 'false';
+const { tmpDir } = await vi.hoisted(async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-keylist-'));
+  process.env.DATA_DIR = tmpDir;
+  process.env.DB_BACKEND = 'sqlite';
+  process.env.AF_RSCH_DB_BACKEND = 'sqlite';
+  delete process.env.DATABASE_URL;
+  process.env.AUTH_MODE = 'open-dev';
+  process.env.OIDC_ENABLED = 'false';
+  process.env.HOSTNAME = '127.0.0.1';
+  process.env.REDIS_ENABLED = 'false';
+  process.env.S3_ENABLED = 'false';
+  return { tmpDir };
+});
 
 import { closeDbConnections, getSqliteInstance } from '../src/lib/db/client';
 import { resetMigrationsState, runMigrations } from '../src/lib/db/migrate';
