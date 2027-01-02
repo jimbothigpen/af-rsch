@@ -165,8 +165,8 @@ test('every standard model role is declared in roleCatalogue and /api/model-role
 test('existing saved providers and role bindings load and agentModelRoles provides resolveReranker', async () => {
   const { agentModelRoles } = await import('../src/lib/models/agentModelRoles');
   const { getModelRolesConfig } = await import('../src/lib/models/roles');
-  const { GET: getProviders } = await import('../src/app/api/providers/route');
-  const { GET: getRoles } = await import('../src/app/api/model-roles/route');
+  const { POST: createProvider, GET: getProviders } = await import('../src/app/api/providers/route');
+  const { GET: getRoles, PUT: putRoles } = await import('../src/app/api/model-roles/route');
 
   assert.equal(typeof agentModelRoles.getSlot, 'function');
   assert.equal(typeof agentModelRoles.resolveRole, 'function');
@@ -175,30 +175,36 @@ test('existing saved providers and role bindings load and agentModelRoles provid
   // Reranking stays ON by default
   assert.equal(getModelRolesConfig().reranker.enabled, true);
 
-  // Save a provider and role bindings in config, then re-hydrate from DB
-  await configManager.updateConfig('modelProviders', [
-    {
-      id: 'saved-openai-1',
-      name: 'Saved OpenAI',
+  // Save a provider and role bindings, then re-hydrate from DB
+  const created = await createProvider(
+    req('/api/providers', 'POST', {
       type: 'openai',
+      name: 'Saved OpenAI',
       config: { apiKey: 'saved-key', baseURL: 'http://127.0.0.1:1/v1' },
-      chatModels: [{ name: 'gpt-test', key: 'gpt-test' }],
-      embeddingModels: [],
-      hash: 'saved-hash',
-    },
-  ]);
-  await configManager.updateConfig('modelRoles', {
-    agent: {
-      enabled: true,
-      failOpen: true,
-      targets: [{ providerId: 'saved-openai-1', modelKey: 'gpt-test' }],
-    },
-    reranker: {
-      enabled: true,
-      failOpen: true,
-      targets: [{ providerId: 'saved-openai-1', modelKey: 'rerank-test' }],
-    },
-  });
+    }),
+  );
+  assert.equal(created.status, 201, await created.clone().text());
+  const createdBody = (await created.json()) as { id?: string; provider?: { id: string } };
+  const providerId = createdBody.provider?.id ?? createdBody.id;
+  assert.ok(providerId);
+
+  const savedRolesRes = await putRoles(
+    req('/api/model-roles', 'PUT', {
+      roles: {
+        agent: {
+          enabled: true,
+          failOpen: true,
+          targets: [{ providerId, modelKey: 'gpt-test' }],
+        },
+        reranker: {
+          enabled: true,
+          failOpen: true,
+          targets: [{ providerId, modelKey: 'rerank-test' }],
+        },
+      },
+    }),
+  );
+  assert.equal(savedRolesRes.status, 200, await savedRolesRes.clone().text());
 
   await configManager.hydrateFromDatabase(true);
 
@@ -207,7 +213,7 @@ test('existing saved providers and role bindings load and agentModelRoles provid
   );
   assert.equal(provRes.status, 200);
   const provBody = (await provRes.json()) as { providers: Array<{ id: string; name: string }> };
-  assert.ok(provBody.providers.some((p) => p.id === 'saved-openai-1'));
+  assert.ok(provBody.providers.some((p) => p.id === providerId));
 
   const rolesRes = await getRoles(
     new NextRequest('http://localhost:3000/api/model-roles', { method: 'GET', headers }),
@@ -226,7 +232,7 @@ test('existing saved providers and role bindings load and agentModelRoles provid
     reranker: {
       enabled: false,
       failOpen: true,
-      targets: [{ providerId: 'saved-openai-1', modelKey: 'rerank-test' }],
+      targets: [{ providerId, modelKey: 'rerank-test' }],
     },
   });
   assert.equal(agentModelRoles.resolveReranker?.(), undefined);
