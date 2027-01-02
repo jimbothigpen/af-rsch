@@ -41,20 +41,9 @@ import {
 import { getLocalUserStore } from './local';
 import { actorFromAuth, SYSTEM_ADMIN_ACTOR } from '../rag/service';
 import type { RagActor } from '../rag/types';
+import { API_KEY_SCOPES, type ApiKeyScope } from './scopes';
 
-export const API_KEY_SCOPES = [
-  'rsch:search:read',
-  'rsch:research:run',
-  'rsch:rag:read',
-  'rsch:rag:write',
-  'rsch:data:read',
-  'rsch:data:write',
-  'rsch:data:delete',
-  'rsch:config:write',
-  'rsch:admin',
-] as const;
-
-export type ApiKeyScope = (typeof API_KEY_SCOPES)[number];
+export { API_KEY_SCOPES, type ApiKeyScope };
 
 /** Expands wildcard and composite rights to the effective rsch rights. */
 export function expandScopes(scopes: readonly string[]): string[] {
