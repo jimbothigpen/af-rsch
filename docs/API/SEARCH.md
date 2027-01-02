@@ -24,7 +24,7 @@ Call `POST /api/v1/chat/completions` for OpenAI-compatible completions. `model` 
 | `af-rsch-rag:<collection slug>` | Search of one collection |
 | `rsch-assistant` | The Assistant |
 
-Every `/api/v1/*` call needs `rsch:data:read`.
+Every `/api/v1/*` call with an API key needs `rsch:data:read`. A chat completion with an `af-rsch-*` model, or with no model, also needs `rsch:research:run`; without both it answers `403`. `rsch-assistant` needs `rsch:data:read` only.
 
 Call `GET /api/openapi.json` for the API specification.
 

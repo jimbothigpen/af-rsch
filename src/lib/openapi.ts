@@ -555,7 +555,7 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
     returns: 'Model list.',
   }),
   route('post', '/api/v1/chat/completions', 'openai', {
-    summary: 'OpenAI-compatible chat completions',
+    summary: 'OpenAI-compatible chat completions; af-rsch-* models also need rsch:research:run',
     security: keyOrSession('rsch:data:read'),
     body: chatCompletionsRequestSchema,
     returns: 'Completion response or SSE stream.',

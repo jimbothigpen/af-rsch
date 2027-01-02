@@ -96,12 +96,16 @@ test('Phase 6: OpenAI /api/v1/models and resolveVirtualModel enforce scopes and 
   });
 
   // Invalid completion body -> terse 400
+  const { token: chatToken } = await createApiKey(
+    { name: 'own-chat', scopes: ['rsch:research:run', 'rsch:data:read'] },
+    SYSTEM_ADMIN_ACTOR,
+  );
   const badReq = await POST(
     new Request('http://localhost:3000/api/v1/chat/completions', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${openAiToken}`,
+        Authorization: `Bearer ${chatToken}`,
       },
       body: JSON.stringify({ model: 'af-rsch-speed', messages: [] }),
     }),
