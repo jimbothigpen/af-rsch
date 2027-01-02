@@ -1,4 +1,5 @@
 # Changelog
+- `13e77ce7`: Failed suggestion generation logs one sanitized error while callers retain unchanged generic 500 response.
 - `ceca19ca`: Adopt @agent-fabric/core/ops createRouteTable and defineRoute for declarative route dispatch and OpenAPI registration without changing published routes, shapes, or authorization.
 - Adopt `@agent-fabric/core/ops` `createRouteTable` and `defineRoute` for declarative route dispatch and OpenAPI registration without changing published routes, shapes, or authorization.
 - `12137d75`: Loading stored settings preserves the database backend and PostgreSQL connection settings selected at startup.

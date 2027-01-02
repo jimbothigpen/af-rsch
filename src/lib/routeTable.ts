@@ -17,6 +17,7 @@ import { listApiKeys, requireApiKeyOrSession, requireSessionOrAdminKey, revokeOr
 import { enforceCsrf, requireAuth } from '@/lib/auth/session';
 import { getEnvOrFile } from '@/lib/config/env';
 import { redactConfigObject, mergeRedactedConfig } from '@/lib/config/secrets';
+import { errorFields, logger } from '@/lib/logger';
 import { resolveRoleLLM } from '@/lib/models/roles';
 import ModelRegistry from '@/lib/models/registry';
 import type { ModelWithProvider } from '@/lib/models/types';
@@ -194,7 +195,8 @@ export const apiRouteTable = createRouteTable([
           llm,
         );
         return Response.json({ suggestions }, { status: 200 });
-      } catch {
+      } catch (err) {
+        logger.error('An error occurred while generating suggestions', errorFields(err));
         return apiError(
           500,
           'internal_error',
