@@ -1,4 +1,5 @@
 # Changelog
+- `9db46b49`: `9db46b49`: `/api/ag-ui` answers `503 auth_unavailable` again (not `introspection_unavailable`) when API key authentication is unavailable, matching `/api/ag-ui/{mode}` and MCP.
 - `48237607`: `48237607`: /api/v1/models and chat completions offer the af-rsch-* search models again beside rsch-assistant, and A2A SendStreamingMessage streams research progress; an API key needs rsch:data:read and, for af-rsch-* models, also rsch:research:run.
 - `614beb97`: Home page now prompts users to configure a chat model in Settings instead of showing a server connection error when no chat model is configured.
 - `6476e2f9`: Assistant, agents, and protocol routes (/api/assistant/*, /api/agents/*, /api/v1/chat/completions, /api/v1/models, /api/ag-ui, /api/a2a, /.well-known/agent-card.json) now run through createServiceAgents with rsch:data:read, rsch:data:write, and rsch:data:delete rights, saved MCP server tools, and pe

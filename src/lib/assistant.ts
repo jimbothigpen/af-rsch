@@ -278,7 +278,19 @@ export function authorizedRagActor(req: Request): RagActor | undefined {
 
 async function authorizeServiceAgentRequest(req: Request) {
   const auth = await requireApiKeyOrSession(req);
-  if (!auth.ok) return auth.response;
+  if (!auth.ok) {
+    // AG-UI clients read `auth_unavailable`, as on `/api/ag-ui/{mode}`.
+    if (
+      auth.response.status === 503 &&
+      auditResourceStorage.getStore() === ADDRESS_AUDIT_RESOURCE.agui
+    ) {
+      const { message } = (await auth.response.json()) as { message: string };
+      return apiError(503, 'auth_unavailable', message, {
+        retryAfter: Number(auth.response.headers.get('Retry-After')) || 1,
+      });
+    }
+    return auth.response;
+  }
   authorizedActors.set(req, auth.actor);
   const subject =
     auth.actor.userId ??
