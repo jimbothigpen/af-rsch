@@ -5,7 +5,6 @@
       "mcp-events-emit": "The service does not emit MCP events or deliver event webhooks.",
       "webhook-delivery": "The service does not deliver outbound signed webhooks.",
       "ui-activity-list": "The service UI has no chronological activity feed.",
-      "in-memory-rate-limiter": "Rate limiting already delegates to @agent-fabric/core/cache createRateLimiter (Redis or in-memory fallback); no separate local implementation.",
       "reranking": "Document reranking delegates to @agent-fabric/models RerankerClient; af-core has no separate reranking module.",
       "secret-token": "The service neither signs nor verifies HMAC tokens or payloads; session and API key checks are @agent-fabric/core/auth.",
       "ui-oauth-consent": "The service is an OAuth client only; the identity provider renders the consent screen."

@@ -1,5 +1,7 @@
 import { test, vi } from 'vitest';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { getBootstrapConfig } from '../src/lib/config/bootstrap';
 import {
   acquireDistributedLock,
@@ -197,20 +199,34 @@ test('checkRateLimit enforces limits in memory mode and fails open on Redis erro
   }
 });
 
-test('in-memory rate limiter and lock pass af:rsch: keyPrefix', async () => {
+test('in-memory rate limiter uses @agent-fabric/core/auth RateLimiter and lock passes af:rsch: keyPrefix', async () => {
   resetRedisEnv('memory');
-  const rateLimiterCalls: Array<{ keyPrefix?: string }> = [];
+  const authRateLimiterCalls: Array<{ windowMs?: number; bucketKey: string; limit: number | null | undefined }> = [];
   const lockCalls: Array<{ keyPrefix?: string }> = [];
 
   vi.resetModules();
+  vi.doMock('@agent-fabric/core/auth', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('@agent-fabric/core/auth')>();
+    class SpyRateLimiter extends actual.RateLimiter {
+      private readonly spyWindowMs: number | undefined;
+      constructor(windowMs?: number, maxKeys?: number) {
+        super(windowMs, maxKeys);
+        this.spyWindowMs = windowMs;
+      }
+      override check(key: string, rpm: number | null | undefined, now?: number) {
+        authRateLimiterCalls.push({ windowMs: this.spyWindowMs, bucketKey: key, limit: rpm });
+        return super.check(key, rpm, now);
+      }
+    }
+    return {
+      ...actual,
+      RateLimiter: SpyRateLimiter,
+    };
+  });
   vi.doMock('@agent-fabric/core/cache', async (importOriginal) => {
     const actual = await importOriginal<typeof import('@agent-fabric/core/cache')>();
     return {
       ...actual,
-      createRateLimiter: (opts?: Parameters<typeof actual.createRateLimiter>[0]) => {
-        rateLimiterCalls.push({ keyPrefix: opts?.keyPrefix });
-        return actual.createRateLimiter(opts);
-      },
       createLock: (opts?: Parameters<typeof actual.createLock>[0]) => {
         lockCalls.push({ keyPrefix: opts?.keyPrefix });
         return actual.createLock(opts);
@@ -224,12 +240,14 @@ test('in-memory rate limiter and lock pass af:rsch: keyPrefix', async () => {
     const release = await cache.acquireDistributedLock(`lock-prefix-${Date.now()}`, 1000);
     if (release) await release();
 
-    assert.equal(rateLimiterCalls.length, 1);
-    assert.match(rateLimiterCalls[0]?.keyPrefix ?? '', /^af:rsch:ratelimit:/);
+    assert.equal(authRateLimiterCalls.length, 1);
+    assert.equal(authRateLimiterCalls[0]?.windowMs, 60_000);
+    assert.equal(authRateLimiterCalls[0]?.limit, 2);
 
     assert.equal(lockCalls.length, 1);
     assert.match(lockCalls[0]?.keyPrefix ?? '', /^af:rsch:lock:/);
   } finally {
+    vi.doUnmock('@agent-fabric/core/auth');
     vi.doUnmock('@agent-fabric/core/cache');
     vi.resetModules();
     delete process.env.REDIS_BACKEND;
@@ -237,4 +255,11 @@ test('in-memory rate limiter and lock pass af:rsch: keyPrefix', async () => {
     delete g._afRschRedis;
     getBootstrapConfig(true);
   }
+});
+
+test('af-verify.json removes noPlace for in-memory-rate-limiter', () => {
+  const verifyConfig = JSON.parse(
+    fs.readFileSync(path.join(process.cwd(), 'af-verify.json'), 'utf8'),
+  ) as { alignment?: { noPlace?: Record<string, string> } };
+  assert.equal(verifyConfig.alignment?.noPlace?.['in-memory-rate-limiter'], undefined);
 });
