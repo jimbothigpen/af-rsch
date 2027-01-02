@@ -11,7 +11,6 @@
       "reranking": "Document reranking delegates to @agent-fabric/models RerankerClient; af-core has no separate reranking module.",
       "ai-client": "Chat and embeddings go through @agent-fabric/models and @agent-fabric/core/ai createEmbedder; no separate openai or ai-client.",
       "secret-token": "The service neither signs nor verifies HMAC tokens or payloads; session and API key checks are @agent-fabric/core/auth.",
-      "route-table": "The service registers its routes with Next.js file routing only; it has no separate route table registry.",
       "ui-oauth-consent": "The service is an OAuth client only; the identity provider renders the consent screen."
     }
   },
