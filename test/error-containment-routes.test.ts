@@ -167,3 +167,77 @@ test('scraper test: a success after fallback does not echo the failed provider e
   assert.equal(body.preview, 'hello');
   assert.equal(body.fallbackReason, 'An earlier scraper failed; see the server log');
 });
+
+const PAGE = 'http://93.184.216.34/page';
+const REASON = `fetch: ${SECRET} at ${PAGE}?token=hunter2`;
+
+async function mockScrape(backend: 'error' | 'blocked' | 'fetch', fallbackReason?: string) {
+  const markdown = backend === 'fetch' ? 'page body' : `Error scraping content: ${REASON}`;
+  vi.spyOn((await import('../src/lib/scraper')).default, 'scrapeRich').mockResolvedValue({
+    title: 'Page',
+    markdown,
+    text: markdown,
+    content: markdown,
+    backend,
+    metadata: { url: PAGE, fallbackReason },
+  });
+}
+
+async function spyWarn() {
+  const { logger } = await import('../src/lib/logger');
+  return vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+}
+
+function assertLogged(log: Awaited<ReturnType<typeof spyWarn>>, message: string) {
+  assert.deepEqual(log.mock.calls, [[message, { detail: `fetch: ${SECRET} at [url]` }]]);
+}
+
+async function webFetch() {
+  const { createAfRschMcpTools } = await import('../src/lib/mcp/server');
+  const { SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
+  const tool = createAfRschMcpTools({ actor: SYSTEM_ADMIN_ACTOR, authMethod: 'api_key' }).find(
+    (t) => t.name === 'rsch_web_fetch',
+  )!;
+  const handler = tool.handler as (args: unknown, ctx: unknown) => Promise<{
+    results: Array<{ markdown: string; error?: string; metadata?: Record<string, unknown> }>;
+  }>;
+  const { results } = await handler({ urls: [PAGE], includeMetadata: true }, undefined);
+  return results[0]!;
+}
+
+for (const [backend, message] of [
+  ['error', 'Failed to scrape URL'],
+  ['blocked', 'URL blocked by SSRF policy'],
+] as const) {
+  test(`rsch_web_fetch: a ${backend} result gives fixed text and logs the reason`, async () => {
+    await mockScrape(backend, REASON);
+    const log = await spyWarn();
+    const result = await webFetch();
+    assert.equal(result.error, message);
+    assert.equal(result.markdown, '');
+    assert.ok(!JSON.stringify(result).includes(SECRET));
+    assertLogged(log, 'web fetch failed');
+  });
+}
+
+test('rsch_web_fetch: an earlier scraper failure is not echoed in metadata', async () => {
+  await mockScrape('fetch', REASON);
+  const result = await webFetch();
+  assert.equal(result.markdown, 'page body');
+  assert.equal(result.metadata?.fallbackReason, 'An earlier scraper failed; see the server log');
+  assert.ok(!JSON.stringify(result).includes(SECRET));
+});
+
+for (const backend of ['error', 'blocked'] as const) {
+  test(`ingestUrl: a ${backend} result gives a fixed 400 and logs the reason`, async () => {
+    await mockScrape(backend, REASON);
+    const log = await spyWarn();
+    const { ingestUrl, SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
+    await assert.rejects(ingestUrl({ url: PAGE }, SYSTEM_ADMIN_ACTOR), {
+      status: 400,
+      code: 'crawl_failed',
+      message: 'Failed to crawl URL',
+    });
+    assertLogged(log, 'RAG URL crawl failed');
+  });
+}
