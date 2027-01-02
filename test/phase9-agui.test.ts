@@ -19,21 +19,20 @@ const { SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
 const { default: SessionManager } = await import('../src/lib/session');
 const { registerPendingAgUiInterrupt } = await import('../src/lib/agui');
 const { registerActiveJob, unregisterActiveJob } = await import('../src/lib/agents/deep/jobControl');
-const { POST } = await import('../src/app/api/ag-ui/route');
 const { POST: presetPost } = await import('../src/app/api/ag-ui/[mode]/route');
 setupTempEnv();
 const { runMigrations } = await import('../src/lib/db/migrate');
 await runMigrations();
 const { token, apiKey } = await createApiKey({ name: 'sse-agui', scopes: ['rsch:research:run'] }, SYSTEM_ADMIN_ACTOR);
-for (const preset of [false, true]) {
+for (const mode of ['balanced', 'deep'] as const) {
 const session = SessionManager.createSession();
-const jobId = `sse-quiet-${preset}`;
+const jobId = `sse-quiet-${mode}`;
 registerPendingAgUiInterrupt({ interruptId: `plan_approval:${jobId}`, jobId, sessionId: session.id, threadId: 'sse-thread', messageId: 'sse-msg', effort: 'deep', sources: ['web'], createdAt: Date.now() });
 registerActiveJob({ jobId, userId: `key:${apiKey.id}`, approvePlan: () => true, cancelJob: () => {}, cancelSubagent: () => false, retrySubagent: () => ({ ok: false }), steer: () => {} });
 const abort = new AbortController();
 try {
-const req = new Request('http://localhost/api/ag-ui', { method: 'POST', signal: abort.signal, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ threadId: 'sse-thread', runId: 'sse-run', messages: [{ id: 'u', role: 'user', content: 'resume' }], resume: [{ interruptId: `plan_approval:${jobId}`, status: 'resolved', payload: { approved: true } }] }) });
-const res = preset ? await presetPost(req, { params: Promise.resolve({ mode: 'deep' }) }) : await POST(req);
+const req = new Request(`http://localhost/api/ag-ui/${mode}`, { method: 'POST', signal: abort.signal, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ threadId: 'sse-thread', runId: 'sse-run', messages: [{ id: 'u', role: 'user', content: 'resume' }], resume: [{ interruptId: `plan_approval:${jobId}`, status: 'resolved', payload: { approved: true } }] }) });
+const res = await presetPost(req, { params: Promise.resolve({ mode }) });
 assert.equal(res.status, 200);
 const reader = res.body!.getReader();
 const first = new TextDecoder().decode((await reader.read()).value);
@@ -46,7 +45,7 @@ heartbeat = new TextDecoder().decode((await reader.read()).value);
 if (heartbeat.startsWith(':')) assert.equal(heartbeat, ': heartbeat\n\n');
 }
 assert.ok((session as unknown as { emitter: EventEmitter }).emitter.listenerCount('data') > 0);
-if (preset) {
+if (mode === 'deep') {
 abort.abort();
 assert.equal((await reader.read()).done, true);
 } else {
@@ -383,9 +382,11 @@ test('Phase 9: Tier 2 frontend tools handoff and HITL Plan Approval interrupt + 
   const { default: SessionManager } = await import('../src/lib/session');
   const { createApiKey } = await import('../src/lib/auth/apiKeys');
   const { SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
-  const { GET: agUiGet, POST: agUiPost } = await import(
-    '../src/app/api/ag-ui/route'
+  const { GET: agUiGet, POST: agUiPostRoute } = await import(
+    '../src/app/api/ag-ui/[mode]/route'
   );
+  const agUiPost = (req: Request) =>
+    agUiPostRoute(req, { params: Promise.resolve({ mode: 'deep' }) });
 
   // 1. Tier 2B: Frontend tool pass invokes declared client tool
   const fakeLlm = {
@@ -423,7 +424,9 @@ test('Phase 9: Tier 2 frontend tools handoff and HITL Plan Approval interrupt + 
   assert.deepEqual(pass.toolCalls[0].arguments, { metric: 'latency' });
 
   // 2. Auth scope checks & capability discovery
-  const capRes = await agUiGet(new Request('http://localhost:3000/api/ag-ui'));
+  const capRes = await agUiGet(new Request('http://localhost:3000/api/ag-ui/deep'), {
+    params: Promise.resolve({ mode: 'deep' }),
+  });
   assert.equal(capRes.status, 200);
   const capJson: { humanInTheLoop?: { interrupts: boolean }; tools?: { clientProvided: boolean }; multiAgent?: { supported: boolean; subagents: unknown[] } } = await capRes.json();
   assert.equal(capJson.humanInTheLoop?.interrupts, true);
@@ -734,7 +737,15 @@ test('SSE adoption: OpenAI preserves bytes and DONE, heartbeats while quiet, and
   const { SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
   const { default: ModelRegistry } = await import('../src/lib/models/registry');
   const { default: APISearchAgent } = await import('../src/lib/agents/search/api');
-  const { POST } = await import('../src/app/api/v1/chat/completions/route');
+  const { createChatCompletionsHandler } = await import('@agent-fabric/core/protocol');
+  const { authenticateProtocolRequest } = await import('../src/lib/protocol/auth');
+  const { completeChat, streamChat } = await import('../src/lib/protocol/chat');
+  const POST = createChatCompletionsHandler({
+    authenticate: authenticateProtocolRequest,
+    defaultModel: 'af-rsch-balanced',
+    complete: completeChat,
+    stream: streamChat,
+  });
   const { token } = await createApiKey({ name: 'sse-openai', scopes: ['rsch:research:run'] }, SYSTEM_ADMIN_ACTOR);
   vi.spyOn(ModelRegistry.prototype, 'getActiveProviders').mockImplementation((async () => [{ id: 'mock', chatModels: [{ key: 'm' }], embeddingModels: [{ key: 'e' }] }]) as never);
   vi.spyOn(ModelRegistry.prototype, 'loadChatModel').mockImplementation((async () => ({})) as never);
@@ -866,7 +877,7 @@ test('AG-UI run failure sends a generic RUN_ERROR without database error text', 
   const { SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
   const { dbRepo } = await import('../src/lib/db');
   const { default: ModelRegistry } = await import('../src/lib/models/registry');
-  const { POST } = await import('../src/app/api/ag-ui/route');
+  const { POST: postMode } = await import('../src/app/api/ag-ui/[mode]/route');
   vi.spyOn(ModelRegistry.prototype, 'getActiveProviders').mockImplementation((async () => [{ id: 'mock', chatModels: [{ key: 'm' }], embeddingModels: [{ key: 'e' }] }]) as never);
   vi.spyOn(ModelRegistry.prototype, 'loadChatModel').mockImplementation((async () => ({})) as never);
   vi.spyOn(ModelRegistry.prototype, 'loadEmbeddingModel').mockImplementation((async () => ({})) as never);
@@ -874,12 +885,13 @@ test('AG-UI run failure sends a generic RUN_ERROR without database error text', 
   const write = vi.spyOn(dbRepo, 'ensureChatExists').mockRejectedValue(new Error(detail));
   const { token } = await createApiKey({ name: 'agui-db-error', scopes: ['rsch:research:run'] }, SYSTEM_ADMIN_ACTOR);
 
-  const res = await POST(
-    new Request('http://localhost:3000/api/ag-ui', {
+  const res = await postMode(
+    new Request('http://localhost:3000/api/ag-ui/deep', {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ threadId: 't-db-error', runId: 'r-db-error', messages: [{ id: 'u', role: 'user', content: 'hi' }] }),
     }),
+    { params: Promise.resolve({ mode: 'deep' }) },
   );
   const body = await res.text();
 
@@ -902,17 +914,18 @@ test('AG-UI database error before the stream returns a sanitized HTTP 500', asyn
   const { createApiKey } = await import('../src/lib/auth/apiKeys');
   const { SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
   const { dbRepo } = await import('../src/lib/db');
-  const { POST } = await import('../src/app/api/ag-ui/route');
+  const { POST: postMode } = await import('../src/app/api/ag-ui/[mode]/route');
   const detail = 'relation "chats" does not exist at db-internal.example:5432';
   const read = vi.spyOn(dbRepo, 'findChatById').mockRejectedValue(new Error(detail));
   const { token } = await createApiKey({ name: 'agui-prestream-error', scopes: ['rsch:research:run'] }, SYSTEM_ADMIN_ACTOR);
 
-  const res = await POST(
-    new Request('http://localhost:3000/api/ag-ui', {
+  const res = await postMode(
+    new Request('http://localhost:3000/api/ag-ui/deep', {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ threadId: 't-prestream', runId: 'r-prestream', messages: [{ id: 'u', role: 'user', content: 'hi' }] }),
     }),
+    { params: Promise.resolve({ mode: 'deep' }) },
   );
   const body = await res.text();
 
@@ -933,7 +946,7 @@ test('AG-UI body read failure returns a sanitized HTTP 500', async () => {
   await runMigrations();
   const { createApiKey } = await import('../src/lib/auth/apiKeys');
   const { SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
-  const { POST } = await import('../src/app/api/ag-ui/route');
+  const { POST: postMode } = await import('../src/app/api/ag-ui/[mode]/route');
   const detail = 'SQLITE_CANTOPEN: unable to open /srv/private/rsch.db';
   const { token } = await createApiKey({ name: 'agui-prestream-500', scopes: ['rsch:research:run'] }, SYSTEM_ADMIN_ACTOR);
   const bodyStream = new ReadableStream<Uint8Array>({
@@ -942,13 +955,14 @@ test('AG-UI body read failure returns a sanitized HTTP 500', async () => {
     },
   });
 
-  const res = await POST(
-    new Request('http://localhost:3000/api/ag-ui', {
+  const res = await postMode(
+    new Request('http://localhost:3000/api/ag-ui/deep', {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: bodyStream,
       duplex: 'half',
     } as RequestInit & { duplex: 'half' }),
+    { params: Promise.resolve({ mode: 'deep' }) },
   );
   const body = await res.text();
 
@@ -969,18 +983,18 @@ test('AG-UI thrown status before the stream preserves 429/503 with a sanitized b
   const { createApiKey } = await import('../src/lib/auth/apiKeys');
   const { SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
   const { dbRepo } = await import('../src/lib/db');
-  const { POST } = await import('../src/app/api/ag-ui/route');
+  const { POST: postMode } = await import('../src/app/api/ag-ui/[mode]/route');
   const { token } = await createApiKey({ name: 'agui-prestream-status', scopes: ['rsch:research:run'] }, SYSTEM_ADMIN_ACTOR);
   const detail = 'upstream db-internal.example refused';
   const read = vi.spyOn(dbRepo, 'findChatById');
 
   for (const status of [429, 503]) {
     read.mockRejectedValueOnce(Object.assign(new Error(detail), { status }));
-    const res = await POST(new Request('http://localhost:3000/api/ag-ui', {
+    const res = await postMode(new Request('http://localhost:3000/api/ag-ui/deep', {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ threadId: 't-status', runId: 'r-status', messages: [{ id: 'u', role: 'user', content: 'hi' }] }),
-    }));
+    }), { params: Promise.resolve({ mode: 'deep' }) });
     const body = await res.text();
     assert.equal(res.status, status);
     assert.ok(!body.includes(detail));
@@ -996,13 +1010,16 @@ test('AG-UI auth 503 stays 503', async () => {
   setupTempEnv();
   const apiKeys = await import('../src/lib/auth/apiKeys');
   const { apiError } = await import('@agent-fabric/core/ops');
-  const { POST } = await import('../src/app/api/ag-ui/route');
+  const { POST: postMode } = await import('../src/app/api/ag-ui/[mode]/route');
   const auth = vi.spyOn(apiKeys, 'requireApiKeyOrSession').mockResolvedValue({
     ok: false,
     response: apiError(503, 'auth_unavailable', 'Authentication unavailable', { retryAfter: 7 }),
   });
 
-  const res = await POST(new Request('http://localhost:3000/api/ag-ui', { method: 'POST' }));
+  const res = await postMode(
+    new Request('http://localhost:3000/api/ag-ui/deep', { method: 'POST' }),
+    { params: Promise.resolve({ mode: 'deep' }) },
+  );
 
   assert.equal(auth.mock.calls.length, 1);
   assert.equal(res.status, 503);

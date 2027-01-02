@@ -201,7 +201,7 @@ test('assistant: the signed-in user decides their proposal and is audited', asyn
     '../src/app/api/assistant/proposals/[id]/reject/route'
   );
   const res = await chat.POST(
-    req('/api/assistant/chat', 'POST', { input: 'Use my SearXNG' }),
+    req('/api/assistant/chat', 'POST', { input: 'Configure setting search.searxngURL' }),
   );
   await ok(res.clone());
   const stream = await res.text();

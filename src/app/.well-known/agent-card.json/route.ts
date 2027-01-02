@@ -1,7 +1,7 @@
-import { serveAgentCard } from '@/lib/a2a';
+import { handleAgentRequest } from '@/lib/assistant';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET(req: Request) {
-  return serveAgentCard(req);
+export async function GET(req: Request): Promise<Response> {
+  return handleAgentRequest('agentCard', req);
 }

@@ -1,4 +1,7 @@
-import { handleAgentsRequest } from '@/lib/config';
+import { handleAgentRequest } from '@/lib/assistant';
 
 export const dynamic = 'force-dynamic';
-export const PATCH = handleAgentsRequest;
+
+export async function PATCH(req: Request): Promise<Response> {
+  return handleAgentRequest('agents', req);
+}

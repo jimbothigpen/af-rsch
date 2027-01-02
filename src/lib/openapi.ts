@@ -11,6 +11,7 @@ import {
 import {
   buildAgentDefinitionOpenApiRoutes,
   buildAssistantOpenApiRoutes,
+  buildDataAgentOpenApiRoutes,
 } from '@agent-fabric/core/agent';
 import { buildPreferencesOpenApiRoutes } from '@agent-fabric/core/auth';
 import { buildSettingsOpenApiRoutes } from '@agent-fabric/core/config';
@@ -261,7 +262,17 @@ function settingsOpenApiRoutes(): OpenApiRoute[] {
   return [
     ...buildSettingsOpenApiRoutes(),
     ...buildAgentDefinitionOpenApiRoutes(),
-    ...buildAssistantOpenApiRoutes(),
+    ...buildAssistantOpenApiRoutes().map((entry) =>
+      entry.path === '/api/assistant/chat'
+        ? { ...entry, security: keyOrSession('rsch:data:read') }
+        : entry,
+    ),
+    ...buildDataAgentOpenApiRoutes({ basePath: '/api/assistant' })
+      .filter((entry) => entry.path.includes('/actions/'))
+      .map((entry) => ({
+        ...entry,
+        security: keyOrSession('rsch:data:read'),
+      })),
   ].map((entry) => ({
     ...entry,
     responses: Object.fromEntries(
@@ -539,13 +550,13 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
 
   // OpenAI-compatible API
   route('get', '/api/v1/models', 'openai', {
-    summary: 'List OpenAI-compatible models',
-    security: keyOrSession('rsch:research:run'),
+    summary: 'List the Assistant as a model',
+    security: keyOrSession('rsch:data:read'),
     returns: 'Model list.',
   }),
   route('post', '/api/v1/chat/completions', 'openai', {
     summary: 'OpenAI-compatible chat completions',
-    security: keyOrSession('rsch:research:run'),
+    security: keyOrSession('rsch:data:read'),
     body: chatCompletionsRequestSchema,
     returns: 'Completion response or SSE stream.',
     errors: [400, 500, 503],
@@ -564,7 +575,7 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
   }),
   route('post', '/api/a2a', 'a2a', {
     summary: 'A2A JSON-RPC endpoint',
-    security: keyOrSession('rsch:research:run'),
+    security: keyOrSession('rsch:data:read', 'rsch:research:run'),
     body: jsonRpcRequestSchema,
     returns: 'A2A JSON-RPC response.',
     errors: [400],
@@ -576,7 +587,7 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
   }),
   route('post', '/api/ag-ui', 'ag-ui', {
     summary: 'AG-UI event stream endpoint',
-    security: keyOrSession('rsch:research:run'),
+    security: keyOrSession('rsch:data:read'),
     body: agUiRunRequestSchema,
     returns: 'AG-UI SSE event stream.',
     errors: [400],

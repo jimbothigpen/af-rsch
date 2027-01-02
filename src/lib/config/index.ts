@@ -11,11 +11,6 @@ import {
   outboundSettingsDefinition,
   setOutboundSettingsProvider,
 } from '@agent-fabric/core/config';
-import {
-  createAgentDefinitionRoutes,
-  createAssistantRoutes,
-  SETTINGS_AGENT_DEFINITION,
-} from '@agent-fabric/core/agent';
 import { createActor, type AuditEntryInput } from '@agent-fabric/core/auth';
 import { apiError } from '@agent-fabric/core/ops';
 import { Config, ConfigModelProvider, UIConfigSections } from './types';
@@ -41,7 +36,7 @@ const CONFIG_INVALIDATE_CHANNEL = 'config:invalidate';
 const LEGACY_ROW_KEY = 'runtime_config';
 
 /** One `document` setting per top-level config key. */
-const SETTINGS_SCHEMA = defineSettings({
+export const SETTINGS_SCHEMA = defineSettings({
   version: { type: 'document' },
   setupComplete: { type: 'document' },
   preferences: { type: 'document' },
@@ -690,33 +685,6 @@ export async function handleSettingsRequest(
   const options = await openSettingsRoutes('/api/settings');
   if (!options) return settingsUnavailable();
   return createSettingsRoutes({ ...options, service: 'rsch' })(request);
-}
-
-export async function handleAgentsRequest(request: Request): Promise<Response> {
-  const options = await openSettingsRoutes('/api/agents');
-  if (!options) return settingsUnavailable();
-  return createAgentDefinitionRoutes({
-    agents: [SETTINGS_AGENT_DEFINITION],
-    settings: options.manager,
-    service: 'rsch',
-    authorize: options.authorize,
-    audit: options.audit,
-    csrf: options.csrf,
-  })(request);
-}
-
-export async function handleAssistantRequest(
-  request: Request,
-): Promise<Response> {
-  const options = await openSettingsRoutes('/api/assistant');
-  if (!options) return settingsUnavailable();
-  const { agentModelRoles } = await import('../models/agentModelRoles');
-  return createAssistantRoutes({
-    ...options,
-    service: 'rsch',
-    db: getCoreDbClient(),
-    modelRoles: agentModelRoles,
-  })(request);
 }
 
 export default configManager;
