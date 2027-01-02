@@ -12,6 +12,7 @@ import {
   buildAgentDefinitionOpenApiRoutes,
   buildAssistantOpenApiRoutes,
   buildDataAgentOpenApiRoutes,
+  RUN_FILES,
 } from '@agent-fabric/core/agent';
 import { buildPreferencesOpenApiRoutes } from '@agent-fabric/core/auth';
 import { buildSettingsOpenApiRoutes } from '@agent-fabric/core/config';
@@ -462,7 +463,7 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
     returns: 'SSE event stream.',
     errors: [404],
   }),
-  route('get', '/api/jobs/{id}/run-files/brief.json', 'jobs', {
+  route('get', `/api/jobs/{id}/run-files/${RUN_FILES[0]}`, 'jobs', {
     summary: "Download the job's brief and run record (owner only)",
     security: keyOrSession('rsch:search:read'),
     returns: 'brief.json file.',

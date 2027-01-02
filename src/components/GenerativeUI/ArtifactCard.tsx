@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Button } from '@agent-fabric/core/ui';
+import { Button, toast } from '@agent-fabric/core/ui';
 import {
   BookMarked,
   Check,
@@ -12,7 +12,6 @@ import {
   FileCode2,
   FileText,
 } from 'lucide-react';
-import { toast } from 'sonner';
 import type { ArtifactBlockData } from '@/lib/types';
 
 export default function ArtifactCard({ data }: { data: ArtifactBlockData }) {

@@ -67,7 +67,12 @@ async function onLoaded(
   const user = { id: "u1", username: "u", role: who.role };
   const replies: Record<string, unknown> = {
     "/api/auth/capabilities": { localEnabled: true },
-    "/api/auth/me": { openDev: false, oidcEnabled: true, user },
+    "/api/auth/me": {
+      openDev: false,
+      oidcEnabled: true,
+      user,
+      ...(who.authMethod === "unreadable" ? {} : { authMethod: who.authMethod }),
+    },
     "/api/auth/session": { user, actor: { authMethod: who.authMethod } },
     "/api/settings": { values: {} },
     "/api/providers": { providers: [], types: [] },

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Button, Input } from '@agent-fabric/core/ui';
+import { Button, Input, toast } from '@agent-fabric/core/ui';
 import {
   CheckCircle2,
   ChevronDown,
@@ -17,7 +17,6 @@ import {
   Trash2,
   XCircle,
 } from 'lucide-react';
-import { toast } from 'sonner';
 import type { ResearchPlanBlockData, ResearchPlanStep } from '@/lib/types';
 import { cn } from '@/lib/utils';
 

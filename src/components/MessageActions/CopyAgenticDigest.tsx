@@ -1,9 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { Button } from '@agent-fabric/core/ui';
+import { Button, toast } from '@agent-fabric/core/ui';
 import { Check, Sparkles } from 'lucide-react';
-import { toast } from 'sonner';
 
 const CopyAgenticDigest = ({ digest }: { digest: string }) => {
   const [copied, setCopied] = useState(false);

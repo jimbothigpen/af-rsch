@@ -1,14 +1,5 @@
 {
-  "alignment": {
-    "noPlace": {
-      "db-text-filter": "The service does not filter SQL rows by a user-typed search string.",
-      "mcp-events-emit": "The service does not emit MCP events or deliver event webhooks.",
-      "webhook-delivery": "The service does not deliver outbound signed webhooks.",
-      "ui-activity-list": "The service UI has no chronological activity feed.",
-      "secret-token": "The service neither signs nor verifies HMAC tokens or payloads; session and API key checks are @agent-fabric/core/auth.",
-      "ui-oauth-consent": "The service is an OAuth client only; the identity provider renders the consent screen."
-    }
-  },
+  "alignment": {},
   "repo": {
     "exceptions": []
   },

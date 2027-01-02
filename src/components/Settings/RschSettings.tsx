@@ -11,6 +11,7 @@ import {
   SettingsPage,
   standardSettingsSections,
   Switch,
+  toast,
   type ApiKeyItem,
   type ApiKeysApi,
   type SettingsSection,
@@ -25,7 +26,6 @@ import {
   Shield,
   Smartphone,
 } from 'lucide-react';
-import { toast } from 'sonner';
 import type { UIConfigField } from '@/lib/config/types';
 import { chatPreferencesApi } from './chatPreferences';
 import Preferences from './Sections/Preferences';
@@ -462,31 +462,21 @@ const UI_CONFIG_SECTIONS: Record<'preferences' | 'search', UIConfigField[]> = {
   ],
 };
 
-/** How the user signed in. A failure is reported and leaves the page usable. */
-async function loadAuthMethod(): Promise<string | undefined> {
-  try {
-    const res = await fetch('/api/auth/session', { cache: 'no-store' });
-    return res.ok ? (await res.json())?.actor?.authMethod : undefined;
-  } catch {
-    toast.error('Failed to load your sign-in method.');
-    return undefined;
-  }
-}
-
 const RschSettings = () => {
   const [access, setAccess] = useState<Access | null>(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     const load = async () => {
-      const [capRes, meRes, authMethod] = await Promise.all([
+      const [capRes, meRes] = await Promise.all([
         fetch('/api/auth/capabilities', { cache: 'no-store' }),
         fetch('/api/auth/me', { cache: 'no-store' }),
-        loadAuthMethod(),
       ]);
       if (!meRes.ok) throw new Error('Failed to load settings');
       const capabilities = capRes.ok ? await capRes.json() : null;
       const me = await meRes.json();
+      const authMethod =
+        typeof me.authMethod === 'string' ? me.authMethod : undefined;
       const isAdmin = Boolean(me.openDev) || me.user?.role === 'admin';
 
       let settings: { values?: Record<string, unknown> } | null = null;

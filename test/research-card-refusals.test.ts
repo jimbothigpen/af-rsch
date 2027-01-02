@@ -2,7 +2,7 @@ import { afterEach, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
-import { toast } from 'sonner';
+import { toast } from '@agent-fabric/core/ui';
 import SubagentBoard from '../src/components/GenerativeUI/SubagentBoard';
 import ResearchPlanCard from '../src/components/GenerativeUI/ResearchPlanCard';
 

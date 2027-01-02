@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Button } from '@agent-fabric/core/ui';
+import { Button, toast } from '@agent-fabric/core/ui';
 import {
   Ban,
   BookOpen,
@@ -18,7 +18,6 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { toast } from 'sonner';
 import type { SubagentBoardBlockData, SubagentBoardItem } from '@/lib/types';
 import { cn } from '@/lib/utils';
 

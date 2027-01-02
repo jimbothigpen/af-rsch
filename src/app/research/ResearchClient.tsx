@@ -12,6 +12,7 @@ import {
   SearchField,
   Select,
   Textarea,
+  toast,
 } from '@agent-fabric/core/ui';
 import {
   FileText,
@@ -22,7 +23,6 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { toast } from 'sonner';
 
 type Collection = {
   id: string;
