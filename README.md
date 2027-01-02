@@ -42,6 +42,8 @@ API keys use the canonical `rsch:*` rights (`rsch:search:read`, `rsch:research:r
 
 API keys with `rsch:config:write` or `rsch:admin` can access `/api/settings` (the `setupComplete` key finishes first-run setup), `/api/infra-settings` and `/api/infra-settings/test`, and `/api/scraping-settings*`. `/api/oidc-tests` and local user management (`/api/auth/local-users*`) require `rsch:admin`.
 
+In the Settings UI API key form, all non-admin `rsch:*` rights (`rsch:search:read`, `rsch:research:run`, `rsch:rag:read`, `rsch:rag:write`, `rsch:data:read`, `rsch:data:write`, `rsch:data:delete`) are offered, plus `rsch:config:write` and `rsch:admin` for admins; `rsch:search:read`, `rsch:research:run`, `rsch:rag:read`, `rsch:rag:write`, and `rsch:data:read` are selected by default.
+
 ## Settings
 
 Service-specific settings are declared in [src/lib/env.ts](src/lib/env.ts) with the `AF_RSCH_` prefix.

@@ -176,6 +176,35 @@ test("the API key panel is set up through the apiKeys option", async () => {
   });
 });
 
+for (const role of ["admin", "user"] as const) {
+  test(`${role}: API key form offers rsch:data:* from API_KEY_SCOPES and defaults add rsch:data:read only`, async () => {
+    const { API_KEY_SCOPES } = await import("../src/lib/auth/apiKeys");
+    const expectedOffered =
+      role === "admin"
+        ? [...API_KEY_SCOPES]
+        : API_KEY_SCOPES.filter(
+            (s) => s !== "rsch:config:write" && s !== "rsch:admin",
+          );
+    await onLoaded({ role, authMethod: "local" }, async (input) => {
+      const keys = input.apiKeys as unknown as {
+        scopes?: { id: string }[];
+        defaultScopes?: string[];
+      };
+      assert.deepEqual(
+        keys.scopes?.map((s) => s.id),
+        expectedOffered,
+      );
+      assert.deepEqual(keys.defaultScopes, [
+        "rsch:search:read",
+        "rsch:research:run",
+        "rsch:rag:read",
+        "rsch:rag:write",
+        "rsch:data:read",
+      ]);
+    });
+  });
+}
+
 test("the API key panel shows core's MCP client configuration for this service", async () => {
   await onLoaded({ role: "user", authMethod: "local" }, async (input) => {
     const keys = input.apiKeys as unknown as { mcp?: unknown };

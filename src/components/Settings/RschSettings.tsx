@@ -26,6 +26,7 @@ import {
   Shield,
   Smartphone,
 } from 'lucide-react';
+import { API_KEY_SCOPES, type ApiKeyScope } from '@/lib/auth/scopes';
 import type { UIConfigField } from '@/lib/config/types';
 import { chatPreferencesApi } from './chatPreferences';
 import Preferences from './Sections/Preferences';
@@ -241,11 +242,17 @@ const OidcSettings = () => {
   );
 };
 
-const KEY_SCOPES = [
+const ADMIN_ONLY_SCOPES = new Set<ApiKeyScope>([
+  'rsch:config:write',
+  'rsch:admin',
+]);
+
+const DEFAULT_KEY_SCOPES: ApiKeyScope[] = [
   'rsch:search:read',
   'rsch:research:run',
   'rsch:rag:read',
   'rsch:rag:write',
+  'rsch:data:read',
 ];
 
 async function keysRequest(url: string, init?: RequestInit) {
@@ -336,12 +343,13 @@ const ClientExtras = () => {
 };
 
 const keyScopes = (isAdmin: boolean) =>
-  (isAdmin ? [...KEY_SCOPES, 'rsch:config:write', 'rsch:admin'] : KEY_SCOPES).map(
-    (id) => ({
-      id,
-      label: id,
-    }),
-  );
+  (isAdmin
+    ? API_KEY_SCOPES
+    : API_KEY_SCOPES.filter((scope) => !ADMIN_ONLY_SCOPES.has(scope))
+  ).map((id) => ({
+    id,
+    label: id,
+  }));
 
 type Access = {
   config: {
@@ -412,7 +420,7 @@ function buildSections({
     apiKeys: {
       api: rschKeysApi(isAdmin),
       scopes: keyScopes(isAdmin),
-      defaultScopes: KEY_SCOPES,
+      defaultScopes: DEFAULT_KEY_SCOPES,
       canManageAll: isAdmin,
       mcp: { serverName: 'af_rsch', keyPlaceholder: 'af_rsch_live_YOUR_API_KEY' },
     },

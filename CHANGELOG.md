@@ -1,4 +1,5 @@
 # Changelog
+- `9febddbc`: Settings API key form now offers rsch:data:read, rsch:data:write, and rsch:data:delete and selects rsch:data:read by default so new keys can access /api/v1/models without 403.
 - `a9ff8c73`: Toast notifications now use @agent-fabric/core/ui (removing sonner), Settings reads authMethod from /api/auth/me instead of fetching /api/auth/session, and af-verify.json removes all alignment.noPlace entries.
 - `1d33463f`: No change for users or operators: af-verify.json no longer declares reranking absent; A2A, reranking, speech and OCR run on core's parts.
 - `658f339f`: API keys now need rsch:research:run, besides rsch:data:read or rsch:data:write, to start research or run a research search through the Assistant, rsch-assistant chat completions, AG-UI or the A2A assistant skill; signed-in users are unaffected.
