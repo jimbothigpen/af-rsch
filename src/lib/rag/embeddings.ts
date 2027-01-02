@@ -1,5 +1,4 @@
-import { createEmbedder } from '@agent-fabric/core/ai';
-import { OpenAIProvider, toEmbedder } from '@agent-fabric/models';
+import { createAiClient, createEmbedder } from '@agent-fabric/core/ai';
 import BaseEmbedding from '../models/base/embedding';
 import { createHttpStatusError, modelSlotRunner } from '../models/roles';
 import { safeFetchService } from '../utils/urlSecurity';
@@ -23,43 +22,33 @@ async function embedViaRoleGateway(
     EMBED_TIMEOUT_MS,
     async ({ endpoint }) => {
       let transportError: unknown;
-      const provider = new OpenAIProvider(
-        'rag-embedding',
-        'RAG embedding role',
-        {
-          baseURL: endpoint.baseURL,
-          apiKey: endpoint.apiKey || 'unused',
-          customHeaders: JSON.stringify(endpoint.headers),
-        },
-        {
-          getConfiguredModels: () => ({
-            embeddingModels: [
-              { key: endpoint.modelKey, name: endpoint.modelKey },
-            ],
-          }),
-          fetchImpl: async (input, init) => {
-            try {
-              const response = await safeFetchService(String(input), {
-                method: init?.method,
-                headers: Object.fromEntries(new Headers(init?.headers)),
-                body: init?.body as string,
-                signal: init?.signal ?? undefined,
-                timeoutMs: endpoint.timeoutMs,
-              });
-              if (!response.ok) {
-                transportError = createHttpStatusError(response);
-                response.headers.set('x-should-retry', 'false');
-              }
-              return response;
-            } catch (error) {
-              transportError = error;
-              throw error;
+      const client = createAiClient({
+        baseUrl: endpoint.baseURL,
+        apiKey: endpoint.apiKey || 'unused',
+        headers: endpoint.headers,
+        timeoutMs: endpoint.timeoutMs,
+        fetch: async (input, init) => {
+          try {
+            const response = await safeFetchService(String(input), {
+              method: init?.method,
+              headers: Object.fromEntries(new Headers(init?.headers)),
+              body: init?.body as string,
+              signal: init?.signal ?? undefined,
+              timeoutMs: endpoint.timeoutMs,
+            });
+            if (!response.ok) {
+              transportError = createHttpStatusError(response);
+              response.headers.set('x-should-retry', 'false');
             }
-          },
+            return response;
+          } catch (error) {
+            transportError = error;
+            throw error;
+          }
         },
-      );
+      });
       const result = await createEmbedder(
-        toEmbedder(provider, endpoint.modelKey),
+        client.embedding(endpoint.modelKey),
       ).embed(texts, {
         batchSize: EMBED_BATCH_SIZE,
         timeoutMs: endpoint.timeoutMs,
