@@ -1,0 +1,169 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterAll, afterEach, beforeAll, test, vi } from 'vitest';
+import { NextRequest } from 'next/server';
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-error-containment-'));
+Object.assign(process.env, {
+  DATA_DIR: dir,
+  DB_BACKEND: 'sqlite',
+  AUTH_MODE: 'open-dev',
+  HOSTNAME: '127.0.0.1',
+  REDIS_ENABLED: 'false',
+  S3_ENABLED: 'false',
+  SEED_DEFAULTS: 'false',
+  AF_RSCH_ANDROID_APK_URL: 'none',
+});
+
+const SECRET = 'raw-detail-marker';
+
+beforeAll(async () => {
+  const { runMigrations } = await import('../src/lib/db/migrate');
+  await runMigrations();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  delete process.env.AF_RSCH_ANDROID_APK_PATH;
+});
+
+afterAll(async () => {
+  const { closeDbConnections } = await import('../src/lib/db/client');
+  await closeDbConnections();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+async function assertSanitized(res: Response, message: string) {
+  assert.equal(res.status, 500);
+  assert.deepEqual(await res.json(), { error: 'internal_error', message });
+}
+
+async function brief(): Promise<Response> {
+  const { GET } = await import('../src/app/api/jobs/[id]/run-files/brief.json/route');
+  return GET(new NextRequest('http://127.0.0.1:3000/api/jobs/j1/run-files/brief.json'), {
+    params: Promise.resolve({ id: 'j1' }),
+  });
+}
+
+test('brief.json: a failing job lookup gives a sanitized 500', async () => {
+  const { default: dbRepo } = await import('../src/lib/db/repository');
+  vi.spyOn(dbRepo, 'getResearchJob').mockRejectedValue(new Error(SECRET));
+  await assertSanitized(await brief(), 'Failed to load the run file');
+});
+
+test('brief.json: a failing artifact listing gives a sanitized 500', async () => {
+  const { default: dbRepo } = await import('../src/lib/db/repository');
+  vi.spyOn(dbRepo, 'getResearchJob').mockResolvedValue({
+    id: 'j1',
+    createdBy: null,
+    tenantId: null,
+  } as never);
+  vi.spyOn(dbRepo, 'listResearchJobArtifacts').mockRejectedValue(new Error(SECRET));
+  await assertSanitized(await brief(), 'Failed to load the run file');
+});
+
+async function apk(method: 'HEAD' | 'GET'): Promise<Response> {
+  const route = await import('../src/app/api/downloads/android/route');
+  return route[method](
+    new Request('http://127.0.0.1:3000/api/downloads/android', { method }),
+  );
+}
+
+for (const method of ['HEAD', 'GET'] as const) {
+  test(`${method} android download: a directory as the APK path gives a sanitized 500`, async () => {
+    process.env.AF_RSCH_ANDROID_APK_PATH = dir;
+    const res = await apk(method);
+    await assertSanitized(res, 'Failed to read the Android app');
+  });
+
+  test(`${method} android download: an unreadable APK file gives a sanitized 500`, async () => {
+    const file = path.join(dir, `unreadable-${method}.apk`);
+    fs.writeFileSync(file, 'PK');
+    process.env.AF_RSCH_ANDROID_APK_PATH = file;
+    // Injected rather than chmod, which does not stop root from reading.
+    const denied = () => {
+      throw Object.assign(new Error(`EACCES: permission denied, open '${file}'`), {
+        code: 'EACCES',
+      });
+    };
+    vi.spyOn(fs, 'accessSync').mockImplementation(denied);
+    vi.spyOn(fs, 'readFileSync').mockImplementation(denied);
+    const res = await apk(method);
+    await assertSanitized(res, 'Failed to read the Android app');
+  });
+}
+
+async function scrapeTest(body: unknown): Promise<Response> {
+  const { POST } = await import('../src/app/api/scraping-settings/test/route');
+  return POST(
+    new Request('http://127.0.0.1:3000/api/scraping-settings/test', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'http://127.0.0.1:3000' },
+      body: JSON.stringify(body),
+    }),
+  );
+}
+
+const crawl4aiConfig = { backend: 'crawl4ai', crawl4aiUrl: 'http://127.0.0.1:1' };
+// A public IP literal passes the SSRF check without a DNS lookup.
+const testUrl = 'http://93.184.216.34/';
+
+async function assertFixedScrapeError(res: Response, message: string) {
+  assert.equal(res.status, 502);
+  const text = await res.text();
+  assert.ok(!text.includes('raw-detail'), text);
+  const body = JSON.parse(text);
+  assert.equal(body.ok, false);
+  assert.equal(body.error, message);
+}
+
+test('scraper test: a thrown Crawl4AI error is logged and answered with a fixed message', async () => {
+  const { Crawl4AIScraper } = await import('../src/lib/scraper');
+  const { logger } = await import('../src/lib/logger');
+  const logged = vi.spyOn(logger, 'error');
+  vi.spyOn(Crawl4AIScraper.prototype, 'scrape').mockRejectedValue(new Error(SECRET));
+  const res = await scrapeTest({ testUrl, config: crawl4aiConfig });
+  await assertFixedScrapeError(res, 'Crawl4AI scrape failed');
+  assert.equal(logged.mock.calls.length, 1);
+});
+
+test('scraper test: a failed health check answers with a fixed message', async () => {
+  const urlSecurity = await import('../src/lib/utils/urlSecurity');
+  vi.spyOn(urlSecurity, 'safeFetchService').mockRejectedValue(new Error(SECRET));
+  const res = await scrapeTest({ config: crawl4aiConfig });
+  await assertFixedScrapeError(res, 'Crawl4AI health check failed');
+});
+
+test('scraper test: a failed fallback chain does not echo provider errors', async () => {
+  const { default: Scraper } = await import('../src/lib/scraper');
+  vi.spyOn(Scraper, 'scrapeRich').mockResolvedValue({
+    title: 'Failed to scrape',
+    markdown: `Error scraping content: ${SECRET}`,
+    text: '',
+    content: '',
+    backend: 'error',
+    metadata: { url: testUrl, fallbackReason: SECRET },
+  });
+  const res = await scrapeTest({ testUrl, config: { backend: 'fetch' } });
+  await assertFixedScrapeError(res, 'Scrape failed');
+});
+
+test('scraper test: a success after fallback does not echo the failed provider error', async () => {
+  const { default: Scraper } = await import('../src/lib/scraper');
+  vi.spyOn(Scraper, 'scrapeRich').mockResolvedValue({
+    title: 'Page',
+    markdown: 'hello',
+    text: 'hello',
+    content: 'hello',
+    backend: 'fetch',
+    metadata: { url: testUrl, fallbackReason: `crawl4ai: ${SECRET}` },
+  });
+  const res = await scrapeTest({ testUrl, config: { backend: 'fetch' } });
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as Record<string, unknown>;
+  assert.equal(body.ok, true);
+  assert.equal(body.preview, 'hello');
+  assert.equal(body.fallbackReason, 'An earlier scraper failed; see the server log');
+});

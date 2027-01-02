@@ -4,9 +4,15 @@ import { apiError } from '@agent-fabric/core/ops';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
 import { getActorOwnerSubject, SYSTEM_ADMIN_ACTOR } from '@/lib/rag/service';
 import dbRepo from '@/lib/db/repository';
+import { errorFields, logger } from '@/lib/logger';
 import { BRIEF_FILE, RUN_FILE_KIND } from '@/lib/agents/deep/runFiles';
 
 export const dynamic = 'force-dynamic';
+
+function loadFailed(err: unknown) {
+  logger.error('Failed to load a research run file', errorFields(err));
+  return apiError(500, 'internal_error', 'Failed to load the run file');
+}
 
 /** Owner-only: unlike the other job routes, admins get no access. */
 export async function GET(
@@ -17,7 +23,12 @@ export async function GET(
   if (!auth.ok) return auth.response;
 
   const { id } = await context.params;
-  const job = await dbRepo.getResearchJob(id);
+  let job: Awaited<ReturnType<typeof dbRepo.getResearchJob>>;
+  try {
+    job = await dbRepo.getResearchJob(id);
+  } catch (err) {
+    return loadFailed(err);
+  }
   if (!job) {
     return apiError(404, 'not_found', 'Research job not found');
   }
@@ -34,7 +45,12 @@ export async function GET(
     return apiError(403, 'forbidden', 'Access to this research job is denied');
   }
 
-  const artifacts = await dbRepo.listResearchJobArtifacts(id);
+  let artifacts: Awaited<ReturnType<typeof dbRepo.listResearchJobArtifacts>>;
+  try {
+    artifacts = await dbRepo.listResearchJobArtifacts(id);
+  } catch (err) {
+    return loadFailed(err);
+  }
   const file = artifacts.find(
     (a) => a.kind === RUN_FILE_KIND && a.key === BRIEF_FILE,
   );
