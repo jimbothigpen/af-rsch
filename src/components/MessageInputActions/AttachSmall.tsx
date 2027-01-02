@@ -1,3 +1,5 @@
+'use client';
+
 import { Button, DataTable, Input, toast } from '@agent-fabric/core/ui';
 import { Popover, PopoverButton, PopoverPanel } from '@headlessui/react';
 import { File, LoaderCircle, Paperclip, Plus, Trash } from 'lucide-react';

@@ -1,3 +1,5 @@
+'use client';
+
 import { Trash } from 'lucide-react';
 import { Button, ConfirmDialog, toast } from '@agent-fabric/core/ui';
 import { useState } from 'react';
