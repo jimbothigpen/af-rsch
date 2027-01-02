@@ -238,7 +238,7 @@ for (const backend of ['error', 'blocked'] as const) {
 }
 
 // A thrown error may carry a DSN, so only its kind is logged.
-const thrown = () => new Error(`redis://user:hunter2@cache ${SECRET}`);
+const thrown = () => new Error(`redis cache:6379 refused ${SECRET}`);
 const FIXED_CRAWL = { status: 500, code: 'crawl_failed', message: 'Failed to crawl URL' };
 const OTHER_PAGE = 'http://93.184.216.34/other';
 
