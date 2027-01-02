@@ -310,7 +310,7 @@ test('F02: AG-UI resume enforces job ownership and tenant isolation (403 on mism
     updatedAt: now,
   });
 
-  const { POST: aguiPost } = await import('../src/app/api/ag-ui/route');
+  const { POST: aguiPost } = await import('../src/app/api/ag-ui/[mode]/route');
 
   const resumeBody = JSON.stringify({
     threadId: 'chat_f02_1',
@@ -326,7 +326,7 @@ test('F02: AG-UI resume enforces job ownership and tenant isolation (403 on mism
   });
 
   const otherRes = await aguiPost(
-    new Request('http://localhost:3000/api/ag-ui', {
+    new Request('http://localhost:3000/api/ag-ui/deep', {
       method: 'POST',
       headers: {
         authorization: `Bearer ${otherKey.token}`,
@@ -334,11 +334,12 @@ test('F02: AG-UI resume enforces job ownership and tenant isolation (403 on mism
       },
       body: resumeBody,
     }),
+    { params: Promise.resolve({ mode: 'deep' }) },
   );
   assert.equal(otherRes.status, 403);
 
   const crossTenantRes = await aguiPost(
-    new Request('http://localhost:3000/api/ag-ui', {
+    new Request('http://localhost:3000/api/ag-ui/deep', {
       method: 'POST',
       headers: {
         authorization: `Bearer ${crossTenantAdminKey.token}`,
@@ -346,11 +347,12 @@ test('F02: AG-UI resume enforces job ownership and tenant isolation (403 on mism
       },
       body: resumeBody,
     }),
+    { params: Promise.resolve({ mode: 'deep' }) },
   );
   assert.equal(crossTenantRes.status, 403);
 
   const missingRes = await aguiPost(
-    new Request('http://localhost:3000/api/ag-ui', {
+    new Request('http://localhost:3000/api/ag-ui/deep', {
       method: 'POST',
       headers: {
         authorization: `Bearer ${ownerKey.token}`,
@@ -369,6 +371,7 @@ test('F02: AG-UI resume enforces job ownership and tenant isolation (403 on mism
         ],
       }),
     }),
+    { params: Promise.resolve({ mode: 'deep' }) },
   );
   assert.equal(missingRes.status, 404);
 });
@@ -476,10 +479,10 @@ test('F03: null-userId API keys do not share jobs via A2A/MCP, AG-UI rejects cro
     files: [],
   });
 
-  const { POST: aguiPost } = await import('../src/app/api/ag-ui/route');
+  const { POST: aguiPost } = await import('../src/app/api/ag-ui/[mode]/route');
   for (const threadId of ['f03-victim-chat', 'f03-null-chat']) {
     const res = await aguiPost(
-      new Request('http://localhost:3000/api/ag-ui', {
+      new Request('http://localhost:3000/api/ag-ui/deep', {
         method: 'POST',
         headers: {
           authorization: `Bearer ${keyA.token}`,
@@ -491,6 +494,7 @@ test('F03: null-userId API keys do not share jobs via A2A/MCP, AG-UI rejects cro
           messages: [{ id: 'm1', role: 'user', content: 'append' }],
         }),
       }),
+      { params: Promise.resolve({ mode: 'deep' }) },
     );
     assert.equal(res.status, 403);
   }

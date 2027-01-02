@@ -30,7 +30,7 @@ import { createApiKey } from '../src/lib/auth/apiKeys';
 import { getLocalUserStore } from '../src/lib/auth/local';
 import { getSessionManager, SESSION_COOKIE_NAME } from '../src/lib/auth/session';
 import { closeDbConnections } from '../src/lib/db/client';
-import { resetMigrationsState, runMigrations } from '../src/lib/db/migrate';
+import { runMigrations } from '../src/lib/db/migrate';
 import {
   createCollection,
   getAccessibleDocument,
@@ -322,9 +322,9 @@ test('a user cannot read or delete another user or tenant data through a data ag
   );
   assert.equal(resBDel.status, 200);
   const streamBDel = await resBDel.text();
-  const actionMatchB = /event: action_required\ndata: (.*)/.exec(streamBDel);
+  const actionMatchB = /event: pending_action\ndata: (.*)/.exec(streamBDel);
   if (actionMatchB) {
-    const actionId = (JSON.parse(actionMatchB[1]) as { id: string }).id;
+    const actionId = (JSON.parse(actionMatchB[1]!) as { id: string }).id;
     const { POST: confirmAction } = await import(
       '../src/app/api/assistant/actions/[id]/confirm/route'
     );
@@ -358,9 +358,9 @@ test('a user cannot read or delete another user or tenant data through a data ag
   );
   assert.equal(resCDel.status, 200);
   const streamCDel = await resCDel.text();
-  const actionMatchC = /event: action_required\ndata: (.*)/.exec(streamCDel);
+  const actionMatchC = /event: pending_action\ndata: (.*)/.exec(streamCDel);
   if (actionMatchC) {
-    const actionId = (JSON.parse(actionMatchC[1]) as { id: string }).id;
+    const actionId = (JSON.parse(actionMatchC[1]!) as { id: string }).id;
     const { POST: confirmAction } = await import(
       '../src/app/api/assistant/actions/[id]/confirm/route'
     );
@@ -383,11 +383,11 @@ test('a user cannot read or delete another user or tenant data through a data ag
   );
   assert.equal(resADel.status, 200);
   const streamADel = await resADel.text();
-  const actionMatchA = /event: action_required\ndata: (.*)/.exec(streamADel);
+  const actionMatchA = /event: pending_action\ndata: (.*)/.exec(streamADel);
   assert.ok(actionMatchA, `expected action_required in stream: ${streamADel}`);
   // Still exists before confirm!
   assert.ok(await getAccessibleDocument(document.id, userAActor));
-  const actionIdA = (JSON.parse(actionMatchA[1]) as { id: string }).id;
+  const actionIdA = (JSON.parse(actionMatchA[1]!) as { id: string }).id;
   const { POST: confirmAction } = await import(
     '../src/app/api/assistant/actions/[id]/confirm/route'
   );
@@ -473,9 +473,9 @@ test('OpenAPI documents data agent action routes and rsch:data:read on assistant
   const doc = openapiDocument();
   assert.ok(doc.paths['/api/assistant/actions/{id}/confirm']?.post);
   assert.ok(doc.paths['/api/assistant/actions/{id}/reject']?.post);
-  assert.ok(doc.paths['/api/agents/{key}']?.get);
+  assert.ok(doc.paths['/api/agents/{key}']?.patch);
   assert.deepEqual(doc.paths['/api/assistant/chat']?.post?.security, [
-    { bearerAuth: ['rsch:data:read'] },
     { cookieAuth: [] },
+    { bearerAuth: ['rsch:data:read'] },
   ]);
 });

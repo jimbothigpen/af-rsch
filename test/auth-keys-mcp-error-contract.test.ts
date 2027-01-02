@@ -232,7 +232,7 @@ test(
 );
 
 test(
-  'API_KEY_SCOPES and discovery endpoints expose only the 6 canonical rsch rights',
+  'API_KEY_SCOPES and discovery endpoints expose only the 9 canonical rsch rights',
   withEnv(
     { AF_OAUTH_AUTHORIZATION_SERVER: 'https://idp.example.com' },
     async () => {
@@ -241,6 +241,9 @@ test(
         'rsch:research:run',
         'rsch:rag:read',
         'rsch:rag:write',
+        'rsch:data:read',
+        'rsch:data:write',
+        'rsch:data:delete',
         'rsch:config:write',
         'rsch:admin',
       ];
@@ -340,7 +343,7 @@ test('route groups refuse an API key without the required right (403)', async ()
     assert.equal(
       (
         await chatCompletionsRoute.POST(
-          new Request('http://localhost:3000/api/v1/chat/completions', bearer(searchReadToken, 'POST', { model: 'm', messages: [] })),
+          new Request('http://localhost:3000/api/v1/chat/completions', bearer(searchReadToken, 'POST', { model: 'rsch-assistant', messages: [{ role: 'user', content: 'hi' }] })),
         )
       ).status,
       403,
@@ -362,7 +365,7 @@ test('route groups refuse an API key without the required right (403)', async ()
     assert.equal(
       (
         await aguiRoute.POST(
-          new Request('http://localhost:3000/api/ag-ui', bearer(searchReadToken, 'POST', { threadId: 't1', runId: 'r1', messages: [] })),
+          new Request('http://localhost:3000/api/ag-ui', bearer(searchReadToken, 'POST', { threadId: 't1', runId: 'r1', messages: [{ id: '1', role: 'user', content: 'hi' }] })),
         )
       ).status,
       403,

@@ -1,7 +1,11 @@
-import { createAgUiHandler } from '@agent-fabric/core/protocol';
-import { agUiOptions } from '@/lib/protocol/agui';
+import { handleAgentRequest } from '@/lib/assistant';
 
 export const dynamic = 'force-dynamic';
 
-export const GET = createAgUiHandler(agUiOptions);
-export const POST = GET;
+export async function GET(req: Request): Promise<Response> {
+  return handleAgentRequest('agui', req);
+}
+
+export async function POST(req: Request): Promise<Response> {
+  return handleAgentRequest('agui', req);
+}

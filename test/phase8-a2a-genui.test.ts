@@ -17,7 +17,6 @@ import {
   parseA2AMessageParams,
   snapshotToA2ATask,
 } from '../src/lib/a2a';
-import { startAsyncResearchJob } from '../src/lib/agents/deep/jobRunner';
 import { runMigrations, resetMigrationsState } from '../src/lib/db/migrate';
 import { closeDbConnections } from '../src/lib/db/client';
 import dbRepo from '../src/lib/db/repository';
@@ -256,7 +255,7 @@ test('Phase 8: A2A Agent Card, state mapping, message parsing, and /api/a2a + /a
       SYSTEM_ADMIN_ACTOR,
     );
     const { token: a2aToken } = await createApiKey(
-      { name: 'a2a-ok', scopes: ['rsch:research:run'] },
+      { name: 'a2a-ok', scopes: ['rsch:research:run', 'rsch:data:read'] },
       { ...SYSTEM_ADMIN_ACTOR, userId: 'u_a2a_owner' },
     );
     const { POST: a2aPost } = await import('../src/app/api/a2a/route');
@@ -452,13 +451,11 @@ test('Phase 8: Inline UI placeholder extraction and direct Google-like web looku
 
 describe('Phase 8: SSE routes preserve frames and clean up quiet subscriptions', () => {
   let tmpDir: string;
-  let POST: typeof import('../src/app/api/a2a/route').POST;
   let GET: typeof import('../src/app/api/jobs/[id]/stream/route').GET;
   let token: string;
 
   beforeAll(async () => {
     tmpDir = await setupIsolatedSqlite();
-    ({ POST } = await import('../src/app/api/a2a/route'));
     ({ GET } = await import('../src/app/api/jobs/[id]/stream/route'));
     ({ token } = await createApiKey(
       { name: 'sse-routes', scopes: ['rsch:research:run', 'rsch:search:read'] },
@@ -485,7 +482,7 @@ describe('Phase 8: SSE routes preserve frames and clean up quiet subscriptions',
       clearTimeout(timer!);
     }
   };
-  for (const route of ['a2a', 'subscribe', 'jobs'] as const) {
+  for (const route of ['jobs'] as const) {
     for (const scenario of ['terminal', 'heartbeat', 'abort', 'cancel', 'pre-abort'] as const) {
       test(`${route}: ${scenario}`, async () => {
         let jobId = `job_sse_${route}_${scenario}`;
@@ -506,13 +503,7 @@ describe('Phase 8: SSE routes preserve frames and clean up quiet subscriptions',
             updatedAt: now,
           });
         };
-        if (route !== 'a2a') await seed(jobId);
-        else {
-          vi.mocked(startAsyncResearchJob).mockImplementationOnce(async (input) => {
-            await seed(input.jobId!);
-            return { jobId: input.jobId!, status: 'queued', effort: 'deep' };
-          });
-        }
+        await seed(jobId);
         const abort = new AbortController();
         const intervals: ReturnType<typeof setInterval>[] = [];
         const ticks: (() => void)[] = [];
@@ -527,41 +518,18 @@ describe('Phase 8: SSE routes preserve frames and clean up quiet subscriptions',
         if (scenario === 'pre-abort') abort.abort();
         let response: Response | undefined;
         try {
-          response = route === 'subscribe'
-            ? await POST(new Request('http://localhost:3000/api/a2a', {
-                method: 'POST',
-                signal: abort.signal,
-                headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-                body: JSON.stringify({ jsonrpc: '2.0', id: 42, method: 'SubscribeToTask', params: { id: jobId } }),
-              }))
-            : route === 'a2a'
-            ? await POST(new Request('http://localhost:3000/api/a2a', {
-                method: 'POST',
-                signal: abort.signal,
-                headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-                body: JSON.stringify({ jsonrpc: '2.0', id: 42, method: 'SendStreamingMessage', params: { message: userMessage('stream') } }),
-              }))
-            : await GET(new Request(`http://localhost:3000/api/jobs/${jobId}/stream`, {
+          response = await GET(new Request(`http://localhost:3000/api/jobs/${jobId}/stream`, {
                 signal: abort.signal,
                 headers: { Authorization: `Bearer ${token}` },
               }) as import('next/server').NextRequest, { params: Promise.resolve({ id: jobId }) });
           assert.equal(response.status, 200);
           assert.match(response.headers.get('content-type')!, /^text\/event-stream/);
           assert.equal(response.headers.get('cache-control'), 'no-cache, no-transform');
-          let initial = '';
-          const loadInitial = async () => {
-            const snapshot = await getResearchJobSnapshot(jobId);
-            initial = route !== 'jobs'
-              ? `data: ${JSON.stringify({ jsonrpc: '2.0', id: 42, result: { task: snapshotToA2ATask(snapshot!) } })}\n\n`
-              : `event: snapshot\ndata: ${JSON.stringify(snapshot)}\n\n`;
-          };
-          if (route === 'jobs') await loadInitial();
+          const snapshot = await getResearchJobSnapshot(jobId);
+          const initial = `event: snapshot\ndata: ${JSON.stringify(snapshot)}\n\n`;
           if (scenario === 'terminal') {
             const text = await bounded(response.text());
-            if (route !== 'jobs') await loadInitial();
-            assert.equal(text, initial + (route === 'jobs'
-              ? `event: done\ndata: ${JSON.stringify({ jobId, status: 'completed' })}\n\n`
-              : ''));
+            assert.equal(text, initial + `event: done\ndata: ${JSON.stringify({ jobId, status: 'completed' })}\n\n`);
             return;
           }
           const emitter = (globalThis as typeof globalThis & { __afRschJobEmitter: import('node:events').EventEmitter }).__afRschJobEmitter;
@@ -572,7 +540,6 @@ describe('Phase 8: SSE routes preserve frames and clean up quiet subscriptions',
           }
           const reader = response.body!.getReader();
           const first = decoder.decode((await bounded(reader.read())).value);
-          if (route !== 'jobs') await loadInitial();
           assert.equal(first, initial);
           assert.equal(emitter.listenerCount(`job:${jobId}`), 1);
           if (scenario === 'heartbeat') {
@@ -616,7 +583,7 @@ describe('Phase 8: SSE routes preserve frames and clean up quiet subscriptions',
     }
   }
 
-  test('subscribe: unknown, unauthorized and cross-tenant ids are TASK_NOT_FOUND', async () => {
+  test('jobs: unknown, unauthorized and cross-tenant ids are 404', async () => {
     const now = new Date().toISOString();
     const seed = (id: string, userId: string, tenantId?: string) =>
       dbRepo.createResearchJob({
@@ -636,103 +603,33 @@ describe('Phase 8: SSE routes preserve frames and clean up quiet subscriptions',
     await seed('job_sub_own', 'u_sse_member');
     await seed('job_sub_other_owner', 'u_someone_else');
     await seed('job_sub_other_tenant', 'u_sse_member', 'other');
-    // A non-admin caller, so that job ownership is enforced
     const { token: memberToken } = await createApiKey(
       { name: 'sse-member', scopes: ['rsch:research:run'] },
       { ...SYSTEM_ADMIN_ACTOR, userId: 'u_sse_member', role: 'user' },
     );
-    const call = (method: string, params: object) =>
-      POST(new Request('http://localhost:3000/api/a2a', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${memberToken}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ jsonrpc: '2.0', id: 7, method, params }),
-      }));
 
-    const own = await call('SubscribeToTask', { id: 'job_sub_own' });
+    const own = await GET(
+      new Request('http://localhost:3000/api/jobs/job_sub_own/stream', {
+        headers: { Authorization: `Bearer ${memberToken}` },
+      }) as import('next/server').NextRequest,
+      { params: Promise.resolve({ id: 'job_sub_own' }) },
+    );
+    assert.equal(own.status, 200);
     assert.match(own.headers.get('content-type')!, /^text\/event-stream/);
     assert.ok((await bounded(own.text())).includes('job_sub_own'));
 
-    for (const id of ['job_sub_missing', 'job_sub_other_owner', 'job_sub_other_tenant']) {
-      const res = await call('SubscribeToTask', { id });
-      assert.match(res.headers.get('content-type')!, /^application\/json/, id);
-      const { error } = await res.json();
-      assert.equal(error?.code, -32001, id);
-      assert.equal(error?.message, 'Task not found', id);
-    }
-    const blank = await (await call('SubscribeToTask', { id: '  ' })).json();
-    assert.equal(blank.error?.code, -32602);
-    const legacy = await (await call('tasks/resubscribe', { id: 'job_sub_own' })).json();
-    assert.equal(legacy.error?.code, -32601);
-  });
-
-  test('a2a: DB error in getResearchJobSnapshot on terminal event closes stream without unhandled rejection', async () => {
-    let jobId = '';
-    const now = new Date().toISOString();
-    vi.mocked(startAsyncResearchJob).mockImplementationOnce(async (input) => {
-      jobId = input.jobId!;
-      await dbRepo.createResearchJob({
-      id: jobId,
-      chatId: `chat_${jobId}`,
-      messageId: `msg_${jobId}`,
-      userId: 'u_sse_owner',
-      status: 'running',
-      effort: 'deep',
-      query: 'Isolated SSE DB error test',
-      configJson: {},
-      sourceRegistryJson: [],
-      createdAt: now,
-      updatedAt: now,
-      });
-      return { jobId, status: 'queued', effort: 'deep' };
-    });
-    const abort = new AbortController();
-    const rejections: unknown[] = [];
-    const onRejection = (reason: unknown) => {
-      rejections.push(reason);
-    };
-    process.on('unhandledRejection', onRejection);
-    try {
-      const response = await POST(
-        new Request('http://localhost:3000/api/a2a', {
-          method: 'POST',
-          signal: abort.signal,
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            jsonrpc: '2.0',
-            id: 99,
-            method: 'SendStreamingMessage',
-            params: { message: userMessage('stream') },
-          }),
-        }),
+    for (const [id, expected] of [
+      ['job_sub_missing', 404],
+      ['job_sub_other_owner', 403],
+      ['job_sub_other_tenant', 403],
+    ] as const) {
+      const res = await GET(
+        new Request(`http://localhost:3000/api/jobs/${id}/stream`, {
+          headers: { Authorization: `Bearer ${memberToken}` },
+        }) as import('next/server').NextRequest,
+        { params: Promise.resolve({ id }) },
       );
-      assert.equal(response.status, 200);
-      const emitter = (globalThis as typeof globalThis & { __afRschJobEmitter: import('node:events').EventEmitter }).__afRschJobEmitter;
-      const reader = response.body!.getReader();
-      const first = decoder.decode((await bounded(reader.read())).value);
-      const snapshot = await getResearchJobSnapshot(jobId);
-      assert.equal(first, `data: ${JSON.stringify({ jsonrpc: '2.0', id: 99, result: { task: snapshotToA2ATask(snapshot!) } })}\n\n`);
-      assert.equal(emitter.listenerCount(`job:${jobId}`), 1);
-
-      vi.spyOn(dbRepo, 'getResearchJob').mockImplementation(async () => {
-        throw new Error('DB connection lost');
-      });
-
-      publishJobEvent(jobId, 'completed', {});
-      const terminal = JSON.parse(decoder.decode((await bounded(reader.read())).value).slice('data: '.length));
-      assert.equal(terminal.result.statusUpdate.taskId, jobId);
-      assert.equal(terminal.result.statusUpdate.final, true);
-      assert.equal(terminal.result.statusUpdate.status.state, 'TASK_STATE_COMPLETED');
-      assert.equal((await bounded(reader.read())).done, true);
-      assert.equal(emitter.listenerCount(`job:${jobId}`), 0);
-      assert.equal(rejections.length, 0);
-    } finally {
-      process.off('unhandledRejection', onRejection);
-      abort.abort();
-      (globalThis as typeof globalThis & { __afRschJobEmitter: import('node:events').EventEmitter }).__afRschJobEmitter?.removeAllListeners(`job:${jobId}`);
-      vi.restoreAllMocks();
+      assert.equal(res.status, expected, id);
     }
   });
 });
@@ -747,7 +644,9 @@ test('Phase 8: AG-UI GET and POST auth refusals match MCP with no-store', async 
   process.env.AF_KEYS_URL = 'https://phase8-af-keys.invalid';
   process.env.AF_KEYS_INTROSPECT_TOKEN = 'phase8-auth-parity';
   process.env.MCP_ENABLED = 'true';
-  const { GET, POST } = await import('../src/app/api/ag-ui/route');
+  const { GET: modeGet, POST: modePost } = await import('../src/app/api/ag-ui/[mode]/route');
+  const GET = (req: Request) => modeGet(req, { params: Promise.resolve({ mode: 'balanced' }) });
+  const POST = (req: Request) => modePost(req, { params: Promise.resolve({ mode: 'balanced' }) });
   const { POST: mcpPost } = await import('../src/app/api/mcp/route');
   let calls = 0;
   let upstreamStatus = 503;

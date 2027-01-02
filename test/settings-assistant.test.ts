@@ -66,7 +66,11 @@ async function settings(): Promise<string> {
 
 async function chat(key: string) {
   const { POST } = await import('../src/app/api/assistant/chat/route');
-  return POST(request('/api/assistant/chat', key, { input: 'Use my SearXNG' }));
+  return POST(
+    request('/api/assistant/chat', key, {
+      input: 'Configure setting search.searxngURL',
+    }),
+  );
 }
 
 /** Runs one chat and returns the id of the proposal it streamed. */

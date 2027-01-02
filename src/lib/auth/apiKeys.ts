@@ -47,6 +47,9 @@ export const API_KEY_SCOPES = [
   'rsch:research:run',
   'rsch:rag:read',
   'rsch:rag:write',
+  'rsch:data:read',
+  'rsch:data:write',
+  'rsch:data:delete',
   'rsch:config:write',
   'rsch:admin',
 ] as const;
@@ -81,6 +84,9 @@ export const DEFAULT_USER_SCOPES: ApiKeyScope[] = [
   'rsch:research:run',
   'rsch:rag:read',
   'rsch:rag:write',
+  'rsch:data:read',
+  'rsch:data:write',
+  'rsch:data:delete',
 ];
 
 export type ApiKeyRecord = {
