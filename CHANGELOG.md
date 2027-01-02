@@ -1,4 +1,5 @@
 # Changelog
+- `a9ff8c73`: Toast notifications now use @agent-fabric/core/ui (removing sonner), Settings reads authMethod from /api/auth/me instead of fetching /api/auth/session, and af-verify.json removes all alignment.noPlace entries.
 - `1d33463f`: No change for users or operators: af-verify.json no longer declares reranking absent; A2A, reranking, speech and OCR run on core's parts.
 - `658f339f`: API keys now need rsch:research:run, besides rsch:data:read or rsch:data:write, to start research or run a research search through the Assistant, rsch-assistant chat completions, AG-UI or the A2A assistant skill; signed-in users are unaffected.
 - `9db46b49`: `9db46b49`: `/api/ag-ui` answers `503 auth_unavailable` again (not `introspection_unavailable`) when API key authentication is unavailable, matching `/api/ag-ui/{mode}` and MCP.

@@ -2,8 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Loader2, Mic, Square } from 'lucide-react';
-import { toast } from 'sonner';
-import { Button } from '@agent-fabric/core/ui';
+import { Button, toast } from '@agent-fabric/core/ui';
 
 function encodeWavMono16k(samples: Float32Array, sampleRate: number): Blob {
   const targetRate = 16000;

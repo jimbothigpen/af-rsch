@@ -208,7 +208,8 @@ test('CopyAgenticDigest, Rewrite, and ReadAloud render core icon Buttons with la
   const CopyAgenticDigest = loadModule<{ default: React.ComponentType<{ digest: string }> }>(
     'src/components/MessageActions/CopyAgenticDigest.tsx',
     {
-      sonner: {
+      '@agent-fabric/core/ui': {
+        ...require('@agent-fabric/core/ui'),
         toast: {
           success: (msg: string) => toastMessages.push(msg),
           error: (msg: string) => toastMessages.push(msg),
@@ -222,7 +223,10 @@ test('CopyAgenticDigest, Rewrite, and ReadAloud render core icon Buttons with la
   const ReadAloud = loadModule<{ default: React.ComponentType<{ text: string }> }>(
     'src/components/MessageActions/ReadAloud.tsx',
     {
-      sonner: { toast: { error: () => {} } },
+      '@agent-fabric/core/ui': {
+        ...require('@agent-fabric/core/ui'),
+        toast: { error: () => {} },
+      },
     },
   ).default;
 

@@ -36,9 +36,12 @@ function load(file: string, stubs: Stubs = {}): React.ComponentType {
     if (name in stubs) return stubs[name];
     if (name === PAGE_GATE) return passThroughGate;
     if (name === '@agent-fabric/core/ui')
-      return { ...require(name), ThemeToggleButton: Nothing };
+      return {
+        ...require(name),
+        ThemeToggleButton: Nothing,
+        toast: { error() {}, success() {}, info() {} },
+      };
     if (name === 'next/link') return { __esModule: true, default: Link };
-    if (name === 'sonner') return { toast: { error() {}, success() {} } };
     if (name === '@/lib/utils')
       return { cn: () => '', formatTimeDifference: () => '' };
     if (

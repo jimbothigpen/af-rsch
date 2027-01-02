@@ -8,11 +8,11 @@ import {
   ProvidersPanel,
   providersApi,
   type ProvidersPanelProps,
+  toast,
 } from '@agent-fabric/core/ui';
 import { motion } from 'framer-motion';
 import { ArrowRight, Check } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { toast } from 'sonner';
 
 type ProviderList = Awaited<ReturnType<ProvidersPanelProps['api']['list']>>;
 

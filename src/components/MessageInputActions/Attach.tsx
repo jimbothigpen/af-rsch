@@ -1,11 +1,10 @@
-import { Button, DataTable, Input } from '@agent-fabric/core/ui';
+import { Button, DataTable, Input, toast } from '@agent-fabric/core/ui';
 import { Popover, PopoverButton, PopoverPanel } from '@headlessui/react';
 import { File, LoaderCircle, Paperclip, Plus, Trash } from 'lucide-react';
 import { useId, useState } from 'react';
 import { useChat, type File as ChatFile } from '@/lib/hooks/useChat';
 import { AnimatePresence } from 'motion/react';
 import { motion } from 'framer-motion';
-import { toast } from 'sonner';
 
 const Attach = () => {
   const { files, setFiles, setFileIds, fileIds } = useChat();

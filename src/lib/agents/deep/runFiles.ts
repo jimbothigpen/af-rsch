@@ -3,14 +3,14 @@
  * (`BriefFileSchema`): the agent brief, plus the run record as `run`.
  * It is stored as a job artifact in the database, never on local disk.
  */
-import { BriefFileSchema } from '@agent-fabric/core/agent';
+import { BriefFileSchema, RUN_FILES } from '@agent-fabric/core/agent';
 import { isSensitiveKey, redactSensitiveText } from '@agent-fabric/core/ops';
 import type {
   ResearchJobRecord,
   ResearchJobSubagentRecord,
 } from '@/lib/db/repository';
 
-export const BRIEF_FILE = 'brief.json';
+export const BRIEF_FILE = RUN_FILES[0];
 /** Artifact kind reserved for run files; agent notes never use it. */
 export const RUN_FILE_KIND = 'run_file';
 

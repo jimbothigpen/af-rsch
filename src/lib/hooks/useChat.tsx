@@ -14,7 +14,7 @@ import {
 } from 'react';
 import crypto from 'crypto';
 import { useParams, usePathname, useSearchParams } from 'next/navigation';
-import { toast } from 'sonner';
+import { toast } from '@agent-fabric/core/ui';
 import { getSuggestions } from '../actions';
 import { MinimalProvider } from '../models/types';
 import {

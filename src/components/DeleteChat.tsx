@@ -1,7 +1,6 @@
 import { Trash } from 'lucide-react';
-import { Button, ConfirmDialog } from '@agent-fabric/core/ui';
+import { Button, ConfirmDialog, toast } from '@agent-fabric/core/ui';
 import { useState } from 'react';
-import { toast } from 'sonner';
 import type { Chat } from '@/app/library/LibraryClient';
 
 const DeleteChat = ({

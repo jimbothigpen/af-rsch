@@ -17,12 +17,17 @@ vi.mock('next/link', () => ({
     React.createElement('a', props, children),
 }));
 
-vi.mock('sonner', () => ({
-  toast: {
-    error: (...args: unknown[]) => toastErrorMock(...args),
-    success: vi.fn(),
-  },
-}));
+vi.mock('@agent-fabric/core/ui', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@agent-fabric/core/ui')>();
+  return {
+    ...actual,
+    toast: {
+      error: (...args: unknown[]) => toastErrorMock(...args),
+      success: vi.fn(),
+      info: vi.fn(),
+    },
+  };
+});
 
 vi.mock('@/lib/actions', () => ({
   getSuggestions: vi.fn(async () => []),

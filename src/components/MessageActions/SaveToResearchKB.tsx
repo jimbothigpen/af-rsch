@@ -1,9 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { Button, Dialog, Input, Select } from '@agent-fabric/core/ui';
+import { Button, Dialog, Input, Select, toast } from '@agent-fabric/core/ui';
 import { BookmarkPlus, Check, Loader2, X } from 'lucide-react';
-import { toast } from 'sonner';
 import { Section } from '@/lib/hooks/useChat';
 import { SourceBlock } from '@/lib/types';
 

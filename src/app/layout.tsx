@@ -7,7 +7,6 @@ import type { ServiceShellNavItem } from '@agent-fabric/core/next';
 import { ServiceDocument } from '@agent-fabric/core/next/document';
 import RschShell from '@/components/RschShell';
 import './globals.css';
-import { Toaster } from 'sonner';
 import PwaRegistrar from '@/components/PwaRegistrar';
 import configManager from '@/lib/config';
 import SetupWizard from '@/components/Setup/SetupWizard';
@@ -75,15 +74,6 @@ export default async function RootLayout({
           >
             <OpenDevProvider openDev={auth.openDev}>{children}</OpenDevProvider>
           </RschShell>
-          <Toaster
-            toastOptions={{
-              unstyled: true,
-              classNames: {
-                toast:
-                  'bg-af-light-secondary dark:bg-af-dark-secondary dark:text-af-light-primary/70 text-af-dark-primary/70 rounded-lg p-4 flex flex-row items-center space-x-2',
-              },
-            }}
-          />
         </ChatProvider>
       ) : (
         <SetupWizard configSections={configSections} />
