@@ -1,4 +1,5 @@
 # Changelog
+- `fc54a091`: Errors from the brief.json download, Android APK download and scraper test no longer expose internal error text; details are in the server log, and a directory or unreadable APK now fails HEAD as well as GET with 500.
 - `9febddbc`: Settings API key form now offers rsch:data:read, rsch:data:write, and rsch:data:delete and selects rsch:data:read by default so new keys can access /api/v1/models without 403.
 - `a9ff8c73`: Toast notifications now use @agent-fabric/core/ui (removing sonner), Settings reads authMethod from /api/auth/me instead of fetching /api/auth/session, and af-verify.json removes all alignment.noPlace entries.
 - `1d33463f`: No change for users or operators: af-verify.json no longer declares reranking absent; A2A, reranking, speech and OCR run on core's parts.
