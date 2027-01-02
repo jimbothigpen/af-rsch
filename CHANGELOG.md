@@ -1,4 +1,5 @@
 # Changelog
+- In-memory rate limiting (when Redis is not configured) now uses `@agent-fabric/core/auth` `RateLimiter`, removing the `in-memory-rate-limiter` `noPlace` entry from `af-verify.json` (while `secret-token` stays in `noPlace` because the service does not sign or verify HMAC tokens).
 - `5ba61ebe`: HA startup now checks topology after loading database-stored Redis settings; documentation and changelog updated.
 - `84557981`: Knowledge-base embeddings are requested through core's AI client (`@agent-fabric/core/ai` `createAiClient`); role bindings and target fallback are unchanged, and a failed request is no longer retried on the same target by the SDK.
 - `6760375b`: A research job's owner can download its `brief.json` (agent brief and run record) at `GET /api/jobs/{id}/run-files/brief.json`; other users, admins and tenants cannot, and jobs created earlier have none.

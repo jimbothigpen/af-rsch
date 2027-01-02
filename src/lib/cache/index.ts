@@ -1,4 +1,5 @@
 import type { Redis } from 'ioredis';
+import { RateLimiter } from '@agent-fabric/core/auth';
 import {
   createCache,
   createLock,
@@ -116,25 +117,23 @@ export interface RateLimitResult {
   degraded?: boolean;
 }
 
-let memoryRateLimiter: AsyncRateLimiter | null = null;
+const memoryRateLimiters = new Map<number, RateLimiter>();
 let redisRateLimiter: {
   client: Redis;
   keyPrefix: string;
   limiter: AsyncRateLimiter;
 } | null = null;
 
-function getRateLimiter(client: Redis | null): AsyncRateLimiter {
-  if (!client) {
-    if (!memoryRateLimiter) {
-      memoryRateLimiter = createRateLimiter({
-        keyPrefix: 'af:rsch:ratelimit:',
-        onStoreError: 'open',
-        log: (msg) => logger.warn(msg),
-      });
-    }
-    return memoryRateLimiter;
+function getMemoryRateLimiter(windowMs: number): RateLimiter {
+  let limiter = memoryRateLimiters.get(windowMs);
+  if (!limiter) {
+    limiter = new RateLimiter(windowMs);
+    memoryRateLimiters.set(windowMs, limiter);
   }
+  return limiter;
+}
 
+function getRedisRateLimiter(client: Redis): AsyncRateLimiter {
   const keyPrefix = prefixed('ratelimit:');
   if (
     !redisRateLimiter ||
@@ -156,8 +155,9 @@ function getRateLimiter(client: Redis | null): AsyncRateLimiter {
 }
 
 /**
- * Rate limiter backed by `@agent-fabric/core/cache` `createRateLimiter`
- * (Redis or in-memory when Redis is not configured). Fails open if Redis is unreachable.
+ * Rate limiter backed by `@agent-fabric/core/auth` `RateLimiter` in memory mode
+ * and `@agent-fabric/core/cache` `createRateLimiter` when Redis is configured.
+ * Fails open if Redis is unreachable.
  */
 export async function checkRateLimit(
   bucketKey: string,
@@ -166,7 +166,25 @@ export async function checkRateLimit(
 ): Promise<RateLimitResult> {
   const windowMs = windowSeconds * 1000;
   const client = getRedisClient();
-  const decision = await getRateLimiter(client).check(bucketKey, {
+  if (!client) {
+    if (!Number.isFinite(limit) || limit <= 0 || !Number.isFinite(windowMs) || windowMs <= 0) {
+      return {
+        allowed: true,
+        remaining: Math.max(0, limit),
+        resetAtMs: Date.now() + Math.max(0, windowMs),
+        degraded: false,
+      };
+    }
+    const decision = getMemoryRateLimiter(windowMs).check(bucketKey, limit);
+    return {
+      allowed: decision.allowed,
+      remaining: decision.info?.remaining ?? Math.max(0, limit),
+      resetAtMs: decision.info?.resetAt ?? Date.now() + windowMs,
+      degraded: false,
+    };
+  }
+
+  const decision = await getRedisRateLimiter(client).check(bucketKey, {
     limit,
     windowMs,
     onStoreError: 'open',
@@ -185,7 +203,7 @@ export async function checkRateLimit(
     allowed: decision.allowed,
     remaining: Math.max(0, limit),
     resetAtMs: Date.now() + windowMs,
-    degraded: Boolean(client && limit > 0 && windowMs > 0),
+    degraded: Boolean(limit > 0 && windowMs > 0),
   };
 }
 
