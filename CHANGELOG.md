@@ -1,4 +1,5 @@
 # Changelog
+- `0d22f2d9`: rsch_web_fetch and RAG URL ingest/recrawl no longer return scraper error text to callers; they answer a fixed message, and the reason (URLs removed) is in the server log.
 - `3fab44bd`: First-run setup wizard now offers Skip and a Settings link when no chat model is configured so users can reach the home page, History, and Settings without adding a model first.
 - `7952602d`: No change for users or operators: af-verify.json now records the coordinator-approved alignment exceptions (five temporary until core changes, api-keys permanent).
 - `e0f95491`: 0.4.28 review: merge the duplicate core/ui mock in chat-no-model test

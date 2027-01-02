@@ -18,7 +18,7 @@ import { idempotentInTransaction, PublicError } from '@agent-fabric/core/ops';
 import { validateScrapeUrl } from '../utils/urlSecurity';
 import type { ResearchCitation } from '../db/schema.sqlite';
 import { getEnvInt } from '../config/env';
-import { errorFields, logger } from '../logger';
+import { errorFields, logger, scrapeErrorDetail } from '../logger';
 import {
   canonicalizeUrl,
   chunkMarkdown,
@@ -657,11 +657,10 @@ export async function ingestUrl(
   });
 
   if (scraped.backend === 'blocked' || scraped.backend === 'error') {
-    throw new PublicError(
-      400,
-      'crawl_failed',
-      scraped.metadata.fallbackReason || scraped.markdown || 'Failed to crawl URL',
-    );
+    logger.warn('RAG URL crawl failed', {
+      detail: scrapeErrorDetail(scraped.metadata.fallbackReason || scraped.markdown),
+    });
+    throw new PublicError(400, 'crawl_failed', 'Failed to crawl URL');
   }
 
   const markdown = (scraped.markdown || scraped.text || '').trim();
