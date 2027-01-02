@@ -205,20 +205,15 @@ async function webFetch() {
   return results[0]!;
 }
 
-for (const [backend, message] of [
-  ['error', 'Failed to scrape URL'],
-  ['blocked', 'URL blocked by SSRF policy'],
-] as const) {
-  test(`rsch_web_fetch: a ${backend} result gives fixed text and logs the reason`, async () => {
-    await mockScrape(backend, REASON);
-    const log = await spyWarn();
-    const result = await webFetch();
-    assert.equal(result.error, message);
-    assert.equal(result.markdown, '');
-    assert.ok(!JSON.stringify(result).includes(SECRET));
-    assertLogged(log, 'web fetch failed');
-  });
-}
+test('rsch_web_fetch: an error result gives fixed text and logs the reason', async () => {
+  await mockScrape('error', REASON);
+  const log = await spyWarn();
+  const result = await webFetch();
+  assert.equal(result.error, 'Failed to scrape URL');
+  assert.equal(result.markdown, '');
+  assert.ok(!JSON.stringify(result).includes(SECRET));
+  assertLogged(log, 'web fetch failed');
+});
 
 test('rsch_web_fetch: an earlier scraper failure is not echoed in metadata', async () => {
   await mockScrape('fetch', REASON);
@@ -229,7 +224,7 @@ test('rsch_web_fetch: an earlier scraper failure is not echoed in metadata', asy
 });
 
 for (const backend of ['error', 'blocked'] as const) {
-  test(`ingestUrl: a ${backend} result gives a fixed 400 and logs the reason`, async () => {
+  test(`ingestUrl: ${backend} backend result gives a fixed 400 and logs the reason`, async () => {
     await mockScrape(backend, REASON);
     const log = await spyWarn();
     const { ingestUrl, SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');

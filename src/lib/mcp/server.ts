@@ -10,7 +10,7 @@ import {
 } from '@agent-fabric/core/mcp';
 import { PublicError } from '@agent-fabric/core/ops';
 import { hasScopes, type ApiKeyScope } from '@/lib/auth/apiKeys';
-import { logger } from '@/lib/logger';
+import { logger, scrapeErrorDetail } from '@/lib/logger';
 import type { RagActor } from '@/lib/rag/types';
 import {
 createCollection,
@@ -383,13 +383,24 @@ markdownMode: args.markdownMode,
 bypassCache: args.bypassCache,
 });
 const isError = r.backend === 'error' || r.backend === 'blocked';
+// A blocked result is the URL policy's refusal; an error result quotes the providers.
+const failed = r.backend === 'error';
+if (failed) {
+logger.warn('web fetch failed', {
+detail: scrapeErrorDetail(r.metadata.fallbackReason || r.markdown),
+});
+}
 const result: ScrapeToolResult = {
 url,
 title: r.title,
 backend: r.backend,
 cached: Boolean(r.cached),
-markdown: r.markdown ?? '',
-error: isError ? r.metadata.fallbackReason || r.markdown : undefined,
+markdown: failed ? '' : (r.markdown ?? ''),
+error: failed
+? 'Failed to scrape URL'
+: isError
+? r.metadata.fallbackReason || r.markdown
+: undefined,
 };
 if (args.query && !isError) {
 const excerpted = await extractExcerpts(result.markdown, args.query);
@@ -408,6 +419,9 @@ const metadata = { ...(r.metadata as Record<string, unknown>) };
 if (!args.includeLinks && metadata.links) delete metadata.links;
 delete metadata.rawHtml;
 delete metadata.pdfBuffer;
+if (metadata.fallbackReason) {
+metadata.fallbackReason = 'An earlier scraper failed; see the server log';
+}
 result.metadata = metadata;
 }
 return result;

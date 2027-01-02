@@ -6,6 +6,11 @@ export const logger: Logger = createLogger('af-rsch', {
   fields: { version: resolveVersion().version },
 });
 
+/** A scraper failure reason for the server log, with URLs (and any tokens in them) removed. */
+export function scrapeErrorDetail(reason: string | undefined): string {
+  return (reason || 'Unknown error').replace(/\bhttps?:\/\/[^\s"'<>]+/gi, '[url]');
+}
+
 /**
  * Extracts only safe error metadata (`errorKind` and optional `errorCode`)
  * so driver text, DSNs, and request content are never written to logs.
