@@ -1,4 +1,5 @@
 import type { GenerateTextOutput, StreamTextOutput } from '@agent-fabric/models';
+import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -173,14 +174,19 @@ test('canonical af-keys scopes expand for local, central, MCP, AG-UI, and A2A au
   assert.ok(aguiAuth.ok);
 
   const { POST: a2aPost } = await import('../src/app/api/a2a/route');
-  const a2aResponse = await a2aPost(
+  const badA2aRequest = () =>
     new Request('http://localhost/api/a2a', {
       method: 'POST',
       headers: { authorization: `Bearer ${localToken}`, 'content-type': 'application/json' },
       body: 'not json',
-    }),
-  );
-  assert.equal(a2aResponse.status, 400);
+    });
+  // A body that names no custom skill or method is the Assistant's, which needs data:read.
+  assert.equal((await a2aPost(badA2aRequest())).status, 403);
+  await getSqliteDb()
+    .update(apiKeys)
+    .set({ scopes: ['rsch:research:run', 'rsch:data:read'] })
+    .where(eq(apiKeys.id, 'canonical-local'));
+  assert.equal((await a2aPost(badA2aRequest())).status, 400);
 
   process.env.AF_KEYS_URL = 'https://af-keys.example';
   process.env.AF_KEYS_INTROSPECT_TOKEN = 'introspect-secret-scopes';
@@ -1110,6 +1116,17 @@ test('AG-UI 503 is cache-control no-store with machine-readable error auth_unava
       const aguiBody = (await agui.json()) as { error?: unknown; message?: unknown };
       assert.equal(aguiBody.error, 'auth_unavailable');
       assert.equal(typeof aguiBody.message, 'string');
+
+      const { POST: aguiPost } = await import('../src/app/api/ag-ui/route');
+      const run = await aguiPost(
+        new Request('http://localhost/api/ag-ui', {
+          method: 'POST',
+          headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+          body: '{}',
+        }),
+      );
+      assertRetryAfter(run, 503);
+      assert.equal(((await run.json()) as { error?: unknown }).error, 'auth_unavailable');
 
       const mcp = await POST(mcpRpc(token, 'initialize', MCP_INITIALIZE));
       assertRetryAfter(mcp, 503);
