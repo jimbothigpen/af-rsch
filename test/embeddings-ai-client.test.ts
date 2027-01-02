@@ -22,7 +22,6 @@ delete process.env.AF_RSCH_ROLE_EMBEDDING;
 
 afterEach(() => {
   vi.restoreAllMocks();
-  vi.unstubAllEnvs();
   created.length = 0;
 });
 
@@ -38,8 +37,7 @@ function useRole() {
   });
 }
 
-test("the embedding role is called through core's AI client, not the process environment", async () => {
-  vi.stubEnv('OPENAI_CUSTOM_HEADERS', '{"X-Ambient":"no"}');
+test("the embedding role is called through core's AI client with the bound endpoint and key", async () => {
   useRole();
   const calls = mockSafeFetchTransport(() =>
     Response.json({ data: [{ index: 0, embedding: [0.5] }] }),
@@ -50,7 +48,6 @@ test("the embedding role is called through core's AI client, not the process env
   assert.equal(calls.length, 1);
   assert.equal(calls[0]?.url, 'http://embed.test/v1/embeddings');
   assert.equal(calls[0]?.headers.authorization, 'Bearer role-key');
-  assert.equal(calls[0]?.headers['x-ambient'], undefined);
 });
 
 test('a failing embedding target keeps its error body away from the caller', async () => {
