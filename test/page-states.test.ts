@@ -153,6 +153,17 @@ test('chat: error is core RequestState', async () => {
     shows(ERROR, /Failed to connect to the server/),
   );
 });
+test('chat: missingChatModel is core EmptyState pointing to Settings', async () => {
+  await render(
+    chatWindow({ missingChatModel: true, isReady: false }),
+    pending,
+    (document) => {
+      shows(EMPTY, /No chat model configured/)(document);
+      assert.ok(document.querySelector(`${EMPTY} a[href="/settings"]`));
+      assert.equal(document.querySelector(ERROR), null);
+    },
+  );
+});
 
 function search(
   params: () => URLSearchParams = () => new URLSearchParams('q=ocean'),

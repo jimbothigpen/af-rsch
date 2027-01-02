@@ -67,6 +67,7 @@ type ChatContext = {
   messageAppeared: boolean;
   isReady: boolean;
   hasError: boolean;
+  missingChatModel: boolean;
   chatModelProvider: ChatModelProvider;
   embeddingModelProvider: EmbeddingModelProvider;
   researchEnded: boolean;
@@ -112,6 +113,7 @@ const checkConfig = async (
   setEmbeddingModelProvider: (provider: EmbeddingModelProvider) => void,
   setIsConfigReady: (ready: boolean) => void,
   setHasError: (hasError: boolean) => void,
+  setMissingChatModel: (missing: boolean) => void,
 ) => {
   try {
     let chatModelKey = localStorage.getItem('chatModelKey');
@@ -134,79 +136,72 @@ const checkConfig = async (
     }
 
     const data = await res.json();
-    const providers: MinimalProvider[] = data.providers;
-
-    if (providers.length === 0) {
-      throw new Error(
-        'No chat model providers found, please configure them in the settings page.',
-      );
-    }
+    const providers: MinimalProvider[] = Array.isArray(data?.providers)
+      ? data.providers
+      : [];
 
     const chatModelProvider =
       providers.find((p) => p.id === chatModelProviderId) ??
       providers.find((p) => p.chatModels.length > 0);
 
-    if (!chatModelProvider) {
-      throw new Error(
-        'No chat models found, pleae configure them in the settings page.',
-      );
+    const chatModel = chatModelProvider
+      ? (chatModelProvider.chatModels.find((m) => m.key === chatModelKey) ??
+        chatModelProvider.chatModels[0])
+      : undefined;
+
+    if (!chatModelProvider || !chatModel) {
+      setMissingChatModel(true);
+      setHasError(false);
+      setIsConfigReady(false);
+      return;
     }
 
     chatModelProviderId = chatModelProvider.id;
-
-    const chatModel =
-      chatModelProvider.chatModels.find((m) => m.key === chatModelKey) ??
-      chatModelProvider.chatModels[0];
-    if (!chatModel) {
-      throw new Error(
-        'No chat models found, pleae configure them in the settings page.',
-      );
-    }
     chatModelKey = chatModel.key;
-
-    const embeddingModelProvider =
-      providers.find((p) => p.id === embeddingModelProviderId) ??
-      providers.find((p) => p.embeddingModels.length > 0);
-
-    if (!embeddingModelProvider) {
-      throw new Error(
-        'No embedding models found, pleae configure them in the settings page.',
-      );
-    }
-
-    embeddingModelProviderId = embeddingModelProvider.id;
-
-    const embeddingModel =
-      embeddingModelProvider.embeddingModels.find(
-        (m) => m.key === embeddingModelKey,
-      ) ?? embeddingModelProvider.embeddingModels[0];
-    if (!embeddingModel) {
-      throw new Error(
-        'No embedding models found, pleae configure them in the settings page.',
-      );
-    }
-    embeddingModelKey = embeddingModel.key;
 
     localStorage.setItem('chatModelKey', chatModelKey);
     localStorage.setItem('chatModelProviderId', chatModelProviderId);
-    localStorage.setItem('embeddingModelKey', embeddingModelKey);
-    localStorage.setItem('embeddingModelProviderId', embeddingModelProviderId);
 
     setChatModelProvider({
       key: chatModelKey,
       providerId: chatModelProviderId,
     });
 
-    setEmbeddingModelProvider({
-      key: embeddingModelKey,
-      providerId: embeddingModelProviderId,
-    });
+    const embeddingModelProvider =
+      providers.find((p) => p.id === embeddingModelProviderId) ??
+      providers.find((p) => p.embeddingModels.length > 0);
 
+    const embeddingModel = embeddingModelProvider
+      ? (embeddingModelProvider.embeddingModels.find(
+          (m) => m.key === embeddingModelKey,
+        ) ?? embeddingModelProvider.embeddingModels[0])
+      : undefined;
+
+    if (embeddingModelProvider && embeddingModel) {
+      embeddingModelProviderId = embeddingModelProvider.id;
+      embeddingModelKey = embeddingModel.key;
+      localStorage.setItem('embeddingModelKey', embeddingModelKey);
+      localStorage.setItem(
+        'embeddingModelProviderId',
+        embeddingModelProviderId,
+      );
+      setEmbeddingModelProvider({
+        key: embeddingModelKey,
+        providerId: embeddingModelProviderId,
+      });
+    } else {
+      localStorage.removeItem('embeddingModelKey');
+      localStorage.removeItem('embeddingModelProviderId');
+      setEmbeddingModelProvider({ key: '', providerId: '' });
+    }
+
+    setMissingChatModel(false);
+    setHasError(false);
     setIsConfigReady(true);
   } catch (err: unknown) {
     console.error('An error occurred while checking the configuration:', err);
-    toast.error(err instanceof Error ? err.message : String(err));
     setIsConfigReady(false);
+    setMissingChatModel(false);
     setHasError(true);
   }
 };
@@ -317,6 +312,7 @@ export const chatContext = createContext<ChatContext>({
   mcpServers: [],
   mcpServerIds: [],
   hasError: false,
+  missingChatModel: false,
   isMessagesLoaded: false,
   isReady: false,
   loading: false,
@@ -518,6 +514,7 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
 
   const [isConfigReady, setIsConfigReady] = useState(false);
   const [hasError, setHasError] = useState(false);
+  const [missingChatModel, setMissingChatModel] = useState(false);
   const [isReady, setIsReady] = useState(false);
 
   const messagesRef = useRef<Message[]>([]);
@@ -698,6 +695,7 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
       setEmbeddingModelProvider,
       setIsConfigReady,
       setHasError,
+      setMissingChatModel,
     );
   }, []);
 
@@ -1173,6 +1171,7 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
         mcpServerIds,
         chatId,
         hasError,
+        missingChatModel,
         isMessagesLoaded,
         isReady,
         loading,
