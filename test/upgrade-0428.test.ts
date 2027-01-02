@@ -128,3 +128,112 @@ test('the agent reads the pii_guard setting', async () => {
   assert.equal(slot?.failOpen, false);
   assert.deepEqual(slot?.targets, []);
 });
+
+test('every standard model role is declared in roleCatalogue and /api/model-roles', async () => {
+  const { roleCatalogue } = await import('../src/lib/models/roles');
+  const { GET } = await import('../src/app/api/model-roles/route');
+  const expectedRoles = [
+    'agent',
+    'utility',
+    'embedding',
+    'reranker',
+    'decision',
+    'stt',
+    'tts',
+    'ocr',
+    'pii_guard',
+  ];
+
+  const definedKeys = new Set(roleCatalogue.definitions.map((d) => d.key));
+  for (const role of expectedRoles) {
+    assert.ok(definedKeys.has(role as never), `missing role in catalogue: ${role}`);
+  }
+
+  const res = await GET(
+    new NextRequest('http://localhost:3000/api/model-roles', { method: 'GET', headers }),
+  );
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as {
+    definitions?: Array<{ key: string }>;
+  };
+  const apiKeys = new Set((body.definitions ?? []).map((r) => r.key));
+  for (const role of expectedRoles) {
+    assert.ok(apiKeys.has(role), `missing role in /api/model-roles: ${role}`);
+  }
+});
+
+test('existing saved providers and role bindings load and agentModelRoles provides resolveReranker', async () => {
+  const { agentModelRoles } = await import('../src/lib/models/agentModelRoles');
+  const { getModelRolesConfig } = await import('../src/lib/models/roles');
+  const { POST: createProvider, GET: getProviders } = await import('../src/app/api/providers/route');
+  const { GET: getRoles, PUT: putRoles } = await import('../src/app/api/model-roles/route');
+
+  assert.equal(typeof agentModelRoles.getSlot, 'function');
+  assert.equal(typeof agentModelRoles.resolveRole, 'function');
+  assert.equal(typeof agentModelRoles.resolveReranker, 'function');
+
+  // Reranking stays ON by default
+  assert.equal(getModelRolesConfig().reranker.enabled, true);
+
+  // Save a provider and role bindings, then re-hydrate from DB
+  const created = await createProvider(
+    req('/api/providers', 'POST', {
+      type: 'openai',
+      name: 'Saved OpenAI',
+      config: { apiKey: 'saved-key', baseURL: 'http://127.0.0.1:1/v1' },
+    }),
+  );
+  assert.equal(created.status, 201, await created.clone().text());
+  const createdBody = (await created.json()) as { id?: string; provider?: { id: string } };
+  const providerId = createdBody.provider?.id ?? createdBody.id;
+  assert.ok(providerId);
+
+  const savedRolesRes = await putRoles(
+    req('/api/model-roles', 'PUT', {
+      roles: {
+        agent: {
+          enabled: true,
+          failOpen: true,
+          targets: [{ providerId, modelKey: 'gpt-test' }],
+        },
+        reranker: {
+          enabled: true,
+          failOpen: true,
+          targets: [{ providerId, modelKey: 'rerank-test' }],
+        },
+      },
+    }),
+  );
+  assert.equal(savedRolesRes.status, 200, await savedRolesRes.clone().text());
+
+  await configManager.hydrateFromDatabase(true);
+
+  const provRes = await getProviders(
+    new NextRequest('http://localhost:3000/api/providers', { method: 'GET', headers }),
+  );
+  assert.equal(provRes.status, 200);
+  const provBody = (await provRes.json()) as { providers: Array<{ id: string; name: string }> };
+  assert.ok(provBody.providers.some((p) => p.id === providerId));
+
+  const rolesRes = await getRoles(
+    new NextRequest('http://localhost:3000/api/model-roles', { method: 'GET', headers }),
+  );
+  assert.equal(rolesRes.status, 200);
+
+  assert.equal(agentModelRoles.getSlot('agent')?.targets[0]?.modelKey, 'gpt-test');
+  assert.ok(agentModelRoles.resolveRole('agent'));
+
+  const reranker = agentModelRoles.resolveReranker?.();
+  assert.ok(reranker, 'expected resolveReranker() to return a RerankEndpoint');
+  assert.equal(typeof reranker.rerank, 'function');
+
+  // Disabled reranker returns undefined
+  await configManager.updateConfig('modelRoles', {
+    reranker: {
+      enabled: false,
+      failOpen: true,
+      targets: [{ providerId, modelKey: 'rerank-test' }],
+    },
+  });
+  assert.equal(agentModelRoles.resolveReranker?.(), undefined);
+});

@@ -4,6 +4,7 @@ import { logAuditEvent } from '@/lib/audit/logger';
 import { requireApiKeyOrSession } from '@/lib/auth/apiKeys';
 import { getOidcConfig } from '@/lib/auth/config';
 import { SESSION_COOKIE_NAME } from '@/lib/auth/session';
+import configManager from '@/lib/config';
 import ModelRegistry from '@/lib/models/registry';
 import { roleCatalogue } from '@/lib/models/roles';
 
@@ -48,5 +49,13 @@ function handler() {
   });
 }
 
-export const GET = async (req: Request) => handler()(req);
-export const PUT = async (req: Request) => handler()(req);
+export const GET = async (req: Request) => {
+  await configManager.hydrateFromDatabase(true);
+  roleCatalogue.invalidate();
+  return handler()(req);
+};
+export const PUT = async (req: Request) => {
+  await configManager.hydrateFromDatabase(true);
+  roleCatalogue.invalidate();
+  return handler()(req);
+};
