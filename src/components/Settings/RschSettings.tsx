@@ -11,6 +11,7 @@ import {
   SettingsPage,
   standardSettingsSections,
   Switch,
+  toast,
   type ApiKeyItem,
   type ApiKeysApi,
   type SettingsSection,
@@ -25,7 +26,7 @@ import {
   Shield,
   Smartphone,
 } from 'lucide-react';
-import { toast } from 'sonner';
+import { API_KEY_SCOPES, type ApiKeyScope } from '@/lib/auth/scopes';
 import type { UIConfigField } from '@/lib/config/types';
 import { chatPreferencesApi } from './chatPreferences';
 import Preferences from './Sections/Preferences';
@@ -241,11 +242,17 @@ const OidcSettings = () => {
   );
 };
 
-const KEY_SCOPES = [
+const ADMIN_ONLY_SCOPES = new Set<ApiKeyScope>([
+  'rsch:config:write',
+  'rsch:admin',
+]);
+
+const DEFAULT_KEY_SCOPES: ApiKeyScope[] = [
   'rsch:search:read',
   'rsch:research:run',
   'rsch:rag:read',
   'rsch:rag:write',
+  'rsch:data:read',
 ];
 
 async function keysRequest(url: string, init?: RequestInit) {
@@ -336,12 +343,13 @@ const ClientExtras = () => {
 };
 
 const keyScopes = (isAdmin: boolean) =>
-  (isAdmin ? [...KEY_SCOPES, 'rsch:config:write', 'rsch:admin'] : KEY_SCOPES).map(
-    (id) => ({
-      id,
-      label: id,
-    }),
-  );
+  (isAdmin
+    ? API_KEY_SCOPES
+    : API_KEY_SCOPES.filter((scope) => !ADMIN_ONLY_SCOPES.has(scope))
+  ).map((id) => ({
+    id,
+    label: id,
+  }));
 
 type Access = {
   config: {
@@ -412,7 +420,7 @@ function buildSections({
     apiKeys: {
       api: rschKeysApi(isAdmin),
       scopes: keyScopes(isAdmin),
-      defaultScopes: KEY_SCOPES,
+      defaultScopes: DEFAULT_KEY_SCOPES,
       canManageAll: isAdmin,
       mcp: { serverName: 'af_rsch', keyPlaceholder: 'af_rsch_live_YOUR_API_KEY' },
     },
@@ -462,31 +470,21 @@ const UI_CONFIG_SECTIONS: Record<'preferences' | 'search', UIConfigField[]> = {
   ],
 };
 
-/** How the user signed in. A failure is reported and leaves the page usable. */
-async function loadAuthMethod(): Promise<string | undefined> {
-  try {
-    const res = await fetch('/api/auth/session', { cache: 'no-store' });
-    return res.ok ? (await res.json())?.actor?.authMethod : undefined;
-  } catch {
-    toast.error('Failed to load your sign-in method.');
-    return undefined;
-  }
-}
-
 const RschSettings = () => {
   const [access, setAccess] = useState<Access | null>(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     const load = async () => {
-      const [capRes, meRes, authMethod] = await Promise.all([
+      const [capRes, meRes] = await Promise.all([
         fetch('/api/auth/capabilities', { cache: 'no-store' }),
         fetch('/api/auth/me', { cache: 'no-store' }),
-        loadAuthMethod(),
       ]);
       if (!meRes.ok) throw new Error('Failed to load settings');
       const capabilities = capRes.ok ? await capRes.json() : null;
       const me = await meRes.json();
+      const authMethod =
+        typeof me.authMethod === 'string' ? me.authMethod : undefined;
       const isAdmin = Boolean(me.openDev) || me.user?.role === 'admin';
 
       let settings: { values?: Record<string, unknown> } | null = null;

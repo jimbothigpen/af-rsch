@@ -16,6 +16,12 @@ import {
 } from './client';
 import { errorFields, logger } from '../logger';
 import {
+  BRIEF_FILE,
+  RUN_FILE_KIND,
+  briefText,
+  buildBriefFile,
+} from '../agents/deep/runFiles';
+import {
   chats,
   DBFile,
   messages,
@@ -114,6 +120,8 @@ export interface ResearchJobRecord {
   createdAt: string;
   updatedAt: string;
   completedAt?: string | null;
+  /** System instructions for the job's brief.json; not a column of the job. */
+  instructions?: string;
 }
 
 export interface ResearchJobSubagentRecord {
@@ -305,6 +313,119 @@ async function resolveChatRow(
     .where(cond)
     .limit(1);
   return rows[0] ?? null;
+}
+
+async function insertResearchJob(job: ResearchJobRecord): Promise<void> {
+  await connectDb();
+  const isUuid = isUuidString(job.id);
+  const id = isUuid ? job.id : crypto.randomUUID();
+  const externalId = isUuid ? null : job.id;
+  const rawSubject = job.createdBy ?? job.userId ?? null;
+  const createdBy = rawSubject ?? '';
+  const resolvedChat = job.chatId ? await resolveChatRow(job.chatId) : null;
+  const resolvedMsg = job.messageId
+    ? await resolveMessageRow(job.messageId, resolvedChat?.id ?? null)
+    : null;
+  const resolvedUserId = await resolveUsersRowId(
+    job.userId !== undefined ? job.userId : rawSubject,
+  );
+
+  if (getDbBackend() === 'postgres') {
+    const db = getPgDb();
+    await db
+      .insert(researchJobsPg)
+      .values({
+        id,
+        externalId,
+        chatId: resolvedChat?.id ?? null,
+        messageId: resolvedMsg?.id ?? null,
+        userId: resolvedUserId,
+        createdBy,
+        tenantId: normalizeTenantId(job.tenantId),
+        status: job.status,
+        effort: job.effort,
+        query: job.query,
+        configJson: job.configJson || {},
+        planJson: job.planJson ?? null,
+        sourceRegistryJson: job.sourceRegistryJson || [],
+        agenticDigest: job.agenticDigest ?? null,
+        error: job.error ?? null,
+        createdAt: toDbDate(job.createdAt),
+        updatedAt: toDbDate(job.updatedAt),
+        completedAt: toNullableDbDate(job.completedAt),
+      })
+      .onConflictDoNothing();
+    return;
+  }
+
+  const db = getSqliteDb();
+  await db
+    .insert(researchJobs)
+    .values({
+      id,
+      externalId,
+      chatId: resolvedChat?.id ?? null,
+      messageId: resolvedMsg?.id ?? null,
+      userId: resolvedUserId,
+      createdBy,
+      tenantId: normalizeTenantId(job.tenantId),
+      status: job.status,
+      effort: job.effort,
+      query: job.query,
+      configJson: job.configJson || {},
+      planJson: job.planJson ?? null,
+      sourceRegistryJson: job.sourceRegistryJson || [],
+      agenticDigest: job.agenticDigest ?? null,
+      error: job.error ?? null,
+      createdAt: toDbDate(job.createdAt),
+      updatedAt: toDbDate(job.updatedAt),
+      completedAt: toNullableDbDate(job.completedAt),
+    })
+    .onConflictDoNothing()
+    .execute();
+}
+
+/**
+ * Writes the job's brief.json artifact. The brief of an existing file is kept.
+ * A failure is logged and never fails the job.
+ */
+async function saveRunFile(jobId: string, brief?: string): Promise<void> {
+  try {
+    const job = await dbRepo.getResearchJob(jobId);
+    if (!job) return;
+    const stored = (await dbRepo.listResearchJobArtifacts(job.id)).find(
+      (a) => a.kind === RUN_FILE_KIND && a.key === BRIEF_FILE,
+    );
+    const kept = stored?.contentText
+      ? (JSON.parse(stored.contentText) as { brief: string }).brief
+      : brief;
+    // A job from before run files has no brief to keep.
+    if (kept === undefined) return;
+    await dbRepo.putResearchJobArtifact({
+      id: crypto
+        .createHash('sha1')
+        // Scratchpad keys cannot hold ':', so a note never takes this id.
+        .update(`${job.id}:run-file:${BRIEF_FILE}`)
+        .digest('hex')
+        .slice(0, 24),
+      jobId: job.id,
+      key: BRIEF_FILE,
+      kind: RUN_FILE_KIND,
+      contentText: buildBriefFile(
+        kept,
+        job,
+        await dbRepo.listResearchJobSubagents(job.id),
+      ),
+      s3Key: null,
+      createdBy: 'system',
+      createdAt: job.createdAt,
+    });
+  } catch (err) {
+    logger.warn('failed to save research job run file', {
+      jobId,
+      ...errorFields(err),
+    });
+  }
 }
 
 function researchJobPgWhere(idOrExternalId: string) {
@@ -1620,73 +1741,8 @@ export const dbRepo = {
   },
 
   async createResearchJob(job: ResearchJobRecord): Promise<void> {
-    await connectDb();
-    const isUuid = isUuidString(job.id);
-    const id = isUuid ? job.id : crypto.randomUUID();
-    const externalId = isUuid ? null : job.id;
-    const rawSubject = job.createdBy ?? job.userId ?? null;
-    const createdBy = rawSubject ?? '';
-    const resolvedChat = job.chatId ? await resolveChatRow(job.chatId) : null;
-    const resolvedMsg = job.messageId
-      ? await resolveMessageRow(job.messageId, resolvedChat?.id ?? null)
-      : null;
-    const resolvedUserId = await resolveUsersRowId(
-      job.userId !== undefined ? job.userId : rawSubject,
-    );
-
-    if (getDbBackend() === 'postgres') {
-      const db = getPgDb();
-      await db
-        .insert(researchJobsPg)
-        .values({
-          id,
-          externalId,
-          chatId: resolvedChat?.id ?? null,
-          messageId: resolvedMsg?.id ?? null,
-          userId: resolvedUserId,
-          createdBy,
-          tenantId: normalizeTenantId(job.tenantId),
-          status: job.status,
-          effort: job.effort,
-          query: job.query,
-          configJson: job.configJson || {},
-          planJson: job.planJson ?? null,
-          sourceRegistryJson: job.sourceRegistryJson || [],
-          agenticDigest: job.agenticDigest ?? null,
-          error: job.error ?? null,
-          createdAt: toDbDate(job.createdAt),
-          updatedAt: toDbDate(job.updatedAt),
-          completedAt: toNullableDbDate(job.completedAt),
-        })
-        .onConflictDoNothing();
-      return;
-    }
-
-    const db = getSqliteDb();
-    await db
-      .insert(researchJobs)
-      .values({
-        id,
-        externalId,
-        chatId: resolvedChat?.id ?? null,
-        messageId: resolvedMsg?.id ?? null,
-        userId: resolvedUserId,
-        createdBy,
-        tenantId: normalizeTenantId(job.tenantId),
-        status: job.status,
-        effort: job.effort,
-        query: job.query,
-        configJson: job.configJson || {},
-        planJson: job.planJson ?? null,
-        sourceRegistryJson: job.sourceRegistryJson || [],
-        agenticDigest: job.agenticDigest ?? null,
-        error: job.error ?? null,
-        createdAt: toDbDate(job.createdAt),
-        updatedAt: toDbDate(job.updatedAt),
-        completedAt: toNullableDbDate(job.completedAt),
-      })
-      .onConflictDoNothing()
-      .execute();
+    await insertResearchJob(job);
+    await saveRunFile(job.id, briefText(job.query, job.instructions));
   },
 
   async updateResearchJob(
@@ -1724,15 +1780,15 @@ export const dbRepo = {
         .update(researchJobsPg)
         .set(values)
         .where(researchJobPgWhere(id));
-      return;
+    } else {
+      const db = getSqliteDb();
+      await db
+        .update(researchJobs)
+        .set(values)
+        .where(researchJobSqliteWhere(id))
+        .execute();
     }
-
-    const db = getSqliteDb();
-    await db
-      .update(researchJobs)
-      .set(values)
-      .where(researchJobSqliteWhere(id))
-      .execute();
+    if (patch.status !== undefined) await saveRunFile(id);
   },
 
   async getResearchJob(id: string): Promise<ResearchJobRecord | null> {

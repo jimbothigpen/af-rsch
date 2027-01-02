@@ -5,21 +5,18 @@ export const register = async () => {
     const { installDrain } = await import('@agent-fabric/core/ops');
     installDrain();
 
-    try {
-      const { assertProductionDatabase } = await import('@agent-fabric/core/db');
-      assertProductionDatabase();
-    } catch (error) {
-      logger.error('Database configuration is invalid', errorFields(error));
-      throw error;
-    }
-
-    try {
-      const { assertRschHaTopology } = await import('./lib/db/client');
-      assertRschHaTopology();
-    } catch (error) {
-      logger.error('HA topology configuration is invalid', errorFields(error));
-      throw error;
-    }
+    // Before connecting: createDbClient refuses the same deployment, and the
+    // catch below would only log it.
+    const checkHaTopology = async () => {
+      try {
+        const { assertRschHaTopology } = await import('./lib/db/client');
+        assertRschHaTopology();
+      } catch (error) {
+        logger.error('HA topology configuration is invalid', errorFields(error));
+        throw error;
+      }
+    };
+    await checkHaTopology();
 
     try {
       const { connectDb } = await import('./lib/db/client');
@@ -37,15 +34,27 @@ export const register = async () => {
 
     try {
       const { default: configManager } = await import('./lib/config/index');
-      await configManager.hydrateFromDatabase();
+      await configManager.hydrateFromDatabase(true);
     } catch (error) {
       logger.error('Failed to hydrate runtime config from database', errorFields(error));
     }
 
+    // Again: the saved settings are in force now.
+    await checkHaTopology();
+
     // Before the secret check, so a clear LOCAL_ADMIN_PASSWORD gets its own message.
+    // Tolerate only unconfigured auth at boot (logging an error and refusing
+    // anonymous requests at runtime without falling back to open-dev).
     try {
-      const { assertAuthConfigured } = await import('./lib/auth/config');
-      await assertAuthConfigured(process.env.HOSTNAME);
+      const { assertNoClearLocalAdminPassword } = await import('./lib/auth/local');
+      assertNoClearLocalAdminPassword();
+      const { getAuthMode } = await import('./lib/auth/config');
+      const authMode = await getAuthMode(process.env.HOSTNAME);
+      if (!authMode.configured && authMode.mode !== 'open-dev') {
+        logger.error(
+          'No authentication is configured; anonymous callers are refused (401/403). Configure OIDC_* or LOCAL_ADMIN_* credentials.',
+        );
+      }
     } catch (error) {
       logger.error('Authentication configuration is invalid', errorFields(error));
       throw error;
@@ -71,6 +80,14 @@ export const register = async () => {
       startRagRefreshScheduler();
     } catch (error) {
       logger.error('Failed to start RAG refresh scheduler', errorFields(error));
+    }
+
+    // Not awaited: an unreachable MCP server must not hold up startup.
+    try {
+      const { startMcpEventsIngest } = await import('./lib/rag/mcpEvents');
+      startMcpEventsIngest();
+    } catch (error) {
+      logger.error('Failed to start MCP event subscription', errorFields(error));
     }
   }
 };

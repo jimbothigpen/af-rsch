@@ -1,4 +1,7 @@
-import { handleAgentsRequest } from '@/lib/config';
+import { handleAgentRequest } from '@/lib/assistant';
 
 export const dynamic = 'force-dynamic';
-export const GET = handleAgentsRequest;
+
+export async function GET(req: Request): Promise<Response> {
+  return handleAgentRequest('agents', req);
+}

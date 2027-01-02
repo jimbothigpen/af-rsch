@@ -8,11 +8,12 @@ import {
   ProvidersPanel,
   providersApi,
   type ProvidersPanelProps,
+  toast,
 } from '@agent-fabric/core/ui';
 import { motion } from 'framer-motion';
 import { ArrowRight, Check } from 'lucide-react';
+import Link from 'next/link';
 import { useMemo, useState } from 'react';
-import { toast } from 'sonner';
 
 type ProviderList = Awaited<ReturnType<ProvidersPanelProps['api']['list']>>;
 
@@ -41,7 +42,7 @@ const SetupConfig = ({
   }, []);
   const rolesApi = useMemo(() => modelRolesApi(), []);
 
-  const handleFinish = async () => {
+  const completeSetup = async (destination?: string) => {
     try {
       setIsFinishing(true);
       const res = await fetch('/api/settings', {
@@ -52,7 +53,11 @@ const SetupConfig = ({
 
       if (!res.ok) throw new Error('Failed to complete setup');
 
-      window.location.reload();
+      if (destination) {
+        window.location.assign(destination);
+      } else {
+        window.location.reload();
+      }
     } catch (error) {
       console.error('Error completing setup:', error);
       toast.error('Failed to complete setup');
@@ -98,8 +103,31 @@ const SetupConfig = ({
         </motion.div>
       )}
 
-      <div className="flex flex-row items-center justify-between pt-2">
-        <a></a>
+      <div className="flex flex-row items-center justify-between gap-2 pt-2">
+        {setupState === 2 && !hasProviders ? (
+          <div className="flex items-center gap-3">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => void completeSetup()}
+              disabled={isFinishing}
+            >
+              Skip
+            </Button>
+            <Link
+              href="/settings"
+              onClick={(e) => {
+                e.preventDefault();
+                void completeSetup('/settings');
+              }}
+              className="text-sm font-medium text-af-dark-primary/70 dark:text-af-light-primary/70 hover:text-af-dark-primary dark:hover:text-af-light-primary underline underline-offset-4"
+            >
+              Settings
+            </Link>
+          </div>
+        ) : (
+          <span />
+        )}
         {setupState === 2 && (
           <motion.div
             initial={{ opacity: 0, x: 10 }}
@@ -135,7 +163,7 @@ const SetupConfig = ({
             <Button
               type="button"
               variant="primary"
-              onClick={handleFinish}
+              onClick={() => void completeSetup()}
               disabled={!hasProviders || isFinishing}
               busy={isFinishing}
               className="gap-1.5 md:gap-2"

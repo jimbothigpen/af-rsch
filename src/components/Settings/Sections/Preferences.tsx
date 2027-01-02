@@ -8,8 +8,8 @@ import {
   Select,
   Switch,
   Textarea,
+  toast,
 } from '@agent-fabric/core/ui';
-import { toast } from 'sonner';
 import { UIConfigField } from '@/lib/config/types';
 
 const SectionField = ({

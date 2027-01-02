@@ -190,6 +190,22 @@ test('the line moves on after a request ends, and a later call can use the targe
   assert.equal(calls.length, 2);
 });
 
+// Core's `raceFreeTargets` asks only the targets free when a batch starts, so the racing stays here.
+test('a target that frees up while another is still being asked is asked too', async () => {
+  configure({ targets: 1, budget: 2000 });
+  const calls = mockSafeFetchTransport((req) => (req.url.includes('rr-1') ? hang() : after(60)));
+  const first = rerankWithStatus('q', DOCS);
+
+  configure({ targets: 2, budget: 2000 });
+  const started = Date.now();
+  const second = await rerankWithStatus('q', DOCS);
+
+  assert.ok((await first).results);
+  assert.ok(second.results);
+  assert.ok(Date.now() - started < 1000, `took ${Date.now() - started} ms`);
+  assert.deepEqual(calls.map(host).sort(), ['rr-0', 'rr-0', 'rr-1']);
+});
+
 test('a target that fails while the other is busy leaves the call waiting for it', async () => {
   configure();
   const calls = mockSafeFetchTransport((req) =>

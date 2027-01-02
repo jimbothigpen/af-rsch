@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import type { ScraperBackend } from '../scraper/types';
 import { DEFAULT_TENANT_ID, normalizeTenantId } from '@agent-fabric/core/auth';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -13,11 +14,11 @@ import Scraper from '../scraper';
 import { getBlobStorage } from '../storage';
 import { computeSimilarity } from '@agent-fabric/core/ai';
 import { withTransaction, type TransactionClient } from '@agent-fabric/core/db';
-import { idempotentInTransaction, PublicError } from '@agent-fabric/core/ops';
+import { idempotentInTransaction, isPublicError, PublicError } from '@agent-fabric/core/ops';
 import { validateScrapeUrl } from '../utils/urlSecurity';
 import type { ResearchCitation } from '../db/schema.sqlite';
 import { getEnvInt } from '../config/env';
-import { errorFields, logger } from '../logger';
+import { errorFields, logger, scrapeErrorDetail } from '../logger';
 import {
   canonicalizeUrl,
   chunkMarkdown,
@@ -629,6 +630,7 @@ export async function ingestUrl(
     tags?: string[] | string;
     refreshIntervalHours?: number | null;
     bypassCache?: boolean;
+    backendOverride?: ScraperBackend;
   },
   actor: RagActor,
 ): Promise<{
@@ -638,7 +640,12 @@ export async function ingestUrl(
 }> {
   const col = await resolveCollectionForWrite(input.collectionId, actor);
   const rawUrl = (input.url || '').trim();
-  const check = await validateScrapeUrl(rawUrl);
+  // 500, not 400: the MCP event ingest delivers a failure like this again.
+  const crawlFailed = (err: unknown): never => {
+    logger.warn('RAG URL crawl failed', errorFields(err));
+    throw new PublicError(500, 'crawl_failed', 'Failed to crawl URL');
+  };
+  const check = await validateScrapeUrl(rawUrl).catch(crawlFailed);
   if (!check.allowed) {
     throw new PublicError(
       400,
@@ -651,14 +658,14 @@ export async function ingestUrl(
   const canonicalUrl = canonicalizeUrl(normalizedUrl);
   const scraped = await Scraper.scrapeRich(normalizedUrl, {
     bypassCache: input.bypassCache,
-  });
+    backendOverride: input.backendOverride,
+  }).catch(crawlFailed);
 
   if (scraped.backend === 'blocked' || scraped.backend === 'error') {
-    throw new PublicError(
-      400,
-      'crawl_failed',
-      scraped.metadata.fallbackReason || scraped.markdown || 'Failed to crawl URL',
-    );
+    logger.warn('RAG URL crawl failed', {
+      detail: scrapeErrorDetail(scraped.metadata.fallbackReason || scraped.markdown),
+    });
+    throw new PublicError(400, 'crawl_failed', 'Failed to crawl URL');
   }
 
   const markdown = (scraped.markdown || scraped.text || '').trim();
@@ -780,12 +787,13 @@ export async function recrawlDocument(
     );
     return { document: res.document, unchanged: res.unchanged };
   } catch (err: unknown) {
+    if (!isPublicError(err)) logger.warn('RAG URL recrawl failed', errorFields(err));
     const failed: ResearchDocumentRecord = {
       ...existing,
       lastCrawledAt: nowIso,
       nextCrawlAt: computeNextCrawlAt(existing.refreshIntervalHours, now),
       crawlStatus: 'error',
-      crawlError: err instanceof Error ? err.message : String(err),
+      crawlError: isPublicError(err) ? err.message : 'Failed to crawl URL',
       updatedAt: nowIso,
     };
     await ragRepo.upsertDocument(failed);

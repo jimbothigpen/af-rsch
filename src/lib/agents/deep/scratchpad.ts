@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import dbRepo from '@/lib/db/repository';
 import { errorFields, logger } from '@/lib/logger';
 import { getBlobStorage } from '@/lib/storage';
+import { BRIEF_FILE } from './runFiles';
 import type { ScratchpadEntry } from './types';
 
 const INLINE_MAX_BYTES = 64 * 1024; // 64KB inline in Postgres/SQLite; overflow to Ceph S3 / blob store
@@ -22,12 +23,14 @@ export class JobScratchpad {
   }
 
   private sanitizeKey(key: string): string {
-    return key
+    const clean = key
       .trim()
       .toLowerCase()
       .replace(/[^a-z0-9._-]+/g, '-')
       .replace(/^-+|-+$/g, '')
       .slice(0, 80) || 'note';
+    // The job's own run file holds this key; a note of that name is kept apart.
+    return clean === BRIEF_FILE ? `note-${clean}` : clean;
   }
 
   async writeNote(

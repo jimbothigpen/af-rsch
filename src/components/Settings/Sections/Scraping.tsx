@@ -2,8 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Globe, Loader2 } from 'lucide-react';
-import { Button, Input, Select, Switch } from '@agent-fabric/core/ui';
-import { toast } from 'sonner';
+import { Button, Input, Select, Switch, toast } from '@agent-fabric/core/ui';
 
 type ScrapingForm = {
   backend: 'crawl4ai' | 'playwright' | 'fetch';

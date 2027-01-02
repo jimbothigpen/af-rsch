@@ -101,6 +101,7 @@ const SetupWizard = ({
               {setupState > 1 && (
                 <motion.div
                   key="setup-config"
+                  className="w-full max-h-full overflow-y-auto py-4"
                   initial={{ opacity: 0, translateY: '30px' }}
                   animate={{
                     opacity: 1,

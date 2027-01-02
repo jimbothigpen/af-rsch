@@ -1,12 +1,9 @@
-import { createChatCompletionsHandler } from '@agent-fabric/core/protocol';
-import { authenticateProtocolRequest } from '@/lib/protocol/auth';
-import { completeChat, streamChat } from '@/lib/protocol/chat';
+import { handleAgentRequest } from '@/lib/assistant';
+import { handleOwnChat, isOwnChatRequest } from '@/lib/protocol/own';
 
 export const dynamic = 'force-dynamic';
 
-export const POST = createChatCompletionsHandler({
-  authenticate: authenticateProtocolRequest,
-  defaultModel: 'af-rsch-balanced',
-  complete: completeChat,
-  stream: streamChat,
-});
+export async function POST(req: Request): Promise<Response> {
+  if (await isOwnChatRequest(req)) return handleOwnChat(req);
+  return handleAgentRequest('chatCompletions', req);
+}

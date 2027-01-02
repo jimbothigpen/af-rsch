@@ -1,4 +1,5 @@
 import { getScrapingConfig } from './config';
+import { errorFields, logger } from '../logger';
 import { fetchWithUrlValidation, safeFetchService } from '../utils/urlSecurity';
 import {
   getScraperJsonMaxBytes,
@@ -413,10 +414,11 @@ export async function testCrawl4AIHealth(
       status: res.status,
     };
   } catch (err: unknown) {
+    logger.warn('Crawl4AI health check failed', errorFields(err));
     return {
       ok: false,
       latencyMs: Date.now() - started,
-      error: err instanceof Error ? err.message : 'Connection failed',
+      error: 'Crawl4AI health check failed',
     };
   } finally {
     clearTimeout(timer);

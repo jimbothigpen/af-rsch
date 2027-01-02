@@ -1,9 +1,8 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Button } from '@agent-fabric/core/ui';
+import { Button, toast } from '@agent-fabric/core/ui';
 import { Loader2, StopCircle, Volume2 } from 'lucide-react';
-import { toast } from 'sonner';
 
 function cleanSpeechText(raw: string): string {
   return raw

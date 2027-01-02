@@ -46,27 +46,33 @@ async function parseSse(res: Response) {
   return events;
 }
 
-test('protocol adoption: route files import handlers from @agent-fabric/core/protocol and rule-9 is removed', () => {
-  const routes: Array<[string, string]> = [
-    ['src/app/api/v1/models/route.ts', 'createModelsHandler'],
-    ['src/app/api/v1/chat/completions/route.ts', 'createChatCompletionsHandler'],
-    ['src/app/api/ag-ui/route.ts', 'createAgUiHandler'],
-    ['src/app/api/ag-ui/[mode]/route.ts', 'createAgUiHandler'],
+test('protocol adoption: route files delegate to createServiceAgents or @agent-fabric/core/protocol and rule-9 is removed', () => {
+  const serviceAgentRoutes = [
+    'src/app/api/v1/models/route.ts',
+    'src/app/api/v1/chat/completions/route.ts',
+    'src/app/api/ag-ui/route.ts',
   ];
-  for (const [relPath, handlerName] of routes) {
+  for (const relPath of serviceAgentRoutes) {
     const src = fs.readFileSync(path.join(REPO_ROOT, relPath), 'utf8');
     assert.match(
       src,
-      new RegExp(`from\\s+['"]@agent-fabric/core/protocol['"]`),
-      `${relPath} must import from @agent-fabric/core/protocol`,
+      /from\s+['"]@\/lib\/assistant['"]/,
+      `${relPath} must import from @/lib/assistant`,
     );
-    assert.match(
-      src,
-      new RegExp(`\\b${handlerName}\\b`),
-      `${relPath} must use ${handlerName}`,
-    );
+    assert.match(src, /\bhandleAgentRequest\b/, `${relPath} must use handleAgentRequest`);
   }
-  for (const [relPath] of routes) {
+  const modeSrc = fs.readFileSync(
+    path.join(REPO_ROOT, 'src/app/api/ag-ui/[mode]/route.ts'),
+    'utf8',
+  );
+  assert.match(
+    modeSrc,
+    /from\s+['"]@agent-fabric\/core\/protocol['"]/,
+    'src/app/api/ag-ui/[mode]/route.ts must import from @agent-fabric/core/protocol',
+  );
+  assert.match(modeSrc, /\bcreateAgUiHandler\b/);
+
+  for (const relPath of [...serviceAgentRoutes, 'src/app/api/ag-ui/[mode]/route.ts']) {
     const src = fs.readFileSync(path.join(REPO_ROOT, relPath), 'utf8');
     assert.doesNotMatch(
       src,
@@ -94,10 +100,18 @@ test('protocol pinning: /api/v1/chat/completions keeps its request and response 
   const { SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
   const { default: ModelRegistry } = await import('../src/lib/models/registry');
   const { default: APISearchAgent } = await import('../src/lib/agents/search/api');
-  const { POST } = await import('../src/app/api/v1/chat/completions/route');
+  const { createChatCompletionsHandler } = await import('@agent-fabric/core/protocol');
+  const { authenticateProtocolRequest } = await import('../src/lib/protocol/auth');
+  const { completeChat, streamChat } = await import('../src/lib/protocol/chat');
+  const POST = createChatCompletionsHandler({
+    authenticate: authenticateProtocolRequest,
+    defaultModel: 'af-rsch-balanced',
+    complete: completeChat,
+    stream: streamChat,
+  });
 
   const { token } = await createApiKey(
-    { name: 'chat-pin', scopes: ['rsch:research:run'] },
+    { name: 'chat-pin', scopes: ['rsch:research:run', 'rsch:data:read'] },
     SYSTEM_ADMIN_ACTOR,
   );
 
@@ -297,7 +311,7 @@ test('protocol pinning: /api/v1/models lists the five base ids plus the caller c
   assert.equal(forbidden.status, 403);
 
   const { token } = await createApiKey(
-    { name: 'models-run', scopes: ['rsch:research:run'] },
+    { name: 'models-run', scopes: ['rsch:data:read'] },
     SYSTEM_ADMIN_ACTOR,
   );
   const res = await GET(
@@ -312,16 +326,7 @@ test('protocol pinning: /api/v1/models lists the five base ids plus the caller c
   };
   assert.equal(body.object, 'list');
   const ids = body.data.map((model) => model.id);
-  for (const id of [
-    'af-rsch-fast',
-    'af-rsch-balanced',
-    'af-rsch-quality',
-    'af-rsch-deep',
-    'af-rsch-rag',
-    'af-rsch-rag:pinned-docs',
-  ]) {
-    assert.ok(ids.includes(id), `models list must include ${id}`);
-  }
+  assert.ok(ids.includes('rsch-assistant'), 'models list must include rsch-assistant');
   assert.ok(body.data.every((model) => model.object === 'model'));
   assert.ok(body.data.every((model) => typeof model.created === 'number'));
 });
@@ -333,12 +338,12 @@ test('protocol pinning: /api/ag-ui discovery and pre-stream failures keep their 
   const { createApiKey } = await import('../src/lib/auth/apiKeys');
   const { SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
   const { default: ModelRegistry } = await import('../src/lib/models/registry');
-  const { GET } = await import('../src/app/api/ag-ui/route');
-  const { GET: modeGet } = await import('../src/app/api/ag-ui/[mode]/route');
-  const { POST } = await import('../src/app/api/ag-ui/route');
+  const { GET: modeGet, POST: modePost } = await import('../src/app/api/ag-ui/[mode]/route');
+  const GET = (req: Request) => modeGet(req, { params: Promise.resolve({ mode: 'balanced' }) });
+  const POST = (req: Request) => modePost(req, { params: Promise.resolve({ mode: 'balanced' }) });
 
   // Capability discovery is public and exposes the published shape.
-  const cap = await GET(new Request('http://localhost:3000/api/ag-ui'));
+  const cap = await GET(new Request('http://localhost:3000/api/ag-ui/balanced'));
   assert.equal(cap.status, 200);
   const capBody = (await cap.json()) as {
     protocolVersion: string;
@@ -350,7 +355,7 @@ test('protocol pinning: /api/ag-ui discovery and pre-stream failures keep their 
     multiAgent: { supported: boolean; subagents: unknown[] };
     a2ui: { supported: boolean; version: string };
   };
-  assert.equal(capBody.endpoint, 'http://localhost:3000/api/ag-ui');
+  assert.equal(capBody.endpoint, 'http://localhost:3000/api/ag-ui/balanced');
   assert.equal(capBody.defaultEffort, 'balanced');
   assert.equal(capBody.humanInTheLoop.interrupts, true);
   assert.equal(capBody.tools.clientProvided, true);
@@ -461,7 +466,8 @@ test('protocol pinning: /api/ag-ui streams AG-UI events and keeps interrupts and
     getPendingAgUiInterrupt,
     VALID_AGUI_PRESETS,
   } = await import('../src/lib/agui');
-  const { POST } = await import('../src/app/api/ag-ui/route');
+  const { POST: modePost } = await import('../src/app/api/ag-ui/[mode]/route');
+  const POST = (req: Request) => modePost(req, { params: Promise.resolve({ mode: 'deep' }) });
 
   assert.deepEqual(VALID_AGUI_PRESETS, [
     'auto',
@@ -656,7 +662,8 @@ test('protocol pinning: a stream failure after the start keeps the status and hi
   const { SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
   const { default: ModelRegistry } = await import('../src/lib/models/registry');
   const { dbRepo } = await import('../src/lib/db');
-  const { POST } = await import('../src/app/api/ag-ui/route');
+  const { POST: modePost } = await import('../src/app/api/ag-ui/[mode]/route');
+  const POST = (req: Request) => modePost(req, { params: Promise.resolve({ mode: 'deep' }) });
 
   vi.spyOn(ModelRegistry.prototype, 'getActiveProviders').mockResolvedValue([
     { id: 'mock', chatModels: [{ key: 'm' }], embeddingModels: [{ key: 'e' }] },

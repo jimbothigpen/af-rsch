@@ -1,19 +1,63 @@
 {
   "alignment": {
-    "noPlace": {
-      "db-text-filter": "The service does not filter SQL rows by a user-typed search string.",
-      "mcp-events-emit": "The service does not emit MCP events or deliver event webhooks.",
-      "mcp-events-subscribe": "The service does not subscribe to MCP events from another service.",
-      "webhook-delivery": "The service does not deliver outbound signed webhooks.",
-      "agent-run-files": "The service does not read or write agent run-folder brief, proxy or token files.",
-      "ui-activity-list": "The service UI has no chronological activity feed.",
-      "in-memory-rate-limiter": "Rate limiting already delegates to @agent-fabric/core/cache createRateLimiter (Redis or in-memory fallback); no separate local implementation.",
-      "reranking": "Document reranking delegates to @agent-fabric/models RerankerClient; af-core has no separate reranking module.",
-      "ai-client": "Chat and embeddings go through @agent-fabric/models and @agent-fabric/core/ai createEmbedder; no separate openai or ai-client.",
-      "secret-token": "The service neither signs nor verifies HMAC tokens or payloads; session and API key checks are @agent-fabric/core/auth.",
-      "route-table": "The service registers its routes with Next.js file routing only; it has no separate route table registry.",
-      "ui-oauth-consent": "The service is an OAuth client only; the identity provider renders the consent screen."
-    }
+    "exceptions": [
+      {
+        "id": "ai-client",
+        "reason": "Temporary until core task 6e2f9e81-2d05-496c-a70d-1c98f3f57f40: assistant.ts only lists '/api/v1/models' in ADDRESS_AUDIT_RESOURCE to map agent endpoints to audit resource names for createServiceAgents.",
+        "coreLacks": "af-verify MODELS_PATH_RE detector flags '/api/v1/models' string literals in non-route audit maps as custom /v1/models discovery.",
+        "approvedBy": "af-coordinator",
+        "files": [
+          "src/lib/assistant.ts"
+        ]
+      },
+      {
+        "id": "agent-run-files",
+        "reason": "Temporary until core task cc1e211d-be61-4dee-9a36-bfab01f8c25a: runFiles.ts uses core's BriefFileSchema and RUN_FILES[0]; openapi.ts documents the GET /api/jobs/{id}/run-files/brief.json endpoint response.",
+        "coreLacks": "af-verify detector flags 'brief.json' in OpenAPI route documentation strings.",
+        "approvedBy": "af-coordinator",
+        "files": [
+          "src/lib/openapi.ts"
+        ]
+      },
+      {
+        "id": "bootstrap-config",
+        "reason": "Temporary until core task 246e1f5d-9cd2-447b-9a6d-f4febcd4432a: bootstrap.ts only uses resolveBootstrapPath from @agent-fabric/core/config to locate legacy DATA_DIR/data/bootstrap.json for one-time DB import.",
+        "coreLacks": "af-verify detector flags any bootstrap.json string literal even when passed to core's resolveBootstrapPath for legacy import.",
+        "approvedBy": "af-coordinator",
+        "files": [
+          "src/lib/config/bootstrap.ts"
+        ]
+      },
+      {
+        "id": "db-full-text-search",
+        "reason": "Temporary until core task cd3bb215-a90c-4c6a-bc73-1d6b669f0500: Legacy upload_chunks tsvector column and research_chunks pg_trgm GIN index remain in database schema migrations for existing tables.",
+        "coreLacks": "Migration exemption or adoption path for pre-existing generated tsvector columns and pg_trgm GIN indexes created outside fullTextMigrations.",
+        "approvedBy": "af-coordinator",
+        "files": [
+          "src/lib/db/migrate.ts"
+        ]
+      },
+      {
+        "id": "mcp-server-registry",
+        "reason": "Temporary until core task 389b27a4-63fd-4d40-9c49-a33980f3f56d: af-rsch stores per-server allowedTools, allowedGroups, scope, ownerSubject, isDefaultEnabled, and per-user mcp_client_server_choices in mcp_client_servers.",
+        "coreLacks": "@agent-fabric/core/mcp registry lacks per-server tool/group allowlists, user/admin scope, and per-user default/choice overrides.",
+        "approvedBy": "af-coordinator",
+        "files": [
+          "src/lib/db/migrate.ts",
+          "src/lib/db/schema.pg.ts",
+          "src/lib/db/schema.sqlite.ts"
+        ]
+      },
+      {
+        "id": "api-keys",
+        "reason": "Permanent, only for the upgrade statements of legacy rows: the service uses core's apiKeysPg/apiKeysSqlite, and migrate.ts touches api_keys only to upgrade rows written by earlier releases.",
+        "coreLacks": "af-verify usesTable('api_keys') detector flags migration statements in migrate.ts rather than exempting migration files.",
+        "approvedBy": "af-coordinator",
+        "files": [
+          "src/lib/db/migrate.ts"
+        ]
+      }
+    ]
   },
   "repo": {
     "exceptions": []

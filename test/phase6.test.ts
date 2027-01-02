@@ -57,9 +57,9 @@ test('Phase 6: OpenAI /api/v1/models and resolveVirtualModel enforce scopes and 
   );
   assert.equal(forbidden.status, 403);
 
-  // Key with research:run scope -> 200 with virtual + collection models
+  // Key with rsch:data:read scope -> 200 with rsch-assistant model
   const { token: openAiToken } = await createApiKey(
-    { name: 'openai-ok', scopes: ['rsch:research:run'] },
+    { name: 'openai-ok', scopes: ['rsch:data:read'] },
     SYSTEM_ADMIN_ACTOR,
   );
   const okRes = await GET(
@@ -70,12 +70,7 @@ test('Phase 6: OpenAI /api/v1/models and resolveVirtualModel enforce scopes and 
   assert.equal(okRes.status, 200);
   const modelsJson = await okRes.json();
   const ids: string[] = modelsJson.data.map((m: { id: string }) => m.id);
-  assert.ok(ids.includes('af-rsch-fast'));
-  assert.ok(ids.includes('af-rsch-balanced'));
-  assert.ok(ids.includes('af-rsch-quality'));
-  assert.ok(ids.includes('af-rsch-deep'));
-  assert.ok(ids.includes('af-rsch-rag'));
-  assert.ok(ids.includes('af-rsch-rag:infra-docs'));
+  assert.ok(ids.includes('rsch-assistant'));
 
   assert.deepEqual(resolveVirtualModel('af-rsch-speed'), {
     mode: 'fast',
@@ -101,12 +96,16 @@ test('Phase 6: OpenAI /api/v1/models and resolveVirtualModel enforce scopes and 
   });
 
   // Invalid completion body -> terse 400
+  const { token: chatToken } = await createApiKey(
+    { name: 'own-chat', scopes: ['rsch:research:run', 'rsch:data:read'] },
+    SYSTEM_ADMIN_ACTOR,
+  );
   const badReq = await POST(
     new Request('http://localhost:3000/api/v1/chat/completions', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${openAiToken}`,
+        Authorization: `Bearer ${chatToken}`,
       },
       body: JSON.stringify({ model: 'af-rsch-speed', messages: [] }),
     }),

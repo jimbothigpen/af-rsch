@@ -158,7 +158,10 @@ test('ComparisonTableBlock uses core DataTable and Input, and filters and sorts 
   const ComparisonTableBlock = loadModule<{ default: React.ComponentType<{ data: { title: string; columns: { key: string; label: string; align: string }[]; rows: Record<string, string>[] } }> }>(
     'src/components/GenerativeUI/ComparisonTableBlock.tsx',
     {
-      sonner: { toast: { success() {}, error() {} } },
+      '@agent-fabric/core/ui': {
+        ...require('@agent-fabric/core/ui'),
+        toast: { success() {}, error() {} },
+      },
     },
   ).default;
 
@@ -241,7 +244,10 @@ test('MermaidBlock shows its text when a diagram cannot be drawn and uses core B
           },
         },
       },
-      sonner: { toast: { success() {}, error() {} } },
+      '@agent-fabric/core/ui': {
+        ...require('@agent-fabric/core/ui'),
+        toast: { success() {}, error() {} },
+      },
     },
   ).default;
 
@@ -282,7 +288,10 @@ test('ArtifactCard uses core Buttons and copies artifact content', async () => {
   const ArtifactCard = loadModule<{ default: React.ComponentType<{ data: { title: string; artifactType: string; content: string } }> }>(
     'src/components/GenerativeUI/ArtifactCard.tsx',
     {
-      sonner: { toast: { success() {}, error() {} } },
+      '@agent-fabric/core/ui': {
+        ...require('@agent-fabric/core/ui'),
+        toast: { success() {}, error() {} },
+      },
     },
   ).default;
 

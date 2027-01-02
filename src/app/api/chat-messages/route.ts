@@ -71,25 +71,6 @@ const bodySchema = z.object({
 
 type Body = z.infer<typeof bodySchema>;
 
-const safeValidateBody = (data: unknown) => {
-  const result = bodySchema.safeParse(data);
-
-  if (!result.success) {
-    return {
-      success: false,
-      error: result.error.issues.map((e) => ({
-        path: e.path.join('.'),
-        message: e.message,
-      })),
-    };
-  }
-
-  return {
-    success: true,
-    data: result.data,
-  };
-};
-
 const ensureChatExists = async (input: {
   id: string;
   userId?: string | null;
@@ -135,13 +116,13 @@ export const POST = async (req: Request) => {
   try {
     const reqBody = parsedJson.data;
 
-    const parseBody = safeValidateBody(reqBody);
+    const validated = bodySchema.safeParse(reqBody);
 
-    if (!parseBody.success) {
+    if (!validated.success) {
       return apiError(400, 'invalid_request', 'Invalid request body');
     }
 
-    const body = parseBody.data as Body;
+    const body = validated.data;
     const { message } = body;
 
     if (message.content === '') {

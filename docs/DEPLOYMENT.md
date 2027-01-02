@@ -8,11 +8,11 @@ Pass `--build-arg GIT_COMMIT=<full sha>` to the image build so `/api/health` rep
 
 Set `AUTH_SESSION_SECRET` or `AUTH_SESSION_SECRET_FILE`. Local and OIDC users share one server-side session system; set `AUTH_SESSION_MAX_AGE_SECONDS` (default `3600`) for the session lifetime.
 
-The image keeps the program in `/app` with no `/data` volume or `DATA_DIR` set (`data/uploads` is created under `/app`). Production deployments must set `DATABASE_URL` to PostgreSQL; SQLite (`data/db.sqlite`) is for local development only.
+The image keeps the program in `/app` with no `/data` volume or `DATA_DIR` set (`data/uploads` is created under `/app`). Single-replica production deployments support SQLite (`${DATA_DIR}/data/db.sqlite`, or `data/db.sqlite` under `/app`) and local blob storage (`${DATA_DIR}/data/blobs`), or PostgreSQL (`DATABASE_URL` / `DB_*`) and S3 (`S3_*`). Optionally mount persistent storage at `${DATA_DIR}/data` (or `/app/data`) to retain local files across container replacement. HA (`HA_MODE` or `REPLICAS` > 1) requires both PostgreSQL and Redis in the environment.
 
 Set `APP_ENCRYPTION_KEY` or `APP_ENCRYPTION_KEY_FILE`.
 
-Configure OIDC, local administration, or loopback-only open development authentication. The public `/login` page honors a same-origin `return_to` redirect after sign-in.
+Configure OIDC (`OIDC_*`), local administration (`LOCAL_ADMIN_*`), or loopback-only open development authentication (`AUTH_MODE=open-dev`). If no authentication is configured, the service still starts (logging an error naming `OIDC_*` / `LOCAL_ADMIN_*`) and refuses anonymous requests (401/403) without falling back to `open-dev`. The public `/login` page honors a same-origin `return_to` redirect after sign-in.
 
 OIDC sign-in and token checks run through core. Group names match exactly; a user without a mapped group gets no role unless `OIDC_DEFAULT_ROLE` is set; `offline_access` is not requested; the public address comes from `PUBLIC_URL` only.
 
@@ -36,9 +36,11 @@ Audit rows live in core's `audit_logs` table; `GET /api/audit` is admin-only and
 
 On the first start of this version `chats` gains an `owner_subject` column (SQLite and PostgreSQL), filled from `user_id`; a trigger on `users` clears it when a user row is deleted. Local sign-in users (environment administrator and database users) own chats through this column, because `user_id` cannot name them. **Breaking:** the previous release ignores `owner_subject`, and its chat ownership check runs only when `user_id` is set, so after a rollback any signed-in user who knows the chat id can post into a local user's chat.
 
-The infrastructure file `data/bootstrap.json` stores passwords encrypted with `APP_ENCRYPTION_KEY`; an old clear-text file is rewritten when read. Redis settings are resolved by core's `resolveRedisConfig` from `REDIS_URL`, `REDIS_SENTINELS`, `REDIS_MASTER_NAME`, `REDIS_USERNAME`, `REDIS_PASSWORD`, `REDIS_SENTINEL_USERNAME`, `REDIS_SENTINEL_PASSWORD`, `REDIS_DB`, `REDIS_TLS` and `REDIS_KEY_PREFIX` (default `af_rsch:`); older Redis variable names are no longer read.
+PostgreSQL connection settings come from environment variables only (`DATABASE_URL`, `DATABASE_READ_URL`, `DB_*`). Other infrastructure settings (Redis and S3) are stored in the database with passwords encrypted with `APP_ENCRYPTION_KEY` (an existing `data/bootstrap.json` is imported once into the database on startup, ignoring any database settings). Redis settings are resolved by core's `resolveRedisConfig` from `REDIS_URL`, `REDIS_SENTINELS`, `REDIS_MASTER_NAME`, `REDIS_USERNAME`, `REDIS_PASSWORD`, `REDIS_SENTINEL_USERNAME`, `REDIS_SENTINEL_PASSWORD`, `REDIS_DB`, `REDIS_TLS` and `REDIS_KEY_PREFIX` (default `af_rsch:`); older Redis variable names are no longer read.
 
 Set `REDIS_BACKEND=sentinel` with `REDIS_SENTINELS` and `REDIS_MASTER_NAME` for Redis Sentinel. `REDIS_SENTINELS` with no host counts as Redis not configured, and a high-availability topology then refuses to start.
+
+**Breaking:** a high-availability deployment (`HA_MODE`, or `REPLICAS` above 1) must get its shared Redis from the environment: `REDIS_URL`, or `REDIS_SENTINELS` for Sentinel (each also as `_FILE`), without `REDIS_BACKEND=memory`. A Redis address held only in the saved settings does not count, and the service refuses to start with `HaTopologyError`. Saved settings that turn Redis off are refused too. Set the variables before you upgrade.
 
 A `*_FILE` variable that cannot be read (missing, directory) stops the start; the entrypoint exits 1 naming the variable, and the inline value is not used instead.
 
@@ -83,3 +85,22 @@ Probe `GET /api/ready` for readiness. It answers core's ready shape. Critical ch
 MCP tools are listed and called by their `rsch_` names only.
 
 API errors answer `{ error, message }` with `Cache-Control: no-store`, and unknown `/api/*` routes return JSON `404` `{ error }`. This covers chat, search, voice, jobs, chats, uploads, documents and downloads; a refused job control action returns only that error, not `ok`/`delivery` fields. Streams use core's SSE framing and keepalive. `/api/openapi.json` lists every route once.
+
+## MCP event subscription
+
+af-rsch can subscribe to the events of one MCP server and ingest each changed URL into one collection. It is off by default and set only through the environment of the deployment.
+
+| Setting | Value |
+| --- | --- |
+| `AF_RSCH_MCP_EVENTS_ENABLED` | `true` turns the subscription on |
+| `AF_RSCH_MCP_EVENTS_URL` | MCP endpoint, `http` or `https`; internal addresses are allowed |
+| `AF_RSCH_MCP_EVENTS_TOKEN` | Bearer token, if the server needs one (`_FILE` is accepted) |
+| `AF_RSCH_MCP_EVENTS_EVENT` | Event name to subscribe to |
+| `AF_RSCH_MCP_EVENTS_COLLECTION_ID` | Id or slug of an existing collection |
+| `AF_RSCH_MCP_EVENTS_TENANT_ID` | Tenant that owns the collection (`default`) |
+
+- Each event must carry the changed page as `data.url`. A URL not yet in the collection is added to it, so enable this only for a server you trust to choose its content.
+- Pages are read with core's guarded fetch, without Crawl4AI or Playwright, so script-rendered pages may yield little text. Private, loopback and metadata addresses are refused, except hosts in `SCRAPER_ALLOWED_INTERNAL_HOSTS` on ports 80 and 443.
+- A refused or unreadable URL is logged and skipped. Other failures leave the cursor in place and the event is delivered again.
+- The cursor is kept in the database. An unreachable server is retried with backoff and does not stop startup or requests.
+- Redis is not needed. With several replicas, Redis keeps two of them from ingesting the same URL at once.

@@ -42,8 +42,8 @@ function loadPage(relPath: string): React.ComponentType {
       cn: (...args: unknown[]) => args.filter(Boolean).join(' '),
       formatTimeDifference: () => 'just now',
     },
-    sonner: {
-      __esModule: true,
+    '@agent-fabric/core/ui': {
+      ...require('@agent-fabric/core/ui'),
       toast: { success: () => {}, error: () => {} },
     },
   };

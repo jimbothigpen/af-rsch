@@ -265,6 +265,11 @@ test('decision model away: the role test reports HTTP 404 from fetch', async () 
   await runMigrations();
   const { POST } = await import('../src/app/api/model-roles/test/route');
   const { NextRequest } = await import('next/server');
+  // The route loads the saved settings first, so the provider has to be saved.
+  await configManager.hydrateFromDatabase(true);
+  await configManager.providerSettings!.setDocument('models.providers', {
+    providers: [{ id: 'd', name: 'd', type: 'openai', config: { baseURL: 'http://decision.test/v1' } }],
+  });
   decisionModelAway();
   // No sign-in in this test.
   const before = { AUTH_MODE: process.env.AUTH_MODE, HOSTNAME: process.env.HOSTNAME };

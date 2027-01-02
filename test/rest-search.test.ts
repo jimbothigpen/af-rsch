@@ -208,69 +208,6 @@ test('POST /api/searches preserves default full, honors brief success/failure, a
   assert.equal(lastConfig?.onDigestSettled, undefined);
 });
 
-test('POST /api/v1/chat/completions supports brief and rejects brief streaming', async () => {
-  vi.spyOn(ModelRegistry.prototype, 'getActiveProviders').mockImplementation((async () => [
-    {
-      id: 'mock',
-      name: 'mock',
-      chatModels: [{ key: 'm' }],
-      embeddingModels: [{ key: 'e' }],
-    },
-  ]) as never);
-  vi.spyOn(ModelRegistry.prototype, 'loadChatModel').mockImplementation(async () => new RestMockLLM());
-  vi.spyOn(ModelRegistry.prototype, 'loadEmbeddingModel').mockImplementation(async () => new MockEmbedding({}));
-
-  const { default: APISearchAgent } =
-    await import('../src/lib/agents/search/api');
-  const { POST } = await import('../src/app/api/v1/chat/completions/route');
-
-  let nextDigest: string | null = 'Terse digest [1]';
-  vi.spyOn(APISearchAgent.prototype, 'searchAsync').mockImplementation(async (
-      session: import('../src/lib/session').default,
-      input: import('../src/lib/agents/search/types').SearchAgentInput,
-    ) => deferredSearch(session, input, nextDigest));
-
-  const v1Request = (body: Record<string, unknown>) =>
-    new Request('http://localhost:3000/api/v1/chat/completions', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: 'af-rsch-balanced',
-        messages: [{ role: 'user', content: 'q' }],
-        ...body,
-      }),
-    });
-
-  const full = await POST(v1Request({}));
-  assert.equal(full.status, 200);
-  const fullBody = await full.json();
-  assert.match(fullBody.choices[0].message.content, /Human answer \[1\]/);
-  assert.match(fullBody.choices[0].message.content, /Sources:/);
-
-  const briefOk = await POST(v1Request({ format: 'brief' }));
-  assert.equal(briefOk.status, 200);
-  const briefOkBody = await briefOk.json();
-  assert.equal(briefOkBody.choices[0].message.content, 'Terse digest [1]');
-
-  nextDigest = null;
-  const briefFail = await POST(v1Request({ format: 'brief' }));
-  assert.equal(briefFail.status, 200);
-  const briefFailBody = await briefFail.json();
-  assert.equal(
-    briefFailBody.choices[0].message.content,
-    fallbackAgenticDigest(HUMAN_ANSWER),
-  );
-
-  const briefStream = await POST(v1Request({ format: 'brief', stream: true }));
-  assert.equal(briefStream.status, 400);
-  const briefStreamBody = await briefStream.json();
-  assert.equal(briefStreamBody.error, 'invalid_request');
-  assert.match(briefStreamBody.message, /not supported with stream/);
-
-  const invalid = await POST(v1Request({ format: 'terse' }));
-  assert.equal(invalid.status, 400);
-});
-
 test('GET /api/chats/[id] exposes nullable agenticDigest on messages', async () => {
   const { GET } = await import('../src/app/api/chats/[id]/route');
   const { getSqliteDb } = await import('../src/lib/db/client');

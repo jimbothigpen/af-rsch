@@ -36,9 +36,12 @@ function load(file: string, stubs: Stubs = {}): React.ComponentType {
     if (name in stubs) return stubs[name];
     if (name === PAGE_GATE) return passThroughGate;
     if (name === '@agent-fabric/core/ui')
-      return { ...require(name), ThemeToggleButton: Nothing };
+      return {
+        ...require(name),
+        ThemeToggleButton: Nothing,
+        toast: { error() {}, success() {}, info() {} },
+      };
     if (name === 'next/link') return { __esModule: true, default: Link };
-    if (name === 'sonner') return { toast: { error() {}, success() {} } };
     if (name === '@/lib/utils')
       return { cn: () => '', formatTimeDifference: () => '' };
     if (
@@ -151,6 +154,17 @@ test('chat: error is core RequestState', async () => {
     chatWindow({ hasError: true }),
     pending,
     shows(ERROR, /Failed to connect to the server/),
+  );
+});
+test('chat: missingChatModel is core EmptyState pointing to Settings', async () => {
+  await render(
+    chatWindow({ missingChatModel: true, isReady: false }),
+    pending,
+    (document) => {
+      shows(EMPTY, /No chat model configured/)(document);
+      assert.ok(document.querySelector(`${EMPTY} a[href="/settings"]`));
+      assert.equal(document.querySelector(ERROR), null);
+    },
   );
 });
 

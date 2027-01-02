@@ -139,6 +139,38 @@ export const serviceEnv = defineServiceEnv('af-rsch', {
     secret: false,
     description: 'RAG refresh scheduler polling interval in seconds (30..86400)',
   },
+  AF_RSCH_MCP_EVENTS_ENABLED: {
+    type: 'bool',
+    default: false,
+    secret: false,
+    description: 'Subscribe to one MCP server\'s events and ingest each changed URL again',
+  },
+  AF_RSCH_MCP_EVENTS_URL: {
+    type: 'string',
+    secret: false,
+    description: 'MCP endpoint of the server whose events are subscribed to',
+  },
+  AF_RSCH_MCP_EVENTS_TOKEN: {
+    type: 'string',
+    secret: true,
+    description: 'Bearer token sent to the event MCP server',
+  },
+  AF_RSCH_MCP_EVENTS_EVENT: {
+    type: 'string',
+    secret: false,
+    description: 'Event name to subscribe to; each event carries data.url',
+  },
+  AF_RSCH_MCP_EVENTS_COLLECTION_ID: {
+    type: 'string',
+    secret: false,
+    description: 'Collection (id or slug) that receives the changed URLs',
+  },
+  AF_RSCH_MCP_EVENTS_TENANT_ID: {
+    type: 'string',
+    default: 'default',
+    secret: false,
+    description: 'Tenant that owns that collection',
+  },
 
   // Reranker
   AF_RSCH_RERANK_BUDGET_MS: {

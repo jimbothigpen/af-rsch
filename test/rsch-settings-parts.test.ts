@@ -61,12 +61,18 @@ async function onLoaded(
   Object.assign(globalThis, {
     window: dom.window,
     document: dom.window.document,
+    localStorage: dom.window.localStorage,
     IS_REACT_ACT_ENVIRONMENT: true,
   });
   const user = { id: "u1", username: "u", role: who.role };
   const replies: Record<string, unknown> = {
     "/api/auth/capabilities": { localEnabled: true },
-    "/api/auth/me": { openDev: false, oidcEnabled: true, user },
+    "/api/auth/me": {
+      openDev: false,
+      oidcEnabled: true,
+      user,
+      ...(who.authMethod === "unreadable" ? {} : { authMethod: who.authMethod }),
+    },
     "/api/auth/session": { user, actor: { authMethod: who.authMethod } },
     "/api/settings": { values: {} },
     "/api/providers": { providers: [], types: [] },
@@ -170,6 +176,35 @@ test("the API key panel is set up through the apiKeys option", async () => {
   });
 });
 
+for (const role of ["admin", "user"] as const) {
+  test(`${role}: API key form offers rsch:data:* from API_KEY_SCOPES and defaults add rsch:data:read only`, async () => {
+    const { API_KEY_SCOPES } = await import("../src/lib/auth/apiKeys");
+    const expectedOffered =
+      role === "admin"
+        ? [...API_KEY_SCOPES]
+        : API_KEY_SCOPES.filter(
+            (s) => s !== "rsch:config:write" && s !== "rsch:admin",
+          );
+    await onLoaded({ role, authMethod: "local" }, async (input) => {
+      const keys = input.apiKeys as unknown as {
+        scopes?: { id: string }[];
+        defaultScopes?: string[];
+      };
+      assert.deepEqual(
+        keys.scopes?.map((s) => s.id),
+        expectedOffered,
+      );
+      assert.deepEqual(keys.defaultScopes, [
+        "rsch:search:read",
+        "rsch:research:run",
+        "rsch:rag:read",
+        "rsch:rag:write",
+        "rsch:data:read",
+      ]);
+    });
+  });
+}
+
 test("the API key panel shows core's MCP client configuration for this service", async () => {
   await onLoaded({ role: "user", authMethod: "local" }, async (input) => {
     const keys = input.apiKeys as unknown as { mcp?: unknown };
@@ -218,5 +253,31 @@ test("core's sections reach the settings page as built", async () => {
   await onLoaded({ role: "admin", authMethod: "local" }, async () => {
     // A .map() or .filter() on the result would give another array.
     assert.equal(seen.shown, seen.built);
+  });
+});
+
+test("pinning: chat, search, scraping, and clients own sections cannot conform to core standard sections", async () => {
+  // 1. Non-admin users do not get core's `general` section, and core's `preferences`
+  // panel has no `autoMediaSearch` switch or Android APK download link.
+  await onLoaded({ role: "user", authMethod: "local" }, async (input, draw) => {
+    const builtIds = (seen.built as SettingsSection[]).map((s) => s.id);
+    assert.ok(!builtIds.includes("general"), "general is admin-only in core");
+    assert.ok(input.own?.some((s) => s.id === "chat"), "chat must be in own for all users");
+    assert.ok(input.own?.some((s) => s.id === "clients"), "clients must be in own for all users");
+    const chatDoc = await draw("chat");
+    assert.match(chatDoc.body.textContent!, /Auto video & image search/);
+  });
+
+  // 2. Admin users get search (labelled string input for `search` document) and
+  // scraping (`/api/scraping-settings` + `/api/scraping-settings/test`), which
+  // GeneralSettingsPanel / InfrastructurePanel do not support.
+  await onLoaded({ role: "admin", authMethod: "local" }, async (input, draw) => {
+    const ownIds = (input.own ?? []).map((s) => s.id);
+    assert.deepEqual(ownIds, ["chat", "search", "scraping", "clients"]);
+    const searchDoc = await draw("search");
+    const searxInput = [...searchDoc.querySelectorAll("input")].find(
+      (el) => el.placeholder === "http://localhost:4000",
+    );
+    assert.ok(searxInput, "search must render a string input, not a JSON document textarea");
   });
 });

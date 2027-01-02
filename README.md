@@ -10,7 +10,7 @@ Serve A2A v1.0.0 at `POST /api/a2a`, with the Agent Card at `GET /.well-known/ag
 
 Serve AG-UI at `GET` and `POST /api/ag-ui`.
 
-Serve OpenAI-compatible APIs under `/api/v1`.
+Serve OpenAI-compatible APIs under `/api/v1`, with `rsch-assistant` and the `af-rsch-*` search models. An API key needs `rsch:data:read`, and for an `af-rsch-*` model, or to have the Assistant start research or run a research search, also `rsch:research:run`. See [Search API](docs/API/SEARCH.md).
 
 Manage settings via `/settings` (`?section=providers`, `?section=models`, `?section=mcp-servers`) and `/api/settings` (`GET`/`PATCH`), or use the admin-only settings assistant at `/assistant`.
 
@@ -22,7 +22,7 @@ Copy `.env.example` to `.env`.
 
 Set production secrets through environment variables or `*_FILE` variables. An unreadable `*_FILE` stops the start.
 
-Settings, audit rows and passwords in `data/bootstrap.json` are encrypted with `APP_ENCRYPTION_KEY`. Database TLS uses `DB_SSL` and `DB_SSL_CA_FILE`; `DATABASE_READ_URL` adds a read replica. Local admin requires `LOCAL_ADMIN_PASSWORD_HASH` only (`LOCAL_ADMIN_PASSWORD` is rejected); sessions last `AUTH_SESSION_MAX_AGE_SECONDS`; `AF_KEYS_URL` and `AF_KEYS_INTROSPECT_TOKEN` check central API keys (the token must be an introspection credential af-keys has bound to `af-rsch`, see [CHANGELOG.md](CHANGELOG.md)); `MCP_ENABLED=false` turns MCP off. Database and Redis use core names (`DB_*`, `REDIS_*`, `S3_*`). The image uses `/app` with no persistent `/data` volume. See [deployment](docs/DEPLOYMENT.md).
+PostgreSQL settings come from environment variables (`DB_*`, `DATABASE_URL`, `DATABASE_READ_URL`, `DB_SSL`, `DB_SSL_CA_FILE`), while runtime settings, audit rows, and other infrastructure settings (Redis and S3, encrypted with `APP_ENCRYPTION_KEY`) live in the database (with one-time import from `data/bootstrap.json` if present). Single-replica deployments can run with SQLite and local blob storage in `NODE_ENV=production` without PostgreSQL, Redis, S3, or a model; a high-availability deployment must set both PostgreSQL and its shared Redis in the environment ([deployment](docs/DEPLOYMENT.md)). Local admin requires `LOCAL_ADMIN_PASSWORD_HASH` only (`LOCAL_ADMIN_PASSWORD` is rejected); if neither `OIDC_*` nor `LOCAL_ADMIN_*` is configured, startup logs an error and anonymous requests are refused (401/403) without falling back to `open-dev`; sessions last `AUTH_SESSION_MAX_AGE_SECONDS`; `AF_KEYS_URL` and `AF_KEYS_INTROSPECT_TOKEN` check central API keys (the token must be an introspection credential af-keys has bound to `af-rsch`, see [CHANGELOG.md](CHANGELOG.md)); `MCP_ENABLED=false` turns MCP off. Database and Redis use core names (`DB_*`, `REDIS_*`, `S3_*`). The image uses `/app` with no persistent `/data` volume. See [deployment](docs/DEPLOYMENT.md).
 
 New since the last release: everyone signs in once more; `LOCAL_ADMIN_PASSWORD_HASH` only; OIDC group names match exact case; renamed settings (`old -> new`) are in [CHANGELOG.md](CHANGELOG.md).
 
@@ -30,7 +30,7 @@ Run `npm run dev`.
 
 ## API Key Rights
 
-API keys use the canonical `rsch:*` rights (`rsch:search:read`, `rsch:research:run`, `rsch:rag:read`, `rsch:rag:write`, `rsch:config:write`, `rsch:admin`). Stored legacy keys are migrated on startup:
+API keys use the canonical `rsch:*` rights (`rsch:search:read`, `rsch:research:run`, `rsch:rag:read`, `rsch:rag:write`, `rsch:data:read`, `rsch:data:write`, `rsch:data:delete`, `rsch:config:write`, `rsch:admin`). Stored legacy keys are migrated on startup:
 
 | Legacy rights | New right |
 | --- | --- |
@@ -41,6 +41,8 @@ API keys use the canonical `rsch:*` rights (`rsch:search:read`, `rsch:research:r
 | `admin` (with any other rights) | `rsch:admin` |
 
 API keys with `rsch:config:write` or `rsch:admin` can access `/api/settings` (the `setupComplete` key finishes first-run setup), `/api/infra-settings` and `/api/infra-settings/test`, and `/api/scraping-settings*`. `/api/oidc-tests` and local user management (`/api/auth/local-users*`) require `rsch:admin`.
+
+In the Settings UI API key form, all non-admin `rsch:*` rights (`rsch:search:read`, `rsch:research:run`, `rsch:rag:read`, `rsch:rag:write`, `rsch:data:read`, `rsch:data:write`, `rsch:data:delete`) are offered, plus `rsch:config:write` and `rsch:admin` for admins; `rsch:search:read`, `rsch:research:run`, `rsch:rag:read`, `rsch:rag:write`, and `rsch:data:read` are selected by default.
 
 ## Settings
 
@@ -70,6 +72,12 @@ Service-specific settings are declared in [src/lib/env.ts](src/lib/env.ts) with 
 | `AF_RSCH_RAG_REFRESH_BATCH_SIZE` | int | `5` | no | Maximum due RAG documents recrawled per scheduler tick (1..50) |
 | `AF_RSCH_RAG_REFRESH_SCHEDULER_ENABLED` | bool | `true` | no | Enable the background RAG document refresh scheduler |
 | `AF_RSCH_RAG_REFRESH_POLL_SECONDS` | int | `300` | no | RAG refresh scheduler polling interval in seconds (30..86400) |
+| `AF_RSCH_MCP_EVENTS_ENABLED` | bool | `false` | no | Subscribe to one MCP server's events and ingest each changed URL again ([details](docs/DEPLOYMENT.md#mcp-event-subscription)) |
+| `AF_RSCH_MCP_EVENTS_URL` | string | - | no | MCP endpoint of that server |
+| `AF_RSCH_MCP_EVENTS_TOKEN` | string | - | yes | Bearer token sent to that server |
+| `AF_RSCH_MCP_EVENTS_EVENT` | string | - | no | Event name; each event carries `data.url` |
+| `AF_RSCH_MCP_EVENTS_COLLECTION_ID` | string | - | no | Collection (id or slug) that receives the URLs |
+| `AF_RSCH_MCP_EVENTS_TENANT_ID` | string | `default` | no | Tenant that owns the collection |
 | `AF_RSCH_RERANK_BUDGET_MS` | int | `20000` | no | Time limit in milliseconds for one rerank request to one target |
 | `AF_RSCH_RERANK_TOTAL_MS` | int | `45000` | no | Total rerank time budget in milliseconds including target queue wait |
 | `AF_RSCH_RERANK_MAX_DOCS` | int | `16` | no | Maximum number of documents sent per rerank request |
@@ -137,5 +145,7 @@ Read [architecture](docs/ARCHITECTURE.md).
 Read [deployment](docs/DEPLOYMENT.md).
 
 Read [search API](docs/API/SEARCH.md).
+
+Read [research job run files](docs/API/JOBS.md).
 
 Read [MCP](docs/MCP.md).

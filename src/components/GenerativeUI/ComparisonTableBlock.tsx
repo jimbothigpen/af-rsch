@@ -7,9 +7,9 @@ import {
   Input,
   type DataTableColumn,
   type DataTableSort,
+  toast,
 } from '@agent-fabric/core/ui';
 import { Check, Copy, Search, Table2 } from 'lucide-react';
-import { toast } from 'sonner';
 import type { ComparisonTableBlockData } from '@/lib/types';
 import { cn } from '@/lib/utils';
 

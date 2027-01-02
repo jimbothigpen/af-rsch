@@ -182,6 +182,7 @@ export interface AuthContext {
   authenticated: boolean;
   user: AuthUser | null;
   openDev: boolean;
+  authMethod?: string;
 }
 
 function toAuthUser(u: UserRecord): AuthUser {
@@ -334,6 +335,7 @@ export async function getAuthContext(req?: Request): Promise<AuthContext> {
       authenticated: true,
       user: toAuthUser(user),
       openDev: false,
+      authMethod: 'oidc',
     };
   }
 
@@ -362,6 +364,7 @@ export async function getAuthContext(req?: Request): Promise<AuthContext> {
       tenantId: normalizeTenantId(localActor.tenantId),
     },
     openDev: false,
+    authMethod: localActor.authMethod ?? 'local',
   };
 }
 

@@ -10,8 +10,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { Button, useTheme } from '@agent-fabric/core/ui';
-import { toast } from 'sonner';
+import { Button, useTheme, toast } from '@agent-fabric/core/ui';
 import type { DiagramBlockData } from '@/lib/types';
 
 export default function MermaidBlock({ data }: { data: DiagramBlockData }) {
