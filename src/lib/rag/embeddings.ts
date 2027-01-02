@@ -23,8 +23,6 @@ async function embedViaRoleGateway(
     async ({ endpoint }) => {
       let transportError: unknown;
       const client = createAiClient({
-        // Core takes its settings from the role binding, not from OPENAI_* here.
-        env: {},
         baseUrl: endpoint.baseURL,
         apiKey: endpoint.apiKey || 'unused',
         headers: endpoint.headers,
