@@ -72,5 +72,13 @@ export const register = async () => {
     } catch (error) {
       logger.error('Failed to start RAG refresh scheduler', errorFields(error));
     }
+
+    // Not awaited: an unreachable MCP server must not hold up startup.
+    try {
+      const { startMcpEventsIngest } = await import('./lib/rag/mcpEvents');
+      startMcpEventsIngest();
+    } catch (error) {
+      logger.error('Failed to start MCP event subscription', errorFields(error));
+    }
   }
 };

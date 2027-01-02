@@ -83,3 +83,22 @@ Probe `GET /api/ready` for readiness. It answers core's ready shape. Critical ch
 MCP tools are listed and called by their `rsch_` names only.
 
 API errors answer `{ error, message }` with `Cache-Control: no-store`, and unknown `/api/*` routes return JSON `404` `{ error }`. This covers chat, search, voice, jobs, chats, uploads, documents and downloads; a refused job control action returns only that error, not `ok`/`delivery` fields. Streams use core's SSE framing and keepalive. `/api/openapi.json` lists every route once.
+
+## MCP event subscription
+
+af-rsch can subscribe to the events of one MCP server and ingest each changed URL into one collection. It is off by default and set only through the environment of the deployment.
+
+| Setting | Value |
+| --- | --- |
+| `AF_RSCH_MCP_EVENTS_ENABLED` | `true` turns the subscription on |
+| `AF_RSCH_MCP_EVENTS_URL` | MCP endpoint, `http` or `https`; internal addresses are allowed |
+| `AF_RSCH_MCP_EVENTS_TOKEN` | Bearer token, if the server needs one (`_FILE` is accepted) |
+| `AF_RSCH_MCP_EVENTS_EVENT` | Event name to subscribe to |
+| `AF_RSCH_MCP_EVENTS_COLLECTION_ID` | Id or slug of an existing collection |
+| `AF_RSCH_MCP_EVENTS_TENANT_ID` | Tenant that owns the collection (`default`) |
+
+- Each event must carry the changed page as `data.url`. A URL not yet in the collection is added to it, so enable this only for a server you trust to choose its content.
+- Pages are read with core's guarded fetch, without Crawl4AI or Playwright, so script-rendered pages may yield little text. Private, loopback and metadata addresses are refused, except hosts in `SCRAPER_ALLOWED_INTERNAL_HOSTS` on ports 80 and 443.
+- A refused or unreadable URL is logged and skipped. Other failures leave the cursor in place and the event is delivered again.
+- The cursor is kept in the database. An unreachable server is retried with backoff and does not stop startup or requests.
+- Redis is not needed. With several replicas, Redis keeps two of them from ingesting the same URL at once.

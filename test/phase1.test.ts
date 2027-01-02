@@ -842,11 +842,11 @@ test('PostgreSQL: a step whose extension cannot be created stays open and runs l
     // `vector` needs a superuser; this role only owns the database's schema.
     assert.ok(db.env.DATABASE_URL);
     const url = new URL(db.env.DATABASE_URL);
-    await db.exec(`CREATE ROLE ${owner} LOGIN;
+    await db.exec(`CREATE ROLE ${owner} LOGIN PASSWORD '${owner}';
       GRANT CREATE ON DATABASE ${url.pathname.slice(1)} TO ${owner};
       GRANT ALL ON SCHEMA public TO ${owner}`);
     url.username = owner;
-    url.password = '';
+    url.password = owner;
     const env = { ...db.env, DATABASE_URL: url.href };
     const column = `SELECT 1 FROM information_schema.columns WHERE table_name = 'research_chunks' AND column_name = 'embedding'`;
 
