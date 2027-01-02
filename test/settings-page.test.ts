@@ -237,7 +237,7 @@ const onSettingsPage = (
 
 /** Renders the setup steps after the welcome screen, as the first admin. */
 const onSetup = (
-  check: (document: Document) => Promise<void>,
+  check: (document: Document, calls: Call[]) => Promise<void>,
   overrides?: Record<string, unknown>,
 ) =>
   onRendered(
