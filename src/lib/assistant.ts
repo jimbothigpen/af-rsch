@@ -15,7 +15,7 @@ import {
 } from '@agent-fabric/core/agent';
 import { createActor, normalizeTenantId } from '@agent-fabric/core/auth';
 import { createMcpServerRegistry, type McpToolDefinition } from '@agent-fabric/core/mcp';
-import { apiError } from '@agent-fabric/core/ops';
+import { apiError, PublicError } from '@agent-fabric/core/ops';
 import {
   A2A_SKILLS,
   parseA2AMessageParams,
@@ -29,6 +29,7 @@ import {
 import { logAuditEvent } from '@/lib/audit/logger';
 import {
   DEFAULT_USER_SCOPES,
+  hasScopes,
   requireApiKeyOrSession,
   type ApiKeyScope,
 } from '@/lib/auth/apiKeys';
@@ -62,6 +63,12 @@ const DATA_TOOL_RIGHTS: Record<string, string> = {
   rsch_rag_delete_document: 'rsch:data:delete',
 };
 
+/**
+ * Tools that start research also need `rsch:research:run`. A signed-in person
+ * holds it through `DEFAULT_USER_SCOPES`; an API key only if it was granted.
+ */
+const RESEARCH_RUN_TOOLS = new Set(['rsch_research_search', 'rsch_research_start']);
+
 function currentToolActor(): RagActor {
   return (
     toolActorStorage.getStore() ?? {
@@ -94,6 +101,12 @@ function fromMcpTool(mcpTool: McpToolDefinition, right: string): AgentTool {
           ? 'admin'
           : 'user';
       const scopes = [...(actor?.scopes ?? []), ...(actor?.grants ?? [])];
+      if (
+        RESEARCH_RUN_TOOLS.has(mcpTool.name) &&
+        !hasScopes(scopes, ['rsch:research:run']).ok
+      ) {
+        throw new PublicError(403, 'forbidden', 'Requires "rsch:research:run" scope');
+      }
       const normalizedTenant = normalizeTenantId(tenantId);
       const ragActor: RagActor = {
         userId: actor?.subject ?? null,

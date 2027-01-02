@@ -10,7 +10,7 @@ Serve A2A v1.0.0 at `POST /api/a2a`, with the Agent Card at `GET /.well-known/ag
 
 Serve AG-UI at `GET` and `POST /api/ag-ui`.
 
-Serve OpenAI-compatible APIs under `/api/v1`, with `rsch-assistant` and the `af-rsch-*` search models. An API key needs `rsch:data:read`, and for an `af-rsch-*` model also `rsch:research:run`. See [Search API](docs/API/SEARCH.md).
+Serve OpenAI-compatible APIs under `/api/v1`, with `rsch-assistant` and the `af-rsch-*` search models. An API key needs `rsch:data:read`, and for an `af-rsch-*` model, or to have the Assistant start research or run a research search, also `rsch:research:run`. See [Search API](docs/API/SEARCH.md).
 
 Manage settings via `/settings` (`?section=providers`, `?section=models`, `?section=mcp-servers`) and `/api/settings` (`GET`/`PATCH`), or use the admin-only settings assistant at `/assistant`.
 

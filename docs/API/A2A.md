@@ -2,7 +2,7 @@
 
 `POST /api/a2a` speaks A2A v1.0.0 over JSON-RPC 2.0. The v0.3.0 method names are not accepted.
 
-Authenticate with a session or an API key. The research skills and `GetTask` need `rsch:research:run`; the `assistant` skill needs `rsch:data:read`.
+Authenticate with a session or an API key. The research skills and `GetTask` need `rsch:research:run`; the `assistant` skill needs `rsch:data:read`, and starts research or runs a research search for an API key only if the key also has `rsch:research:run`.
 
 `GET /.well-known/agent-card.json` (also `/.well-known/agent.json`) returns the v1.0 Agent Card.
 
