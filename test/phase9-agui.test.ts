@@ -746,7 +746,7 @@ test('SSE adoption: OpenAI preserves bytes and DONE, heartbeats while quiet, and
     complete: completeChat,
     stream: streamChat,
   });
-  const { token } = await createApiKey({ name: 'sse-openai', scopes: ['rsch:research:run'] }, SYSTEM_ADMIN_ACTOR);
+  const { token } = await createApiKey({ name: 'sse-openai', scopes: ['rsch:data:read'] }, SYSTEM_ADMIN_ACTOR);
   vi.spyOn(ModelRegistry.prototype, 'getActiveProviders').mockImplementation((async () => [{ id: 'mock', chatModels: [{ key: 'm' }], embeddingModels: [{ key: 'e' }] }]) as never);
   vi.spyOn(ModelRegistry.prototype, 'loadChatModel').mockImplementation((async () => ({})) as never);
   vi.spyOn(ModelRegistry.prototype, 'loadEmbeddingModel').mockImplementation((async () => ({})) as never);

@@ -307,8 +307,8 @@ beforeEach(() => {
       id: jobId,
       chatId: `chat_${jobId}`,
       messageId: `msg_${jobId}`,
-      userId: input.userId,
-      createdBy: input.userId,
+      userId: input.userId ?? undefined,
+      createdBy: input.userId ?? undefined,
       tenantId: input.ragActor?.tenantId,
       status: 'running',
       effort: 'deep',
@@ -318,8 +318,9 @@ beforeEach(() => {
       createdAt: now,
       updatedAt: now,
     });
-    setTimeout(() => {
+    setTimeout(async () => {
       publishJobEvent(jobId, 'status', { status: 'synthesizing' });
+      await dbRepo.updateResearchJob(jobId, { status: 'completed' });
       publishJobEvent(jobId, 'completed', {});
     }, 50);
     return { jobId, status: 'queued', effort: 'deep' };

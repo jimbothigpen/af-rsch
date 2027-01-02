@@ -550,7 +550,7 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
 
   // OpenAI-compatible API
   route('get', '/api/v1/models', 'openai', {
-    summary: 'List the Assistant as a model',
+    summary: 'List the Assistant, the search models and readable collections',
     security: keyOrSession('rsch:data:read'),
     returns: 'Model list.',
   }),

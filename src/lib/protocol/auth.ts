@@ -6,7 +6,7 @@ import type { RagActor } from '@/lib/rag/types';
 export type ProtocolServiceActor = RagActor & { authMethod?: string };
 
 export async function authenticateProtocolRequest(req: Request): Promise<ProtocolServiceActor | Response> {
-  const auth = await requireApiKeyOrSession(req, ['rsch:research:run']);
+  const auth = await requireApiKeyOrSession(req, ['rsch:data:read']);
   if (!auth.ok) return auth.response;
   return { ...auth.actor, ...(auth.apiKey ? { authMethod: 'api_key' } : {}) };
 }

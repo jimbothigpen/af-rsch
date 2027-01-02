@@ -269,9 +269,17 @@ const ADDRESS_AUDIT_RESOURCE: Record<keyof ServiceAgents, string> = {
   agentCard: '/.well-known/agent-card.json',
 };
 
+const authorizedActors = new WeakMap<Request, RagActor>();
+
+/** The signed-in actor of a request `handleAgentRequest` has authenticated. */
+export function authorizedRagActor(req: Request): RagActor | undefined {
+  return authorizedActors.get(req);
+}
+
 async function authorizeServiceAgentRequest(req: Request) {
   const auth = await requireApiKeyOrSession(req);
   if (!auth.ok) return auth.response;
+  authorizedActors.set(req, auth.actor);
   const subject =
     auth.actor.userId ??
     auth.actor.subject ??
