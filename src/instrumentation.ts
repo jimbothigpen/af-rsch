@@ -5,14 +5,6 @@ export const register = async () => {
     const { installDrain } = await import('@agent-fabric/core/ops');
     installDrain();
 
-    try {
-      const { assertProductionDatabase } = await import('@agent-fabric/core/db');
-      assertProductionDatabase();
-    } catch (error) {
-      logger.error('Database configuration is invalid', errorFields(error));
-      throw error;
-    }
-
     // Before connecting: createDbClient refuses the same deployment, and the
     // catch below would only log it.
     const checkHaTopology = async () => {
@@ -51,9 +43,18 @@ export const register = async () => {
     await checkHaTopology();
 
     // Before the secret check, so a clear LOCAL_ADMIN_PASSWORD gets its own message.
+    // Tolerate only unconfigured auth at boot (logging an error and refusing
+    // anonymous requests at runtime without falling back to open-dev).
     try {
-      const { assertAuthConfigured } = await import('./lib/auth/config');
-      await assertAuthConfigured(process.env.HOSTNAME);
+      const { assertNoClearLocalAdminPassword } = await import('./lib/auth/local');
+      assertNoClearLocalAdminPassword();
+      const { getAuthMode } = await import('./lib/auth/config');
+      const authMode = await getAuthMode(process.env.HOSTNAME);
+      if (!authMode.configured && authMode.mode !== 'open-dev') {
+        logger.error(
+          'No authentication is configured; anonymous callers are refused (401/403). Configure OIDC_* or LOCAL_ADMIN_* credentials.',
+        );
+      }
     } catch (error) {
       logger.error('Authentication configuration is invalid', errorFields(error));
       throw error;

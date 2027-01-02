@@ -62,7 +62,11 @@ test('server start runs the MCP contract check', async () => {
   vi.doMock('../src/lib/config/index', () => ({
     default: { hydrateFromDatabase: async () => {} },
   }));
-  vi.doMock('../src/lib/auth/config', () => ({ assertAuthConfigured: async () => {} }));
+  vi.doMock('../src/lib/auth/local', () => ({ assertNoClearLocalAdminPassword: () => {} }));
+  vi.doMock('../src/lib/auth/config', () => ({
+    assertAuthConfigured: async () => {},
+    getAuthMode: async () => ({ mode: 'required', configured: true, reason: 'oidc' }),
+  }));
   vi.doMock('../src/lib/config/secrets', () => ({ assertProductionSecrets: () => {} }));
   vi.doMock('../src/lib/rag/scheduler', () => ({ startRagRefreshScheduler: () => {} }));
   vi.stubEnv('NEXT_RUNTIME', 'nodejs');

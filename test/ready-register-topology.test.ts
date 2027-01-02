@@ -28,7 +28,6 @@ const RESET_KEYS = [
   'DB_SSL',
   'DATABASE_URL',
   'APP_ENCRYPTION_KEY',
-  'AF_TEST_ALLOW_LOCAL_STATE',
 ];
 
 function clearEnv(): void {
@@ -295,14 +294,14 @@ test('the HA check follows createDbClient: REDIS_BACKEND=memory is not a shared 
   );
 });
 
-test('register() no longer refuses production for an unset DATABASE_URL (core 0.4.28)', () =>
+test('register() no longer refuses production for an unset DATABASE_URL or unconfigured auth (core 0.4.28)', () =>
   withEnvAsync({ NEXT_RUNTIME: 'nodejs', NODE_ENV: 'production' }, async () => {
     const { register } = await import('../src/instrumentation');
     const originalError = console.error;
     console.error = () => {};
     try {
-      // The next gate, authentication, is the one that refuses.
-      await assert.rejects(register(), { name: 'AuthConfigurationError' });
+      // The next gate, production secrets, is the one that refuses when unset.
+      await assert.rejects(register(), /AUTH_SESSION_SECRET/);
     } finally {
       console.error = originalError;
     }
