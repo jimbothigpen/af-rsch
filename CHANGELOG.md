@@ -1,4 +1,5 @@
 # Changelog
+- `3fab44bd`: First-run setup wizard now offers Skip and a Settings link when no chat model is configured so users can reach the home page, History, and Settings without adding a model first.
 - `7952602d`: No change for users or operators: af-verify.json now records the coordinator-approved alignment exceptions (five temporary until core changes, api-keys permanent).
 - `e0f95491`: 0.4.28 review: merge the duplicate core/ui mock in chat-no-model test
 - `fc54a091`: Errors from the brief.json download, Android APK download and scraper test no longer expose internal error text; details are in the server log, and a directory or unreadable APK now fails HEAD as well as GET with 500.
