@@ -117,6 +117,14 @@ test('a provider update that leaves out the key keeps the stored key', async () 
 
   const provider = configManager
     .getConfig('modelProviders', [])
-    .find((p: { id: string }) => p.id === id) as { config: { apiKey?: string } };
+    .find((p: { id: string }) => p.id === id) as unknown as { config: { apiKey?: string } };
   assert.equal(provider.config.apiKey, 'kept-test-key');
+});
+
+test('the agent reads the pii_guard setting', async () => {
+  const { agentModelRoles } = await import('../src/lib/models/agentModelRoles');
+  await setPiiGuard({ enabled: true, failOpen: false });
+  const slot = agentModelRoles.getSlot('pii_guard');
+  assert.equal(slot?.failOpen, false);
+  assert.deepEqual(slot?.targets, []);
 });

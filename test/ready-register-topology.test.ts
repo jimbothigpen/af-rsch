@@ -187,9 +187,8 @@ test(
           const { resetMigrationsState, runMigrations } = await import(
             '../src/lib/db/migrate'
           );
-          const { stopRagRefreshScheduler } = await import(
-            '../src/lib/rag/scheduler'
-          );
+          // Seed as a single replica: createDbClient refuses HA without Redis in the env.
+          delete process.env.REPLICAS;
           await runMigrations();
           await getDbInfraStore().save({
             redis: {
@@ -199,6 +198,7 @@ test(
           });
           await closeDbConnections();
           resetMigrationsState();
+          process.env.REPLICAS = '2';
           getBootstrapConfig(true);
 
           const { register } = await import('../src/instrumentation');
@@ -295,13 +295,14 @@ test('the HA check follows createDbClient: REDIS_BACKEND=memory is not a shared 
   );
 });
 
-test('register() rejects in production when DATABASE_URL is unset', () =>
+test('register() no longer refuses production for an unset DATABASE_URL (core 0.4.28)', () =>
   withEnvAsync({ NEXT_RUNTIME: 'nodejs', NODE_ENV: 'production' }, async () => {
     const { register } = await import('../src/instrumentation');
     const originalError = console.error;
     console.error = () => {};
     try {
-      await assert.rejects(register(), /DATABASE_URL/);
+      // The next gate, authentication, is the one that refuses.
+      await assert.rejects(register(), { name: 'AuthConfigurationError' });
     } finally {
       console.error = originalError;
     }

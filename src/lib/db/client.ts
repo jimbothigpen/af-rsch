@@ -6,11 +6,13 @@ import {
   assertHaTopology,
   createDbClient,
   HaTopologyError,
+  resolveHaTopology,
   type DbClient as CoreDbClient,
   type HaTopology,
   type PgDbClient,
   type SqliteDbClient,
 } from '@agent-fabric/core/db';
+import { resolveRedisConfig } from '@agent-fabric/core/cache';
 import { getEnvOrFile as coreGetEnvOrFile } from '@agent-fabric/core/config';
 import * as sqliteSchema from './schema.sqlite';
 import * as pgSchema from './schema.pg';
@@ -230,6 +232,26 @@ function assertSentinelHostsPresent(isSentinel: boolean, hosts: string): void {
   }
 }
 
+/**
+ * `createDbClient`'s rule: an HA deployment needs its shared Redis in the
+ * environment. Redis saved in the settings does not count.
+ */
+function assertEnvHaTopology(
+  backend: 'postgres' | 'sqlite',
+  env: NodeJS.ProcessEnv,
+): HaTopology {
+  let cache: 'memory' | 'redis' | 'sentinel' = 'memory';
+  if (resolveHaTopology(env).required) {
+    try {
+      const resolved = resolveRedisConfig(env).backend;
+      cache = resolved === 'standalone' ? 'redis' : resolved;
+    } catch (error) {
+      throw new HaTopologyError((error as Error).message);
+    }
+  }
+  return assertHaTopology({ backend, cache, env });
+}
+
 export function assertRschHaTopology(
   env: Record<string, string | undefined> = process.env,
 ): HaTopology {
@@ -238,11 +260,13 @@ export function assertRschHaTopology(
     assertSentinelHostsPresent(cfg.redis.backend === 'sentinel', cfg.redis.sentinelHosts);
     const cache =
       cfg.redis.backend === 'standalone' ? 'redis' : cfg.redis.backend;
-    return assertHaTopology({
+    // The settings in force must share Redis too: saved ones can turn it off.
+    assertHaTopology({
       backend: cfg.dbBackend,
       cache,
       env: env as NodeJS.ProcessEnv,
     });
+    return assertEnvHaTopology(cfg.dbBackend, env as NodeJS.ProcessEnv);
   }
   const nodeEnv = env as NodeJS.ProcessEnv;
   const dbBackendRaw = (coreGetEnvOrFile('DB_BACKEND', nodeEnv) || '').toLowerCase();
@@ -256,12 +280,6 @@ export function assertRschHaTopology(
       ? 'postgres'
       : 'sqlite';
   const redisSentinels = coreGetEnvOrFile('REDIS_SENTINELS', nodeEnv);
-  const redisUrl = coreGetEnvOrFile('REDIS_URL', nodeEnv);
-  const cache = redisSentinels
-    ? 'sentinel'
-    : redisUrl
-      ? 'redis'
-      : 'memory';
   // Mirrors the bootstrap resolver: an explicit REDIS_BACKEND (even whitespace)
   // wins; blank host values are unset.
   const rawBackend = coreGetEnvOrFile('REDIS_BACKEND', nodeEnv) ?? '';
@@ -273,11 +291,7 @@ export function assertRschHaTopology(
     rawBackend !== '' ? rawBackend.trim().toLowerCase() === 'sentinel' : Boolean(sentinelHosts.trim()),
     sentinelHosts,
   );
-  return assertHaTopology({
-    backend,
-    cache,
-    env: env as NodeJS.ProcessEnv,
-  });
+  return assertEnvHaTopology(backend, nodeEnv);
 }
 
 export async function closeDbConnections(): Promise<void> {

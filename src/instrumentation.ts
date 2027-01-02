@@ -13,6 +13,19 @@ export const register = async () => {
       throw error;
     }
 
+    // Before connecting: createDbClient refuses the same deployment, and the
+    // catch below would only log it.
+    const checkHaTopology = async () => {
+      try {
+        const { assertRschHaTopology } = await import('./lib/db/client');
+        assertRschHaTopology();
+      } catch (error) {
+        logger.error('HA topology configuration is invalid', errorFields(error));
+        throw error;
+      }
+    };
+    await checkHaTopology();
+
     try {
       const { connectDb } = await import('./lib/db/client');
       await connectDb();
@@ -34,13 +47,8 @@ export const register = async () => {
       logger.error('Failed to hydrate runtime config from database', errorFields(error));
     }
 
-    try {
-      const { assertRschHaTopology } = await import('./lib/db/client');
-      assertRschHaTopology();
-    } catch (error) {
-      logger.error('HA topology configuration is invalid', errorFields(error));
-      throw error;
-    }
+    // Again: the saved settings are in force now.
+    await checkHaTopology();
 
     // Before the secret check, so a clear LOCAL_ADMIN_PASSWORD gets its own message.
     try {

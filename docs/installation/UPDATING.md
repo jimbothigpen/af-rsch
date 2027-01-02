@@ -16,6 +16,10 @@ Probe `GET /api/health`.
 
 Probe `GET /api/ready`.
 
+## Updating to 0.4.28
+
+**Breaking** for high availability (`HA_MODE`, or `REPLICAS` above 1): set the shared Redis in the environment before you upgrade (`REDIS_URL`, or `REDIS_SENTINELS`, each also as `_FILE`). Redis saved only in the settings no longer counts, and the service does not start. See [deployment](../DEPLOYMENT.md).
+
 ## Updating to 0.4.6
 
 Back up the database before the first start. The start converts `app_config` and `audit_logs` to core's tables and keeps the old ones as `app_config_before_core` and `audit_logs_before_core` (SQLite `data/config.json` becomes `data/config.json.before-core`). This is **breaking** for rollback.

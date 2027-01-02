@@ -40,6 +40,8 @@ PostgreSQL connection settings come from environment variables only (`DATABASE_U
 
 Set `REDIS_BACKEND=sentinel` with `REDIS_SENTINELS` and `REDIS_MASTER_NAME` for Redis Sentinel. `REDIS_SENTINELS` with no host counts as Redis not configured, and a high-availability topology then refuses to start.
 
+**Breaking:** a high-availability deployment (`HA_MODE`, or `REPLICAS` above 1) must get its shared Redis from the environment: `REDIS_URL`, or `REDIS_SENTINELS` for Sentinel (each also as `_FILE`), without `REDIS_BACKEND=memory`. A Redis address held only in the saved settings does not count, and the service refuses to start with `HaTopologyError`. Saved settings that turn Redis off are refused too. Set the variables before you upgrade.
+
 A `*_FILE` variable that cannot be read (missing, directory) stops the start; the entrypoint exits 1 naming the variable, and the inline value is not used instead.
 
 Calls to operator-configured services (SearXNG, Crawl4AI, OIDC, local models) use core's private egress mode: loopback and private networks are allowed, link-local and cloud metadata addresses are always blocked.
