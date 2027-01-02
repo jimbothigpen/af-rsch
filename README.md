@@ -70,6 +70,12 @@ Service-specific settings are declared in [src/lib/env.ts](src/lib/env.ts) with 
 | `AF_RSCH_RAG_REFRESH_BATCH_SIZE` | int | `5` | no | Maximum due RAG documents recrawled per scheduler tick (1..50) |
 | `AF_RSCH_RAG_REFRESH_SCHEDULER_ENABLED` | bool | `true` | no | Enable the background RAG document refresh scheduler |
 | `AF_RSCH_RAG_REFRESH_POLL_SECONDS` | int | `300` | no | RAG refresh scheduler polling interval in seconds (30..86400) |
+| `AF_RSCH_MCP_EVENTS_ENABLED` | bool | `false` | no | Subscribe to one MCP server's events and ingest each changed URL again ([details](docs/DEPLOYMENT.md#mcp-event-subscription)) |
+| `AF_RSCH_MCP_EVENTS_URL` | string | - | no | MCP endpoint of that server |
+| `AF_RSCH_MCP_EVENTS_TOKEN` | string | - | yes | Bearer token sent to that server |
+| `AF_RSCH_MCP_EVENTS_EVENT` | string | - | no | Event name; each event carries `data.url` |
+| `AF_RSCH_MCP_EVENTS_COLLECTION_ID` | string | - | no | Collection (id or slug) that receives the URLs |
+| `AF_RSCH_MCP_EVENTS_TENANT_ID` | string | `default` | no | Tenant that owns the collection |
 | `AF_RSCH_RERANK_BUDGET_MS` | int | `20000` | no | Time limit in milliseconds for one rerank request to one target |
 | `AF_RSCH_RERANK_TOTAL_MS` | int | `45000` | no | Total rerank time budget in milliseconds including target queue wait |
 | `AF_RSCH_RERANK_MAX_DOCS` | int | `16` | no | Maximum number of documents sent per rerank request |

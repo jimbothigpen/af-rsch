@@ -51,7 +51,9 @@ const handler = createMcpHandler({
       name: 'page.changed',
       payloadSchema: z.object({ url: z.string() }),
       check: (_ctx, _args, cursor) => {
-        const from = Number(cursor ?? 0);
+        // A first call only says where to start; events follow from there.
+        if (cursor === null) return { events: [], cursor: '0' };
+        const from = Number(cursor);
         return {
           events: urls.slice(from).map((url, i) => ({
             eventId: `${from + i}:${url}`,
@@ -167,6 +169,16 @@ test('ingests the changed URL into the chosen collection of the configured tenan
     expect(requests.every((r) => r.authorization === 'Bearer event-token')).toBe(true);
   } finally {
     await subscription?.stop();
+  }
+  // The saved cursor keeps a restart from ingesting the same event again.
+  requests = [];
+  const restarted = await start();
+  try {
+    await vi.waitFor(() => expect(requests.length).toBeGreaterThan(0), { timeout: 20_000 });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(fetched).toEqual([PAGE]);
+  } finally {
+    await restarted?.stop();
   }
 });
 

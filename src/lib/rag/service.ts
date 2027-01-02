@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import type { ScraperBackend } from '../scraper/types';
 import { DEFAULT_TENANT_ID, normalizeTenantId } from '@agent-fabric/core/auth';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -629,6 +630,7 @@ export async function ingestUrl(
     tags?: string[] | string;
     refreshIntervalHours?: number | null;
     bypassCache?: boolean;
+    backendOverride?: ScraperBackend;
   },
   actor: RagActor,
 ): Promise<{
@@ -651,6 +653,7 @@ export async function ingestUrl(
   const canonicalUrl = canonicalizeUrl(normalizedUrl);
   const scraped = await Scraper.scrapeRich(normalizedUrl, {
     bypassCache: input.bypassCache,
+    backendOverride: input.backendOverride,
   });
 
   if (scraped.backend === 'blocked' || scraped.backend === 'error') {

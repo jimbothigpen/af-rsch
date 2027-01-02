@@ -1,4 +1,5 @@
 # Changelog
+- `aa92df39`: Administrators can opt in (`AF_RSCH_MCP_EVENTS_ENABLED`, off by default) to subscribe to one MCP server's events, so each changed URL is ingested again into a chosen collection.
 - `13e77ce7`: Failed suggestion generation logs one sanitized error while callers retain unchanged generic 500 response.
 - `ceca19ca`: Adopt @agent-fabric/core/ops createRouteTable and defineRoute for declarative route dispatch and OpenAPI registration without changing published routes, shapes, or authorization.
 - Adopt `@agent-fabric/core/ops` `createRouteTable` and `defineRoute` for declarative route dispatch and OpenAPI registration without changing published routes, shapes, or authorization.
