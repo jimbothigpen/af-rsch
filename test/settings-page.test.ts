@@ -353,6 +353,41 @@ test('setup stays on the providers panel while there is no chat model', async ()
   });
 });
 
+test('setup offers Skip and a Settings link when there is no chat model, and Skip marks setup complete', async () => {
+  await onSetup(async (document, calls) => {
+    const settingsLink = document.querySelector<HTMLAnchorElement>('a[href="/settings"]');
+    assert.ok(settingsLink, 'missing Settings link');
+    const skip = button(document, 'Skip');
+    assert.ok(skip, 'missing Skip button');
+    assert.equal(skip.disabled, false);
+    await act(async () => skip.click());
+    await settle();
+    const patched = calls.find(
+      (call) => call.method === 'PATCH' && call.url === '/api/settings',
+    );
+    assert.ok(patched, 'setupComplete was not patched');
+    assert.deepEqual(JSON.parse(patched.body!), {
+      setupComplete: { value: true },
+    });
+  });
+});
+
+test('setup Settings link marks setup complete when clicked', async () => {
+  await onSetup(async (document, calls) => {
+    const settingsLink = document.querySelector<HTMLAnchorElement>('a[href="/settings"]');
+    assert.ok(settingsLink, 'missing Settings link');
+    await act(async () => settingsLink.click());
+    await settle();
+    const patched = calls.find(
+      (call) => call.method === 'PATCH' && call.url === '/api/settings',
+    );
+    assert.ok(patched, 'setupComplete was not patched');
+    assert.deepEqual(JSON.parse(patched.body!), {
+      setupComplete: { value: true },
+    });
+  });
+});
+
 test('setup goes from the providers panel to the model roles panel', async () => {
   const provider = {
     id: 'p1',
@@ -365,6 +400,8 @@ test('setup goes from the providers panel to the model roles panel', async () =>
   await onSetup(
     async (document) => {
       assert.ok(providersPanel(document), 'missing providers panel');
+      assert.equal(button(document, 'Skip'), undefined);
+      assert.equal(document.querySelector('a[href="/settings"]'), null);
       const next = button(document, 'Next')!;
       assert.equal(next.disabled, false);
       await act(async () => next.click());
