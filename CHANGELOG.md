@@ -1,4 +1,5 @@
 # Changelog
+- `7952602d`: No change for users or operators: af-verify.json now records the coordinator-approved alignment exceptions (five temporary until core changes, api-keys permanent).
 - `e0f95491`: 0.4.28 review: merge the duplicate core/ui mock in chat-no-model test
 - `fc54a091`: Errors from the brief.json download, Android APK download and scraper test no longer expose internal error text; details are in the server log, and a directory or unreadable APK now fails HEAD as well as GET with 500.
 - `9febddbc`: Settings API key form now offers rsch:data:read, rsch:data:write, and rsch:data:delete and selects rsch:data:read by default so new keys can access /api/v1/models without 403.
