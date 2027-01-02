@@ -94,6 +94,11 @@ const notConfigured = () =>
     'Android APK download is not configured on this instance.',
   );
 
+function apkReadFailed(err: unknown) {
+  logger.error('Failed to read the Android APK', errorFields(err));
+  return apiError(500, 'internal_error', 'Failed to read the Android app');
+}
+
 interface SuggestionsGenerationBody {
   chatHistory: [string, string][];
   chatModel: ModelWithProvider;
@@ -111,7 +116,7 @@ export const apiRouteTable = createRouteTable([
     summary: 'Check for the Android app',
     tags: ['ops'],
     security: SESSION,
-    responses: responsesSpec(200, 'APK headers.', SESSION, [404]),
+    responses: responsesSpec(200, 'APK headers.', SESSION, [404, 500]),
     async handler({ request }) {
       const auth = await requireAuth(request);
       if (!auth.ok) return auth.response;
@@ -119,7 +124,15 @@ export const apiRouteTable = createRouteTable([
       const src = resolveApkSource();
       if (src.kind === 'disabled') return notConfigured();
       if (src.kind === 'file') {
-        const stat = fs.statSync(src.path);
+        let stat: fs.Stats;
+        try {
+          stat = fs.statSync(src.path);
+          // stat succeeds on directories and on files we may not read.
+          if (!stat.isFile()) throw new Error('APK path is not a file');
+          fs.accessSync(src.path, fs.constants.R_OK);
+        } catch (err) {
+          return apkReadFailed(err);
+        }
         return new NextResponse(null, {
           status: 200,
           headers: {
@@ -138,7 +151,7 @@ export const apiRouteTable = createRouteTable([
     summary: 'Download the Android app',
     tags: ['ops'],
     security: SESSION,
-    responses: responsesSpec(200, 'APK file.', SESSION, [404]),
+    responses: responsesSpec(200, 'APK file.', SESSION, [404, 500]),
     async handler({ request }) {
       const auth = await requireAuth(request);
       if (!auth.ok) return auth.response;
@@ -146,7 +159,12 @@ export const apiRouteTable = createRouteTable([
       const src = resolveApkSource();
       if (src.kind === 'disabled') return notConfigured();
       if (src.kind === 'file') {
-        const buf = fs.readFileSync(src.path);
+        let buf: Buffer<ArrayBuffer>;
+        try {
+          buf = fs.readFileSync(src.path);
+        } catch (err) {
+          return apkReadFailed(err);
+        }
         return new NextResponse(buf, {
           status: 200,
           headers: {
@@ -408,12 +426,13 @@ export const apiRouteTable = createRouteTable([
               preview: result.markdown.slice(0, 400),
             });
           } catch (err) {
+            logger.error('Crawl4AI test scrape failed', errorFields(err));
             return json(
               {
                 ok: false,
                 backend: 'crawl4ai',
                 latencyMs: Date.now() - started,
-                error: (err as Error)?.message || 'Crawl4AI scrape failed',
+                error: 'Crawl4AI scrape failed',
               },
               502,
             );
@@ -435,9 +454,12 @@ export const apiRouteTable = createRouteTable([
             title: result.title,
             chars: result.markdown.length,
             latencyMs: Date.now() - started,
-            fallbackReason: result.metadata.fallbackReason,
-            preview: result.markdown.slice(0, 400),
-            error: ok ? undefined : result.metadata.fallbackReason || result.markdown,
+            // Provider errors are logged by the scraper; never echo them.
+            fallbackReason: result.metadata.fallbackReason
+              ? 'An earlier scraper failed; see the server log'
+              : undefined,
+            preview: ok ? result.markdown.slice(0, 400) : '',
+            error: ok ? undefined : 'Scrape failed',
           },
           ok ? 200 : 502,
         );
