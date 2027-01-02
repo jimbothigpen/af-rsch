@@ -61,6 +61,7 @@ async function onLoaded(
   Object.assign(globalThis, {
     window: dom.window,
     document: dom.window.document,
+    localStorage: dom.window.localStorage,
     IS_REACT_ACT_ENVIRONMENT: true,
   });
   const user = { id: "u1", username: "u", role: who.role };
@@ -218,5 +219,31 @@ test("core's sections reach the settings page as built", async () => {
   await onLoaded({ role: "admin", authMethod: "local" }, async () => {
     // A .map() or .filter() on the result would give another array.
     assert.equal(seen.shown, seen.built);
+  });
+});
+
+test("pinning: chat, search, scraping, and clients own sections cannot conform to core standard sections", async () => {
+  // 1. Non-admin users do not get core's `general` section, and core's `preferences`
+  // panel has no `autoMediaSearch` switch or Android APK download link.
+  await onLoaded({ role: "user", authMethod: "local" }, async (input, draw) => {
+    const builtIds = (seen.built as SettingsSection[]).map((s) => s.id);
+    assert.ok(!builtIds.includes("general"), "general is admin-only in core");
+    assert.ok(input.own?.some((s) => s.id === "chat"), "chat must be in own for all users");
+    assert.ok(input.own?.some((s) => s.id === "clients"), "clients must be in own for all users");
+    const chatDoc = await draw("chat");
+    assert.match(chatDoc.body.textContent!, /Auto video & image search/);
+  });
+
+  // 2. Admin users get search (labelled string input for `search` document) and
+  // scraping (`/api/scraping-settings` + `/api/scraping-settings/test`), which
+  // GeneralSettingsPanel / InfrastructurePanel do not support.
+  await onLoaded({ role: "admin", authMethod: "local" }, async (input, draw) => {
+    const ownIds = (input.own ?? []).map((s) => s.id);
+    assert.deepEqual(ownIds, ["chat", "search", "scraping", "clients"]);
+    const searchDoc = await draw("search");
+    const searxInput = [...searchDoc.querySelectorAll("input")].find(
+      (el) => el.placeholder === "http://localhost:4000",
+    );
+    assert.ok(searxInput, "search must render a string input, not a JSON document textarea");
   });
 });
