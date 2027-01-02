@@ -22,7 +22,7 @@ test('embeddings: batch size 16 and 90s default timeout fallback', async () => {
   );
 
   assert.match(src, /createEmbedder\(/);
-  assert.match(src, /toEmbedder\(/);
+  assert.match(src, /createAiClient\(/);
   assert.match(src, /\.runEntries\(/);
   assert.doesNotMatch(src, /ModelRegistry|for \(let i = 0/);
 });
