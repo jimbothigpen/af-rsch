@@ -24,7 +24,9 @@ Call `POST /api/v1/chat/completions` for OpenAI-compatible completions. `model` 
 | `af-rsch-rag:<collection slug>` | Search of one collection |
 | `rsch-assistant` | The Assistant |
 
-Every `/api/v1/*` call with an API key needs `rsch:data:read`. A chat completion with an `af-rsch-*` model, or with no model, also needs `rsch:research:run`; without both it answers `403`. `rsch-assistant` needs `rsch:data:read` only.
+Every `/api/v1/*` call with an API key needs `rsch:data:read`. A chat completion with an `af-rsch-*` model, or with no model, also needs `rsch:research:run`; without both it answers `403`. `rsch-assistant` needs `rsch:data:read`. Its research tools also need `rsch:research:run` (see below).
+
+Through the Assistant (`/api/assistant/*`), `rsch-assistant`, `/api/ag-ui` and the A2A `assistant` skill, an API key needs `rsch:research:run` in addition to the tool's data right for `rsch_research_search` (`rsch:data:read`) and `rsch_research_start` (`rsch:data:write`). Without it the tool call fails and no research starts. Signed-in users need no extra grant.
 
 Call `GET /api/openapi.json` for the API specification.
 
