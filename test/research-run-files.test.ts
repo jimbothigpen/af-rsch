@@ -53,7 +53,7 @@ async function download(who: string | null, jobId: string): Promise<Response> {
 }
 
 const SECRETS = [
-  'sk-proj-AbCdEfGhIjKlMnOpQrStUvWxYz123456',
+  'sk-proj-AbCdEfGhIjKlMnOpQrStUvWxYz123456', // af-verify-scrub-ignore: synthetic redaction fixture
   'abcdefghij1234567890abcd',
   'hunter2pw',
   'deadbeefdeadbeef12345678',
@@ -123,7 +123,7 @@ test('the run file is a database artifact that agent notes and job details canno
   const { dbRepo } = await import('../src/lib/db/repository');
   const stored = (await dbRepo.listResearchJobArtifacts(jobId)).filter((a) => a.kind === 'run_file');
   assert.equal(stored.length, 1);
-  assert.equal(stored[0].s3Key, null);
+  assert.equal(stored[0]?.s3Key, null);
 
   const { GET } = await import('../src/app/api/jobs/[id]/route');
   Object.assign(process.env, { AUTH_MODE: 'open-dev', HOSTNAME: '127.0.0.1' });
@@ -154,4 +154,27 @@ test('the run file is a database artifact that agent notes and job details canno
 
   const onDisk = fs.readdirSync(dir, { recursive: true }).map(String);
   assert.ok(!onDisk.some((f) => f.endsWith('brief.json')), onDisk.join(', '));
+});
+
+test('in open dev the operator downloads a job that has no owner', async () => {
+  const { dbRepo } = await import('../src/lib/db/repository');
+  await dbRepo.createResearchJob({
+    id: 'job_ownerless',
+    createdBy: '',
+    status: 'planning',
+    effort: 'deep',
+    query: 'ownerless',
+    configJson: {},
+    sourceRegistryJson: [],
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  });
+  assert.equal((await download('other', 'job_ownerless')).status, 403);
+  Object.assign(process.env, { AUTH_MODE: 'open-dev', HOSTNAME: '127.0.0.1' });
+  try {
+    assert.equal((await download(null, 'job_ownerless')).status, 200);
+  } finally {
+    delete process.env.AUTH_MODE;
+    delete process.env.HOSTNAME;
+  }
 });

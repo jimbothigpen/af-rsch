@@ -1,4 +1,5 @@
 # Changelog
+- `6760375b`: A research job's owner can download its `brief.json` (agent brief and run record) at `GET /api/jobs/{id}/run-files/brief.json`; other users, admins and tenants cannot, and jobs created earlier have none.
 - `aa92df39`: Administrators can opt in (`AF_RSCH_MCP_EVENTS_ENABLED`, off by default) to subscribe to one MCP server's events, so each changed URL is ingested again into a chosen collection.
 - `13e77ce7`: Failed suggestion generation logs one sanitized error while callers retain unchanged generic 500 response.
 - `ceca19ca`: Adopt @agent-fabric/core/ops createRouteTable and defineRoute for declarative route dispatch and OpenAPI registration without changing published routes, shapes, or authorization.

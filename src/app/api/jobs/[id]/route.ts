@@ -3,6 +3,7 @@ import { normalizeTenantId } from '@agent-fabric/core/auth';
 import { apiError } from '@agent-fabric/core/ops';
 import { requireAuth } from '@/lib/auth/session';
 import dbRepo from '@/lib/db/repository';
+import { RUN_FILE_KIND } from '@/lib/agents/deep/runFiles';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,7 +47,8 @@ export async function GET(
       ...subagent,
       error: subagent.error ? 'Subagent failed' : null,
     })),
-    artifacts: artifacts.map((a) => ({
+    // Run files are for the owner alone, through their own download.
+    artifacts: artifacts.filter((a) => a.kind !== RUN_FILE_KIND).map((a) => ({
       id: a.id,
       key: a.key,
       kind: a.kind,

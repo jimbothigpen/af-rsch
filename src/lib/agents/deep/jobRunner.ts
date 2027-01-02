@@ -125,6 +125,7 @@ export async function startAsyncResearchJob(
     status: 'queued',
     effort,
     query: input.query,
+    instructions: input.systemInstructions,
     configJson: {
       sources,
       reviewPlanFirst: Boolean(input.reviewPlanFirst),
@@ -277,6 +278,7 @@ async function runAsyncJobInBackground(
             userId: input.userId ?? getActorOwnerSubject(input.ragActor),
             query: input.query,
             standaloneQuery: classification.standaloneFollowUp || input.query,
+            systemInstructions: input.systemInstructions,
             chatHistory: cleanHistory,
             effort,
             sources,
