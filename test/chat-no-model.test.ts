@@ -21,6 +21,7 @@ vi.mock('@agent-fabric/core/ui', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@agent-fabric/core/ui')>();
   return {
     ...actual,
+    ThemeToggleButton: () => null,
     toast: {
       error: (...args: unknown[]) => toastErrorMock(...args),
       success: vi.fn(),
@@ -47,16 +48,6 @@ vi.mock('@agent-fabric/core/icons', () => ({
   formatPageTitle: (service: string, title?: string) =>
     title ? `${title} - ${service}` : service,
 }));
-
-vi.mock('@agent-fabric/core/ui', async () => {
-  const actual = await vi.importActual<typeof import('@agent-fabric/core/ui')>(
-    '@agent-fabric/core/ui',
-  );
-  return {
-    ...actual,
-    ThemeToggleButton: () => null,
-  };
-});
 
 vi.mock('@/components/Navbar', () => ({ default: () => null }));
 vi.mock('@/components/Chat', () => ({ default: () => null }));
