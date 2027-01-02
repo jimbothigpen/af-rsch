@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { test } from 'vitest';
+import { test, vi } from 'vitest';
+import { logger } from '../src/lib/logger';
 import { NextRequest } from 'next/server';
 
 async function assertApiError(
@@ -101,6 +102,7 @@ test(
   withOpenDev(async () => {
     const { default: ModelRegistry } = await import('../src/lib/models/registry');
     const orig = ModelRegistry.prototype.loadChatModel;
+    const errorLog = vi.spyOn(logger, 'error').mockImplementation(() => {});
     ModelRegistry.prototype.loadChatModel = async () => {
       throw new Error('driver-secret-suggestions');
     };
@@ -117,8 +119,13 @@ test(
         }),
       );
       const body = await assertApiError(res, 500, 'internal_error');
-      assert.ok(!String(body.message).includes('driver-secret-suggestions'));
+      assert.equal(body.message, 'An error occurred while generating suggestions');
+      assert.ok(!JSON.stringify(body).includes('driver-secret-suggestions'));
+      assert.deepEqual(errorLog.mock.calls, [
+        ['An error occurred while generating suggestions', { errorKind: 'Error' }],
+      ]);
     } finally {
+      errorLog.mockRestore();
       ModelRegistry.prototype.loadChatModel = orig;
     }
   }),
