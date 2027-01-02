@@ -37,9 +37,7 @@ afterAll(async () => {
 
 async function assertSanitized(res: Response, message: string) {
   assert.equal(res.status, 500);
-  assert.deepEqual(await res.json(), {
-    error: { code: 'internal_error', message },
-  });
+  assert.deepEqual(await res.json(), { error: 'internal_error', message });
 }
 
 async function brief(): Promise<Response> {
