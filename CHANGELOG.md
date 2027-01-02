@@ -1,5 +1,5 @@
 # Changelog
-- `f91ce231`: Upgraded to @agent-fabric 0.4.28. **Breaking:** an HA deployment (HA_MODE or REPLICAS>1) must set REDIS_URL or REDIS_SENTINELS in the environment (Redis saved only in settings no longer counts); production no longer refuses to start without DATABASE_URL; provider updates keep stored keys (send null
+- `f91ce231`: Upgraded to @agent-fabric 0.4.28. **Breaking:** an HA deployment (HA_MODE or REPLICAS>1) must set REDIS_URL or REDIS_SENTINELS in the environment (Redis saved only in settings no longer counts); production no longer refuses to start without DATABASE_URL; provider updates keep stored keys (send null to clear; a new address needs the key again); the assistant uses the pii_guard model when one is set.
 - `91407602`: Verified RschSettings.tsx own-section constraints with pinning tests and removed duplicate rate-limiter line from CHANGELOG.md.
 - `bd1f8aa7`: In-memory rate limiting (when Redis is not configured) now uses @agent-fabric/core/auth RateLimiter, removing the in-memory-rate-limiter noPlace entry from af-verify.json (while secret-token stays in noPlace because the service does not sign or verify HMAC tokens).
 - `5ba61ebe`: HA startup now checks topology after loading database-stored Redis settings; documentation and changelog updated.
