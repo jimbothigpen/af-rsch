@@ -451,6 +451,12 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
     returns: 'SSE event stream.',
     errors: [404],
   }),
+  route('get', '/api/jobs/{id}/run-files/brief.json', 'jobs', {
+    summary: "Download the job's brief and run record (owner only)",
+    security: keyOrSession('rsch:search:read'),
+    returns: 'brief.json file.',
+    errors: [403, 404],
+  }),
   route('post', '/api/jobs/{id}/control', 'jobs', {
     summary: 'Control deep-research job',
     security: SESSION,

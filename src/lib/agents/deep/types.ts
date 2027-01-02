@@ -209,6 +209,8 @@ export interface DeepResearchOrchestratorInput {
   messageId?: string | null;
   userId?: string | null;
   query: string;
+  /** The caller's system instructions, kept in the job's brief.json. */
+  systemInstructions?: string;
   standaloneQuery: string;
   chatHistory: ChatTurnMessage[];
   effort: EffortMode;

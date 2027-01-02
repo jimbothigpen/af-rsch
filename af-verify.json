@@ -4,7 +4,6 @@
       "db-text-filter": "The service does not filter SQL rows by a user-typed search string.",
       "mcp-events-emit": "The service does not emit MCP events or deliver event webhooks.",
       "webhook-delivery": "The service does not deliver outbound signed webhooks.",
-      "agent-run-files": "The service does not read or write agent run-folder brief, proxy or token files.",
       "ui-activity-list": "The service UI has no chronological activity feed.",
       "in-memory-rate-limiter": "Rate limiting already delegates to @agent-fabric/core/cache createRateLimiter (Redis or in-memory fallback); no separate local implementation.",
       "reranking": "Document reranking delegates to @agent-fabric/models RerankerClient; af-core has no separate reranking module.",

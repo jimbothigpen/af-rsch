@@ -224,6 +224,7 @@ class SearchAgent {
                 userId: input.config.userId ?? null,
                 query: input.followUp,
                 standaloneQuery: classification.standaloneFollowUp || input.followUp,
+                systemInstructions: input.config.systemInstructions,
                 chatHistory: cleanHistory,
                 effort,
                 sources: input.config.sources,

@@ -144,4 +144,6 @@ Read [deployment](docs/DEPLOYMENT.md).
 
 Read [search API](docs/API/SEARCH.md).
 
+Read [research job run files](docs/API/JOBS.md).
+
 Read [MCP](docs/MCP.md).

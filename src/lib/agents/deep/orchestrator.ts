@@ -229,6 +229,7 @@ export class DeepResearchOrchestrator {
           status: 'planning',
           effort: profile.effort,
           query: input.query,
+          instructions: input.systemInstructions,
           configJson: {
             sources: input.sources,
             maxConcurrency: profile.maxConcurrency,
