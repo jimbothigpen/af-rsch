@@ -580,3 +580,36 @@ test('a user cannot read another user or tenant research job', async () => {
     assert.equal(vi.mocked(startAsyncResearchJob).mock.calls.length, 0);
   }
 });
+
+test('own models need rsch:research:run and rsch:data:read from an API key; rsch-assistant needs data:read', async () => {
+  const token = async (name: string, scopes: string[]) =>
+    (
+      await createApiKey(
+        { name, scopes: scopes as never, rateLimitRpm: 1000 },
+        SYSTEM_ADMIN_ACTOR,
+      )
+    ).token;
+  const both = await token('own-both', ['rsch:research:run', 'rsch:data:read']);
+  const post = (key: string, model?: string) =>
+    chat(bearerReq('/api/v1/chat/completions', key, chatBody(model), 'POST'));
+
+  for (const model of [
+    undefined,
+    '',
+    'af-rsch-fast',
+    'af-rsch-speed',
+    'af-rsch-balanced',
+    'af-rsch-quality',
+    'af-rsch-deep',
+    'af-rsch-rag',
+    'af-rsch-rag:zebra-a',
+  ]) {
+    searches = [];
+    assert.equal((await post(dataReadKey, model)).status, 403, `data:read ${model}`);
+    assert.equal((await post(researchRunOnlyKey, model)).status, 403, `research:run ${model}`);
+    assert.equal(searches.length, 0, String(model));
+    assert.equal((await post(both, model)).status, 200, `both ${model}`);
+    assert.equal(searches.length, 1, String(model));
+  }
+  assert.equal((await post(dataReadKey, 'rsch-assistant')).status, 200);
+});
