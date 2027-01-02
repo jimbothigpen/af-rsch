@@ -14,14 +14,6 @@ export const register = async () => {
     }
 
     try {
-      const { assertRschHaTopology } = await import('./lib/db/client');
-      assertRschHaTopology();
-    } catch (error) {
-      logger.error('HA topology configuration is invalid', errorFields(error));
-      throw error;
-    }
-
-    try {
       const { connectDb } = await import('./lib/db/client');
       await connectDb();
       logger.info('Running database migrations');
@@ -37,9 +29,17 @@ export const register = async () => {
 
     try {
       const { default: configManager } = await import('./lib/config/index');
-      await configManager.hydrateFromDatabase();
+      await configManager.hydrateFromDatabase(true);
     } catch (error) {
       logger.error('Failed to hydrate runtime config from database', errorFields(error));
+    }
+
+    try {
+      const { assertRschHaTopology } = await import('./lib/db/client');
+      assertRschHaTopology();
+    } catch (error) {
+      logger.error('HA topology configuration is invalid', errorFields(error));
+      throw error;
     }
 
     // Before the secret check, so a clear LOCAL_ADMIN_PASSWORD gets its own message.

@@ -4,6 +4,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+const pgUrl =
+  process.env.TEST_DATABASE_URL ||
+  process.env.TEST_POSTGRES_URL ||
+  process.env.DATABASE_URL;
+
 // Own file: the config cache is module state, so these run in a fresh process
 // and are not answered from a config cached by an earlier test.
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-rsch-ready-topo-'));
@@ -20,7 +25,9 @@ const RESET_KEYS = [
   'NEXT_RUNTIME',
   'NODE_ENV',
   'DB_BACKEND',
+  'DB_SSL',
   'DATABASE_URL',
+  'APP_ENCRYPTION_KEY',
   'AF_TEST_ALLOW_LOCAL_STATE',
 ];
 
@@ -34,11 +41,14 @@ async function withEnvAsync<T>(vars: Record<string, string>, fn: () => Promise<T
   const saved = { ...process.env };
   clearEnv();
   Object.assign(process.env, { DATA_DIR: fs.mkdtempSync(path.join(tmpDir, 'data-')) }, vars);
+  const { getBootstrapConfig } = await import('../src/lib/config/bootstrap');
+  getBootstrapConfig(true);
   try {
     return await fn();
   } finally {
     clearEnv();
     Object.assign(process.env, saved);
+    getBootstrapConfig(true);
   }
 }
 
@@ -74,6 +84,9 @@ test('GET /api/ready answers 503 with not_ready and ha error for two replicas wi
 test('register() rejects with HaTopologyError for two replicas with empty sentinel hosts', () =>
   withEnvAsync({ REDIS_BACKEND: 'sentinel', NEXT_RUNTIME: 'nodejs', REPLICAS: '2' }, async () => {
     const { register } = await import('../src/instrumentation');
+    const { closeDbConnections } = await import('../src/lib/db/client');
+    const { resetMigrationsState } = await import('../src/lib/db/migrate');
+    const { getBootstrapConfig } = await import('../src/lib/config/bootstrap');
     const originalError = console.error;
     console.error = () => {};
     try {
@@ -84,8 +97,129 @@ test('register() rejects with HaTopologyError for two replicas with empty sentin
       });
     } finally {
       console.error = originalError;
+      await closeDbConnections();
+      resetMigrationsState();
+      getBootstrapConfig(true);
     }
   }));
+
+test(
+  'register() rejects with HaTopologyError in HA mode when Redis is missing from env and database',
+  { skip: !pgUrl },
+  async () => {
+    const { Client } = await import('pg');
+    const admin = new Client({ connectionString: pgUrl });
+    await admin.connect();
+    const dbName = `ha_topo_missing_${Date.now().toString(36)}`;
+    await admin.query(`CREATE DATABASE ${dbName}`);
+    const url = new URL(pgUrl!);
+    url.pathname = `/${dbName}`;
+    try {
+      await withEnvAsync(
+        {
+          NEXT_RUNTIME: 'nodejs',
+          DB_BACKEND: 'postgres',
+          DATABASE_URL: url.href,
+          DB_SSL: 'disable',
+          REPLICAS: '2',
+          APP_ENCRYPTION_KEY:
+            '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+        },
+        async () => {
+          const { register } = await import('../src/instrumentation');
+          const { closeDbConnections } = await import('../src/lib/db/client');
+          const { resetMigrationsState } = await import('../src/lib/db/migrate');
+          const { getBootstrapConfig } = await import(
+            '../src/lib/config/bootstrap'
+          );
+          const originalError = console.error;
+          console.error = () => {};
+          try {
+            await assert.rejects(register(), (err: Error) => {
+              assert.equal(err.name, 'HaTopologyError');
+              assert.match(err.message, /cache backend is in-memory/);
+              return true;
+            });
+          } finally {
+            console.error = originalError;
+            await closeDbConnections();
+            resetMigrationsState();
+            getBootstrapConfig(true);
+          }
+        },
+      );
+    } finally {
+      await admin.query(`DROP DATABASE ${dbName} WITH (FORCE)`);
+      await admin.end();
+    }
+  },
+);
+
+test(
+  'register() succeeds in HA mode when Redis settings are stored in the database',
+  { skip: !pgUrl },
+  async () => {
+    const { Client } = await import('pg');
+    const admin = new Client({ connectionString: pgUrl });
+    await admin.connect();
+    const dbName = `ha_topo_ok_${Date.now().toString(36)}`;
+    await admin.query(`CREATE DATABASE ${dbName}`);
+    const url = new URL(pgUrl!);
+    url.pathname = `/${dbName}`;
+    try {
+      await withEnvAsync(
+        {
+          NEXT_RUNTIME: 'nodejs',
+          DB_BACKEND: 'postgres',
+          DATABASE_URL: url.href,
+          DB_SSL: 'disable',
+          REPLICAS: '2',
+          AUTH_MODE: 'open-dev',
+          HOSTNAME: '127.0.0.1',
+          APP_ENCRYPTION_KEY:
+            '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+        },
+        async () => {
+          const { getBootstrapConfig, getDbInfraStore } = await import(
+            '../src/lib/config/bootstrap'
+          );
+          const { closeDbConnections } = await import('../src/lib/db/client');
+          const { resetMigrationsState, runMigrations } = await import(
+            '../src/lib/db/migrate'
+          );
+          const { stopRagRefreshScheduler } = await import(
+            '../src/lib/rag/scheduler'
+          );
+          await runMigrations();
+          await getDbInfraStore().save({
+            redis: {
+              backend: 'standalone',
+              url: 'redis://127.0.0.1:6379/0',
+            },
+          });
+          await closeDbConnections();
+          resetMigrationsState();
+          getBootstrapConfig(true);
+
+          const { register } = await import('../src/instrumentation');
+          try {
+            await register();
+            assert.equal(getBootstrapConfig().redis.backend, 'standalone');
+            assert.equal(getBootstrapConfig().dbBackend, 'postgres');
+          } finally {
+            stopRagRefreshScheduler();
+            await closeDbConnections();
+            resetMigrationsState();
+            getBootstrapConfig(true);
+          }
+        },
+      );
+    } finally {
+      await admin.query(`DROP DATABASE ${dbName} WITH (FORCE)`);
+      await admin.end();
+    }
+  },
+);
 
 test('register() rejects in production when DATABASE_URL is unset', () =>
   withEnvAsync({ NEXT_RUNTIME: 'nodejs', NODE_ENV: 'production' }, async () => {
