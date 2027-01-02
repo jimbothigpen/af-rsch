@@ -1,4 +1,5 @@
 # Changelog
+- `6c9afdc7`: An unexpected error while fetching or crawling a URL (for example Redis being down) now answers "Failed to scrape URL" for that URL only in rsch_web_fetch, and "Failed to crawl URL" (500 `crawl_failed`) for RAG URL ingest and recrawl, instead of the internal error text; details are in the server log.
 - `0d22f2d9`: rsch_web_fetch and RAG URL ingest/recrawl no longer return scraper error text to callers; they answer a fixed message, and the reason (URLs removed) is in the server log.
 - `3fab44bd`: First-run setup wizard now offers Skip and a Settings link when no chat model is configured so users can reach the home page, History, and Settings without adding a model first.
 - `7952602d`: No change for users or operators: af-verify.json now records the coordinator-approved alignment exceptions (five temporary until core changes, api-keys permanent).
