@@ -10,7 +10,7 @@ Serve A2A v1.0.0 at `POST /api/a2a`, with the Agent Card at `GET /.well-known/ag
 
 Serve AG-UI at `GET` and `POST /api/ag-ui`.
 
-Serve OpenAI-compatible APIs under `/api/v1`.
+Serve OpenAI-compatible APIs under `/api/v1`, with `rsch-assistant` and the `af-rsch-*` search models. An API key needs `rsch:data:read`, and for an `af-rsch-*` model also `rsch:research:run`. See [Search API](docs/API/SEARCH.md).
 
 Manage settings via `/settings` (`?section=providers`, `?section=models`, `?section=mcp-servers`) and `/api/settings` (`GET`/`PATCH`), or use the admin-only settings assistant at `/assistant`.
 
@@ -30,7 +30,7 @@ Run `npm run dev`.
 
 ## API Key Rights
 
-API keys use the canonical `rsch:*` rights (`rsch:search:read`, `rsch:research:run`, `rsch:rag:read`, `rsch:rag:write`, `rsch:config:write`, `rsch:admin`). Stored legacy keys are migrated on startup:
+API keys use the canonical `rsch:*` rights (`rsch:search:read`, `rsch:research:run`, `rsch:rag:read`, `rsch:rag:write`, `rsch:data:read`, `rsch:data:write`, `rsch:data:delete`, `rsch:config:write`, `rsch:admin`). Stored legacy keys are migrated on startup:
 
 | Legacy rights | New right |
 | --- | --- |

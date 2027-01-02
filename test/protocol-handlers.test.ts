@@ -111,7 +111,7 @@ test('protocol pinning: /api/v1/chat/completions keeps its request and response 
   });
 
   const { token } = await createApiKey(
-    { name: 'chat-pin', scopes: ['rsch:research:run'] },
+    { name: 'chat-pin', scopes: ['rsch:research:run', 'rsch:data:read'] },
     SYSTEM_ADMIN_ACTOR,
   );
 
