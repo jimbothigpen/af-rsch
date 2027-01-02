@@ -1,13 +1,13 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { normalizeTenantId } from '@agent-fabric/core/auth';
-import { apiError, isPublicError, publicError } from '@agent-fabric/core/ops';
+import { apiError } from '@agent-fabric/core/ops';
 import { requireAuth, enforceCsrf } from '@/lib/auth/session';
 import {
   createApiKey,
-  listApiKeys,
   requireSessionOrAdminKey,
 } from '@/lib/auth/apiKeys';
+import { dispatchRoute } from '@/lib/routeTable';
 import { logAuditEvent } from '@/lib/audit/logger';
 import { parseJsonBody } from '@/lib/utils/parseJsonBody';
 
@@ -19,16 +19,8 @@ const createKeyBody = z.object({
   expiresAt: z.string().nullish(),
 });
 
-export async function GET(req: Request) {
-  const auth = await requireSessionOrAdminKey(req, requireAuth);
-  if (!auth.ok) return auth.response;
-
-  try {
-    return await listApiKeys(req, auth.actor);
-  } catch (err) {
-    if (isPublicError(err)) return publicError(err);
-    return apiError(500, 'internal_error', 'Failed to list API keys');
-  }
+export function GET(req: Request): Promise<Response> {
+  return dispatchRoute('/api/keys', req, 'GET');
 }
 
 export async function POST(req: Request) {

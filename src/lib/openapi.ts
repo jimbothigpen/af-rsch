@@ -18,6 +18,7 @@ import { buildMcpServerOpenApiRoutes } from '@agent-fabric/core/mcp';
 import { buildModelRoleOpenApiRoutes } from '@agent-fabric/models';
 import { z } from 'zod';
 import { resolvePublicBaseUrl } from './auth/config';
+import { apiRouteTable } from './routeTable';
 
 const idParamSchema = z.object({
   id: z.string().min(1),
@@ -352,18 +353,6 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
     summary: 'A2A Agent Card (alternate address)',
     returns: 'Agent card metadata.',
   }),
-  route('get', '/api/downloads/android', 'ops', {
-    summary: 'Download the Android app',
-    security: SESSION,
-    returns: 'APK file.',
-    errors: [404],
-  }),
-  route('head', '/api/downloads/android', 'ops', {
-    summary: 'Check for the Android app',
-    security: SESSION,
-    returns: 'APK headers.',
-    errors: [404],
-  }),
 
   // Search & Chat
   route('post', '/api/searches', 'search', {
@@ -416,12 +405,6 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
     security: SESSION,
     returns: 'Chat event stream.',
     errors: [404, 500],
-  }),
-  route('post', '/api/suggestions', 'search', {
-    summary: 'Suggest follow-up questions',
-    security: SESSION,
-    returns: 'Suggestions.',
-    errors: [500],
   }),
   route('post', '/api/images', 'search', {
     summary: 'Search images for a chat',
@@ -644,13 +627,6 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
     summary: 'Get current authenticated principal',
     returns: 'Current auth context.',
   }),
-  route('get', '/api/keys', 'auth', {
-    summary: 'List local API keys (50 by default, at most 200; revoked and expired left out)',
-    security: SESSION,
-    returns:
-      'API keys page: items and nextCursor. Query: limit, cursor, q (name and prefix), include=inactive, all=true (admins).',
-    errors: [400],
-  }),
   route('post', '/api/keys', 'auth', {
     summary: 'Create local API key',
     security: SESSION,
@@ -658,12 +634,6 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
     status: 201,
     returns: 'API key created.',
     errors: [400],
-  }),
-  route('delete', '/api/keys/{id}', 'auth', {
-    summary: 'Revoke local API key',
-    security: SESSION,
-    returns: 'API key revoked.',
-    errors: [400, 404],
   }),
 
   // Admin & Config
@@ -748,23 +718,6 @@ export const OPENAPI_ROUTES: readonly OpenApiRoute[] = [
     errors: [400, 503],
   }),
   ...buildModelRoleOpenApiRoutes(),
-  route('get', '/api/scraping-settings', 'admin', {
-    summary: 'Get scraping settings',
-    security: SESSION,
-    returns: 'Scraping settings.',
-  }),
-  route('post', '/api/scraping-settings', 'admin', {
-    summary: 'Save scraping settings',
-    security: SESSION,
-    returns: 'Saved.',
-    errors: [400],
-  }),
-  route('post', '/api/scraping-settings/test', 'admin', {
-    summary: 'Test a scraper',
-    security: SESSION,
-    returns: 'Test result.',
-    errors: [400, 500, 502],
-  }),
 ];
 
 /**
@@ -826,7 +779,7 @@ function getOpenApiOptions(): OpenApiDocumentOptions {
         RagStoreRequest: zodToOpenApi(ragStoreRequestSchema),
       },
     },
-    routes: OPENAPI_ROUTES,
+    routes: [...OPENAPI_ROUTES, ...apiRouteTable.openApiRoutes],
     includeCoreRoutes: true,
     coreRouteOptions: CORE_ROUTE_OPTIONS,
   };
