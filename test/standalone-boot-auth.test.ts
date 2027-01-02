@@ -92,20 +92,28 @@ test('standalone production boot without PG/Redis/S3/model/auth logs OIDC_*/LOCA
       const { register } = await import('../src/instrumentation');
       const { GET } = await import('../src/app/api/ready/route');
 
-      const errors: string[] = [];
-      const originalError = console.error;
-      console.error = (...args: unknown[]) => {
-        errors.push(args.map((a) => String(a)).join(' '));
-      };
+      const logChunks: string[] = [];
+      const origStdoutWrite = process.stdout.write.bind(process.stdout);
+      const origStderrWrite = process.stderr.write.bind(process.stderr);
+      process.stdout.write = ((chunk: string | Uint8Array, ...rest: unknown[]) => {
+        logChunks.push(typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8'));
+        return origStdoutWrite(chunk, ...(rest as []));
+      }) as typeof process.stdout.write;
+      process.stderr.write = ((chunk: string | Uint8Array, ...rest: unknown[]) => {
+        logChunks.push(typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8'));
+        return origStderrWrite(chunk, ...(rest as []));
+      }) as typeof process.stderr.write;
       try {
         await register();
       } finally {
-        console.error = originalError;
+        process.stdout.write = origStdoutWrite;
+        process.stderr.write = origStderrWrite;
       }
 
+      const loggedOutput = logChunks.join('');
       assert.ok(
-        errors.some((line) => /OIDC_\*/.test(line) && /LOCAL_ADMIN_\*/.test(line)),
-        `Expected boot error log naming OIDC_* and LOCAL_ADMIN_*, got: ${errors.join(' | ')}`,
+        /OIDC_\*/.test(loggedOutput) && /LOCAL_ADMIN_\*/.test(loggedOutput),
+        `Expected boot error log naming OIDC_* and LOCAL_ADMIN_*, got: ${loggedOutput}`,
       );
 
       const res = await GET();
@@ -221,13 +229,15 @@ test('with nothing configured, REST, MCP, A2A, AG-UI, and /api/v1 refuse anonymo
 
       const chats = await import('../src/app/api/chats/route');
       await assertRefused('GET /api/chats', await chats.GET(new Request('http://127.0.0.1/api/chats')));
+
+      const chatMessages = await import('../src/app/api/chat-messages/route');
       await assertRefused(
-        'POST /api/chats',
-        await chats.POST(
-          new Request('http://127.0.0.1/api/chats', {
+        'POST /api/chat-messages',
+        await chatMessages.POST(
+          new Request('http://127.0.0.1/api/chat-messages', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ title: 'anon' }),
+            body: JSON.stringify({ content: 'anon' }),
           }),
         ),
       );
@@ -235,10 +245,10 @@ test('with nothing configured, REST, MCP, A2A, AG-UI, and /api/v1 refuse anonymo
       const settings = await import('../src/app/api/settings/route');
       await assertRefused('GET /api/settings', await settings.GET(new Request('http://127.0.0.1/api/settings')));
       await assertRefused(
-        'POST /api/settings',
-        await settings.POST(
+        'PATCH /api/settings',
+        await settings.PATCH(
           new Request('http://127.0.0.1/api/settings', {
-            method: 'POST',
+            method: 'PATCH',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({}),
           }),
@@ -331,14 +341,14 @@ test('with nothing configured, REST, MCP, A2A, AG-UI, and /api/v1 refuse anonymo
 
       const aguiMode = await import('../src/app/api/ag-ui/[mode]/route');
       await assertRefused(
-        'POST /api/ag-ui/research',
+        'POST /api/ag-ui/balanced',
         await aguiMode.POST(
-          new Request('http://127.0.0.1/api/ag-ui/research', {
+          new Request('http://127.0.0.1/api/ag-ui/balanced', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ threadId: 't1', runId: 'r1', messages: [] }),
           }),
-          { params: Promise.resolve({ mode: 'research' }) },
+          { params: Promise.resolve({ mode: 'balanced' }) },
         ),
       );
 

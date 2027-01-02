@@ -8,11 +8,11 @@ Pass `--build-arg GIT_COMMIT=<full sha>` to the image build so `/api/health` rep
 
 Set `AUTH_SESSION_SECRET` or `AUTH_SESSION_SECRET_FILE`. Local and OIDC users share one server-side session system; set `AUTH_SESSION_MAX_AGE_SECONDS` (default `3600`) for the session lifetime.
 
-The image keeps the program in `/app` with no `/data` volume or `DATA_DIR` set (`data/uploads` is created under `/app`). Production deployments must set `DATABASE_URL` to PostgreSQL; SQLite (`data/db.sqlite`) is for local development only.
+The image keeps the program in `/app` with no `/data` volume or `DATA_DIR` set (`data/uploads` is created under `/app`). Single-replica production deployments support SQLite (`${DATA_DIR}/data/db.sqlite`, or `data/db.sqlite` under `/app`) and local blob storage (`${DATA_DIR}/data/blobs`), or PostgreSQL (`DATABASE_URL` / `DB_*`) and S3 (`S3_*`). Optionally mount persistent storage at `${DATA_DIR}/data` (or `/app/data`) to retain local files across container replacement. HA (`HA_MODE` or `REPLICAS` > 1) requires both PostgreSQL and Redis in the environment.
 
 Set `APP_ENCRYPTION_KEY` or `APP_ENCRYPTION_KEY_FILE`.
 
-Configure OIDC, local administration, or loopback-only open development authentication. The public `/login` page honors a same-origin `return_to` redirect after sign-in.
+Configure OIDC (`OIDC_*`), local administration (`LOCAL_ADMIN_*`), or loopback-only open development authentication (`AUTH_MODE=open-dev`). If no authentication is configured, the service still starts (logging an error naming `OIDC_*` / `LOCAL_ADMIN_*`) and refuses anonymous requests (401/403) without falling back to `open-dev`. The public `/login` page honors a same-origin `return_to` redirect after sign-in.
 
 OIDC sign-in and token checks run through core. Group names match exactly; a user without a mapped group gets no role unless `OIDC_DEFAULT_ROLE` is set; `offline_access` is not requested; the public address comes from `PUBLIC_URL` only.
 

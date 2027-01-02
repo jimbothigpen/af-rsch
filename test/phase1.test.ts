@@ -913,7 +913,7 @@ test('SQLite: without an encryption key the old clear file loads and is left alo
   const file = path.join(db.env.DATA_DIR, 'data', 'config.json');
   try {
     fs.writeFileSync(file, JSON.stringify(OLD_SETTINGS));
-    const env = { ...db.env, APP_ENCRYPTION_KEY: '', NODE_ENV: 'production', AF_TEST_ALLOW_LOCAL_STATE: 'true' };
+    const env = { ...db.env, APP_ENCRYPTION_KEY: '', NODE_ENV: 'production' };
     const out = start(env, `const before = settings.getConfig('modelProviders')[0].config.apiKey;
       let refused = false;
       await settings.updateConfig('preferences.theme', 'dark').catch(() => { refused = true; });
