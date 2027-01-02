@@ -236,3 +236,149 @@ for (const backend of ['error', 'blocked'] as const) {
     assertLogged(log, 'RAG URL crawl failed');
   });
 }
+
+// A thrown error may carry a DSN, so only its kind is logged.
+const thrown = () => new Error(`redis cache:6379 refused ${SECRET}`);
+const FIXED_CRAWL = { status: 500, code: 'crawl_failed', message: 'Failed to crawl URL' };
+const OTHER_PAGE = 'http://93.184.216.34/other';
+
+function page(url: string) {
+  return {
+    title: 'Page',
+    markdown: 'page body',
+    text: 'page body',
+    content: 'page body',
+    backend: 'fetch' as const,
+    metadata: { url },
+  };
+}
+
+async function webFetchBatch(args: { query?: string } = {}) {
+  const { createAfRschMcpTools } = await import('../src/lib/mcp/server');
+  const { SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
+  const tool = createAfRschMcpTools({ actor: SYSTEM_ADMIN_ACTOR, authMethod: 'api_key' }).find(
+    (t) => t.name === 'rsch_web_fetch',
+  )!;
+  const handler = tool.handler as (
+    a: unknown,
+    ctx: unknown,
+  ) => Promise<{ results: Array<{ url: string; markdown: string; error?: string }> }>;
+  return (await handler({ urls: [PAGE, OTHER_PAGE], ...args }, undefined)).results;
+}
+
+test('rsch_web_fetch: a thrown scraper error fails only its own URL', async () => {
+  const { default: Scraper } = await import('../src/lib/scraper');
+  vi.spyOn(Scraper, 'scrapeRich').mockImplementation(async (url) => {
+    if (url === PAGE) throw thrown();
+    return page(url);
+  });
+  const log = await spyWarn();
+  const [failed, ok] = await webFetchBatch();
+  assert.equal(failed!.url, PAGE);
+  assert.equal(failed!.error, 'Failed to scrape URL');
+  assert.equal(failed!.markdown, '');
+  assert.equal(ok!.markdown, 'page body');
+  assert.equal(ok!.error, undefined);
+  assert.ok(!JSON.stringify([failed, ok]).includes(SECRET));
+  assert.deepEqual(log.mock.calls, [['web fetch failed', { errorKind: 'Error' }]]);
+});
+
+test('rsch_web_fetch: a thrown excerpt error fails only its own URL', async () => {
+  const { default: Scraper } = await import('../src/lib/scraper');
+  vi.spyOn(Scraper, 'scrapeRich').mockImplementation(async (url) => page(url));
+  const excerpts = await import('../src/lib/mcp/excerpts');
+  vi.spyOn(excerpts, 'extractExcerpts')
+    .mockRejectedValueOnce(thrown())
+    .mockResolvedValue({ excerpts: [], markdown: '' });
+  const log = await spyWarn();
+  const results = await webFetchBatch({ query: 'body' });
+  assert.deepEqual(
+    results.map((r) => r.error),
+    ['Failed to scrape URL', undefined],
+  );
+  assert.ok(!JSON.stringify(results).includes(SECRET));
+  assert.deepEqual(log.mock.calls, [['web fetch failed', { errorKind: 'Error' }]]);
+});
+
+for (const source of ['scrapeRich', 'validateScrapeUrl'] as const) {
+  test(`ingestUrl: a thrown ${source} error gives a fixed 500 and is logged`, async () => {
+    if (source === 'scrapeRich') {
+      const { default: Scraper } = await import('../src/lib/scraper');
+      vi.spyOn(Scraper, 'scrapeRich').mockRejectedValue(thrown());
+    } else {
+      const urlSecurity = await import('../src/lib/utils/urlSecurity');
+      vi.spyOn(urlSecurity, 'validateScrapeUrl').mockRejectedValue(thrown());
+    }
+    const log = await spyWarn();
+    const { ingestUrl, SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
+    await assert.rejects(ingestUrl({ url: PAGE }, SYSTEM_ADMIN_ACTOR), FIXED_CRAWL);
+    assert.deepEqual(log.mock.calls, [['RAG URL crawl failed', { errorKind: 'Error' }]]);
+  });
+}
+
+test('POST /api/crawls: a thrown scraper error answers the fixed message', async () => {
+  const { default: Scraper } = await import('../src/lib/scraper');
+  vi.spyOn(Scraper, 'scrapeRich').mockRejectedValue(thrown());
+  await spyWarn();
+  const { POST } = await import('../src/app/api/crawls/route');
+  const res = await POST(
+    new Request('http://127.0.0.1:3000/api/crawls', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'http://127.0.0.1:3000' },
+      body: JSON.stringify({ url: PAGE }),
+    }),
+  );
+  assert.equal(res.status, 500);
+  assert.deepEqual(await res.json(), { error: 'crawl_failed', message: 'Failed to crawl URL' });
+});
+
+const REFUSAL = { status: 400, code: 'invalid_request', message: 'Invalid URL format.' };
+
+test('ingestUrl: a URL validation refusal keeps its message and status', async () => {
+  const { ingestUrl, SYSTEM_ADMIN_ACTOR } = await import('../src/lib/rag/service');
+  await assert.rejects(ingestUrl({ url: 'not a url' }, SYSTEM_ADMIN_ACTOR), REFUSAL);
+});
+
+async function storedUrlDocument(url: string) {
+  const { default: Scraper } = await import('../src/lib/scraper');
+  const spy = vi.spyOn(Scraper, 'scrapeRich').mockResolvedValue(page(url));
+  const service = await import('../src/lib/rag/service');
+  const { document } = await service.ingestUrl({ url }, service.SYSTEM_ADMIN_ACTOR);
+  const stored = async () => {
+    const { ragRepo } = await import('../src/lib/rag/repository');
+    return (await ragRepo.getDocumentById(document.id, document.tenantId))!;
+  };
+  const recrawl = () => service.recrawlDocument(document.id, service.SYSTEM_ADMIN_ACTOR);
+  return { spy, stored, recrawl };
+}
+
+test('recrawlDocument: a thrown scraper error stores and answers the fixed message', async () => {
+  const doc = await storedUrlDocument('http://93.184.216.34/recrawl-scrape');
+  doc.spy.mockRejectedValue(thrown());
+  await spyWarn();
+  await assert.rejects(doc.recrawl(), FIXED_CRAWL);
+  const after = await doc.stored();
+  assert.equal(after.crawlStatus, 'error');
+  assert.equal(after.crawlError, 'Failed to crawl URL');
+});
+
+test('recrawlDocument: another thrown error is logged and not stored as its text', async () => {
+  const doc = await storedUrlDocument('http://93.184.216.34/recrawl-repo');
+  const { ragRepo } = await import('../src/lib/rag/repository');
+  vi.spyOn(ragRepo, 'findDocumentByCanonicalUrl').mockRejectedValue(thrown());
+  const log = await spyWarn();
+  await assert.rejects(doc.recrawl());
+  assert.equal((await doc.stored()).crawlError, 'Failed to crawl URL');
+  assert.deepEqual(log.mock.calls, [['RAG URL recrawl failed', { errorKind: 'Error' }]]);
+});
+
+test('recrawlDocument: a URL validation refusal is stored with its message', async () => {
+  const doc = await storedUrlDocument('http://93.184.216.34/recrawl-refused');
+  const urlSecurity = await import('../src/lib/utils/urlSecurity');
+  vi.spyOn(urlSecurity, 'validateScrapeUrl').mockResolvedValue({
+    allowed: false,
+    reason: REFUSAL.message,
+  });
+  await assert.rejects(doc.recrawl(), REFUSAL);
+  assert.equal((await doc.stored()).crawlError, REFUSAL.message);
+});
