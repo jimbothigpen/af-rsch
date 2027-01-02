@@ -4,7 +4,7 @@ Run a Next.js App Router application.
 
 Use SQLite for standalone deployments.
 
-Use PostgreSQL, Redis, and S3-compatible storage for HA deployments.
+Use PostgreSQL, Redis, and S3-compatible storage for HA deployments. Redis must be set in the environment (`REDIS_URL` or `REDIS_SENTINELS`).
 
 Run standard search from `src/lib/agents/search/`.
 

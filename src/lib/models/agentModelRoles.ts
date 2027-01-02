@@ -10,6 +10,8 @@ import { getModelRolesConfig, resolveRoleLLM, type ModelRoleName } from './roles
  * no model, so core answers `no_model_for_role`.
  */
 export const agentModelRoles: AssistantRoutesOptions['modelRoles'] = {
+  // Says whether `pii_guard` has a model, which the agent then calls.
+  getSlot: (key) => getModelRolesConfig()[key as ModelRoleName],
   resolveRole(key) {
     const role = key as ModelRoleName;
     const slot = getModelRolesConfig()[role];

@@ -156,7 +156,7 @@ test(
 );
 
 test(
-  'register() succeeds in HA mode when Redis settings are stored in the database',
+  'register() rejects in HA mode on PostgreSQL when Redis settings are only stored in the database',
   { skip: !pgUrl },
   async () => {
     const { Client } = await import('pg');
@@ -187,9 +187,8 @@ test(
           const { resetMigrationsState, runMigrations } = await import(
             '../src/lib/db/migrate'
           );
-          const { stopRagRefreshScheduler } = await import(
-            '../src/lib/rag/scheduler'
-          );
+          // Seed as a single replica: createDbClient refuses HA without Redis in the env.
+          delete process.env.REPLICAS;
           await runMigrations();
           await getDbInfraStore().save({
             redis: {
@@ -199,8 +198,69 @@ test(
           });
           await closeDbConnections();
           resetMigrationsState();
+          process.env.REPLICAS = '2';
           getBootstrapConfig(true);
 
+          const { register } = await import('../src/instrumentation');
+          const originalError = console.error;
+          console.error = () => {};
+          try {
+            await assert.rejects(register(), (err: Error) => {
+              assert.equal(err.name, 'HaTopologyError');
+              assert.match(err.message, /cache backend is in-memory/);
+              return true;
+            });
+          } finally {
+            console.error = originalError;
+            await closeDbConnections();
+            resetMigrationsState();
+            getBootstrapConfig(true);
+          }
+        },
+      );
+    } finally {
+      await admin.query(`DROP DATABASE ${dbName} WITH (FORCE)`);
+      await admin.end();
+    }
+  },
+);
+
+test(
+  'register() succeeds in HA mode on PostgreSQL when REDIS_URL is in the environment',
+  { skip: !pgUrl },
+  async () => {
+    const { Client } = await import('pg');
+    const admin = new Client({ connectionString: pgUrl });
+    await admin.connect();
+    const dbName = `ha_topo_env_${Date.now().toString(36)}`;
+    await admin.query(`CREATE DATABASE ${dbName}`);
+    const url = new URL(pgUrl!);
+    url.pathname = `/${dbName}`;
+    try {
+      await withEnvAsync(
+        {
+          NEXT_RUNTIME: 'nodejs',
+          DB_BACKEND: 'postgres',
+          DATABASE_URL: url.href,
+          DB_SSL: 'disable',
+          REPLICAS: '2',
+          AUTH_MODE: 'open-dev',
+          HOSTNAME: '127.0.0.1',
+          REDIS_URL: 'redis://127.0.0.1:6379/0',
+          APP_ENCRYPTION_KEY:
+            '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+        },
+        async () => {
+          const { getBootstrapConfig } = await import(
+            '../src/lib/config/bootstrap'
+          );
+          const { closeDbConnections } = await import('../src/lib/db/client');
+          const { resetMigrationsState } = await import(
+            '../src/lib/db/migrate'
+          );
+          const { stopRagRefreshScheduler } = await import(
+            '../src/lib/rag/scheduler'
+          );
           const { register } = await import('../src/instrumentation');
           try {
             await register();
@@ -221,13 +281,28 @@ test(
   },
 );
 
-test('register() rejects in production when DATABASE_URL is unset', () =>
+test('the HA check follows createDbClient: REDIS_BACKEND=memory is not a shared Redis', async () => {
+  const { assertRschHaTopology } = await import('../src/lib/db/client');
+  assert.throws(
+    () =>
+      assertRschHaTopology({
+        DB_BACKEND: 'postgres',
+        REDIS_URL: 'redis://127.0.0.1:6379/0',
+        REDIS_BACKEND: 'memory',
+        REPLICAS: '2',
+      }),
+    { name: 'HaTopologyError', message: /cache backend is in-memory/ },
+  );
+});
+
+test('register() no longer refuses production for an unset DATABASE_URL (core 0.4.28)', () =>
   withEnvAsync({ NEXT_RUNTIME: 'nodejs', NODE_ENV: 'production' }, async () => {
     const { register } = await import('../src/instrumentation');
     const originalError = console.error;
     console.error = () => {};
     try {
-      await assert.rejects(register(), /DATABASE_URL/);
+      // The next gate, authentication, is the one that refuses.
+      await assert.rejects(register(), { name: 'AuthConfigurationError' });
     } finally {
       console.error = originalError;
     }
