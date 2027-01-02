@@ -17,7 +17,7 @@ Object.assign(process.env, {
   AF_RSCH_ANDROID_APK_URL: 'none',
 });
 
-const SECRET = 'raw-detail-postgres://bob:hunter2pw@db.internal/rsch';
+const SECRET = 'raw-detail-marker';
 
 beforeAll(async () => {
   const { runMigrations } = await import('../src/lib/db/migrate');
